@@ -5,3 +5,6 @@
 /supervisor/target/
 /indexer/target/
 /indexer/out/
+/zebar-cpu/target/
+/zebar-cpu/node_modules/
+/zebar-cpu/dist/
