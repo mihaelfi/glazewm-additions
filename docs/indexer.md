@@ -11,6 +11,42 @@ on, kept current from the NTFS change journal, with every folder's size and file
 
 Backlog items: "File and folder index, Everything-style" (Launcher) and "Space map, TreeSize-style" (Zebar: storage).
 
+## Per-user mode (no admin)
+
+For PCs where an admin terminal isn't available (a managed work PC), the same exe runs as an ordinary background
+process for the logged-on user. Everything above the index (pipe, requests, launcher, settings) works the same.
+
+```powershell
+GlazeIndex.exe --user            # start in the background (no window, no inherited handles); does nothing if it runs
+GlazeIndex.exe --enable C:       # first time only: drives are opt-in here too
+GlazeIndex.exe --stop            # save and stop (the pipe's "quit"; refused by the service)
+GlazeIndex.exe --user-console    # run in this terminal instead (Enter stops it)
+```
+
+| | Service | Per-user mode |
+|---|---|---|
+| Runs as | LocalSystem, Windows service | The user, a detached process (`engine::Mode::User`) |
+| First index | MFT read (`ntfs::scan`) | Parallel folder walk (`walk.rs`): `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` per folder, which returns each entry's NTFS file ID, so the index is the same and the journal applies unchanged |
+| Journal | `FSCTL_READ_USN_JOURNAL` on `\\.\C:` | `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` on a handle to `C:\`. Its records have **no names**, so each changed file is opened by ID once per batch for its name, size and time (`resolve_unprivileged`); deletes need only the ID |
+| Missing journal | Created | Not possible without admin: the drive reports the `fsutil usn createjournal` line to run once as admin. C: always has one |
+| Data, log | `%ProgramData%\GlazeIndex\` | `%LOCALAPPDATA%\GlazeIndex\` |
+| Pipe `\\.\pipe\GlazeIndex` | SYSTEM, administrators, interactive users | SYSTEM and this user only (`pipe::user_sddl`) |
+| Single instance | Service manager | Mutex `Local\GlazeIndex.User`; it doesn't start when the pipe is already served (the service) |
+
+Measured 2026-11-29 on a work PC (C: 349 GB used, NVMe, 8 walk threads): **walk 11.4 s for 1.28 M entries**, 85 MB index,
+90 MB private memory, snapshot 72 MB saved in 80 ms; a restart loads it in under 0.1 s and catches up from the journal
+(a file created while it was stopped was found). Create, write, rename and delete showed up within the 3 s checks.
+
+Limits of the per-user mode:
+- **Folders this user can't list are skipped** (592 on that PC: other users' profiles, `System Volume Information`,
+  protected Windows folders), so folder totals under-count: C:\ added up to 283 GB of 349 GB used. The space map should
+  show the difference as "not readable".
+- Junctions, symbolic links and mount points are listed but not followed (the MFT read doesn't follow them either). Cloud
+  placeholder folders (OneDrive) are walked; listing one may make the sync client fetch its file list.
+- A file with several hard links is indexed under the first name the walk meets (the MFT read prefers the Win32 name).
+- Something has to start it at logon. GlazeSupervisor or GlazeWM's `startup_commands` (`GlazeIndex.exe --user`) are the
+  candidates; not wired yet.
+
 ## Current state
 
 | What | Where |
@@ -218,6 +254,12 @@ folder's total, a rename kept the size, a delete removed both, each within a sec
 ## Change log
 
 Newest first.
+
+### 2026-11-29
+- **Added the per-user mode (no admin)**: `--user`, `--user-console`, `--stop`; see "Per-user mode (no admin)". New
+  `walk.rs` (parallel folder walk with file IDs), `Volume::open_unprivileged` and `file_details` (name by ID) in
+  `ntfs.rs`, `engine::Mode`, the unprivileged journal read, a per-user pipe ACL, and `"mode"` in `status`. The service
+  path is unchanged.
 
 ### 2026-11-28
 - **Files under `\$Extend` no longer show up at the drive root.** NTFS moves a file that is deleted while still open into

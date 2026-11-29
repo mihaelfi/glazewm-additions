@@ -13,7 +13,7 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::win::{self, Sddl, ServiceStatus};
-use crate::{engine::Engine, log, pipe};
+use crate::{engine::{Engine, Mode}, log, pipe};
 
 /// Prints a line with the local time, so install output shows when each step happened.
 macro_rules! say {
@@ -63,10 +63,69 @@ pub fn run_engine(echo: bool) -> std::sync::Arc<Engine> {
     if let Err(e) = ensure_folders() { eprintln!("{e}"); }
     log::init(base_folder().join("index.log"), echo);
     log!("starting GlazeIndex {}, build of {} (pid {})", env!("CARGO_PKG_VERSION"), win::build_time(), std::process::id());
-    let engine = Engine::start(base_folder(), data_folder());
+    let engine = Engine::start(base_folder(), data_folder(), Mode::Service);
     let for_pipe = engine.clone();
-    std::thread::Builder::new().name("pipe".into()).spawn(move || pipe::serve(for_pipe)).expect("spawn pipe server");
+    std::thread::Builder::new().name("pipe".into()).spawn(move || pipe::serve(for_pipe, pipe::SERVICE_SDDL)).expect("spawn pipe server");
     engine
+}
+
+// ---- running as a per-user background process ---------------------------------------------------------------------
+
+/// `%LOCALAPPDATA%\GlazeIndex`: the per-user mode's settings, log and snapshots (only this user can read them).
+pub fn user_base_folder() -> PathBuf {
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into())).join("GlazeIndex")
+}
+
+static USER_QUIT: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
+
+/// Asks a running per-user process to save and exit (the pipe's `quit`). False in the service, which is stopped
+/// through the service manager instead.
+pub fn request_quit() -> bool {
+    USER_QUIT.lock().unwrap().as_ref().is_some_and(|tx| tx.send(()).is_ok())
+}
+
+/// The per-user mode: no admin and no service. Without `detached` it starts itself again in the background (no window,
+/// no inherited handles) and returns; `console` runs it in this terminal instead (Enter stops it).
+pub fn run_user(detached: bool, console: bool) -> Result<(), String> {
+    if !detached && !console {
+        let pid = win::start_detached("--user --detached")?;
+        println!("GlazeIndex started in the background for this user (pid {pid}). Log: {}", user_base_folder().join("index.log").display());
+        return Ok(());
+    }
+    // One per user and session; the handle stays open for the life of the process.
+    let name = win::wide("Local\\GlazeIndex.User");
+    let _mutex = unsafe { win::CreateMutexW(null(), 0, name.as_ptr()) };
+    if win::last_error() == win::ERROR_ALREADY_EXISTS {
+        return if console { Err("already running for this user (GlazeIndex --stop ends it)".into()) } else { Ok(()) };
+    }
+    let base = user_base_folder();
+    let data = base.join("data");
+    std::fs::create_dir_all(&data).map_err(|e| format!("can't create {}: {e}", data.display()))?;
+    log::init(base.join("index.log"), console);
+    // The installed service (or another user's process) already answers on the pipe: don't compete with it.
+    if std::fs::OpenOptions::new().read(true).write(true).open(pipe::NAME).is_ok() {
+        log!("{} is already served (the GlazeIndex service?); not starting the per-user mode", pipe::NAME);
+        return Err(format!("{} is already served (the GlazeIndex service?); not starting the per-user mode", pipe::NAME));
+    }
+    let sddl = pipe::user_sddl().ok_or("can't read this user's SID for the pipe's access list")?;
+    log!("starting GlazeIndex {} for this user (no admin), build of {} (pid {})", env!("CARGO_PKG_VERSION"), win::build_time(), std::process::id());
+
+    let (tx, rx) = mpsc::channel();
+    *USER_QUIT.lock().unwrap() = Some(tx.clone());
+    let engine = Engine::start(base, data, Mode::User);
+    let for_pipe = engine.clone();
+    std::thread::Builder::new().name("pipe".into()).spawn(move || pipe::serve(for_pipe, &sddl)).expect("spawn pipe server");
+    if console {
+        println!("running for this user; press Enter to save and stop");
+        std::thread::spawn(move || {
+            let _ = std::io::stdin().read_line(&mut String::new());
+            let _ = tx.send(());
+        });
+    }
+    let _ = rx.recv();
+    log!("stop requested");
+    engine.shutdown();
+    Ok(())
 }
 
 // ---- running as a service -----------------------------------------------------------------------------------------

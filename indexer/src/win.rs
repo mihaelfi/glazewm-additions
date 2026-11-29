@@ -12,14 +12,29 @@ pub const FILE_SHARE_ALL: u32 = 7;
 pub const OPEN_EXISTING: u32 = 3;
 pub const FILE_READ_ATTRIBUTES: u32 = 0x80;
 pub const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+pub const FILE_LIST_DIRECTORY: u32 = 0x1;
+pub const SYNCHRONIZE: u32 = 0x0010_0000;
 
 pub const FSCTL_GET_NTFS_VOLUME_DATA: u32 = 0x0009_0064;
 pub const FSCTL_QUERY_USN_JOURNAL: u32 = 0x0009_00F4;
 pub const FSCTL_CREATE_USN_JOURNAL: u32 = 0x0009_00E7;
 pub const FSCTL_READ_USN_JOURNAL: u32 = 0x0009_00BB;
+/// Reads the journal through a handle to any folder on the volume, without admin. Records come without names and only
+/// for files the caller may access.
+pub const FSCTL_READ_UNPRIVILEGED_USN_JOURNAL: u32 = 0x0009_03AB;
+
+/// GetFileInformationByHandleEx classes.
+pub const FILE_NAME_INFO: u32 = 2;
+pub const FILE_ID_BOTH_DIRECTORY_INFO: u32 = 10;
+
+pub const DETACHED_PROCESS: u32 = 0x8;
+pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
 
 pub const ERROR_ACCESS_DENIED: u32 = 5;
+pub const ERROR_MORE_DATA: u32 = 234;
+pub const ERROR_ALREADY_EXISTS: u32 = 183;
 pub const ERROR_PIPE_CONNECTED: u32 = 535;
 pub const ERROR_SERVICE_DOES_NOT_EXIST: u32 = 1060;
 pub const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062;
@@ -166,6 +181,19 @@ unsafe extern "system" {
     pub fn LocalFree(memory: *mut c_void) -> *mut c_void;
     pub fn CreateDirectoryW(path: *const u16, security: *const SecurityAttributes) -> i32;
     pub fn K32GetProcessMemoryInfo(process: Handle, counters: *mut MemoryCounters, size: u32) -> i32;
+    pub fn GetFileInformationByHandle(handle: Handle, info: *mut u8) -> i32;
+    pub fn CreateMutexW(security: *const c_void, initial_owner: i32, name: *const u16) -> Handle;
+    pub fn CreateProcessW(application: *const u16, command_line: *mut u16, process_security: *const c_void, thread_security: *const c_void,
+        inherit_handles: i32, flags: u32, environment: *const c_void, directory: *const u16, startup: *const c_void, info: *mut ProcessInformation) -> i32;
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct ProcessInformation {
+    pub process: Handle,
+    pub thread: Handle,
+    pub pid: u32,
+    pub tid: u32,
 }
 
 #[link(name = "advapi32")]
@@ -189,6 +217,7 @@ unsafe extern "system" {
     pub fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
     pub fn LookupAccountSidW(system: *const u16, sid: *mut c_void, name: *mut u16, name_size: *mut u32, domain: *mut u16, domain_size: *mut u32, kind: *mut u32) -> i32;
     pub fn AdjustTokenPrivileges(token: Handle, disable_all: i32, new: *const TokenPrivileges, length: u32, previous: *mut c_void, returned: *mut u32) -> i32;
+    pub fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
 }
 
 pub fn wide(s: &str) -> Vec<u16> {
@@ -303,4 +332,54 @@ pub fn enable_backup_privilege() -> bool {
         let privileges = TokenPrivileges { count: 1, luid, attributes: 2 };
         AdjustTokenPrivileges(token.0, 0, &privileges, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0 && last_error() == 0
     }
+}
+
+/// The SID of the user this process runs as, as text ("S-1-5-21-..."), for the per-user pipe's ACL.
+pub fn current_user_sid() -> Option<String> {
+    unsafe {
+        let mut token = 0;
+        if OpenProcessToken(GetCurrentProcess(), 0x8 /* TOKEN_QUERY */, &mut token) == 0 { return None; }
+        let token = OwnedHandle(token);
+        let mut buffer = [0u64; 64];
+        let mut returned = 0u32;
+        if GetTokenInformation(token.0, 1 /* TokenUser */, buffer.as_mut_ptr() as *mut c_void, 512, &mut returned) == 0 { return None; }
+        let sid = *(buffer.as_ptr() as *const *mut c_void);
+        let mut text: *mut u16 = std::ptr::null_mut();
+        if ConvertSidToStringSidW(sid, &mut text) == 0 { return None; }
+        let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+        LocalFree(text as *mut c_void);
+        Some(sid)
+    }
+}
+
+/// The 64-bit file ID (NTFS file reference number) of an open file or folder.
+pub fn file_id(handle: Handle) -> Option<u64> {
+    let mut info = [0u8; 52]; // BY_HANDLE_FILE_INFORMATION
+    if unsafe { GetFileInformationByHandle(handle, info.as_mut_ptr()) } == 0 { return None; }
+    let part = |o: usize| u32::from_le_bytes(info[o..o + 4].try_into().unwrap()) as u64;
+    Some(part(44) << 32 | part(48))
+}
+
+/// Starts this exe again with `args`, detached, without a window and without inheriting any handle (GlazeWM's
+/// shell-exec starts children with handle inheritance on; a resident child must not keep its sockets alive).
+pub fn start_detached(args: &str) -> Result<u32, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command_line = wide(&format!("\"{}\" {args}", exe.display()));
+    let application = wide(&exe.to_string_lossy());
+    let directory = exe.parent().map(|d| wide(&d.to_string_lossy()));
+    let mut startup = [0u64; 13]; // STARTUPINFOW (104 bytes); cb is the low half of the first word
+    startup[0] = 104;
+    let mut info = ProcessInformation::default();
+    let ok = unsafe {
+        CreateProcessW(application.as_ptr(), command_line.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0,
+            DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW, std::ptr::null(),
+            directory.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), startup.as_ptr() as *const c_void, &mut info)
+    };
+    if ok == 0 { return Err(format!("CreateProcess failed: error {}", last_error())); }
+    unsafe {
+        CloseHandle(info.thread);
+        CloseHandle(info.process);
+    }
+    Ok(info.pid)
 }

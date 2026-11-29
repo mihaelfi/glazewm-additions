@@ -38,6 +38,11 @@ fn dispatch(engine: &Arc<Engine>, r: &Value, client: &dyn Fn() -> String) -> Res
     let op = r["op"].as_str().ok_or("missing \"op\"")?;
     match op {
         "ping" => Ok(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })),
+        "quit" => if crate::service::request_quit() {
+            Ok(json!({ "ok": true }))
+        } else {
+            Err("only the per-user mode stops on request; stop the service with Stop-Service GlazeIndex (admin)".into())
+        },
         "status" => Ok(engine.status()),
         "settings" => Ok(json!({ "ok": true, "settings": engine.settings() })),
         "settings.set" => {

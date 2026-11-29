@@ -5,6 +5,10 @@
 //!   GlazeIndex --install            copy to Program Files, register and start (or update) the service
 //!   GlazeIndex --uninstall          stop and remove the service and its data
 //!   GlazeIndex --console            run in this terminal instead of as a service (Enter stops it)
+//! Without admin (per-user mode: walks the folders this user can read, data in %LOCALAPPDATA%\GlazeIndex):
+//!   GlazeIndex --user               start in the background for this user (does nothing if it already runs)
+//!   GlazeIndex --user-console       run it in this terminal instead (Enter stops it)
+//!   GlazeIndex --stop               save and stop the per-user process
 //! Any user (ask the running service; output is JSON):
 //!   --status | --settings | --enable D: | --disable D: | --exclude <folder> | --unexclude <folder> | --rescan D:
 //!   --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder]
@@ -23,6 +27,7 @@ mod service;
 mod settings;
 mod snapshot;
 mod volumes;
+mod walk;
 mod win;
 
 use std::io::{Read, Write};
@@ -80,6 +85,9 @@ fn main() {
             engine.shutdown();
             Ok(())
         }
+        Some("--user") => service::run_user(args.iter().any(|a| a == "--detached"), false),
+        Some("--user-console") => service::run_user(true, true),
+        Some("--stop") => request(json!({ "op": "quit" })),
         Some("--status") => request(json!({ "op": "status" })),
         Some("--settings") => request(json!({ "op": "settings" })),
         Some(flag @ ("--enable" | "--disable")) => match arg(1) {
@@ -108,6 +116,7 @@ fn main() {
         },
         _ => {
             println!("GlazeIndex --install | --uninstall | --console (admin)");
+            println!("  --user | --user-console | --stop (per-user mode, no admin)");
             println!("  --status | --settings | --enable D: | --disable D: | --exclude <folder> | --unexclude <folder> | --rescan D:");
             println!("  --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder] | --request '<json>'");
             Ok(())

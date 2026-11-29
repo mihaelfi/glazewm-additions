@@ -13,7 +13,12 @@ use serde_json::{json, Value};
 use crate::index::Index;
 use crate::ntfs::{self, Change, ReadResult, Volume, REASON_BASIC_INFO, REASON_CLOSE, REASON_CREATE, REASON_DATA, REASON_DELETE, REASON_RENAME_NEW};
 use crate::settings::{serial_text, Rules, Settings};
-use crate::{log, search, snapshot, volumes, win};
+use crate::{log, search, snapshot, volumes, walk, win};
+
+/// How the index runs: as the LocalSystem service (reads the MFT, admin), or as a per-user background process (walks
+/// the folders this user can list and reads the journal through the unprivileged call; no admin anywhere).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode { Service, User }
 
 const SAVE_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Passed as the journal read's timeout, but Windows waits for a change regardless; stopping cancels the read instead.
@@ -32,6 +37,7 @@ pub struct VolumeState {
 enum Exit { Stopped, Restart }
 
 pub struct Engine {
+    mode: Mode,
     volumes: RwLock<Vec<Arc<VolumeState>>>,
     settings: Mutex<Settings>,
     rules: RwLock<Arc<Rules>>,
@@ -41,8 +47,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn start(base: PathBuf, data: PathBuf) -> Arc<Engine> {
-        if !win::enable_backup_privilege() { log!("note: SeBackupPrivilege not enabled; sizes of some protected files may lag"); }
+    pub fn start(base: PathBuf, data: PathBuf, mode: Mode) -> Arc<Engine> {
+        if mode == Mode::Service && !win::enable_backup_privilege() { log!("note: SeBackupPrivilege not enabled; sizes of some protected files may lag"); }
         let settings_path = base.join("settings.json");
         let settings = match Settings::load(&settings_path) {
             Ok(Some(s)) => s,
@@ -50,6 +56,7 @@ impl Engine {
             Err(e) => { log!("settings: {e}; using defaults until it's fixed (the file is left alone)"); Settings::default() }
         };
         let engine = Arc::new(Engine {
+            mode,
             volumes: RwLock::new(Vec::new()),
             rules: RwLock::new(Arc::new(Rules::from(&settings))),
             settings: Mutex::new(settings),
@@ -150,7 +157,8 @@ impl Engine {
 
     /// Loads or scans the volume, then applies journal changes until stopped, a rescan is asked for, or the journal is lost.
     fn follow_volume(&self, v: &VolumeState) -> Result<Exit, String> {
-        let volume = Volume::open(v.letter)?;
+        let user = self.mode == Mode::User;
+        let volume = if user { Volume::open_unprivileged(v.letter)? } else { Volume::open(v.letter)? };
         let create = self.settings.lock().unwrap().create_journals;
         let journal = ntfs::ensure_journal(&volume, create)?;
         let fresh = v.rescan.swap(false, Ordering::SeqCst);
@@ -171,10 +179,19 @@ impl Engine {
                 // Changes made during the scan are replayed from here afterwards.
                 let start = journal.next_usn;
                 unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN) };
-                let scanned = ntfs::scan(&volume, &self.rules());
+                let scanned = if user {
+                    let stop = || self.stopping(v) || v.rescan.load(Ordering::SeqCst);
+                    walk::scan(v.letter, &self.rules(), &stop)
+                } else {
+                    ntfs::scan(&volume, &self.rules())
+                };
                 unsafe { win::SetThreadPriority(win::GetCurrentThread(), 0x0002_0000) }; // THREAD_MODE_BACKGROUND_END
+                if self.stopping(v) { return Ok(Exit::Stopped); }
+                if v.rescan.load(Ordering::SeqCst) { return Ok(Exit::Restart); }
                 let (index, stats) = scanned?;
-                log!("{}: scanned {} entries in {} ms ({:.0} MB)", v.letter, stats.entries, stats.time.as_millis(), index.memory() as f64 / 1_048_576.0);
+                let how = if user { "walked" } else { "scanned" };
+                let skipped = if stats.skipped > 0 { format!("; {} folders not readable by this user were skipped", stats.skipped) } else { String::new() };
+                log!("{}: {how} {} entries in {} ms ({:.0} MB){skipped}", v.letter, stats.entries, stats.time.as_millis(), index.memory() as f64 / 1_048_576.0);
                 *v.index.write().unwrap() = Some(index);
                 self.save(v, journal.id, start);
                 start
@@ -202,7 +219,7 @@ impl Engine {
                 // Guard against a journal read that returns at once instead of waiting.
                 if started.elapsed() < Duration::from_millis(20) { std::thread::sleep(Duration::from_millis(250)); }
             } else {
-                lookup_sizes(&volume, &mut changes);
+                if user { resolve_unprivileged(&volume, &mut changes); } else { lookup_sizes(&volume, &mut changes); }
                 let rules = self.rules();
                 let mut guard = v.index.write().unwrap();
                 if let Some(index) = guard.as_mut() {
@@ -323,6 +340,7 @@ impl Engine {
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),
             "build": win::build_time(),
+            "mode": if self.mode == Mode::User { "user" } else { "service" },
             "private_memory": win::private_memory(),
             "min_query": search::MIN_QUERY,
             "settings_file": self.settings_path.display().to_string(),
@@ -383,4 +401,27 @@ fn lookup_sizes(volume: &Volume, changes: &mut [Change]) {
     for (reference, k) in last {
         changes[k].info = volume.file_info(reference);
     }
+}
+
+/// The unprivileged journal's records have no names: looks each changed file up by ID once for its current name, size,
+/// time and attributes. Records of files that are already gone again (or that this user can't open) are dropped,
+/// except deletes, which only need the record number.
+fn resolve_unprivileged(volume: &Volume, changes: &mut Vec<Change>) {
+    let mut details: HashMap<u64, Option<(String, (u64, u64, u32))>> = HashMap::new();
+    for c in changes.iter() {
+        if c.reason & REASON_DELETE == 0 && !details.contains_key(&c.file_reference) {
+            details.insert(c.file_reference, volume.file_details(c.file_reference));
+        }
+    }
+    changes.retain_mut(|c| {
+        if c.reason & REASON_DELETE != 0 { return true; }
+        match details.get(&c.file_reference) {
+            Some(Some((name, info))) => {
+                c.name = name.clone();
+                c.info = Some(*info);
+                true
+            }
+            _ => false,
+        }
+    });
 }

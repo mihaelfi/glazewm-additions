@@ -18,6 +18,9 @@ fn u64_at(b: &[u8], o: usize) -> u64 { u64::from_le_bytes(b[o..o + 8].try_into()
 pub struct Volume {
     pub letter: char,
     handle: OwnedHandle,
+    /// A handle to the drive's root folder rather than the volume (no admin): the journal is read with
+    /// FSCTL_READ_UNPRIVILEGED_USN_JOURNAL, whose records carry no names, and the MFT can't be read.
+    pub unprivileged: bool,
 }
 
 // The handle is only used for synchronous ioctls and reads, which are safe from any thread.
@@ -29,6 +32,16 @@ impl Volume {
         Self::open_with(letter, win::GENERIC_READ)
     }
 
+    /// Opens the drive's root folder, which any user can: enough for the journal and for opening files by ID.
+    pub fn open_unprivileged(letter: char) -> Result<Volume, String> {
+        let path = win::wide(&format!("{letter}:\\"));
+        let handle = unsafe {
+            win::CreateFileW(path.as_ptr(), win::FILE_READ_ATTRIBUTES, win::FILE_SHARE_ALL, null_mut(), win::OPEN_EXISTING, win::FILE_FLAG_BACKUP_SEMANTICS, 0)
+        };
+        if handle == win::INVALID_HANDLE { return Err(format!("can't open {letter}:\\ (error {})", win::last_error())); }
+        Ok(Volume { letter, handle: OwnedHandle(handle), unprivileged: true })
+    }
+
     fn open_with(letter: char, access: u32) -> Result<Volume, String> {
         let path = win::wide(&format!("\\\\.\\{letter}:"));
         let handle = unsafe { win::CreateFileW(path.as_ptr(), access, win::FILE_SHARE_ALL, null_mut(), win::OPEN_EXISTING, 0, 0) };
@@ -38,7 +51,7 @@ impl Volume {
                 e => format!("can't open the volume: error {e}"),
             });
         }
-        Ok(Volume { letter, handle: OwnedHandle(handle) })
+        Ok(Volume { letter, handle: OwnedHandle(handle), unprivileged: false })
     }
 
     pub fn ioctl(&self, code: u32, input: &[u8], output: &mut [u8]) -> Result<usize, u32> {
@@ -63,12 +76,36 @@ impl Volume {
 
     /// A file's size, last-write time and attributes, by its full 64-bit file reference number. None if it's gone.
     pub fn file_info(&self, file_reference: u64) -> Option<(u64, u64, u32)> {
+        self.open_by_id(file_reference).and_then(|h| Self::info_of(&h))
+    }
+
+    /// A file's current name (the last part of its path) plus `file_info`, from one open by ID. None if it's gone or
+    /// this user can't open it. The unprivileged journal leaves names out, so they're looked up this way.
+    pub fn file_details(&self, file_reference: u64) -> Option<(String, (u64, u64, u32))> {
+        let handle = self.open_by_id(file_reference)?;
+        let mut buffer = vec![0u32; 2048];
+        loop {
+            let bytes = (buffer.len() * 4) as u32;
+            if unsafe { win::GetFileInformationByHandleEx(handle.0, win::FILE_NAME_INFO, buffer.as_mut_ptr() as *mut c_void, bytes) } != 0 { break; }
+            if win::last_error() != win::ERROR_MORE_DATA || buffer.len() > 20_000 { return None; }
+            buffer.resize(buffer.len() * 9, 0);
+        }
+        let length = buffer[0] as usize / 2;
+        let units = unsafe { std::slice::from_raw_parts((buffer.as_ptr() as *const u16).add(2), length) };
+        let last = units.rsplit(|&c| c == b'\\' as u16).next().unwrap_or(units);
+        if last.is_empty() { return None; }
+        Some((String::from_utf16_lossy(last), Self::info_of(&handle)?))
+    }
+
+    fn open_by_id(&self, file_reference: u64) -> Option<OwnedHandle> {
         let id = win::FileIdDescriptor { size: 24, kind: 0, id: file_reference, pad: 0 };
         let handle = unsafe {
             win::OpenFileById(self.handle.0, &id, win::FILE_READ_ATTRIBUTES, win::FILE_SHARE_ALL, null_mut(), win::FILE_FLAG_BACKUP_SEMANTICS)
         };
-        if handle == win::INVALID_HANDLE { return None; }
-        let handle = OwnedHandle(handle);
+        (handle != win::INVALID_HANDLE).then_some(OwnedHandle(handle))
+    }
+
+    fn info_of(handle: &OwnedHandle) -> Option<(u64, u64, u32)> {
         let mut basic = [0u8; 40];
         let mut standard = [0u8; 24];
         unsafe {
@@ -122,6 +159,9 @@ pub fn ensure_journal(volume: &Volume, create: bool) -> Result<Journal, String> 
         match query_journal(volume) {
             Ok(j) => return Ok(j),
             Err(win::ERROR_JOURNAL_DELETE_IN_PROGRESS) => std::thread::sleep(Duration::from_secs(1 + attempt)),
+            Err(win::ERROR_JOURNAL_NOT_ACTIVE) if volume.unprivileged => return Err(format!(
+                "no USN change journal, and creating one needs admin: run once in an admin terminal: fsutil usn createjournal m=33554432 a=8388608 {}:",
+                volume.letter)),
             Err(win::ERROR_JOURNAL_NOT_ACTIVE) if !create => return Err("no USN change journal, and creating one is turned off (create_journals)".into()),
             Err(win::ERROR_JOURNAL_NOT_ACTIVE) => {
                 let mut input = [0u8; 16];
@@ -176,7 +216,8 @@ pub fn read_journal(volume: &Volume, journal_id: u64, start: i64, timeout_s: u64
     input[16..24].copy_from_slice(&timeout_s.to_le_bytes());
     input[24..32].copy_from_slice(&1u64.to_le_bytes());
     input[32..40].copy_from_slice(&journal_id.to_le_bytes());
-    let n = match volume.ioctl(win::FSCTL_READ_USN_JOURNAL, &input, buffer) {
+    let code = if volume.unprivileged { win::FSCTL_READ_UNPRIVILEGED_USN_JOURNAL } else { win::FSCTL_READ_USN_JOURNAL };
+    let n = match volume.ioctl(code, &input, buffer) {
         Ok(n) => n,
         Err(e @ (win::ERROR_JOURNAL_ENTRY_DELETED | win::ERROR_JOURNAL_NOT_ACTIVE | win::ERROR_JOURNAL_DELETE_IN_PROGRESS)) =>
             return ReadResult::Lost(format!("journal error {e}")),
@@ -274,6 +315,8 @@ fn run_list(attribute: &[u8]) -> Vec<(i64, u64)> {
 pub struct ScanStats {
     pub entries: usize,
     pub time: Duration,
+    /// Folders that couldn't be listed (access denied; the folder walk only).
+    pub skipped: usize,
 }
 
 /// Reads the whole MFT and builds the volume's index (folder totals and flags included).
@@ -403,5 +446,5 @@ pub fn scan(volume: &Volume, rules: &crate::settings::Rules) -> Result<(Index, S
     drop((parent, name_at, name_len, name_rank, size, modified, flags, in_use, names));
     index.set_record_map(by_record);
     index.refresh(rules);
-    Ok((index, ScanStats { entries: n, time: started.elapsed() }))
+    Ok((index, ScanStats { entries: n, time: started.elapsed(), skipped: 0 }))
 }

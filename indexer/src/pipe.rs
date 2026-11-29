@@ -1,8 +1,9 @@
 //! The named pipe `\\.\pipe\GlazeIndex`. One request line per connection, one JSON reply, then the server closes it.
 //! The requests are in `api.rs` and docs/indexer.md.
 //!
-//! Only SYSTEM, administrators and interactive (logged-on, local) users may connect; remote clients are refused. Any of
-//! them may change settings; each change is logged with the user and program that made it.
+//! The service lets SYSTEM, administrators and interactive (logged-on, local) users connect; the per-user mode only
+//! SYSTEM and its own user. Remote clients are refused. Any client may change settings; each change is logged with the
+//! user and program that made it.
 
 use std::ptr::null_mut;
 use std::sync::Arc;
@@ -11,11 +12,16 @@ use crate::engine::Engine;
 use crate::win::{self, OwnedHandle, Sddl};
 
 pub const NAME: &str = r"\\.\pipe\GlazeIndex";
-const SDDL: &str = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)";
+pub const SERVICE_SDDL: &str = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)";
 const MAX_REQUEST: usize = 64 * 1024;
 
-pub fn serve(engine: Arc<Engine>) {
-    let Some(descriptor) = Sddl::new(SDDL) else {
+/// The per-user mode's pipe ACL: SYSTEM and the user it runs as.
+pub fn user_sddl() -> Option<String> {
+    win::current_user_sid().map(|sid| format!("D:P(A;;GA;;;SY)(A;;GA;;;{sid})"))
+}
+
+pub fn serve(engine: Arc<Engine>, sddl: &str) {
+    let Some(descriptor) = Sddl::new(sddl) else {
         crate::log!("pipe: can't build its security descriptor (error {})", win::last_error());
         return;
     };
