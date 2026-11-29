@@ -5,12 +5,13 @@ import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
 import { requestMetrics, type GpuAdapter } from './metrics-feed';
-import { type BarItem, type BarLayoutItem, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, type Settings, useSettings } from './settings';
+import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, type Settings, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';
 import './clock.css';
 
 const barLabels: Record<BarLayoutItem, string> = {
+  battery: 'Battery',
   storage: 'Storage',
   ram: 'RAM',
   cpu: 'CPU',
@@ -25,6 +26,12 @@ const languageDisplayLabels: Record<LanguageDisplay, string> = {
   code: 'Code only',
   codeAndFlag: 'Code and flag',
   flag: 'Flag only',
+};
+
+const batteryDisplayLabels: Record<BatteryDisplay, string> = {
+  both: 'Icon and number',
+  number: 'Number only',
+  icon: 'Icon only',
 };
 
 function SettingsPanel() {
@@ -166,6 +173,18 @@ function SettingsPanel() {
                     >
                       <For each={LANGUAGE_DISPLAY_MODES}>
                         {mode => <option value={mode}>{languageDisplayLabels[mode]}</option>}
+                      </For>
+                    </select>
+                  </Show>
+                  <Show when={item === 'battery'}>
+                    <select
+                      aria-label="Battery display"
+                      value={settings().batteryDisplay}
+                      disabled={!settings().bar.battery}
+                      onChange={event => void update({ batteryDisplay: event.currentTarget.value as BatteryDisplay })}
+                    >
+                      <For each={BATTERY_DISPLAY_MODES}>
+                        {mode => <option value={mode}>{batteryDisplayLabels[mode]}</option>}
                       </For>
                     </select>
                   </Show>

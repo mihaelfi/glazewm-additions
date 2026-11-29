@@ -4,12 +4,14 @@ import { requestMetrics } from './metrics-feed';
 
 export type DriveActivityMode = 'none' | 'marks' | 'rates';
 
-export const DEFAULT_BAR_ORDER = ['storage', 'ram', 'cpu', 'gpu', 'tilingDirection', 'weather', 'language', 'network'] as const;
+export const DEFAULT_BAR_ORDER = ['battery', 'storage', 'ram', 'cpu', 'gpu', 'tilingDirection', 'weather', 'language', 'network'] as const;
 export type BarLayoutItem = typeof DEFAULT_BAR_ORDER[number];
 export const PANEL_BAR_ITEMS = ['storage', 'ram', 'cpu', 'gpu', 'network'] as const;
-export type BarItem = typeof PANEL_BAR_ITEMS[number] | 'weather' | 'language';
+export type BarItem = typeof PANEL_BAR_ITEMS[number] | 'weather' | 'language' | 'battery';
 export const LANGUAGE_DISPLAY_MODES = ['code', 'codeAndFlag', 'flag'] as const;
 export type LanguageDisplay = typeof LANGUAGE_DISPLAY_MODES[number];
+export const BATTERY_DISPLAY_MODES = ['both', 'number', 'icon'] as const;
+export type BatteryDisplay = typeof BATTERY_DISPLAY_MODES[number];
 
 /**
  * Widget settings. The collector keeps them in `settings.json` in the widget
@@ -22,6 +24,8 @@ export interface Settings {
   bar: Record<BarItem, boolean>;
   barOrder: readonly BarLayoutItem[];
   languageDisplay: LanguageDisplay;
+  /** What the bar's battery card shows. */
+  batteryDisplay: BatteryDisplay;
   /** Drive letters to show. `null` shows every drive, including ones added later. */
   drives: string[] | null;
   /** Activity shown on the bar. Missing letters show capacity only. */
@@ -40,9 +44,10 @@ export const DEFAULT_BAR_HEIGHT = 38;
 export const DEFAULT_SETTINGS: Settings = {
   historyMinutes: 1,
   barHeight: DEFAULT_BAR_HEIGHT,
-  bar: { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true },
+  bar: { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true },
   barOrder: DEFAULT_BAR_ORDER,
   languageDisplay: 'codeAndFlag',
+  batteryDisplay: 'both',
   drives: null,
   driveActivity: {},
   gpuAdapter: null,
@@ -69,6 +74,8 @@ function normalizeBarOrder(order: readonly BarLayoutItem[] | undefined) {
   const known = Array.isArray(order)
     ? order.filter(item => DEFAULT_BAR_ORDER.includes(item))
     : [];
+  // Layouts saved before the battery was movable: it stays where it always was, at the left.
+  if (known.length && !known.includes('battery')) known.unshift('battery');
   return [...new Set([...known, ...DEFAULT_BAR_ORDER])];
 }
 
@@ -99,6 +106,8 @@ export function useSettings() {
       barOrder: normalizeBarOrder(snapshot.settings.barOrder),
       languageDisplay: LANGUAGE_DISPLAY_MODES.includes(snapshot.settings.languageDisplay)
         ? snapshot.settings.languageDisplay : DEFAULT_SETTINGS.languageDisplay,
+      batteryDisplay: BATTERY_DISPLAY_MODES.includes(snapshot.settings.batteryDisplay)
+        ? snapshot.settings.batteryDisplay : DEFAULT_SETTINGS.batteryDisplay,
       clockFormat: validClockFormat(format) ? format : DEFAULT_CLOCK_FORMAT,
     });
   }

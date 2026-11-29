@@ -128,7 +128,7 @@ function StoragePanel() {
                           </Show>
                         </span>
                         <span class="drive-capacity">
-                          <SegmentMeter value={drive.used} segments={20} />
+                          <SegmentMeter value={drive.used} segments={40} />
                           <Quantity class="drive-used" value={Math.round(drive.used)} unit="%" color={heatColor(drive.used)} />
                         </span>
                         <span class="drive-free"><b>{free.value} {free.unit}</b> free of {formatDriveSize(drive.total)}</span>

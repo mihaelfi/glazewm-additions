@@ -62,7 +62,7 @@
   letter-spacing: .02em;
 }
 .drive-capacity { display: flex; align-items: center; gap: 8px; }
-.drive-capacity .segment-meter { flex: 1; }
+.drive-capacity .segment-meter { flex: 1; --segment-height: 3px; --segment-gap: 1px; }
 .drive-used { min-width: 4ch; font-size: 12.5px; text-align: end; }
 .drive-used small, .drive-busy .quantity small { color: inherit; opacity: .8; }
 .drive-free { overflow: hidden; color: var(--text-dim); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }

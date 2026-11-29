@@ -393,6 +393,13 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 Newest first. Covers the whole pack, front end and collector.
 
 ### 2026-11-29
+- **Battery in Bar layout, battery display, arrows back, thinner capacity line** (user request). The battery is a
+  movable, hideable bar item (`battery` in `barOrder` and `bar`; layouts saved before keep it at the left) with a
+  display choice in Settings → Bar layout: Icon and number (default), Number only, Icon only (`batteryDisplay`, also
+  validated in `native/settings.rs`, so the collector must be redeployed with the widgets). At 15 % or less the whole
+  card turns red (frame, face and number). The tiling toggle shows drawn ↔ / ↕ arrows again, centred in its card
+  (the split-pane icon wasn't clear). The storage popup's capacity line is 3 px with 40 fine segments instead of 6 px
+  blocks.
 - **More workspace app icons** (user request): `knownApps` grew from 22 to about 50 apps (Teams, OneNote, OneDrive,
   the GitHub Copilot app, Visual Studio, JetBrains IDEs, terminals and shells, Windows tools, Slack, WhatsApp, VLC, …)
   plus `appFamilies` prefix matches; the two-letter initials stay the fallback. `workspace-icons.woff2` was rebuilt

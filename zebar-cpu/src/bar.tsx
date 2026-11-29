@@ -170,6 +170,31 @@ function Bar() {
   }
 
   const renderBarItem: Record<BarLayoutItem, () => JSX.Element> = {
+    battery: () => (
+      <Show when={shows('battery') && charge()}>
+        {value => {
+          const percent = () => Math.round(value().chargePercent);
+          const charging = () => value().state === 'charging';
+          const level = () => charging() ? 'charging' : percent() <= 15 ? 'critical' : percent() <= 30 ? 'low' : 'ok';
+          const display = () => settings().batteryDisplay;
+          return (
+            <span class="bar-status-card battery" data-level={level()} data-display={display()}
+              title={`Battery ${percent()}%, ${value().state}`}>
+              <Show when={display() !== 'number'}>
+                <svg class="bar-icon battery-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect class="battery-fill" x="4" y="9" height="6" width={Math.max(1, 14 * percent() / 100)} />
+                  <path d="M2 7h18v10H2zm18 3h2v4h-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                  <Show when={charging()}><path class="battery-bolt" d="M12.5 8 9 12.5h3L10.5 16" /></Show>
+                </svg>
+              </Show>
+              <Show when={display() !== 'icon'}>
+                <b class="metric-value">{percent()}<small>%</small></b>
+              </Show>
+            </span>
+          );
+        }}
+      </Show>
+    ),
     storage: () => (
       <Show when={shows('storage') && drives().length}>
         <button
@@ -354,24 +379,6 @@ function Bar() {
               </button>
             )}
           </For>
-          <Show when={charge()}>
-            {value => {
-              const percent = () => Math.round(value().chargePercent);
-              const charging = () => value().state === 'charging';
-              const level = () => charging() ? 'charging' : percent() <= 15 ? 'critical' : percent() <= 30 ? 'low' : 'ok';
-              return (
-                <span class="bar-status-card battery" data-level={level()}
-                  title={`Battery ${percent()}%, ${value().state}`}>
-                  <svg class="bar-icon battery-icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect class="battery-fill" x="4" y="9" height="6" width={Math.max(1, 14 * percent() / 100)} />
-                    <path d="M2 7h18v10H2zm18 3h2v4h-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                    <Show when={charging()}><path class="battery-bolt" d="M12.5 8 9 12.5h3L10.5 16" /></Show>
-                  </svg>
-                  <b class="metric-value">{percent()}<small>%</small></b>
-                </span>
-              );
-            }}
-          </Show>
           <For each={settings().barOrder}>{item => renderBarItem[item]()}</For>
         </div>
         <button

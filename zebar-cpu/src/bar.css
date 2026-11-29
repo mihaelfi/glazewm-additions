@@ -41,7 +41,14 @@
 }
 .bar .battery[data-level="charging"] { --bar-accent: #9bd76f; --battery-level: #9bd76f; }
 .bar .battery[data-level="low"] { --bar-accent: #e6c75a; --battery-level: #f08c4a; }
-.bar .battery[data-level="critical"] { --bar-accent: #ff5c5c; --battery-level: #ff5c5c; }
+.bar .battery[data-level="critical"] {
+  --bar-accent: #ff5c5c;
+  --battery-level: #ff5c5c;
+  --bar-edge: #b5474c;
+  --bar-face: #2c151b;
+}
+.bar .battery[data-level="critical"] .metric-value,
+.bar .battery[data-level="critical"] .metric-value small { color: #ff7a7a; }
 .battery-icon { color: var(--bar-accent); }
 .battery-fill { fill: var(--battery-level); }
 .battery-bolt { fill: none; stroke: #0c141f; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

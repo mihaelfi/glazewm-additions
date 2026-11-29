@@ -15,8 +15,8 @@ const FILE_NAME: &str = "settings.json";
 const MAX_ADAPTER_NAME: usize = 128;
 const DEFAULT_CLOCK_FORMAT: &str = "yyyy-MM-dd HH:mm";
 const DEFAULT_BAR_HEIGHT: u32 = 38;
-const DEFAULT_BAR_ORDER: [&str; 8] = [
-    "storage", "ram", "cpu", "gpu", "tilingDirection", "weather", "language", "network",
+const DEFAULT_BAR_ORDER: [&str; 9] = [
+    "battery", "storage", "ram", "cpu", "gpu", "tilingDirection", "weather", "language", "network",
 ];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -28,6 +28,7 @@ pub struct Settings {
     pub bar: BarItems,
     pub bar_order: Vec<String>,
     pub language_display: LanguageDisplay,
+    pub battery_display: BatteryDisplay,
     /// Drive letters shown in storage. `None` shows every drive, including new ones.
     pub drives: Option<Vec<String>>,
     /// Bar activity modes by drive letter. Missing letters show capacity only.
@@ -57,6 +58,17 @@ pub enum LanguageDisplay {
     CodeAndFlag,
 }
 
+/// What the bar's battery card shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BatteryDisplay {
+    Number,
+    Icon,
+    #[default]
+    #[serde(other)]
+    Both,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarItems {
@@ -67,6 +79,7 @@ pub struct BarItems {
     pub network: bool,
     pub weather: bool,
     pub language: bool,
+    pub battery: bool,
 }
 
 impl Default for Settings {
@@ -75,6 +88,7 @@ impl Default for Settings {
             history_minutes: 1, bar_height: DEFAULT_BAR_HEIGHT, bar: BarItems::default(), drives: None, gpu_adapter: None,
             bar_order: DEFAULT_BAR_ORDER.map(str::to_owned).into(),
             language_display: LanguageDisplay::default(),
+            battery_display: BatteryDisplay::default(),
             drive_activity: BTreeMap::new(),
             clock_format: DEFAULT_CLOCK_FORMAT.into(),
             repeat_timer_chime: true,
@@ -84,7 +98,7 @@ impl Default for Settings {
 
 impl Default for BarItems {
     fn default() -> Self {
-        Self { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true }
+        Self { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true }
     }
 }
 
@@ -96,9 +110,13 @@ impl Settings {
             self.history_minutes = Settings::default().history_minutes;
         }
         let bar = &self.bar;
-        // Keep access to the metric popups independently of weather and language.
+        // Keep access to the metric popups independently of weather, language and battery.
         if !(bar.storage || bar.ram || bar.cpu || bar.gpu || bar.network) {
-            self.bar = BarItems { weather: bar.weather, language: bar.language, ..BarItems::default() };
+            self.bar = BarItems { weather: bar.weather, language: bar.language, battery: bar.battery, ..BarItems::default() };
+        }
+        // Layouts saved before the battery was movable keep it where it always was, at the left.
+        if !self.bar_order.is_empty() && !self.bar_order.iter().any(|item| item == "battery") {
+            self.bar_order.insert(0, "battery".into());
         }
         let mut order = Vec::with_capacity(DEFAULT_BAR_ORDER.len());
         for item in self.bar_order.into_iter().chain(DEFAULT_BAR_ORDER.map(str::to_owned)) {
@@ -209,7 +227,7 @@ mod tests {
         .sanitized();
         assert_eq!(
             settings.bar_order,
-            ["language", "gpu", "network", "storage", "ram", "cpu", "tilingDirection", "weather"]
+            ["battery", "language", "gpu", "network", "storage", "ram", "cpu", "tilingDirection", "weather"]
         );
         assert!(!settings.bar.language);
     }
@@ -223,8 +241,23 @@ mod tests {
         .sanitized();
         assert_eq!(
             settings.bar_order,
-            ["language", "gpu", "storage", "ram", "cpu", "tilingDirection", "weather", "network"]
+            ["battery", "language", "gpu", "storage", "ram", "cpu", "tilingDirection", "weather", "network"]
         );
+    }
+
+    #[test]
+    fn battery_keeps_its_place_and_display_falls_back() {
+        let settings = serde_json::from_str::<Settings>(
+            r#"{"barOrder":["storage","battery","ram"],"batteryDisplay":"icon","bar":{"battery":false}}"#,
+        )
+        .unwrap()
+        .sanitized();
+        assert_eq!(settings.bar_order[..3], ["storage", "battery", "ram"]);
+        assert_eq!(settings.battery_display, BatteryDisplay::Icon);
+        assert!(!settings.bar.battery);
+        let unknown = serde_json::from_str::<Settings>(r#"{"batteryDisplay":"sparkles"}"#).unwrap().sanitized();
+        assert_eq!(unknown.battery_display, BatteryDisplay::Both);
+        assert!(unknown.bar.battery);
     }
 
     #[test]
