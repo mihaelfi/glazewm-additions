@@ -387,6 +387,11 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 Newest first. Covers the whole pack, front end and collector.
 
 ### 2026-11-29
+- **Battery and tiling direction as steel cards** (user feedback: they looked out of place, the direction misaligned). The
+  tiling toggle was a text arrow in a shorter button; it is now a full-height square card with a split-pane icon
+  (`tilingHorizontal` / `tilingVertical` in `bar-icon.tsx`). The battery was plain text; it is now a card with a
+  charge-filled outline: steel normally, amber at 30 % or less, red at 15 % or less, green with a bolt while charging
+  (`bar.tsx`, `bar.css`).
 - **Applied the "Refined Steel" visual direction to the bar and every popup.** One steel token set in
   `src/widget.css` replaces the old navy/lavender palette; `src/activity-popup.css` derives every popup frame,
   header, card and tile from the widget hue (`tone-*` classes). New `src/heat.ts` holds the one heat ramp for all

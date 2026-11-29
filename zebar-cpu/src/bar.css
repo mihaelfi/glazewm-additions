@@ -34,7 +34,18 @@
 .brand i { height: 4px; background: #7faac5; border-radius: 1px; }
 .brand i:nth-child(2), .brand i:nth-child(3) { background: #456580; }
 .bar-stat { white-space: nowrap; }
-.battery { display: flex; align-items: center; gap: 4px; margin-inline: 2px; }
+.bar .battery {
+  --bar-accent: #a3b5d2;
+  --battery-level: #9fc4e4;
+  margin-inline: 0;
+}
+.bar .battery[data-level="charging"] { --bar-accent: #9bd76f; --battery-level: #9bd76f; }
+.bar .battery[data-level="low"] { --bar-accent: #e6c75a; --battery-level: #f08c4a; }
+.bar .battery[data-level="critical"] { --bar-accent: #ff5c5c; --battery-level: #ff5c5c; }
+.battery-icon { color: var(--bar-accent); }
+.battery-fill { fill: var(--battery-level); }
+.battery-bolt { fill: none; stroke: #0c141f; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.battery .metric-value { min-width: 3.4ch; }
 
 .bar :is(.metric-button, .clock-button, .workspace, .bar-control, .bar-status-card) {
   --bar-cut: 6px;
@@ -84,7 +95,15 @@
   --bar-face: #17334c;
   color: #f0f7ff;
 }
-.bar .layout-control { font-size: 16px; line-height: 1; }
+.bar .layout-control {
+  --bar-cut: 6px;
+  --bar-accent: #9badc5;
+  justify-content: center;
+  width: var(--bar-control-height);
+  height: var(--bar-control-height);
+  padding: 0;
+}
+.bar .layout-control .bar-icon { color: var(--bar-accent); }
 .bar .storage-button { --bar-accent: #75cfff; }
 .bar .storage-button::after {
   background: linear-gradient(
