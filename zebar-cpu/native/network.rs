@@ -35,10 +35,14 @@ enum Kind {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Adapter {
     id: String,
     name: String,
     kind: Kind,
+    /// Negotiated link speeds in bits per second, when the driver reports them.
+    receive_link_speed: Option<u64>,
+    transmit_link_speed: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -101,6 +105,8 @@ impl Sampler {
                 id,
                 name: String::from_utf16_lossy(&row.Alias[..end]),
                 kind,
+                receive_link_speed: link_speed(row.ReceiveLinkSpeed),
+                transmit_link_speed: link_speed(row.TransmitLinkSpeed),
             });
         }
 
@@ -119,6 +125,11 @@ impl Sampler {
             total,
         })
     }
+}
+
+// IP Helper reports 0 or u64::MAX when the speed is unknown.
+fn link_speed(bits: u64) -> Option<u64> {
+    (bits != 0 && bits != u64::MAX).then_some(bits)
 }
 
 struct InterfaceTable(*mut MIB_IF_TABLE2);

@@ -28,7 +28,14 @@ export interface GpuSample {
   temperature?: number;
 }
 
-export type DriveRates = Partial<Record<string, { read: number | null; write: number | null }>>;
+export interface DriveRate {
+  read: number | null;
+  write: number | null;
+  /** Percent of the last second the disk was busy. Missing from older collectors. */
+  busy?: number | null;
+}
+
+export type DriveRates = Partial<Record<string, DriveRate>>;
 
 export interface DriveHistorySample {
   sequence: number;
@@ -41,6 +48,9 @@ export interface NetworkAdapter {
   id: string;
   name: string;
   kind: NetworkKind;
+  /** Negotiated link speeds in bits per second, when known. */
+  receiveLinkSpeed?: number | null;
+  transmitLinkSpeed?: number | null;
 }
 
 export interface NetworkThroughput {
@@ -48,14 +58,14 @@ export interface NetworkThroughput {
   upload: number | null;
 }
 
-type NetworkRates = Partial<Record<string, NetworkThroughput>>;
+export type NetworkRates = Partial<Record<string, NetworkThroughput>>;
 
 export interface NetworkHistorySample {
   sequence: number;
   rates: NetworkRates;
 }
 
-interface NetworkSnapshot {
+export interface NetworkSnapshot {
   adapters: NetworkAdapter[];
   rates: NetworkRates;
   total: NetworkThroughput;
@@ -68,6 +78,12 @@ export interface MetricsSample {
   memory?: MemorySample;
   /** One entry per adapter in `gpus`; the first is the largest discrete card. */
   gpu?: GpuSample[];
+}
+
+/** The bar's sample: the regular one plus disk and network rates for its mini graphs. */
+export interface BarSample extends MetricsSample {
+  driveRates?: DriveRates;
+  networkRates?: NetworkRates;
 }
 
 export function memoryPercent(memory?: MemorySample): number | undefined {
@@ -105,6 +121,11 @@ export function useMetricsFeed(
   historySeconds: Accessor<number> = () => DEFAULT_HISTORY_SECONDS,
 ) {
   return useHistoryFeed<MetricsSample>(historySeconds, startCollector);
+}
+
+/** The bar's feed. It also starts the collector when it isn't running. */
+export function useBarFeed(historySeconds: Accessor<number>) {
+  return useHistoryFeed<BarSample>(historySeconds, true, '&view=bar');
 }
 
 export function useDriveHistoryFeed(historySeconds: Accessor<number>) {

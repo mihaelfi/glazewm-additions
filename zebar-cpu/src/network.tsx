@@ -1,11 +1,39 @@
 import { createMemo, createSignal, Match, onCleanup, Switch } from 'solid-js';
 import { createProvider, type NetworkOutput } from 'zebar';
-import type { NetworkAdapter, NetworkKind } from './metrics-feed';
-import { throughputParts, withUnit } from './throughput';
+import type { NetworkAdapter, NetworkKind, NetworkRates, NetworkThroughput } from './metrics-feed';
+import { throughputCeiling, throughputParts, withUnit } from './throughput';
 
 const units = ['b/s', 'kb/s', 'Mb/s', 'Gb/s', 'Tb/s'];
-const networkParts = (bytes: number | null | undefined) => throughputParts(bytes == null ? bytes : bytes * 8, units);
+/** Bytes per second shown as bits per second. */
+export const networkParts = (bytes: number | null | undefined) => throughputParts(bytes == null ? bytes : bytes * 8, units);
 export const formatNetworkRate = (bytes: number | null | undefined) => withUnit(networkParts(bytes));
+
+/** 1 Gb/s, or undefined when the driver doesn't report a speed. */
+export function formatLinkSpeed(adapter: NetworkAdapter) {
+  const bits = Math.max(adapter.receiveLinkSpeed ?? 0, adapter.transmitLinkSpeed ?? 0);
+  return bits ? withUnit(throughputParts(bits, units)) : undefined;
+}
+
+/** The busier direction as a percentage of its link speed. */
+export function linkUse(adapter: NetworkAdapter, rates: NetworkThroughput | undefined) {
+  const share = (bytes: number | null | undefined, bits: number | null | undefined) =>
+    bytes == null || !bits ? undefined : bytes * 8 / bits * 100;
+  const download = share(rates?.download, adapter.receiveLinkSpeed);
+  const upload = share(rates?.upload, adapter.transmitLinkSpeed);
+  return download === undefined && upload === undefined ? undefined : Math.max(download ?? 0, upload ?? 0);
+}
+
+/** Shared scale for network graphs in bytes per second: at least 1 kb/s, rounded up to 1, 2 or 5 bits. */
+export function networkCeiling(samples: readonly { rates?: NetworkRates }[], ids: readonly string[]) {
+  let peak = 125;
+  for (const sample of samples) {
+    for (const id of ids) {
+      const rates = sample.rates?.[id];
+      peak = Math.max(peak, rates?.download ?? 0, rates?.upload ?? 0);
+    }
+  }
+  return throughputCeiling(peak * 8) / 8;
+}
 export const networkKindLabel = (kind: NetworkKind) => kind === 'wifi' ? 'Wi-Fi' : 'Ethernet';
 
 export function useNetworkDetails() {
@@ -62,13 +90,13 @@ export function NetworkIcon(props: { kind?: NetworkKind }) {
   );
 }
 
-export function NetworkBarRate(props: { direction: 'download' | 'upload'; bytes?: number | null }) {
+/** One rate on the bar: a fixed-width value with its unit, so the card doesn't jitter. */
+export function NetworkBarRate(props: { bytes?: number | null }) {
   const parts = createMemo(() => networkParts(props.bytes));
   return (
     <span class="network-bar-rate" aria-hidden="true">
-      <b class={`network-${props.direction}`}>{props.direction === 'download' ? '↓' : '↑'}</b>
       <span>{parts().value}</span>
-      <span>{parts().unit}</span>
+      <small>{parts().unit}</small>
     </span>
   );
 }

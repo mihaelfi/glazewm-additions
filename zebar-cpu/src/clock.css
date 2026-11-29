@@ -1,20 +1,8 @@
-.panel.popup-frame.clock-panel {
-  --frame-line: #465c78;
-  --frame-fill: #101a28;
-  --border: #344961;
-  --muted: #aec0d7;
-  --activity-accent: #b8d9fa;
-  --activity-card-face: #172638;
-  --activity-title-edge: linear-gradient(100deg, #a3bfdc, #415873 38%, #5a6d89);
-  --activity-title-face: linear-gradient(100deg, #1b3047, #172437);
-  --activity-button-face: #1d3048;
-  --activity-button-hover: #283e59;
-}
 .clock-panel > [role='tabpanel'] { flex: none; }
 .clock-hero { padding: 7px 9px 9px; text-align: center; }
 .clock-hero time {
   display: block;
-  color: #f2f7ff;
+  color: var(--text);
   font-size: clamp(25px, 9vw, 37px);
   line-height: 1.15;
   font-weight: 650;
@@ -25,25 +13,15 @@
 .clock-control {
   min-height: 30px;
   padding: 4px 10px;
-  border: 1px solid #39466f;
-  border-radius: 6px;
-  background: #242e4c;
-  color: #e2e6f9;
+  border: 1px solid #2d4660;
+  border-radius: 3px;
+  background: #132435;
+  color: var(--text);
   font-size: 13px;
 }
-.clock-control:hover { border-color: #7c73b4; background: #35365d; }
+.clock-control:hover:not(:disabled):not([aria-disabled='true']) { border-color: #4f7898; background: #1f3a52; }
 .clock-control:disabled, .clock-control[aria-disabled='true'] { opacity: .55; cursor: default; }
-.clock-primary { border-color: #7768b8; background: #4a3e7f; }
-.clock-panel .clock-control {
-  border-color: var(--border);
-  border-radius: 4px;
-  background: var(--activity-button-face);
-  color: #e5effd;
-}
-.clock-panel .clock-control:hover:not(:disabled):not([aria-disabled='true']) {
-  border-color: #6888aa;
-  background: var(--activity-button-hover);
-}
+.clock-primary { border-color: var(--accent); background: #17334c; color: #f0f7ff; }
 .clock-panel .clock-control:focus-visible { outline-color: var(--activity-accent); }
 .clock-panel .clock-tabs button {
   display: flex;
@@ -55,9 +33,9 @@
   color: var(--muted);
 }
 .clock-panel .clock-tabs button[aria-selected='true'], .clock-panel .clock-primary {
-  border-color: #638eb3;
-  background: #28486a;
-  color: #f2f7ff;
+  border-color: color-mix(in srgb, var(--hue) 70%, var(--edge));
+  background: #17334c;
+  color: #f0f7ff;
 }
 .clock-tabs .bar-icon { flex: none; width: 14px; height: 14px; }
 .calendar-card { padding: 8px 10px 7px; }
@@ -76,13 +54,13 @@
 .calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: center; }
 .calendar-grid th { height: 24px; color: var(--muted); font-size: 11px; font-weight: 550; }
 .calendar-grid td { height: 32px; padding: 0; font-size: 13px; }
-.calendar-grid .other-month { color: #899cb4; }
+.calendar-grid .other-month { color: var(--text-faint); }
 .calendar-grid td time { display: inline-grid; width: 28px; max-width: 100%; height: 28px; place-items: center; }
 .calendar-grid time[aria-current='date'] {
-  border: 1px solid #7bb5e1;
-  border-radius: 4px;
-  background: #284e71;
-  color: #eff8ff;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: #17334c;
+  color: #f0f7ff;
   font-weight: 750;
 }
 
@@ -92,19 +70,18 @@
 .timer-form { display: grid; gap: 8px; padding-top: 11px; border-top: 1px solid var(--border); }
 .timer-fields, .clock-format-custom { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; }
 .timer-fields label { flex: 1 1 58px; }
-.timer-fields label, .clock-format-field { display: grid; min-width: 0; gap: 4px; color: #c8d0ea; font-size: 12px; }
+.timer-fields label, .clock-format-field { display: grid; min-width: 0; gap: 4px; color: var(--text-dim); font-size: 12px; }
 .timer-fields input, .clock-format-field input, .clock-format-field select {
   width: 100%;
   min-height: 32px;
   padding: 5px 8px;
-  border: 1px solid #414d77;
-  border-radius: 6px;
-  background: #111a31;
-  color: #e8eafa;
+  border: 1px solid #2d4660;
+  border-radius: 3px;
+  background: #0b1623;
+  color: var(--text);
   font: inherit;
 }
 .timer-fields .clock-primary, .clock-format-custom .clock-primary { min-height: 32px; }
-.timer-fields input { border-color: var(--border); border-radius: 4px; background: #101c2b; }
 .timer-running { display: grid; justify-items: start; gap: 9px; }
 .timer-running strong {
   color: var(--activity-accent);
@@ -114,8 +91,8 @@
 }
 .timer-running.timer-finished strong { color: #ffc1ac; }
 .timer-running progress { width: 100%; height: 6px; appearance: none; direction: ltr; }
-.timer-running progress::-webkit-progress-bar { border-radius: 2px; background: #304560; }
-.timer-running progress::-webkit-progress-value { border-radius: 2px; background: var(--activity-accent); }
+.timer-running progress::-webkit-progress-bar { border-radius: 1px; background: var(--segment-off); }
+.timer-running progress::-webkit-progress-value { border-radius: 1px; background: var(--activity-accent); }
 .timer-finished progress::-webkit-progress-value { background: #ffc1ac; }
 .clock-muted { color: var(--muted); font-size: 12px; }
 .clock-error, .settings-section .clock-error { color: #ffb9ab; font-size: 12px; }
@@ -123,7 +100,7 @@
 .settings-fields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .clock-setting-heading { display: flex; align-items: center; gap: 6px; }
 .clock-help { position: relative; }
-.clock-help-button { width: 22px; min-height: 22px; padding: 0; border-radius: 50%; color: #d8d0ff; }
+.clock-help-button { width: 22px; min-height: 22px; padding: 0; border-radius: 50%; color: var(--glow); }
 .clock-help-tip {
   position: absolute;
   z-index: 1;
@@ -132,14 +109,14 @@
   display: none;
   width: min(305px, calc(100vw - 64px));
   padding: 10px;
-  border: 1px solid #6c6398;
-  border-radius: 8px;
-  background: #26244a;
-  box-shadow: 0 4px 16px #0b1029b0;
+  border: 1px solid var(--edge-strong);
+  border-radius: 3px;
+  background: var(--face-raised);
+  box-shadow: 0 4px 16px #050a10b0;
   font-size: 12px;
 }
 .clock-help:hover .clock-help-tip, .clock-help:focus-within .clock-help-tip { display: grid; gap: 4px; }
-.clock-help-tip code { color: #e9dcff; }
+.clock-help-tip code { color: var(--glow); }
 .clock-format-custom .clock-format-field { flex: 1 1 165px; }
 .clock-preview { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 12px; }
-.clock-preview output { overflow-wrap: anywhere; color: #eee9ff; font-size: 13px; }
+.clock-preview output { overflow-wrap: anywhere; color: var(--text); font-size: 13px; }

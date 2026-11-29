@@ -181,7 +181,7 @@ function ClockPanel() {
   const [tab, setTab] = createSignal<(typeof tabs)[number]>('Calendar');
 
   return (
-    <main class="panel popup-frame activity-popup clock-panel" aria-labelledby="clock-title">
+    <main class="panel popup-frame activity-popup clock-panel tone-clock" aria-labelledby="clock-title">
       <PanelHeader id="clock-title" title="Clock" onClose={close} icon={<BarIcon name="clock" />} />
       <div class="clock-hero popup-frame activity-card">
         <time dateTime={new Date(now()).toISOString()}>{timeFormat.format(now())}</time>

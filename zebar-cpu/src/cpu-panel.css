@@ -1,7 +1,3 @@
-.cpu-processor-tile {
-  --frame-line: var(--border);
-  --frame-fill: var(--activity-card-face);
-}
 .cpu-processor-count { color: var(--muted); font-size: 11px; font-weight: 400; }
 
 .cpu-overall-load {
@@ -10,8 +6,7 @@
 }
 .cpu-overall-plot .usage-graph {
   height: 46px;
-  border-radius: 2px;
-  background: #0c1723;
+  background: var(--graph-face);
 }
 .cpu-heatmap-section { border-top: 1px solid var(--border); }
 .cpu-heatmap-scroll {
@@ -24,7 +19,7 @@
 }
 .cpu-heatmap-axis { position: relative; color: var(--muted); }
 .cpu-heatmap-axis span { position: absolute; font-size: 9px; line-height: 10px; white-space: nowrap; }
-.cpu-heatmap { display: block; width: 100%; background: #0c1723; }
+.cpu-heatmap { display: block; width: 100%; background: var(--graph-face); }
 
 .cpu-processor-section {
   display: flex;
@@ -54,30 +49,29 @@
 .cpu-processor-grid.dense { --tile-width: 82px; --tile-plot-height: 24px; }
 :is(.cpu-processor-grid, .cpu-heatmap-scroll):focus-visible { outline: 1px solid var(--activity-accent); outline-offset: -1px; }
 .cpu-processor-tile {
-  --cut: 5px;
   min-width: 0;
   padding: 5px 6px;
 }
 .cpu-processor-tile:only-child { grid-column: 1 / -1; }
 .cpu-processor-grid.dense .cpu-processor-tile { padding-block: 4px; }
-.cpu-processor-grid .cpu-processor-tile.busiest { --frame-line: #629dc3; --frame-fill: #18314a; }
+.cpu-processor-grid .cpu-processor-tile.busiest { --frame-line: #4f8db8; --frame-fill: linear-gradient(180deg, #17304a, var(--tile-fill) 60%); }
 .cpu-processor-label {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 4px;
-  color: #cbdbe9;
+  color: var(--text-dim);
   font-size: 11px;
   white-space: nowrap;
 }
 .cpu-processor-label span { overflow: hidden; text-overflow: ellipsis; }
-.cpu-processor-label strong { color: #eef6ff; font-weight: 650; }
+.cpu-processor-label strong { color: var(--text); font-weight: 650; }
 .cpu-processor-tile .sparkline {
   display: block;
   width: 100%;
   height: var(--tile-plot-height);
   margin-top: 3px;
-  background: #0c1723;
+  background: var(--graph-face);
 }
 .cpu-processor-grid.dense .sparkline { margin-top: 2px; }
 
@@ -85,7 +79,6 @@
 .cpu-processes .process-table td { padding-block: 2px; }
 .cpu-processes .process-table tbody tr:last-child td { border-bottom: 0; }
 .cpu-processes .cpu-process-table td.sorted, .cpu-processes .sort-button.active { color: var(--activity-accent); }
-.cpu-processes .process-meter::before { background: #6eb9ee; }
 
 @media (max-width: 440px) {
   .cpu-processor-grid { --tile-width: 103px; }

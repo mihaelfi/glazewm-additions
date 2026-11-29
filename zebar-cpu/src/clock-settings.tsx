@@ -23,7 +23,7 @@ export function ClockSettings(props: {
   }
 
   return (
-    <section class="settings-section" aria-labelledby="clock-setting">
+    <section class="settings-section popup-frame" aria-labelledby="clock-setting">
       <div class="clock-setting-heading">
         <h2 id="clock-setting">Clock</h2>
         <div class="clock-help">

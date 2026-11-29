@@ -18,14 +18,16 @@ pack `cpu-activity`, widget `bar`, preset `default` (backup: `settings.before-cp
 | `ram-activity` | `dist/ram.html` | 576 × 620, top-right, `top_most`, focused | RAM details pop-up |
 | `gpu-activity` | `dist/gpu.html` | 576 × 700, top-right, `top_most`, focused | GPU details pop-up |
 | `settings` | `dist/settings.html` | 576 × 660, top-right, `top_most`, focused | Settings pop-up, opened from the gear in any popup |
-| `storage-activity` | `dist/storage.html` | 576 × 470, top-right, `top_most`, focused | Storage details pop-up; may launch `explorer.exe` with a drive root |
-| `network-activity` | `dist/network.html` | 576 × 470, top-right, `top_most`, focused | Network rates and adapter history |
+| `storage-activity` | `dist/storage.html` | 576 × 470 (taller for 4–6 drives), top-right, `top_most`, focused | Storage details pop-up; may launch `explorer.exe` with a drive root |
+| `network-activity` | `dist/network.html` | 576 × 470 (taller for 2–3 adapters), top-right, `top_most`, focused | Network rates and adapter history |
 | `clock` | `dist/clock.html` | 384 × 492, top-right, `top_most`, focused | Month calendar and persistent timer |
 
 The bar opens the panels with `startWidget` on the bar's own monitor
 (`src/activity-panel.ts`, offset −12px and 6px below the current bar, size clamped to the monitor). The
 heights in code come from `panelHeights` in `activity-panel.ts`, not from the zpack
-presets, so change both together. A panel closes on Esc, on blur, with its × button,
+presets, so change both together. Storage and Network open taller than their 470 px default when they have
+more tiles to show (`storagePanelHeight`, `networkPanelHeight`): one 80 px tile per drive up to six, one 160 px
+tile per active adapter up to three; more scroll. The zpack presets keep the 470 px default. A panel closes on Esc, on blur, with its × button,
 or when its bar button is clicked again.
 
 **Toggle behaviour** (`usePanelToggle` / `useCloseActivityPanel` in `activity-panel.ts`):
@@ -45,6 +47,36 @@ path when you deploy (or check that the relative one works first).
 
 **Lesson from the storage popup:** in popups, guard every value that comes from a provider
 (with `<Show>`) until its first output arrives. A render that throws leaves the transparent window blank.
+
+## Visual language: Refined Steel (`src/widget.css`, `src/activity-popup.css`, `src/heat.ts`)
+
+The bar and every popup share one steel palette and one graph language (chosen from three mockup directions on
+2026-11-29; "A · Refined Steel").
+
+- **Tokens** (`:root` in `widget.css`): surfaces `--bg #0a111b`, `--face #0f1926`, `--face-raised #132134`,
+  `--edge #24364a`, `--edge-strong #3a5672`; text `--text #e4edf6`, `--text-dim #9fb1c4`, `--text-faint #6b7f95`;
+  focus/selection accent `--accent #69bbe9` (glow `#8fd3ff`); graph face, faint grid, baseline and centre axis.
+  The older navy `#151b30` / lavender `#b6acff` palette is gone.
+- **Widget hues** stay the bar's accents. `tone-storage`, `tone-ram`, `tone-cpu`, `tone-gpu`, `tone-network` and
+  `tone-clock` set `--hue`. Storage and Network also set `--c1` (the hue) and `--c2` (a lighter, desaturated tone of
+  it) for their two-series graphs. No pink or orange series colours remain.
+- **One heat ramp** (`src/heat.ts`) for every utilisation or fullness value: `#2b6cb0` (0) → `#3fa7e0` (35) →
+  `#5fd4d0` (55) → `#e6c75a` (75) → `#f08c4a` (88) → `#ff5c5c` (100). It colours the CPU heatmaps, CPU/RAM/GPU
+  graph lines and fills, drive fullness rings and segmented meters, drive busy time, network link use and the GPU
+  memory meter. `STRESS_FULL` (90 %) and `STRESS_BUSY` (60 %) decide when a drive is called out.
+- **Popup frame** (`activity-popup.css`): chamfered steel frame, stepped header tab whose leading edge takes the
+  widget hue, chamfered header buttons, an optional header callout (`PanelStatus` in `panel-header.tsx`), a summary
+  row (`.activity-stats`), collapsible cards and chamfered tiles (`.activity-tile`). Every popup derives its colours
+  from `--hue`, so the per-popup CSS no longer carries its own palette.
+- **Graphs** (canvas, no chart library):
+  - `HistoryGraph` (`history-graph.tsx`): a 0–100 % utilisation history. Area fill and 1.5 px line, both coloured by
+    the heat ramp by height, a latest-value dot, a faint mid line and baseline only.
+  - `MirrorGraph` (`throughput-graph.tsx`): two throughput series mirrored around a centre axis with one shared
+    scale: read or download above in `--c1`, write or upload below in `--c2`. Area fill fading toward the axis,
+    gaps where a reading is missing, a minimum 1–1.2 px height for any non-zero sample, and an idle series stays on
+    the axis. `compact` drops the dots for the bar.
+  - `SegmentMeter` and `CapacityRing` (`meters.tsx`): heat-coloured segmented meters and the bar's fullness ring.
+- There are no animations besides the existing clock alarm pulse, which `prefers-reduced-motion` turns off.
 
 ## Bar layout (`src/bar.tsx`)
 
@@ -66,7 +98,7 @@ weather (°C) → input language → **network** (connection icon and live rates
 - **GlazeWM command strings: never quote arguments** (see PROJECT_STATE). The bar used `JSON.stringify` here until 2026-11-27, which broke workspace clicks and the binding-mode button.
 - The bar theme lives in `src/bar.css` and `src/bar-icon.tsx`: chamfered frames, consistent outline
   icons, and subtle per-widget tints. RAM is teal, GPU green, CPU blue, Storage ice blue, and Network
-  violet with distinct download and upload arrows. On narrow screens the middle cards scroll
+  violet. Percentages show the number with a small `%`. On narrow screens the middle cards scroll
   horizontally. Workspace controls have their own scroll area and the clock stays visible.
 - **Height:** Settings → Bar height sizes the native window to 34–52 logical pixels
   (38 by default). Each bar keeps its monitor's width and sizes its controls and canvases to fit.
@@ -97,14 +129,16 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - **Feed** (`src/metrics-feed.ts`): polls once a second with POST, because Zebar's
   service worker caches cross-origin GETs. If the poll fails, the bar spawns the collector
   through `shellSpawn`, at most once every 6 s. Status is `starting` → `live` → `unavailable`, and the UI shows `—` when not live.
-- **Bar**: RAM has a compact teal sparkline. The CPU heatmap uses spaced square cells from cold blue
-  to hot red. Adjacent logical processors are grouped to fit the height. Each cell keeps the highest
-  load in its group and time bucket. The GPU button is a green sparkline of the
-  selected adapter's load plus %; its tooltip shows the GPU name and temperature. It is hidden if the collector reports no GPUs.
+- **Bar**: RAM and GPU have compact heat-coloured sparklines (area and line coloured by load). The CPU
+  heatmap uses spaced square cells on the heat ramp. Adjacent logical processors are grouped to fit the height.
+  Each cell keeps the highest load in its group and time bucket. The GPU button follows the selected adapter;
+  its tooltip shows the GPU name and temperature. It is hidden if the collector reports no GPUs.
+- **The bar's feed** asks the collector for `view=bar`: the regular samples plus each second's drive and network
+  rates, which draw the Storage and Network mini graphs without a second poll.
 - **CPU Activity** (`src/panel.tsx`, `src/cpu-panel.css`): a stepped header and three framed cards.
   Overall CPU and the Heatmap share a frame. The heatmap shows one ungrouped row per logical
   processor, with oldest samples at left. The Logical processors card shows one history tile
-  per processor and highlights the busiest. The history traces use the bar's blue-to-red palette
+  per processor and highlights the busiest. The history traces use the heat ramp
   on a fixed 0–100% scale. Each tile shows current usage and its history peak in the tooltip.
   Overall CPU, Heatmap, Logical processors, and Top processes collapse independently and
   restore their state from the Zebar webview's local storage when reopened. The **Top processes**
@@ -113,18 +147,18 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   Use this popup as the design reference for the remaining panels, including title case,
   stepped headers, and chamfered frames that group related information.
 - **RAM Activity** (`src/ram-panel.tsx`, `src/ram-panel.css`): a teal stepped header and two
-  framed cards. **Memory Usage** groups Used, Available, and Total with current and peak usage
-  and a 0–100% history graph. **Top 10 Processes** shows the current working set for each process
+  framed cards. **Memory Usage** groups Used, Available, and Total with current and peak usage,
+  a 20-segment heat meter of used memory and a 0–100% heat-coloured history graph. **Top 10 Processes** shows the current working set for each process
   and refreshes every 3 s while open. Both sections remember their collapse state.
 - **GPU Activity** (`src/gpu-panel.tsx`, `src/gpu-panel.css`): green stepped header, adapter
   selection when there are multiple GPUs, and three framed cards with remembered collapse states.
-  **GPU Usage** groups dedicated memory and its meter, shared memory, temperature, and a 0–100%
-  history chart with the peak. **Engines** shows a mini-graph for each engine. Clicking one
+  **GPU Usage** groups dedicated memory and its segmented heat meter, shared memory, temperature, and a 0–100%
+  heat-coloured history chart with the peak. **Engines** shows a mini-graph for each engine. Clicking one
   displays its history in the larger chart, and clicking it again returns to overall load.
   **Top Processes** shows the selected adapter's top eight processes by GPU activity, with
   dedicated memory usage and a 3 s refresh while open.
-- CPU, RAM, GPU, Storage, Network, and Clock share the stepped header and chamfered card
-  styles in `src/activity-popup.css`. Each popup uses its own accent palette. The activity
+- CPU, RAM, GPU, Storage, Network, Clock and Settings share the steel frame, stepped header and chamfered card
+  styles in `src/activity-popup.css`. Each popup only sets its hue (see Visual language). The activity
   popups share collapse controls in `src/panel-section.tsx`.
 - **History length:** widgets ask for just their window with `/history?…&limit=<seconds>` and
   `/cpu/processes?window=<seconds>`. When the window grows, the feed refetches it (`session = 0`).
@@ -133,32 +167,36 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 
 ## Storage card and popup (`src/drives.tsx`, `src/storage-panel.tsx`)
 
-- **Bar card**: one framed card, like RAM/CPU/GPU, with a circular capacity meter around each
-  drive letter. The arc shows **used** capacity and the contrasting track shows the free portion.
-  Each drive can show **Live rates** (stacked R/W with fixed-width values and units beside the ring),
-  **Activity marks** (cyan read above pink write beside the ring, bright with activity), or
-  **None** (capacity only, the default).
-  The hover tooltip lists free space for each drive and explains the marks when shown. Clicking toggles the popup.
-- **Storage Activity** (`storage-activity`, 576 × 470): ice-blue stepped header with
-  **Capacity** and **Drive Activity** cards that remember their collapse states. Capacity shows
-  Free, Total, and the fullest visible drive. Each drive tile shows capacity, live speeds, and
-  its own cyan read and pink write history chart. The Drive Activity heading shows the shared
-  history window and throughput scale. One drive spans both columns and gets a taller chart.
-  Six drives fit at the default size. The grid scrolls for more drives or shorter windows
-  and stacks in one column at narrow widths. **Clicking a tile opens that drive in File
-  Explorer** and closes the popup.
+- **Bar card**: one framed card with, per drive, a small capacity ring around the drive letter, heat-coloured by
+  fullness. Beside it, each drive shows one of the Settings → Drives modes:
+  **Activity marks** draws a 38 px mirrored mini graph (reads above the axis, writes below, shared scale across the
+  card), **Live rates** shows stacked R/W speeds with fixed-width values and units, **None** (the default) shows the
+  ring only. A drive that is ≥ 90 % full or ≥ 60 % busy gets a warm letter and a tinted graph.
+  The hover tooltip lists free space for each drive. Clicking toggles the popup.
+- **Storage Activity** (`storage-activity`): ice-blue stepped header. A red-framed header callout names the most
+  stressed drive, as `E: 95% full · busy 71%` (fullest drive ≥ 90 % full, else busiest drive ≥ 60 % busy); it is
+  absent when no drive needs attention. A summary row shows Free, Total, Read and Write across the shown drives.
+  The **Drives** card (collapse state remembered) has a legend, the shared scale (`±100 MB/s`) and the history window
+  in its heading, and one tile per drive:
+  - letter chip, label, file system, a 20-segment capacity bar on the heat ramp with the used %, and
+    `94 GB free of 443 GB`;
+  - a mirrored read/write graph with its scale in the corner, and `idle` when the drive had no traffic in the window;
+  - Busy % on the heat ramp with a 10-segment meter, then Read and Write.
+  - A drive ≥ 90 % full shows a **Low space** flag and a red frame; a drive ≥ 60 % busy gets a warm frame.
+  Tiles share the height, so three drives fill the default window; the bar opens the popup taller for up to six
+  drives, and more scroll. At narrow widths the graph moves under the numbers. **Clicking a tile opens that drive in
+  File Explorer** and closes the popup.
+- **Busy %** is the collector's disk active time (100 − `% Idle Time`). With an older collector, Busy is hidden and
+  the callout shows fullness only.
 - **History of this design:** the first version (2026-11-27) put six loose `C | 947 GB` items on the bar.
   It looked out of place next to the framed cards, the thin bar read like a text cursor, and it was
-  the widest group on the bar. It was replaced with the card and popup above.
+  the widest group on the bar. It was replaced with the card and popup above, restyled on 2026-11-29.
 - **Units:** capacity uses binary GB/TB labels to match Explorer. Below 10 GB one decimal, below
   1 TB whole GB, from 1 TB up TB with one decimal (`formatDriveSize`). Throughput uses decimal
   B/s through TB/s, with up to three significant digits, `0 B/s` for idle and `—` for unavailable.
-- **Colours:** the Storage card's icon, frame and normal arcs use an ice-blue accent over a navy
-  gradient, with slate-blue tracks. Read and write labels stay cyan and pink at idle. Bar rings
-  and popup capacity meters turn amber at ≥ 85% used and red at ≥ 95% used.
-- **Data:** both views get capacity from Zebar's built-in `disk` provider every 60 s and read/write
-  rates from the one-second collector feed. The popup requests the selected history window using
-  `view=drives` and plots gaps when a reading is missing.
+- **Data:** both views get capacity from Zebar's built-in `disk` provider every 60 s. Rates and busy time come
+  from the one-second collector feed: the bar from `view=bar`, the popup from `view=drives` for the selected
+  history window. Graphs plot gaps when a reading is missing.
 - **Opening Explorer:** the popup calls `shellSpawn('C:\Windows\explorer.exe', ['D:\'])`. The
   widget's zpack privilege allows only that program with `argsRegex` `^[A-Z]:\\$` (JSON: `"^[A-Z]:\\\\$"`) (one drive
   root). Checked: the `explorer.exe` that Zebar starts hands off to Windows' COM Explorer
@@ -170,22 +208,26 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 ## Network (`src/network.tsx`, `src/network-panel.tsx`)
 
 - The Network card defaults to the last position before the clock. It shows a Wi-Fi, Ethernet, or
-  disconnected icon plus fixed-width download and upload rates in bits per second. The default physical
+  disconnected icon, a mirrored mini graph of total download (above) and upload (below), and the current download
+  rate in bits per second. Both rates and the link name are in the tooltip. The default physical
   interface sets the icon when known, with Ethernet taking
   precedence when the default route does not match an active physical adapter. The Wi-Fi SSID is in the tooltip.
-- **Network Activity** (`network-activity`, 576 × 470): violet stepped header and two cards that
-  remember their collapse states. **Total Traffic** shows aggregate download and upload.
-  **Adapters** stacks full-width tiles with local IP, Wi-Fi SSID when available, history, and
-  live rates beside the graph. The heading shows the shared history window and adaptive scale.
-  A single adapter gets a taller graph. Two adapters fit at the default size. Download is sky
-  blue and upload is amber.
+- **Network Activity** (`network-activity`): violet stepped header with a callout for the default connection and
+  its link speed (`● Ethernet 2 · 1 Gb/s`). A summary row shows Download, Upload, Peak (the highest total rate in
+  the window) and the number of active adapters. The **Adapters** card (collapse state remembered) has a legend,
+  the shared scale and window, and one tile per active adapter: name, link-speed chip, local IP and SSID, the Copy
+  IP and Settings buttons, a mirrored download/upload graph with a time axis, and Down, Up, **Link use** (the busier
+  direction as a share of its link speed, on the heat ramp with a 10-segment meter) and the adapter's Peak.
+  Download and upload are two tones of the violet hue. The bar opens the popup taller for two or three adapters.
+- The collector reports only active (up, connected) Wi-Fi and Ethernet adapters, so disconnected adapters are not
+  shown. Link speed and link use are hidden when the driver reports no speed or the collector is older.
 - Each adapter has a **Copy IP** button for the displayed address and a Windows Settings shortcut.
   Copy is unavailable when Zebar has no address for that adapter. The shortcut opens Wi-Fi or
   Ethernet Settings, or Advanced Network Settings when more than one active adapter shares that
   type. The Network widget's manifest allows Explorer to open only those three Settings URIs.
   [Windows Settings URIs](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings#network-and-internet)
-- The collector samples traffic and maintains the history. Zebar's existing `network` provider supplies
-  the default interface, local IP addresses and the SSID. Network is enabled by default in Settings.
+- The collector samples traffic and link speeds and maintains the history. Zebar's existing `network` provider
+  supplies the default interface, local IP addresses and the SSID. Network is enabled by default in Settings.
 
 ## Clock, calendar and timer (`src/clock-panel.tsx`, `src/clock.css`, `src/clock.ts`, `src/timer.ts`; collector side in `native/timer.rs`)
 
@@ -205,6 +247,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   custom options. A widget's config is only placement presets, privileges and caching (`WidgetConfig` in
   `node_modules/zebar/dist/index.d.ts`).
 - **Opening it:** the gear button in the shared popup header (`src/panel-header.tsx`). The popup you came from closes on blur. Settings closes on Esc, on blur or with ×.
+  It uses the same steel frame and stepped header as the other popups; its sections scroll inside the frame.
 - **Options** (all detected at runtime, nothing specific to this PC):
 
   | Setting | Values | Default | Effect |
@@ -217,7 +260,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   | `barOrder` | ordered item IDs | Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
   | `languageDisplay` | `code`, `codeAndFlag`, `flag` | `codeAndFlag` | How the Input language card displays the active keyboard layout |
   | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. Selecting every drive saves `null`, so drives added later show up |
-  | `driveActivity` | drive letter → `marks` or `rates` | empty | Bar activity display per drive. Missing letters are **None**. Hiding a drive keeps its activity preference |
+  | `driveActivity` | drive letter → `marks` or `rates` | empty | Bar activity display per drive: `marks` is the mirrored read/write mini graph, `rates` the live speeds. Missing letters are **None** (ring only). Hiding a drive keeps its activity preference |
   | `gpuAdapter` | adapter name or `null` | `null` = most video memory | GPU the bar's GPU card follows. The GPU popup also opens on that tab |
 
 - **Live updates:** every `/history` response carries `settingsVersion`. The bar passes it to
@@ -258,6 +301,13 @@ changes window focus, and the popups close on blur. A focus log confirmed that a
 Don't mistake this for a widget bug. The native desktop tool does not expose the Zebar bar windows.
 
 ## Known issues and unverified
+
+- **The Refined Steel front end needs the 2026-11-29 collector.** With an older collector the bar's Storage and
+  Network mini graphs stay flat (no `view=bar` rates), drive Busy is hidden and adapter link speed and link use are
+  hidden. Everything else works. Deploy the new `dist\` and collector together.
+- The Refined Steel restyle was checked in headless Edge against fake data (bar at 34, 38 and 48 px; Storage with
+  1, 3 and 6 drives; Network with 1 and 2 adapters and at 420 px; CPU, RAM, GPU, Clock, Settings), not yet on the
+  live bar or with real disk busy time and Wi-Fi link speeds.
 
 - Changing bar height does not change GlazeWM's top gap. Adjust the gap separately for a different tiling margin.
 - Larger CPU counts scroll within the heatmap and processor grid. On short displays, CPU Activity,
@@ -335,6 +385,35 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-11-29
+- **Applied the "Refined Steel" visual direction to the bar and every popup.** One steel token set in
+  `src/widget.css` replaces the old navy/lavender palette; `src/activity-popup.css` derives every popup frame,
+  header, card and tile from the widget hue (`tone-*` classes). New `src/heat.ts` holds the one heat ramp for all
+  utilisation and fullness values (replaces `src/cpu-thermal.ts`); new `src/meters.tsx` has the segmented meter,
+  capacity ring and value/unit helpers.
+- **New graph language.** `src/history-graph.tsx` draws heat-coloured area and line graphs for CPU, RAM and GPU
+  (RAM and GPU were teal and green lines). `src/throughput-graph.tsx` is now `MirrorGraph`: read/write and
+  download/upload mirrored around a centre axis on a shared scale, in two tones of the widget hue (no more pink
+  write and orange upload), with only a centre axis instead of the 4×2 grid.
+- **Storage:** the bar card has heat-coloured fullness rings and, in Activity marks mode, a mirrored mini graph
+  per drive. The popup (`src/storage-panel.tsx`, `src/storage.css`) has a stressed-drive header callout, a
+  Free/Total/Read/Write summary, and one tile per drive with a segmented capacity bar, mirrored graph, Busy %,
+  Read and Write, plus a Low space flag and red frame at ≥ 90 % full. It opens taller for up to six drives.
+  The Capacity card became the summary row; the Drives card keeps its saved collapse state.
+- **Network:** the bar card shows a mirrored mini graph and the download rate. The popup (`src/network-panel.tsx`,
+  `src/network.css`) has a connection callout, a Download/Upload/Peak/Adapters summary and adapter tiles with a
+  link-speed chip, mirrored graph, Link use on the heat ramp and Peak; its frame is steel like the others. It
+  opens taller for two or three adapters. The Total Traffic card became the summary row.
+- **CPU, RAM, GPU, Clock and Settings** moved to the steel frame and tokens. RAM gained a segmented usage meter and
+  GPU's memory meter is segmented on the heat ramp. Settings uses the shared header and scrolls inside its frame.
+  `src/panel-header.tsx` gained the header callout (`PanelStatus`) and an option to hide the gear.
+- **Collector** (see [`zebar-collector.md`](zebar-collector.md)): drive busy % from `LogicalDisk % Idle Time`,
+  adapter link speeds, and a `view=bar` history shape. `src/metrics-feed.ts` adds `useBarFeed`; `src/bar.tsx`
+  uses it and opens Storage and Network with `storagePanelHeight` / `networkPanelHeight` from `src/activity-panel.ts`.
+- Checked with `npm run build`, `cargo test --release`, an isolated collector run (busy %, link speeds and
+  `view=bar` returned as expected), and headless Edge screenshots of the real pages with fake data. **Not
+  deployed**: the new `dist\` and collector exe still need to be installed together (see Known issues).
 
 ### 2026-11-28
 - **Redesigned Clock** in `src/clock-panel.tsx`, `src/clock.css`, and `src/bar-icon.tsx`.

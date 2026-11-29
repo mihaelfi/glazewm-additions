@@ -72,6 +72,17 @@ enum HistorySamples<'a> {
     Metrics(Vec<&'a Sample>),
     Drives(Vec<DriveSample<'a>>),
     Network(Vec<NetworkSample<'a>>),
+    Bar(Vec<BarSample<'a>>),
+}
+
+/// The regular sample plus disk and network rates, for the bar's mini graphs.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BarSample<'a> {
+    #[serde(flatten)]
+    metrics: &'a Sample,
+    drive_rates: &'a drive_io::Rates,
+    network_rates: &'a network::Rates,
 }
 
 #[derive(Serialize)]
@@ -305,6 +316,11 @@ fn serve_metrics(mut request: Request, state: &mut State) -> Result<bool, serde_
             Some("network") => HistorySamples::Network(samples.map(|sample| NetworkSample {
                 sequence: sample.sequence,
                 rates: &sample.network_rates,
+            }).collect()),
+            Some("bar") => HistorySamples::Bar(samples.map(|sample| BarSample {
+                metrics: sample,
+                drive_rates: &sample.drive_rates,
+                network_rates: &sample.network_rates,
             }).collect()),
             _ => HistorySamples::Metrics(samples.collect()),
         };

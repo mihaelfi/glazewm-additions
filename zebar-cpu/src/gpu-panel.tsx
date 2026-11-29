@@ -6,6 +6,7 @@ import { PanelHeader } from './panel-header';
 import { PanelSection } from './panel-section';
 import { formatWindow, gpuIndex, useSettings } from './settings';
 import { HistoryGraph } from './history-graph';
+import { SegmentMeter } from './meters';
 import { GPU_ENGINES, requestMetrics, useMetricsFeed, type GpuSample } from './metrics-feed';
 import './widget.css';
 import './activity-popup.css';
@@ -108,7 +109,7 @@ function GpuPanel() {
   });
 
   return (
-    <main class="panel popup-frame activity-popup gpu-panel" aria-labelledby="gpu-title">
+    <main class="panel popup-frame activity-popup gpu-panel tone-gpu" aria-labelledby="gpu-title">
       <PanelHeader id="gpu-title" title="GPU Activity" onClose={close} icon={<BarIcon name="gpu" />} />
 
       <Show when={gpus().length > 1} fallback={
@@ -145,14 +146,14 @@ function GpuPanel() {
           <div>
             <dt>Dedicated Memory</dt>
             <dd>{formatMemory(current()?.dedicatedUsed)} <small>/ {formatMemory(info()?.dedicatedTotal)}</small></dd>
-            <i class="gpu-vram-meter" aria-hidden="true" style={{ '--share': `${dedicatedShare()}%` }} />
+            <SegmentMeter class="gpu-vram-meter" value={dedicatedShare()} segments={20} />
           </div>
           <div><dt>Shared Memory</dt><dd>{formatMemory(current()?.sharedUsed)}</dd></div>
           <div><dt>Temperature</dt><dd>{temperature()}</dd></div>
         </dl>
         <div class="chart-body">
           <div class="chart-scale" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
-          <HistoryGraph values={history()} length={historySeconds()} tone="gpu" />
+          <HistoryGraph values={history()} length={historySeconds()} />
           <Show when={selectedLoad() === undefined}>
             <p class="chart-status" role="status">
               {status() === 'starting' ? 'Waiting for GPU samples…'
@@ -175,7 +176,7 @@ function GpuPanel() {
               return (
                 <button
                   type="button"
-                  class="popup-frame gpu-engine-tile"
+                  class="popup-frame activity-tile gpu-engine-tile"
                   aria-pressed={selected()}
                   aria-label={`${name} ${load()}`}
                   aria-controls="gpu-usage-body"
@@ -184,7 +185,7 @@ function GpuPanel() {
                 >
                   <span>{name.replace('Video ', '')}</span>
                   <strong>{load()}</strong>
-                  <HistoryGraph compact values={values()} length={historySeconds()} tone="gpu" />
+                  <HistoryGraph compact values={values()} length={historySeconds()} />
                 </button>
               );
             }}

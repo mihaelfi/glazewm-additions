@@ -1,4 +1,4 @@
-import { cpuHeatColor } from './cpu-thermal';
+import { heatColor } from './heat';
 import { useHistoryCanvas } from './history-graph';
 import type { MetricsSample } from './metrics-feed';
 
@@ -37,7 +37,7 @@ export function ThermalHeatmap(props: { samples: MetricsSample[]; length: number
     const peaks = peakCells(props.samples, length, columns, rows, cores);
     peaks.forEach((load, cell) => {
       if (load < 0) return;
-      context.fillStyle = cpuHeatColor(load);
+      context.fillStyle = heatColor(load);
       const start = Math.floor(x + (cell % columns) * columnPitch);
       const end = Math.floor(x + (cell % columns + 1) * columnPitch);
       context.fillRect(start, y + Math.floor(cell / columns) * rowPitch, end - start - 1, rowPitch - 1);

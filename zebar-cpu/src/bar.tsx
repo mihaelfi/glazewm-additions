@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import { createProvider } from 'zebar';
-import { usePanelToggle, type PanelName } from './activity-panel';
+import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelName } from './activity-panel';
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
 import { formatClock, useClockTime } from './clock';
@@ -9,14 +9,35 @@ import { describeDrive, describeDriveActivity, DriveBars, useDrives } from './dr
 import { ThermalHeatmap } from './heatmap';
 import { HistoryGraph } from './history-graph';
 import { keyboardFlag } from './keyboard-flag';
-import { memoryPercent, useMetricsFeed } from './metrics-feed';
+import { memoryPercent, useBarFeed, type BarSample } from './metrics-feed';
 import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRate, NetworkIcon, networkKindLabel, useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, showsDrive, useSettings } from './settings';
+import { throughputCeiling } from './throughput';
+import { MirrorGraph } from './throughput-graph';
 import { clearTimer, elapsedPercent, isOverdue, timerChanged, timerLabel } from './timer';
 import { appsInWorkspace, watchWorkspaceApps, type WorkspaceApp } from './workspace-apps';
 import './widget.css';
 import './bar.css';
 import './workspace-icons.css';
+
+/** Sum of one direction over every adapter in a sample; undefined when none reported it. */
+function networkTotal(sample: BarSample, direction: 'download' | 'upload') {
+  let total: number | undefined;
+  for (const rates of Object.values(sample.networkRates ?? {})) {
+    const value = rates?.[direction];
+    if (value != null) total = (total ?? 0) + value;
+  }
+  return total;
+}
+
+/** `69` with a small `%`, or a dash. */
+function MetricValue(props: { value: number | undefined }) {
+  return (
+    <b class="metric-value">
+      <Show when={props.value !== undefined} fallback="—">{Math.round(props.value!)}<small>%</small></Show>
+    </b>
+  );
+}
 
 function Bar() {
   const glazewm = createProvider({ type: 'glazewm' });
@@ -38,7 +59,15 @@ function Bar() {
   const { settings, sync } = useSettings();
   useBarWindowHeight(() => settings().barHeight);
   const historySeconds = () => settings().historyMinutes * 60;
-  const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useMetricsFeed(true, historySeconds);
+  const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useBarFeed(historySeconds);
+  const liveSamples = createMemo(() => status() === 'live' ? samples() : []);
+  const networkCeiling = createMemo(() => {
+    let peak = 125;
+    for (const sample of liveSamples()) {
+      peak = Math.max(peak, networkTotal(sample, 'download') ?? 0, networkTotal(sample, 'upload') ?? 0);
+    }
+    return throughputCeiling(peak * 8) / 8;
+  });
   createEffect(() => sync(settingsVersion()));
   const panels = usePanelToggle();
   const allDrives = useDrives();
@@ -93,10 +122,10 @@ function Bar() {
     return `${name}${temperature === undefined ? '' : ` · ${Math.round(temperature)}°C`}, ${windowLabel()}. Click for details.`;
   };
 
-  async function togglePanel(name: PanelName) {
+  async function togglePanel(name: PanelName, height?: number) {
     setPanelError(undefined);
     try {
-      await panels.toggle(name);
+      await panels.toggle(name, height);
     } catch (error) {
       console.error(`Could not open ${name}`, error);
       setPanelError(name);
@@ -144,17 +173,17 @@ function Bar() {
     storage: () => (
       <Show when={shows('storage') && drives().length}>
         <button
-          class="metric-button storage-button"
+          class="metric-button storage-button tone-storage"
           aria-label={`Storage. ${storageLabel()}. Open Storage Activity`}
           aria-haspopup="dialog"
           title={panelError() === 'storage-activity' ? 'Storage Activity could not open. Click to retry.'
             : `${drives().map(describeDrive).join('\n')}${drives().some(drive => activityMode(drive.letter) === 'marks')
-              ? '\nActivity marks: read above, write below.' : ''}\nClick for details.`}
+              ? '\nActivity marks: reads above the line, writes below.' : ''}\nClick for details.`}
           onPointerDown={() => panels.press('storage-activity')}
-          onClick={() => void togglePanel('storage-activity')}
+          onClick={() => void togglePanel('storage-activity', storagePanelHeight(drives().length))}
         >
           <BarIcon name="storage" />
-          <DriveBars drives={drives()} rates={driveRates()} mode={activityMode} />
+          <DriveBars drives={drives()} rates={driveRates()} samples={liveSamples()} length={historySeconds()} mode={activityMode} />
         </button>
       </Show>
     ),
@@ -171,8 +200,8 @@ function Bar() {
           onClick={() => void togglePanel('ram-activity')}
         >
           <BarIcon name="ram" />
-          <HistoryGraph values={ramValues()} length={historySeconds()} tone="ram" compact />
-          <b class="metric-value">{ramLabel()}</b>
+          <HistoryGraph values={ramValues()} length={historySeconds()} compact />
+          <MetricValue value={ramUsage()} />
         </button>
       </Show>
     ),
@@ -189,8 +218,8 @@ function Bar() {
           onClick={() => void togglePanel('cpu-activity')}
         >
           <BarIcon name="cpu" />
-          <ThermalHeatmap samples={status() === 'live' ? samples() : []} length={historySeconds()} />
-          <b class="metric-value">{cpuLabel()}</b>
+          <ThermalHeatmap samples={liveSamples()} length={historySeconds()} />
+          <MetricValue value={status() === 'live' ? latest()?.total : undefined} />
         </button>
       </Show>
     ),
@@ -205,8 +234,8 @@ function Bar() {
           onClick={() => void togglePanel('gpu-activity')}
         >
           <BarIcon name="gpu" />
-          <HistoryGraph values={gpuValues()} length={historySeconds()} tone="gpu" compact />
-          <b class="metric-value">{gpuLabel()}</b>
+          <HistoryGraph values={gpuValues()} length={historySeconds()} compact />
+          <MetricValue value={gpuUsage()} />
         </button>
       </Show>
     ),
@@ -254,18 +283,18 @@ function Bar() {
     network: () => (
       <Show when={shows('network')}>
         <button
-          class="metric-button network-button"
+          class="metric-button network-button tone-network"
           aria-haspopup="dialog"
           aria-label={`${networkTitle()}. Download ${formatNetworkRate(network()?.total.download)}. Upload ${formatNetworkRate(network()?.total.upload)}. Open Network Activity.`}
-          title={panelError() === 'network-activity' ? 'Network Activity could not open. Click to retry.' : `${networkTitle()}. Click for details.`}
+          title={panelError() === 'network-activity' ? 'Network Activity could not open. Click to retry.'
+            : `${networkTitle()}\nDownload ${formatNetworkRate(network()?.total.download)} · Upload ${formatNetworkRate(network()?.total.upload)}\nGraph: download above the line, upload below. Click for details.`}
           onPointerDown={() => panels.press('network-activity')}
-          onClick={() => void togglePanel('network-activity')}
+          onClick={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1))}
         >
           <NetworkIcon kind={networkAdapter()?.kind} />
-          <span class="network-bar-rates">
-            <NetworkBarRate direction="download" bytes={network()?.total.download} />
-            <NetworkBarRate direction="upload" bytes={network()?.total.upload} />
-          </span>
+          <MirrorGraph class="network-bar-graph" compact samples={liveSamples()} length={historySeconds()} ceiling={networkCeiling()}
+            up={sample => networkTotal(sample, 'download')} down={sample => networkTotal(sample, 'upload')} />
+          <NetworkBarRate bytes={network()?.total.download} />
         </button>
       </Show>
     ),

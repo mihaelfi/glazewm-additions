@@ -26,6 +26,8 @@ happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endp
   new historical samples since `after` and the latest rate snapshot by drive letter.
   With `view=drives`, each sample contains only `{ sequence, driveRates }`. Other callers receive
   the regular CPU, memory, and GPU sample shape, or `{ sequence, rates }` for `view=network`.
+  `view=bar` (the bar) returns the regular sample plus `driveRates` and `networkRates` (per-adapter rates)
+  for each second, for the bar's mini graphs.
 - `/memory/processes` → top 10 processes by working set, from the latest 1 s sample.
 - `/cpu/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak }] }`: the top 40 by average.
   Values are % of **total** CPU (Task Manager style); `window` is the number of seconds covered.
@@ -66,8 +68,11 @@ Uses the same sources as Task Manager, so it works for any vendor:
 - Reads `LogicalDisk(*)` read/write bytes per second from Windows Performance Data Helper on the
   existing one-second tick. The GPU and disk samplers share the PDH query and wildcard-reading code
   in `pdh.rs`.
-- Reports only drive-letter instances as `{ read, write }` in `driveRates`. A missing instance or
-  `null` direction means the counter was unavailable. A zero means the counter measured no traffic.
+- Reports only drive-letter instances as `{ read, write, busy }` in `driveRates`. A missing instance or
+  `null` value means the counter was unavailable. A zero means the counter measured no traffic.
+- `busy` is the percentage of the last second the disk was busy, `100 − LogicalDisk(*)\% Idle Time`, rounded and
+  clamped to 0–100 (Task Manager's "active time"). The idle counter is optional: if it can't be added, rates still
+  work and `busy` is `null`. It rides the same PDH query and costs one more wildcard read per tick.
 - Keeps the last 15 minutes in the existing in-memory sample ring. The Storage popup requests
   the current history window, then receives updates by sequence. The bar still reads the latest
   snapshot from the top-level response. The frontend joins disk data to capacity by drive letter.
@@ -80,6 +85,9 @@ Uses the same sources as Task Manager, so it works for any vendor:
   the next good sample. [Windows interface counters](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/ns-netioapi-mib_if_row2)
 - Rates are bytes per second, keyed by interface GUID. The `network` snapshot includes per-adapter
   rates and the total used by the bar. History goes in the same in-memory sample ring as disk I/O.
+- Each adapter also carries `receiveLinkSpeed` and `transmitLinkSpeed` in bits per second, read from the same
+  `MIB_IF_ROW2` rows (`null` when the driver reports 0 or unknown). Wi-Fi speeds change as the link renegotiates.
+  Only active adapters are listed; disconnected ones are skipped.
 
 ## Settings storage (`settings.rs`)
 
@@ -118,6 +126,14 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-11-29
+- **Added drive busy time, adapter link speeds and a bar history view** for the Refined Steel bar and popups.
+  `drive_io.rs` adds the optional `% Idle Time` counter and reports `busy` (unit test for the conversion).
+  `network.rs` reports `receiveLinkSpeed` / `transmitLinkSpeed` per adapter. `main.rs` serves `view=bar` samples
+  with drive and network rates. No new crates; `Cargo.lock` unchanged. An isolated collector returned busy %,
+  1 Gb/s link speeds and `view=bar` samples as expected. **Not deployed yet**; deploy together with the new
+  web assets (see [Zebar](zebar.md#known-issues-and-unverified)).
 
 ### 2026-11-28
 - **Persisted Input language display mode** in `native/settings.rs`. Verified all three modes

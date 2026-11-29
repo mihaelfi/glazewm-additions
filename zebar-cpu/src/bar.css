@@ -8,9 +8,9 @@
   align-items: center;
   gap: 7px;
   padding-inline: 8px;
-  border-bottom: 1px solid #26374b;
-  background: #0c141f;
-  color: #e5edf6;
+  border-bottom: 1px solid var(--edge);
+  background: #0b131e;
+  color: var(--text);
   font-size: 12px;
   user-select: none;
 }
@@ -40,7 +40,7 @@
   --bar-cut: 6px;
   --bar-accent: #9badc5;
   --bar-edge: color-mix(in srgb, var(--bar-accent) 35%, #1e2a3b);
-  --bar-face: color-mix(in srgb, var(--bar-accent) 7%, #101a29);
+  --bar-face: color-mix(in srgb, var(--bar-accent) 7%, var(--face));
   position: relative;
   isolation: isolate;
   display: flex;
@@ -69,7 +69,7 @@
 .bar :is(.metric-button, .clock-button, .workspace, .bar-control, .bar-status-card)::after { inset: 1px; background: var(--bar-face); }
 .bar :is(.metric-button, .clock-button, .workspace, .bar-control):hover {
   --bar-edge: color-mix(in srgb, var(--bar-accent) 72%, #26374b);
-  --bar-face: color-mix(in srgb, var(--bar-accent) 13%, #101a29);
+  --bar-face: color-mix(in srgb, var(--bar-accent) 13%, var(--face));
 }
 .bar :is(.workspace, .bar-control) {
   --bar-cut: 4px;
@@ -96,7 +96,7 @@
 .bar .ram-button { --bar-accent: #64d3cd; }
 .bar .cpu-button { --bar-accent: #71b8f0; }
 .bar .gpu-button { --bar-accent: #9bd76f; }
-.bar .network-button { --bar-accent: #ac9de7; gap: 5px; }
+.bar .network-button { --bar-accent: #ac9de7; }
 .bar .weather { --bar-accent: #e0b97b; gap: 3px; }
 .bar .input-language {
   --bar-accent: #a3b5d2;
@@ -118,47 +118,30 @@
   border-inline-end: 1px solid color-mix(in srgb, var(--bar-accent) 30%, transparent);
 }
 .network-button .network-icon:is([data-kind="ethernet"], [data-kind="wifi"]) { color: var(--bar-accent); }
-.metric-value { width: 4ch; text-align: end; font-size: 12px; }
-.bar :is(.heatmap, .sparkline) {
+.metric-value { min-width: 4.2ch; text-align: end; font-size: 13px; font-weight: 650; }
+.metric-value small, .network-bar-rate small { margin-inline-start: .15em; color: var(--text-dim); font-size: .7em; font-weight: 500; }
+.bar :is(.heatmap, .sparkline, .drive-bar-graph, .network-bar-graph) {
   display: block;
   width: clamp(48px, 7.4vw, 116px);
   height: var(--bar-plot-height);
   min-width: 0;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--bar-accent) 7%, #0a1320);
+  background: color-mix(in srgb, var(--bar-accent) 7%, #08111b);
+  --graph-dot-ring: #08111b;
 }
+.bar .heatmap { background: none; }
 
-.drive-bars { display: flex; align-items: stretch; gap: 5px; }
-.drive-bar { display: flex; align-items: center; gap: 4px; }
-.drive-bar + .drive-bar { padding-inline-start: 5px; border-inline-start: 1px solid #2a3a4d; }
-.drive-bar-capacity {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: clamp(20px, calc(100dvh - 12px), 34px);
-  aspect-ratio: 1;
-}
-.drive-bar-capacity small { position: relative; color: #dcebf6; font-size: 11px; font-weight: 600; line-height: 1; }
-.drive-bar-meter {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke-width: 3;
-}
-.drive-capacity-track { stroke: #3e5871; }
-.drive-capacity-fill { stroke: var(--bar-accent); }
-.drive-bar.warn .drive-capacity-fill { stroke: #f0b65a; }
-.drive-bar.full .drive-capacity-fill { stroke: #ff6b6b; }
-.drive-bar.full small { color: #ff9b9b; }
-.drive-marks { display: grid; gap: 3px; }
-.drive-marks span { width: 6px; height: 2px; border-radius: 1px; background: currentColor; opacity: 0.3; }
-.drive-marks .active { opacity: 1; }
-.drive-marks .unavailable { color: var(--muted); opacity: 0.2; }
-:is(.drive-bar-rates, .network-bar-rates) { display: grid; gap: 1px; }
-:is(.drive-rate, .network-bar-rate) {
+.drive-bars { display: flex; align-items: center; }
+.drive-bar { display: flex; align-items: center; gap: 5px; padding-inline: 6px; }
+.drive-bar:first-child { padding-inline-start: 0; }
+.drive-bar:last-child { padding-inline-end: 0; }
+.drive-bar + .drive-bar { border-inline-start: 1px solid #2a3a4d; }
+.drive-bar .capacity-ring { width: clamp(20px, calc(100dvh - 12px), 34px); }
+.drive-bar.stress .capacity-ring small { color: #ffb3a6; }
+.bar .drive-bar-graph { width: 38px; }
+.bar .drive-bar.stress .drive-bar-graph { background: color-mix(in srgb, var(--full) 12%, #08111b); }
+.drive-bar-rates { display: grid; gap: 1px; }
+.drive-rate {
   display: grid;
   grid-template-columns: 1em 4.5ch 4.15ch;
   align-items: baseline;
@@ -168,9 +151,12 @@
   text-align: start;
   white-space: nowrap;
 }
-.drive-rate-value, .network-bar-rate > :nth-child(2) { text-align: end; }
-.drive-rate-unit, .network-bar-rate > :last-child, .drive-rate.idle .drive-rate-value { color: #b1c0d1; }
-.network-bar-rate b { font-size: 1.2em; line-height: .9; font-weight: 750; }
+.drive-rate-read { color: var(--c1); }
+.drive-rate-write { color: var(--c2); }
+.drive-rate-value { text-align: end; }
+.drive-rate-unit, .drive-rate.idle .drive-rate-value { color: #b1c0d1; }
+.bar .network-bar-graph { width: clamp(40px, 4.2vw, 60px); }
+.network-bar-rate { min-width: 6.8ch; font-size: 13px; font-weight: 650; text-align: end; white-space: nowrap; }
 
 .clock-button time { display: grid; min-width: 0; gap: 1px; text-align: center; }
 .clock-date { color: #adc1d5; font-size: 10px; line-height: 1; }

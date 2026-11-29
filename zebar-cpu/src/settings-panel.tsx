@@ -2,10 +2,12 @@ import { createSignal, For, onMount, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
 import { ClockSettings } from './clock-settings';
+import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
 import { requestMetrics, type GpuAdapter } from './metrics-feed';
 import { type BarItem, type BarLayoutItem, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, type Settings, useSettings } from './settings';
 import './widget.css';
+import './activity-popup.css';
 import './clock.css';
 
 const barLabels: Record<BarLayoutItem, string> = {
@@ -101,18 +103,21 @@ function SettingsPanel() {
   }
 
   return (
-    <main class="panel settings-panel" aria-labelledby="settings-title">
-      <header class="panel-header">
-        <h1 id="settings-title">Settings</h1>
-        <button class="close-panel" aria-label="Close settings" title="Close (Esc)" onClick={close}>×</button>
-      </header>
+    <main class="panel popup-frame activity-popup settings-panel" aria-labelledby="settings-title">
+      <PanelHeader id="settings-title" title="Settings" onClose={close} settings={false} icon={
+        <svg class="bar-icon gear-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="2.75 2.75" />
+          <circle cx="10" cy="10" r="4.6" fill="none" stroke="currentColor" stroke-width="2" />
+        </svg>
+      } />
 
+      <div class="settings-scroll">
       <Show when={loaded()} fallback={<p class="process-status" role="status">Loading settings…</p>}>
         <Show when={error()}><p class="settings-note clock-error" role="alert">{error()}</p></Show>
         <fieldset class="settings-fields" disabled={saving()} aria-label="Widget settings">
         <ClockSettings format={settings().clockFormat} onSave={clockFormat => update({ clockFormat })}
           repeatTimerChime={settings().repeatTimerChime} onRepeatTimerChimeChange={repeatTimerChime => void update({ repeatTimerChime })} />
-        <section class="settings-section" aria-labelledby="history-setting">
+        <section class="settings-section popup-frame" aria-labelledby="history-setting">
           <h2 id="history-setting">History</h2>
           <p>How far back graphs, heatmaps and process averages look.</p>
           <div class="segmented" role="radiogroup" aria-labelledby="history-setting">
@@ -130,7 +135,7 @@ function SettingsPanel() {
           </div>
         </section>
 
-        <section class="settings-section" aria-labelledby="bar-height-setting">
+        <section class="settings-section popup-frame" aria-labelledby="bar-height-setting">
           <h2 id="bar-height-setting">Bar height</h2>
           <label class="settings-bar-height">
             <select aria-label="Bar height" value={settings().barHeight}
@@ -142,7 +147,7 @@ function SettingsPanel() {
           </label>
           <p>GlazeWM’s top gap controls the space above tiled windows.</p>
         </section>
-        <section class="settings-section" aria-labelledby="bar-setting">
+        <section class="settings-section popup-frame" aria-labelledby="bar-setting">
           <h2 id="bar-setting">Bar layout</h2>
           <p>Top to bottom here is left to right on the bar.</p>
           <ol class="check-list settings-bar-order" aria-labelledby="bar-setting">
@@ -178,9 +183,9 @@ function SettingsPanel() {
           </ol>
         </section>
 
-        <section class="settings-section" aria-labelledby="drives-setting">
+        <section class="settings-section popup-frame" aria-labelledby="drives-setting">
           <h2 id="drives-setting">Drives</h2>
-          <p>Choose which drives to show and how each displays activity on the bar. The popup shows speeds for all selected drives.</p>
+          <p>Choose which drives to show and what each shows beside its capacity ring on the bar: Activity marks draws a small graph of reads (above) and writes (below), Live rates shows both speeds. The popup shows every selected drive.</p>
           <Show when={drives().length} fallback={<p>Looking for drives…</p>}>
             <div class="check-list">
               <For each={drives()}>
@@ -217,7 +222,7 @@ function SettingsPanel() {
           </Show>
         </section>
 
-        <section class="settings-section" aria-labelledby="gpu-setting">
+        <section class="settings-section popup-frame" aria-labelledby="gpu-setting">
           <h2 id="gpu-setting">GPU on the bar</h2>
           <Show
             when={gpus().length > 1}
@@ -252,6 +257,7 @@ function SettingsPanel() {
 
         </fieldset>
       </Show>
+      </div>
     </main>
   );
 }

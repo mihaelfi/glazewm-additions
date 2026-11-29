@@ -90,7 +90,7 @@ function Panel() {
   });
 
   return (
-    <main class="panel popup-frame activity-popup cpu-panel" aria-labelledby="panel-title">
+    <main class="panel popup-frame activity-popup cpu-panel tone-cpu" aria-labelledby="panel-title">
       <PanelHeader id="panel-title" title="CPU Activity" onClose={close} icon={<BarIcon name="cpu" />} />
 
       <div class="popup-frame activity-card cpu-overview-frame">
@@ -108,7 +108,7 @@ function Panel() {
         }>
           <div class="chart-body cpu-overall-plot">
             <div class="chart-scale" aria-hidden="true"><span>100%</span><span>0%</span></div>
-            <HistoryGraph values={totalHistory()} length={historySeconds()} tone="cpu" />
+            <HistoryGraph values={totalHistory()} length={historySeconds()} />
             <Show when={status() !== 'live'}>
               <p class="chart-status" role="status">
                 {status() === 'starting' ? 'Waiting for CPU samples…' : 'CPU data unavailable'}
@@ -150,13 +150,13 @@ function Panel() {
                 const history = createMemo(() => visibleSamples().map(sample => sample.usage[index]));
                 const peak = () => history().reduce<number>((max, value) => Math.max(max, value ?? 0), 0);
                 return (
-                  <li class="popup-frame cpu-processor-tile" classList={{ busiest: busiest()?.index === index }}
+                  <li class="popup-frame activity-tile cpu-processor-tile" classList={{ busiest: busiest()?.index === index }}
                     title={history().length ? `Peak ${peak()}% in the last ${formatWindow(historySeconds())}` : undefined}>
                     <div class="cpu-processor-label">
                       <span>{processorLabel(index)}</span>
                       <strong>{status() === 'live' ? usageLabel(load()) : '—'}</strong>
                     </div>
-                    <HistoryGraph compact values={history()} length={historySeconds()} tone="cpu" />
+                    <HistoryGraph compact values={history()} length={historySeconds()} />
                   </li>
                 );
               }}

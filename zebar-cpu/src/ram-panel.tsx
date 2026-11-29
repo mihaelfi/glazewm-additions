@@ -6,6 +6,7 @@ import { PanelHeader } from './panel-header';
 import { PanelSection } from './panel-section';
 import { formatWindow, useSettings } from './settings';
 import { HistoryGraph } from './history-graph';
+import { SegmentMeter } from './meters';
 import { memoryPercent, requestMetrics, useMetricsFeed } from './metrics-feed';
 import './widget.css';
 import './activity-popup.css';
@@ -73,7 +74,7 @@ function RamPanel() {
   });
 
   return (
-    <main class="panel popup-frame activity-popup ram-panel" aria-labelledby="ram-title">
+    <main class="panel popup-frame activity-popup ram-panel tone-ram" aria-labelledby="ram-title">
       <PanelHeader id="ram-title" title="RAM Activity" onClose={close} icon={<BarIcon name="ram" />} />
 
       <PanelSection scope="ram" id="memory" label="Memory Usage" class="popup-frame activity-card ram-memory" detail={
@@ -89,9 +90,13 @@ function RamPanel() {
           <div><dt>Available</dt><dd>{formatMemory(memory()?.available)}</dd></div>
           <div><dt>Total</dt><dd>{formatMemory(memory()?.total)}</dd></div>
         </dl>
+        <div class="ram-meter" aria-hidden="true">
+          <SegmentMeter value={usage()} segments={20} />
+          <span><b>{formatMemory(memory()?.used)}</b> of {formatMemory(memory()?.total)}</span>
+        </div>
         <div class="chart-body">
           <div class="chart-scale" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
-          <HistoryGraph values={history()} length={historySeconds()} tone="ram" />
+          <HistoryGraph values={history()} length={historySeconds()} />
           <Show when={usage() === undefined}>
             <p class="chart-status" role="status">
               {status() === 'starting' ? 'Waiting for RAM samples…' : 'RAM data unavailable'}

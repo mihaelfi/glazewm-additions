@@ -1,20 +1,21 @@
+/* Every popup uses the same steel frame; only --hue (the widget's bar accent) changes. */
 .panel.popup-frame.activity-popup {
-  --frame-line: #35516a;
-  --frame-fill: #0e1824;
-  --border: #263c51;
-  --muted: #acbfd2;
-  --activity-accent: #92d4ff;
-  --activity-card-face: #132232;
-  --activity-title-edge: linear-gradient(100deg, #71bde6, #3a566d 38%, #42617a);
-  --activity-title-face: linear-gradient(100deg, #172a3a, #10202e);
-  --activity-section-face: linear-gradient(90deg, #1b3042, #162636);
+  --border: var(--edge);
+  --muted: var(--text-dim);
+  --activity-accent: var(--hue);
+  --activity-card-face: #0f1a27;
+  --activity-title-edge: linear-gradient(100deg, var(--hue), var(--edge-strong) 38%, #2c4359);
+  --activity-title-face: linear-gradient(100deg, #15283a, #0f1c2a);
+  --activity-section-face: linear-gradient(90deg, #1b3045, #142536);
   --activity-section-hover: #213a50;
-  --activity-button-face: #142435;
-  --activity-button-hover: #20384e;
+  --activity-button-line: #2d4660;
+  --activity-button-face: #132435;
+  --activity-button-hover: #1f3a52;
   --activity-chevron: #a8c6dd;
+  --tile-line: #263a50;
+  --tile-fill: #101d2c;
   overflow-y: auto;
 }
-
 .activity-popup .panel-header {
   --title-shape: polygon(
     0 10px, 10px 0, 40% 0, calc(40% + 8px) 6px,
@@ -23,8 +24,8 @@
   );
   position: relative;
   isolation: isolate;
-  min-height: 43px;
-  padding: 6px 9px;
+  min-height: 48px;
+  padding: 9px 8px 6px 11px;
 }
 .activity-popup .panel-header::before,
 .activity-popup .panel-header::after {
@@ -39,27 +40,82 @@
 .activity-popup .panel-header h1 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  min-width: 0;
   font-size: 18px;
 }
 .activity-popup .panel-header .bar-icon {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   color: var(--activity-accent);
 }
 .activity-popup .close-panel {
-  border-color: var(--border);
-  background: var(--activity-button-face);
-  border-radius: 3px;
+  --cut: 4px;
+  --frame-line: var(--activity-button-line);
+  --frame-fill: var(--activity-button-face);
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--activity-chevron);
+  font-size: 21px;
 }
-.activity-popup .close-panel:hover { background: var(--activity-button-hover); }
+.activity-popup .close-panel:hover { --frame-fill: var(--activity-button-hover); color: #fff; }
+.activity-popup .panel-actions { gap: 5px; }
+/* Header callout: a stressed drive, or the active network link. */
+.panel-status {
+  --cut: 4px;
+  --frame-line: var(--activity-button-line);
+  --frame-fill: #122233;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-inline-start: auto;
+  padding: 3px 9px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.panel-status b { color: var(--text); font-weight: 700; }
+.panel-status.alert {
+  --frame-line: color-mix(in srgb, #ff6a55 55%, var(--edge));
+  --frame-fill: linear-gradient(90deg, color-mix(in srgb, #ff6a55 16%, #101b28), #101b28);
+}
+.panel-status .separator { margin-inline: 3px; color: var(--text-faint); }
+.panel-status .ok-dot { width: 6px; height: 6px; margin-inline-end: 3px; border-radius: 50%; background: #5fd4a0; }
 
 .activity-card {
-  --frame-line: inherit;
+  --frame-line: var(--edge);
   --frame-fill: var(--activity-card-face);
   flex-shrink: 0;
   padding: 1px;
 }
+/* Summary row of key numbers (Storage, Network). */
+.activity-stats {
+  --frame-fill: var(--face-raised);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 8px 0 9px;
+}
+.activity-stats > div { min-width: 0; padding-inline: 14px; }
+.activity-stats > div + div { border-inline-start: 1px solid #263c51; }
+.activity-stats dt { display: flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 11px; }
+.activity-stats dd { margin: 1px 0 0; overflow: hidden; font-size: 17px; line-height: 1.25; text-overflow: ellipsis; }
+.activity-stats .key .quantity { color: var(--hue); }
+/* One tile per drive, adapter or processor. */
+.activity-tile {
+  --cut: 5px;
+  --frame-line: var(--tile-line);
+  --frame-fill: var(--tile-fill);
+}
+.graph-legends { display: flex; align-items: center; gap: 10px; }
+.graph-legend { display: inline-flex; align-items: center; gap: 5px; }
+.graph-legend .swatch { width: 10px; }
+.graph-scale { color: var(--text-faint); }
 .activity-scroll-card {
   display: flex;
   flex: 1 1 auto;
