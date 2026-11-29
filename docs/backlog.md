@@ -16,6 +16,9 @@ with providers and actions around it.
 
 ### Foundations
 
+- **Refined Steel look** · `done` 2026-11-29 (user's choice). Steel palette shared with the bar, cut-corner window and
+  rows, bold accent match text, springy selection bar, "↵ what Enter does" hint on the selected row, settings window
+  restyled. See `docs/launcher.md`. `verify` at 125/150 % scaling and across monitors.
 - **Result actions** · `done` 2026-11-27. Ctrl+K (or → at the end of the query) opens the selected result's actions in
   place of the results, filterable by typing, with submenus; Enter runs the default. Providers build `ResultAction`s on
   demand, with shared sets in `ResultActions.cs`; Ctrl+Enter, Shift, Ctrl+1…9 and `@N` are ordinary actions with
@@ -297,6 +300,11 @@ Items:
   bound to a monitor that isn't there), and whether a monitor should keep its group by `hardwareId` across docking.
 
 ## Zebar: theme and layout
+
+- **Refined Steel style everywhere** · `done` 2026-11-29 (user's choice of three mocked-up directions). One steel palette
+  and one heat ramp (`src/heat.ts`) for the bar and every popup; mirrored two-tone throughput graphs; storage and network
+  popups as per-drive / per-adapter tiles with busy % and link use (new collector fields); mini graphs on the bar's storage
+  and network cards. The launcher follows the same tokens (see Launcher). `verify` on the live bar with more drives.
 
 - **Configurable bar order and visibility** · `done` 2026-11-28. Settings adds arrows for the
   middle cards and indicators, plus visibility toggles for weather and input language. Hidden
