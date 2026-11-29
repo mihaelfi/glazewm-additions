@@ -127,13 +127,14 @@ internal static class ActionKits
     private const string StayHere = ", stay here";
     private const string AdminGlyph = ""; // Admin (shield)
 
-    /// <summary>Slots 1‒9 of the monitor the user is on, each with Ctrl+N and a Shift "stay here" variant.</summary>
+    /// <summary>Slots 1‒9 and then 0 of the monitor the user is on, each with Ctrl+N and a Shift "stay here" variant.
+    /// Slot 0 is the tenth row, so Ctrl+0 (the action list's tenth row) and its own shortcut agree.</summary>
     public static IReadOnlyList<ResultAction> WorkspaceSlots(WmSnapshot wm, string verb, string? current,
         Func<string, bool, Task> run)
     {
         int group = WorkspaceGroups.GroupOf(wm, wm.TargetMonitor ?? wm.FocusedMonitor);
-        var list = new List<ResultAction>(9);
-        for (int slot = 1; slot <= 9; slot++)
+        var list = new List<ResultAction>(10);
+        foreach (int slot in (int[])[1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
         {
             var name = $"{group}{slot}";
             var label = wm.LabelFor(name);

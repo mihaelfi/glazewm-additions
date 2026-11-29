@@ -25,6 +25,11 @@ internal sealed class LauncherSettings
     /// <summary>The user's own "Open with" apps for file results, in order. See <see cref="OpenWith"/>.</summary>
     public List<OpenWithRule> OpenWith { get; set; } = [];
 
+    /// <summary>How monitors get their workspace groups (11–19, 21–29, …): <c>primaryFirst</c> (group 1 is the
+    /// Windows primary monitor, the others follow left to right) or <c>leftToRight</c> (by position only, for a
+    /// GlazeWM config that binds 11–19 to the leftmost monitor). See <see cref="WorkspaceGroups"/>.</summary>
+    public string WorkspaceOrder { get; set; } = WorkspaceGroups.PrimaryFirst;
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -209,6 +214,8 @@ internal sealed class SettingsStore : IDisposable
     private static LauncherSettings Normalize(LauncherSettings s)
     {
         s.Hotkey ??= "Alt+Space";
+        s.WorkspaceOrder = string.Equals(s.WorkspaceOrder?.Trim(), WorkspaceGroups.LeftToRightOrder, StringComparison.OrdinalIgnoreCase)
+            ? WorkspaceGroups.LeftToRightOrder : WorkspaceGroups.PrimaryFirst;
         var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (alias, target) in s.Aliases ?? [])
         {

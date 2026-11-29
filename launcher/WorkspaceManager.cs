@@ -4,18 +4,25 @@ using System.Text.RegularExpressions;
 namespace GlazeLauncher;
 
 /// <summary>
-/// Workspace groups: each monitor owns nine workspaces named "&lt;group&gt;&lt;slot&gt;". Group 1 is always the
-/// Windows primary monitor; the other monitors follow left to right, then top to bottom.
+/// Workspace groups: each monitor owns ten workspaces named "&lt;group&gt;&lt;slot&gt;" (slots 1–9, then 0 on Alt+0). By default group 1 is the
+/// Windows primary monitor and the other monitors follow left to right, then top to bottom; with the
+/// <c>workspaceOrder</c> setting <c>leftToRight</c>, every monitor (the primary too) goes by position.
 /// </summary>
 internal static class WorkspaceGroups
 {
     /// <summary>Groups declared in GlazeWM's config (11–19 … 61–69).</summary>
     public const int MaxGroups = 6;
 
+    public const string PrimaryFirst = "primaryFirst";
+    public const string LeftToRightOrder = "leftToRight";
+
+    /// <summary>Set from the <c>workspaceOrder</c> setting at start and when it changes.</summary>
+    public static bool LeftToRight { get; set; }
+
     /// <summary>Monitor indexes (positions in <see cref="WmSnapshot.Monitors"/>, which are GlazeWM's
     /// <c>bind_to_monitor</c> indexes) in group order: element 0 is group 1.</summary>
     public static List<int> Assign(IReadOnlyList<WmMonitor> monitors) => Enumerable.Range(0, monitors.Count)
-        .OrderBy(i => monitors[i].IsPrimary ? 0 : 1)
+        .OrderBy(i => !LeftToRight && monitors[i].IsPrimary ? 0 : 1)
         .ThenBy(i => monitors[i].X)
         .ThenBy(i => monitors[i].Y)
         .Take(MaxGroups)
@@ -36,11 +43,11 @@ internal static class WorkspaceGroups
         return -1;
     }
 
-    /// <summary>"23" → group 2, slot 3. Only names inside the declared groups count.</summary>
+    /// <summary>"23" → group 2, slot 3; "20" → group 2, slot 0. Only names inside the declared groups count.</summary>
     public static bool TryParse(string name, out int group, out int slot)
     {
         group = slot = 0;
-        if (name.Length != 2 || name[0] < '1' || name[0] > '0' + MaxGroups || name[1] < '1' || name[1] > '9') return false;
+        if (name.Length != 2 || name[0] < '1' || name[0] > '0' + MaxGroups || name[1] < '0' || name[1] > '9') return false;
         group = name[0] - '0';
         slot = name[1] - '0';
         return true;

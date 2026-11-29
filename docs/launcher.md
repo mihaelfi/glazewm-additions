@@ -97,8 +97,8 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 
 | Result | Actions (shortcut) |
 |---|---|
-| App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9, +Shift stay) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
-| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9, +Shift stay) · Open file location · Close window (Ctrl+W) · End task |
+| App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
+| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
 | Folder, command | Their default action (Open in File Explorer / Run) |
 | Indexed folder | Open (↵) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
@@ -109,7 +109,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
-- **Move / Open on workspace ›** lists slots 1–9 of the monitor you're on, with what's on each (`chrome, Signal`, `empty`,
+- **Move / Open on workspace ›** lists slots 1–9 and then 0 (the tenth row, so Ctrl+0 matches) of the monitor you're on, with what's on each (`chrome, Signal`, `empty`,
   `current`).
 - **Close window** asks the window to close (GlazeWM `close`, or `WM_CLOSE` without GlazeWM), so the app may ask to save.
 - **End task** kills the window's process. It has no shortcut: the first Enter in the list turns the row into "Press ↵
@@ -182,6 +182,9 @@ use; `hotkey` and `indexedFolders` are read but not used yet. The settings windo
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
   the program starts in the file's folder. `extensions` are stored lower case with the dot (`md`, `*.md` → `.md`); `*`
   means every file. Rules without `exe` are dropped on load.
+- `workspaceOrder`: `"primaryFirst"` (the default: group 1, `11`–`19`, is the Windows primary monitor, the others follow
+  left to right) or `"leftToRight"` (every monitor by position, the primary too), for a GlazeWM config that binds
+  `11`–`19` to the leftmost monitor. A change re-syncs the workspaces at once. See Workspace manager.
 
 - Alias targets are a result's usage key (`app:…`, `folder:…`, `cmd:<title>`), the same IDs `usage.json` uses. Hand
   edits may use any case; `AliasBook` normalizes. An alias whose target is gone (an uninstalled app) is ignored.
@@ -215,12 +218,13 @@ field is being typed in. Pages (agreed with the user 2026-11-28; General, Search
 `WorkspaceManager.cs` (no dependency on the launcher UI). The launcher owns the workspace keys while GlazeWM is
 connected, and releases them when it isn't, so Alt+digits stay free for other apps without GlazeWM.
 
-- **Groups:** each monitor owns nine workspaces. Group 1 (`11`–`19`) is always the Windows primary monitor; the others follow
-  left to right, then top to bottom (`21`–`29` … `61`–`69`). `WorkspaceGroups.Assign` computes this from GlazeWM's monitors.
+- **Groups:** each monitor owns ten workspaces, slots 1–9 and 0 (`11`–`19` and `10`). Group 1 (`11`–`19`) is the Windows primary monitor; the others follow
+  left to right, then top to bottom (`21`–`29` … `61`–`69`). With the `workspaceOrder` setting `leftToRight`, the primary
+  isn't moved to the front: group 1 is the leftmost monitor. `WorkspaceGroups.Assign` computes this from GlazeWM's monitors.
 - **The monitor you're on** (`WorkspaceGroups.TargetMonitor`): the monitor holding the foreground window, or the one under
   the cursor when the desktop or taskbar is in front. GlazeWM's own focused monitor doesn't change when you click an empty
   desktop, because its focus follows windows; that used to send Alt+N to the wrong screen.
-- **Keys:** Alt+N focuses slot N of that monitor's group. Alt+Shift+N moves the foreground window there and follows it (with
+- **Keys:** Alt+N (N = 1…9 or 0) focuses slot N of that monitor's group; a GlazeWM config without the `N0` workspaces just ignores Alt+0. Alt+Shift+N moves the foreground window there and follows it (with
   the desktop in front it only switches). Ctrl+Alt+R re-syncs. Each is a `RegisterHotKey`, so no process starts per key press.
 - **Sync** runs when the launcher connects, after `monitor_*` events (1.2 s debounce, and only once Windows and GlazeWM report
   the same number of monitors, retried for up to 10 s), after `user_config_changed`, and on Ctrl+Alt+R or the Sync command:
@@ -435,6 +439,16 @@ agent's shell only sees its redirected copy.
 ## Change log
 
 Newest first.
+
+### 2026-11-29
+- **Slot 0 (Alt+0, Alt+Shift+0, `@0`).** Each group gets a tenth workspace, `10` / `20` / …: the hotkeys, `WorkspaceGroups.TryParse`,
+  the pipe's `ws:focus:0` / `ws:move:0`, and the Move / Open on workspace › submenu (slot 0 last, Ctrl+0). Merges and
+  restores treat it like the other slots. Checked through the pipe (21 → 20 and back).
+- **`workspaceOrder` setting** (`Settings.cs`, `WorkspaceManager.cs` `WorkspaceGroups.LeftToRight`, `App.xaml.cs`):
+  `leftToRight` numbers the monitors by position only, so a GlazeWM config that binds `11`–`19` to the leftmost monitor
+  (while the primary is in the middle) works without the sync moving workspaces between monitors. The default
+  `primaryFirst` keeps the old behaviour. Not in the settings window yet (edit `settings.json`). Checked on three
+  monitors with the primary in the middle: the sync left `11`, `21`, `31` where the config puts them.
 
 ### 2026-11-28
 - **Open with › and the settings window** (user request; the flow and the page list agreed with the user first). New

@@ -22,8 +22,8 @@ public partial class App : Application
 
     // Workspace keys, owned here instead of in GlazeWM's config: no process start per key press, and the
     // target monitor follows the foreground window or the cursor (see WorkspaceGroups.TargetMonitor).
-    private const int FocusSlotHotkeyBase = 0x5100; // + slot: Alt+1…9
-    private const int MoveSlotHotkeyBase = 0x5110;  // + slot: Alt+Shift+1…9
+    private const int FocusSlotHotkeyBase = 0x5100; // + slot: Alt+0…9
+    private const int MoveSlotHotkeyBase = 0x5110;  // + slot: Alt+Shift+0…9
     private const int SyncHotkeyId = 0x5120;        // Ctrl+Alt+R
     private bool _workspaceHotkeys;
 
@@ -110,6 +110,15 @@ public partial class App : Application
         _settings = new SettingsStore();
         _settings.Load();
         _settings.Watch();
+        WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
+        _settings.Changed += s =>
+        {
+            bool leftToRight = s.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
+            if (leftToRight == WorkspaceGroups.LeftToRight) return;
+            WorkspaceGroups.LeftToRight = leftToRight;
+            Log.Info($"settings: workspace order is now {s.WorkspaceOrder}; syncing workspaces");
+            _ = _workspaces?.SyncNow();
+        };
         var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, target));
         _glaze = new GlazeClient();
         var identity = new WindowIdentity();
@@ -263,7 +272,7 @@ public partial class App : Application
         if (on == _workspaceHotkeys) return;
         _workspaceHotkeys = on;
         var failed = new List<string>();
-        for (int slot = 1; slot <= 9; slot++)
+        for (int slot = 0; slot <= 9; slot++)
         {
             uint vk = (uint)('0' + slot);
             if (on)
@@ -299,8 +308,8 @@ public partial class App : Application
         if (msg != Native.WM_HOTKEY) return IntPtr.Zero;
         int id = wParam.ToInt32();
         if (id == HotkeyId) _window?.Toggle();
-        else if (id is > FocusSlotHotkeyBase and <= FocusSlotHotkeyBase + 9) _ = _workspaces?.FocusSlot(id - FocusSlotHotkeyBase);
-        else if (id is > MoveSlotHotkeyBase and <= MoveSlotHotkeyBase + 9) _ = _workspaces?.MoveToSlot(id - MoveSlotHotkeyBase);
+        else if (id is >= FocusSlotHotkeyBase and <= FocusSlotHotkeyBase + 9) _ = _workspaces?.FocusSlot(id - FocusSlotHotkeyBase);
+        else if (id is >= MoveSlotHotkeyBase and <= MoveSlotHotkeyBase + 9) _ = _workspaces?.MoveToSlot(id - MoveSlotHotkeyBase);
         else if (id == SyncHotkeyId) _ = _workspaces?.SyncNow();
         else return IntPtr.Zero;
         handled = true;
@@ -322,9 +331,9 @@ public partial class App : Application
             case var sp when sp.StartsWith("settings:", StringComparison.Ordinal): OpenSettings(sp[9..]); break;
             case "snapshot:settings": _settingsWindow?.SaveSnapshot(Paths.File("settings-snapshot.png")); break;
             // Debug helpers (pipe only): the Alt+N and Alt+Shift+N actions, without the keyboard.
-            case var f when f.StartsWith("ws:focus:", StringComparison.Ordinal) && int.TryParse(f[9..], out int fs) && fs is >= 1 and <= 9:
+            case var f when f.StartsWith("ws:focus:", StringComparison.Ordinal) && int.TryParse(f[9..], out int fs) && fs is >= 0 and <= 9:
                 _ = _workspaces?.FocusSlot(fs); break;
-            case var m when m.StartsWith("ws:move:", StringComparison.Ordinal) && int.TryParse(m[8..], out int ms) && ms is >= 1 and <= 9:
+            case var m when m.StartsWith("ws:move:", StringComparison.Ordinal) && int.TryParse(m[8..], out int ms) && ms is >= 0 and <= 9:
                 _ = _workspaces?.MoveToSlot(ms); break;
             case "quit": Quit(); break;
             // Debug helpers (pipe only): type a query / render the window to snapshot.png.
