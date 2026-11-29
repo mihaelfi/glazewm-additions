@@ -56,7 +56,10 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 UsageKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant(),
                 IconPath = identity.ExePath(host),
                 Glyph = "\uE774",
-                Actions = ActionKits.Single("Switch to tab", "\uE774", () => ActivateTabAsync(tab)),
+                Actions = ctx => [new ResultAction("Switch to tab", "\uE774", () => ActivateTabAsync(tab),
+                    Glance: ctx.Wm.FocusedWorkspace is { } here && host.WorkspaceName is { } ws && ws != here.Name
+                        ? $"Switch to tab · ws {ctx.Wm.LabelFor(ws)}" : null)],
+                BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             }, match, host);
         }
     }

@@ -12,7 +12,19 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 ## Using it
 
 - **Alt+Space** toggles it. It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
-  The content fades and slides into place over 125 ms. The selected row has a lavender accent that fades in over 85 ms. Both effects respect Windows' animation setting. Typing, navigation, closing and opening a result respond immediately.
+  The content fades and slides into place over 125 ms. Typing, navigation, closing and opening a result respond immediately.
+- **The look ("Refined Steel", the bar's tokens):** dark steel surfaces (`#0a111b` / `#0f1926` / `#132134`), 1 px
+  edges, the steel accent `#69bbe9`, and chamfered (cut-corner) frames like the bar's: the window itself (cut 6 px, with
+  accent notches on its edge), the search box, the selected row, workspace chips (`ws 31`; a window on the current
+  workspace gets the highlighted chip), scope chips and keycaps. Section headers are small uppercase labels with a rule
+  and their prefix as a keycap at the right (`< for all`). The footer and the action list's shortcuts are keycaps.
+  Matched characters are bold in the accent's bright tone, without a box behind them.
+- **The selected row** has a steel fill and a 3 px accent bar at its left. When ↑ ↓ (or Tab, Page Up/Down) moves the
+  selection, the bar springs up from its centre (180 ms with a small overshoot) while the fill fades in (90 ms); the
+  previous row's fill fades out (120 ms) and its bar collapses (80 ms). Typing re-selects without motion. The motion
+  respects Windows' animation setting. At its right the row says what Enter does there (`↵ Open on ws 21`,
+  `↵ Switch to ws 31`, `↵ Focus`, `↵ Move to ws 13` with `@3`); the space for it is reserved on every row, so selecting
+  a row doesn't re-trim its title.
 - **↑ ↓ and Tab / Shift+Tab wrap around** in the results and the action list: ↑ on the top row goes to the last, ↓ on
   the last goes to the top. Page Up / Page Down move 8 rows and stop at the ends.
 - An **empty query** lists recent items for the current workspace ("Recent"), then up to four files and folders you
@@ -276,7 +288,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `Actions.cs` | What actions do: `Run` (records frecency, logs failures), launch, `LaunchOn`, `RunAsAdmin`, `FocusOrCycle`, `MoveWindow`, `CloseWindow`, `EndTask`, `ShowInExplorer`, commands. Open app and window results share a focus path that runs `focus --workspace N` for hidden workspaces, restores a minimized window (Win32 `SW_RESTORE`, then waits up to 600 ms for GlazeWM to stop reporting it as minimized, because focusing it earlier leaves GlazeWM's focus on the previous window), then runs `focus --container-id`. After an `@N` launch, the next matching `window_managed` window (within 15 s) gets `move --workspace N` and uses the same focus path if following. |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. |
 | `UsageStore.cs` | Frecency (half-life 10 days), global and per workspace, saved to `usage.json` |
-| `MainWindow.xaml(.cs)` | UI (bar palette `#151b30` / `#b6acff`, DWM rounded corners), keys, placement, and the action list (levels, filter, confirm, shortcut lookup). `ActionRow` is one row of the list |
+| `MainWindow.xaml(.cs)` | UI (the "Refined Steel" palette in `App.xaml`: `#0a111b` surfaces, `#69bbe9` accent; a chamfered window clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`), keys, placement, the selection motion and the selected row's Enter hint, and the action list (levels, filter, confirm, shortcut lookup). `ActionRow` is one row of the list |
+| `SteelControls.cs` | Drawn elements for the look: `ChamferBorder` (cut-corner frame, 1 device-pixel edge), `KeyHints` (`"↵ Open   Ctrl+K actions"` as keycaps; layouts and drawings cached, so a repeated footer costs a lookup), `TrackedText` (letter-spaced uppercase labels) |
 | `HighlightedTextBlock.cs` | Renders matching characters as WPF runs and keeps Unicode text elements intact |
 | `WindowRescue.cs` | Uncloaks windows a dead GlazeWM left hidden (see below) |
 | `IndexClient.cs` | Client for GlazeIndex on `\\.\pipe\GlazeIndex` (`search<TAB>limit<TAB>text`, JSON reply); 150 ms connect timeout, 15 s back-off when the service is down |
@@ -333,7 +346,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   since the server is in-only and `InOut` gets "access denied"; not available as exe flags): `query:<text>` types a query,
   `enter`, `enter:ctrl` or `enter:shift` runs what Enter would (nothing while hidden), `actions` opens the
   action list (Ctrl+K), `back` goes back a level, `key:<chord>` presses a key through the normal key handling (`key:ctrl+shift+3`,
-  `key:ctrl+w`, `key:right`, `key:escape`; while the list is open, `query:` sets its filter), and `snapshot` renders the window to `%LOCALAPPDATA%\GlazeLauncher\snapshot.png`. `settings` opens the settings window,
+  `key:ctrl+w`, `key:right`, `key:escape`; while the list is open, `query:` sets its filter), and `snapshot` renders the window to `%LOCALAPPDATA%\GlazeLauncher\snapshot.png` (the cut corners are transparent). `settings` opens the settings window,
   `settings:openwith|aliases|index` opens it on a page, and `snapshot:settings` renders it to `settings-snapshot.png`.
   The pipe lower-cases every line, so a typed path arrives in lower case. The settings window is a normal window, so UI
   Automation from the agent's shell can press its buttons (`InvokePattern`), which is how Remove was tested.
@@ -404,6 +417,10 @@ screenshot tool can't target the popup (it has no taskbar or Start entry); use t
   opening a file through a Windows handler (`IAssocHandler.Invoke`) and through a rule with a real app.
 - **Choose an app… lists every indexed copy of an exe** (`notepad` lists eight Wine `notepad.exe` files from Steam's
   Proton folders). Ranking or grouping by folder is in the backlog.
+- **The Refined Steel restyle (2026-11-29) was checked offscreen only** (a throwaway harness rendering the real XAML with
+  fake results, plus a 100 % DPI on-screen capture of the window region). Not yet checked on the installed launcher:
+  the chamfered region at 125/150 % scaling and when moving between monitors with different scaling, the selection
+  motion with the real keyboard, and the Enter hint for files with an Open with Enter rule (it shows the rule's title).
 
 **Testing tip:** a throwaway WinForms window (`[System.Windows.Forms.Application]::Run($form)` from a background PowerShell)
 is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out of the real `%LOCALAPPDATA%`
@@ -441,6 +458,27 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-29
+- **"Refined Steel" restyle of the launcher and its settings window** (the look the user chose from the style mockups,
+  matching the Zebar bar). `App.xaml`: the bar's tokens replace the navy/lavender palette (lavender is gone everywhere,
+  including the code-built scope chips and the match highlight). New `SteelControls.cs` (`ChamferBorder`, `KeyHints`,
+  `TrackedText`). `MainWindow.xaml`: chamfered window outline with accent notches, chamfered search box, selected row,
+  workspace and scope chips; keycap footer and action shortcuts; uppercase section headers with a rule and the prefix
+  keycap. `Native.cs`: `SquareWindow` (DWM rounding and border off) and `SetChamferRegion`; `MainWindow` clips the
+  window to a polygon region on `WM_SIZE`, so it stays an ordinary opaque window (no per-pixel transparency).
+  `HighlightedTextBlock.cs`: matches are bold accent text, no background box. Selection motion (from the older
+  launcher prototype): the 3 px accent bar springs up (BackEase, 180 ms) while the fill fades in (90 ms), only when
+  ↑ ↓ moves the selection, not when typing re-selects; it respects Windows' animation setting. Enter hint on the selected
+  row: `ResultAction.Glance` ("Open on ws 21", "Switch to ws 31", "Focus", "Move to ws 13", "Switch to tab · ws 31"),
+  set by `ActionKits.App`/`Window` and the tab provider, falling back to the action's title; `ResultItem.EnterHint` is set
+  only on the selected row from the actions the footer already builds, so unselected rows still build none.
+  `ResultItem.BadgeHere` highlights the chip of a window on the current workspace. `SettingsWindow.xaml`: same tokens and
+  chamfered text boxes, buttons, check boxes and rows; section headers like the launcher's; layout unchanged.
+  `Native.DarkTitleBar` uses the new background and a steel edge. The footer's "+Shift: stay" now reads "+ ⇧ stay".
+  Measured with a throwaway harness that compiles the launcher's sources against a fake GlazeWM snapshot (100 % DPI,
+  software rendering, medians of 20 opens, alternating builds): opening (the Alt+Space path) about 32 → 35 ms until
+  `ShowLauncher` returns, with the first frame 1–3 ms later than before; typing a query that changes the height about the same
+  (≈ 20 ms). The window region itself costs nothing measurable (same numbers with it removed); the extra few ms are the
+  richer row templates. Not deployed; checked offscreen only (see Known issues).
 - **Slot 0 (Alt+0, Alt+Shift+0, `@0`).** Each group gets a tenth workspace, `10` / `20` / …: the hotkeys, `WorkspaceGroups.TryParse`,
   the pipe's `ws:focus:0` / `ws:move:0`, and the Move / Open on workspace › submenu (slot 0 last, Ctrl+0). Merges and
   restores treat it like the other slots. Checked through the pipe (21 → 20 and back).

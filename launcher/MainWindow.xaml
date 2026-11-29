@@ -11,6 +11,8 @@
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType">
 
   <Window.Resources>
+    <!-- One result or action row. The selected row's steel fill and its accent bar are steady here; MainWindow animates
+         them when ↑ ↓ moves the selection (the bar springs up while the fill fades in), not when typing re-selects. -->
     <Style x:Key="ResultContainer" TargetType="ListBoxItem">
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -18,38 +20,22 @@
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
             <Grid Background="Transparent" Margin="0,1">
-              <Border x:Name="RowSurface" CornerRadius="7" BorderThickness="1" IsHitTestVisible="False"/>
-              <Border x:Name="SelectionAccent" Background="{StaticResource AccentBrush}" Width="2" Height="20"
-                      CornerRadius="1" Margin="3,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Opacity="0" IsHitTestVisible="False"/>
-              <ContentPresenter Margin="10,7"/>
+              <local:ChamferBorder x:Name="HoverSurface" Cut="6" Background="{StaticResource HoverBrush}"
+                                   BorderBrush="{StaticResource HoverEdgeBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
+              <local:ChamferBorder x:Name="RowSurface" Cut="6" Background="{StaticResource SelBrush}"
+                                   BorderBrush="{StaticResource SelectionBorderBrush}" Opacity="0" IsHitTestVisible="False"/>
+              <Rectangle x:Name="SelectionAccent" Width="3" Fill="{StaticResource AccentBrush}" HorizontalAlignment="Left"
+                         Margin="6,11,0,11" Opacity="0" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
+              <ContentPresenter x:Name="RowContent" Margin="16,7,10,7"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="RowSurface" Property="Background" Value="{StaticResource HoverBrush}"/>
+                <Setter TargetName="HoverSurface" Property="Visibility" Value="Visible"/>
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="RowSurface" Property="Background" Value="{StaticResource SelBrush}"/>
-                <Setter TargetName="RowSurface" Property="BorderBrush" Value="{StaticResource SelectionBorderBrush}"/>
+                <Setter TargetName="RowSurface" Property="Opacity" Value="1"/>
                 <Setter TargetName="SelectionAccent" Property="Opacity" Value="1"/>
               </Trigger>
-              <MultiDataTrigger>
-                <MultiDataTrigger.Conditions>
-                  <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}}" Value="True"/>
-                  <Condition Binding="{Binding Path=(SystemParameters.ClientAreaAnimation)}" Value="True"/>
-                </MultiDataTrigger.Conditions>
-                <MultiDataTrigger.EnterActions>
-                  <BeginStoryboard Name="RevealSelection">
-                    <Storyboard>
-                      <DoubleAnimation Storyboard.TargetName="SelectionAccent" Storyboard.TargetProperty="Opacity"
-                                       From="0.3" To="1" Duration="0:0:0.085" FillBehavior="Stop"/>
-                    </Storyboard>
-                  </BeginStoryboard>
-                </MultiDataTrigger.EnterActions>
-                <MultiDataTrigger.ExitActions>
-                  <RemoveStoryboard BeginStoryboardName="RevealSelection"/>
-                </MultiDataTrigger.ExitActions>
-              </MultiDataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -64,17 +50,26 @@
 
     <DataTemplate x:Key="ResultTemplate" DataType="{x:Type local:ResultItem}">
       <Grid>
-      <!-- Section header in the mixed results: a small label and, at the right, how to see the whole section. -->
-      <DockPanel Visibility="{Binding HeaderVisibility}" Margin="-4,4,0,-3">
-        <TextBlock DockPanel.Dock="Right" Text="{Binding Subtitle}" FontSize="11" Foreground="{StaticResource MutedBrush}"
-                   VerticalAlignment="Bottom"/>
-        <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}"
-                   VerticalAlignment="Bottom"/>
-      </DockPanel>
+      <!-- Section header in the mixed results: a small uppercase label, a rule, and at the right how to see the whole
+           section (its prefix as a keycap). -->
+      <Grid Visibility="{Binding HeaderVisibility}" Margin="-12,6,-4,-5">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Rectangle Width="2" Height="10" Fill="{StaticResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+        <local:TrackedText Grid.Column="1" Text="{Binding Title}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+        <Rectangle Grid.Column="2" Height="1" Fill="{StaticResource EdgeBrush}" Margin="10,1,10,0" VerticalAlignment="Center"/>
+        <local:KeyHints Grid.Column="3" Text="{Binding Subtitle}" VerticalAlignment="Center"/>
+      </Grid>
       <Grid Visibility="{Binding RowVisibility}">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="38"/>
           <ColumnDefinition Width="*"/>
+          <!-- Reserved for the selected row's Enter hint, so selecting a row doesn't re-trim its title. -->
+          <ColumnDefinition Width="150"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <Grid Width="26" Height="26" HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -85,53 +80,70 @@
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <!-- Left-aligned, so the alias tag sits right after the title and the title still trims when long. -->
           <DockPanel HorizontalAlignment="Left">
-            <Border DockPanel.Dock="Right" Visibility="{Binding AliasVisibility}" BorderBrush="{StaticResource SelectionBorderBrush}"
-                    BorderThickness="1" CornerRadius="4" Padding="5,0,6,0" Margin="8,0,0,0" VerticalAlignment="Center">
+            <local:ChamferBorder DockPanel.Dock="Right" Visibility="{Binding AliasVisibility}" Cut="3"
+                                 BorderBrush="{StaticResource KeycapEdgeBrush}" Padding="5,0,6,0" Margin="8,0,0,0" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE8EC;" FontFamily="{StaticResource IconFont}" FontSize="10" Margin="0,1,4,0"
                            Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
                 <local:HighlightedTextBlock Value="{Binding AliasText}" FontSize="11.5" Foreground="{StaticResource MutedBrush}"
                                             VerticalAlignment="Center"/>
               </StackPanel>
-            </Border>
+            </local:ChamferBorder>
             <local:HighlightedTextBlock Value="{Binding TitleText}" FontSize="14.5" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
           <local:HighlightedTextBlock Value="{Binding SubtitleText}" Visibility="{Binding SubtitleVisibility}" FontSize="12"
                                       Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <Border Grid.Column="2" Visibility="{Binding BadgeVisibility}" Background="{StaticResource BadgeBrush}"
-                CornerRadius="5" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Badge}" FontSize="12" Foreground="{StaticResource AccentBrush}"/>
-        </Border>
+        <local:KeyHints x:Name="EnterHint" Grid.Column="2" Text="{Binding EnterHint}" Strong="True" LabelSize="12"
+                        LabelBrush="{StaticResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        <local:ChamferBorder x:Name="Badge" Grid.Column="3" Visibility="{Binding BadgeVisibility}" Cut="4"
+                             Background="{StaticResource ChipBrush}" BorderBrush="{StaticResource ChipEdgeBrush}"
+                             Padding="7,1,7,2" Margin="10,0,0,0" VerticalAlignment="Center">
+          <TextBlock x:Name="BadgeText" Text="{Binding Badge}" FontSize="11.5" FontWeight="SemiBold"
+                     Foreground="{StaticResource ChipTextBrush}"/>
+        </local:ChamferBorder>
       </Grid>
       </Grid>
+      <DataTemplate.Triggers>
+        <!-- A window on the current workspace: the highlighted chip, like the bar's focused workspace. -->
+        <DataTrigger Binding="{Binding BadgeHere}" Value="True">
+          <Setter TargetName="Badge" Property="Background" Value="{StaticResource FocusFaceBrush}"/>
+          <Setter TargetName="Badge" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+          <Setter TargetName="BadgeText" Property="Foreground" Value="{StaticResource FocusTextBrush}"/>
+        </DataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate x:Key="ActionTemplate" DataType="{x:Type local:ActionRow}">
-      <Grid>
+      <Grid MinHeight="24">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="22"/>
-          <ColumnDefinition Width="32"/>
+          <ColumnDefinition Width="30"/>
+          <ColumnDefinition Width="30"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <!-- Ctrl+N runs this row -->
-        <TextBlock Grid.Column="0" Text="{Binding NumberLabel}" Visibility="{Binding NumberVisibility}" FontSize="11.5"
-                   Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                   ToolTip="Ctrl+number runs this row"/>
+        <local:ChamferBorder x:Name="NumberCap" Visibility="{Binding NumberVisibility}" Cut="3" MinWidth="19" Height="17"
+                             Background="{StaticResource FaceRaisedBrush}" BorderBrush="{StaticResource KeycapEdgeBrush}"
+                             Padding="5,0,5,1" HorizontalAlignment="Left" VerticalAlignment="Center" ToolTip="Ctrl+number runs this row">
+          <TextBlock x:Name="NumberText" Text="{Binding NumberLabel}" FontFamily="{StaticResource MonoFont}" FontSize="10.5"
+                     Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </local:ChamferBorder>
         <TextBlock x:Name="ActionGlyph" Grid.Column="1" Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="15"
                    Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"/>
         <DockPanel Grid.Column="2" VerticalAlignment="Center" LastChildFill="True">
           <local:HighlightedTextBlock x:Name="ActionTitle" DockPanel.Dock="Left" Value="{Binding TitleText}" FontSize="14"
                                       TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{Binding Detail}" Visibility="{Binding DetailVisibility}" FontSize="12" Margin="10,0,0,0"
-                     Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Detail}" Visibility="{Binding DetailVisibility}" FontSize="12" Margin="12,1,0,0"
+                     Foreground="{StaticResource FaintBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <Border Grid.Column="3" Visibility="{Binding ShortcutVisibility}" Background="{StaticResource BadgeBrush}"
-                CornerRadius="5" Padding="8,1" Margin="10,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding ShortcutLabel}" FontSize="12" Foreground="{StaticResource MutedBrush}"/>
-        </Border>
+        <local:KeyHints Grid.Column="3" Text="{Binding ShortcutLabel}" Visibility="{Binding ShortcutVisibility}"
+                        LabelBrush="{StaticResource MutedBrush}" Margin="12,0,0,0" VerticalAlignment="Center"/>
       </Grid>
       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+          <Setter TargetName="NumberCap" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+          <Setter TargetName="NumberText" Property="Foreground" Value="{StaticResource FocusTextBrush}"/>
+        </DataTrigger>
         <DataTrigger Binding="{Binding IsDestructive}" Value="True">
           <Setter TargetName="ActionGlyph" Property="Foreground" Value="{StaticResource DangerBrush}"/>
           <Setter TargetName="ActionTitle" Property="Foreground" Value="{StaticResource DangerBrush}"/>
@@ -147,6 +159,18 @@
     </DataTemplate>
   </Window.Resources>
 
+  <!-- The window is clipped to this chamfered outline (MainWindow.ApplyFrameRegion), which draws its 1 px edge. The fill
+       is the window's own background (cheaper to clear than a full-window path in software rendering). -->
+  <Grid>
+    <local:ChamferBorder Cut="{x:Static local:MainWindow.FrameCut}" BorderBrush="{StaticResource EdgeStrongBrush}"/>
+    <!-- Notches on the edge, like the bar's stepped popup headers. -->
+    <Rectangle Width="56" Height="2" Margin="24,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+               Fill="{StaticResource AccentBrush}"/>
+    <Rectangle Width="8" Height="2" Margin="84,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+               Fill="{StaticResource AccentBrush}" Opacity="0.4"/>
+    <Rectangle Width="40" Height="2" Margin="0,0,24,0" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+               Fill="{StaticResource EdgeStrongBrush}"/>
+
   <Grid x:Name="LauncherContent" Margin="12">
     <Grid.RenderTransform>
       <TranslateTransform x:Name="OpenOffset"/>
@@ -158,52 +182,51 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <Border Background="{StaticResource InputBrush}" CornerRadius="9" BorderThickness="1" Padding="13,9">
-      <Border.Style>
-        <Style TargetType="Border">
-          <Style.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter Property="BorderBrush" Value="{StaticResource SelectionBorderBrush}"/>
-            </Trigger>
-          </Style.Triggers>
-        </Style>
-      </Border.Style>
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock x:Name="SearchGlyph" Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="16"
-                   Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-        <!-- In the action list: the result being acted on, and the submenu path. -->
-        <Border x:Name="Crumb" Visibility="Collapsed" Background="{StaticResource BadgeBrush}" CornerRadius="5"
-                Padding="6,2,8,2" Margin="0,0,10,0" VerticalAlignment="Center" MaxWidth="330">
-          <StackPanel Orientation="Horizontal">
-            <Grid Width="18" Height="18" Margin="0,0,6,0" VerticalAlignment="Center">
-              <Image x:Name="CrumbIcon" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
-              <TextBlock x:Name="CrumbGlyph" FontFamily="{StaticResource IconFont}" FontSize="13"
-                         Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Grid>
-            <TextBlock x:Name="CrumbText" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    <Grid>
+      <local:ChamferBorder Cut="6" Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource EdgeStrongBrush}"
+                           Padding="12,9,9,9">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="SearchGlyph" Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                     Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="1,0,12,0"/>
+          <!-- In the action list: the result being acted on, and the submenu path. -->
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <local:ChamferBorder x:Name="Crumb" Visibility="Collapsed" Cut="4" Background="{StaticResource FaceRaisedBrush}"
+                                 BorderBrush="{StaticResource KeycapEdgeBrush}" Padding="6,3,9,3" VerticalAlignment="Center" MaxWidth="330">
+              <DockPanel>
+                <Grid Width="18" Height="18" Margin="0,0,6,0" VerticalAlignment="Center">
+                  <Image x:Name="CrumbIcon" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
+                  <TextBlock x:Name="CrumbGlyph" FontFamily="{StaticResource IconFont}" FontSize="13"
+                             Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock x:Name="CrumbText" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+            </local:ChamferBorder>
+            <TextBlock Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{StaticResource FaintBrush}"
+                       VerticalAlignment="Center" Margin="9,1,9,0" Visibility="{Binding Visibility, ElementName=Crumb}"/>
           </StackPanel>
-        </Border>
-        <TextBlock x:Name="Placeholder" Grid.Column="1" Text="Apps, windows, commands…   @3 → workspace 3"
-                   Foreground="{StaticResource MutedBrush}" FontSize="18" VerticalAlignment="Center"
-                   Margin="3,0,0,0" IsHitTestVisible="False"/>
-        <TextBox x:Name="QueryBox" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0"
-                 Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource AccentBrush}"
-                 SelectionBrush="{StaticResource AccentBrush}" FontSize="18" VerticalContentAlignment="Center"
-                 TextChanged="QueryBox_TextChanged"/>
-        <Border x:Name="TargetChip" Grid.Column="2" CornerRadius="5" Padding="8,2" Margin="10,0,0,0"
-                Background="{StaticResource BadgeBrush}" VerticalAlignment="Center">
-          <TextBlock x:Name="TargetText" FontSize="12" Foreground="{StaticResource MutedBrush}"/>
-        </Border>
-      </Grid>
-    </Border>
+          <TextBlock x:Name="Placeholder" Grid.Column="1" Text="Apps, windows, commands…   @3 → workspace 3"
+                     Foreground="{StaticResource FaintBrush}" FontSize="18" VerticalAlignment="Center"
+                     Margin="3,0,0,0" IsHitTestVisible="False"/>
+          <TextBox x:Name="QueryBox" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0"
+                   Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource AccentBrush}"
+                   SelectionBrush="{StaticResource AccentBrush}" FontSize="18" VerticalContentAlignment="Center"
+                   TextChanged="QueryBox_TextChanged"/>
+          <local:ChamferBorder x:Name="TargetChip" Grid.Column="2" Cut="4" Padding="7,1,7,2" Margin="10,0,0,0"
+                               VerticalAlignment="Center">
+            <TextBlock x:Name="TargetText" FontSize="11.5" FontWeight="SemiBold"/>
+          </local:ChamferBorder>
+        </Grid>
+      </local:ChamferBorder>
+      <Rectangle Width="2" Margin="0,8" HorizontalAlignment="Left" Fill="{StaticResource AccentBrush}" IsHitTestVisible="False"/>
+    </Grid>
 
     <!-- Scope chips (built in code): the always-visible legend of the prefixes; Ctrl+Tab or a click switches. -->
-    <StackPanel x:Name="ScopeStrip" Grid.Row="1" Orientation="Horizontal" Margin="2,8,0,0"/>
+    <StackPanel x:Name="ScopeStrip" Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0"/>
 
     <ListBox x:Name="Results" Grid.Row="2" Margin="0,6,0,0" MaxHeight="468"
              Background="Transparent" BorderThickness="0" Focusable="False" Foreground="{StaticResource TextBrush}"
@@ -218,7 +241,10 @@
              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden"
              PreviewMouseLeftButtonUp="ActionList_PreviewMouseLeftButtonUp"/>
 
-    <TextBlock x:Name="Footer" Grid.Row="3" Margin="4,8,4,0" FontSize="11.5" Foreground="{StaticResource MutedBrush}"
-               TextTrimming="CharacterEllipsis"/>
+    <StackPanel Grid.Row="3">
+      <Rectangle Height="1" Fill="{StaticResource EdgeBrush}" Margin="0,8,0,8"/>
+      <local:KeyHints x:Name="Footer" Margin="4,0,4,0"/>
+    </StackPanel>
+  </Grid>
   </Grid>
 </Window>

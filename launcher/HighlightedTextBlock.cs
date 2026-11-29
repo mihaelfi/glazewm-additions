@@ -59,9 +59,9 @@ public sealed class HighlightedTextBlock : TextBlock
         var run = new Run(text);
         if (highlighted)
         {
+            // Accent-coloured bold text, no box: fuzzy matches spread over a title stay readable.
             run.FontWeight = FontWeights.Bold;
             run.SetResourceReference(TextElement.ForegroundProperty, "MatchBrush");
-            run.SetResourceReference(TextElement.BackgroundProperty, "MatchBackgroundBrush");
         }
         Inlines.Add(run);
     }

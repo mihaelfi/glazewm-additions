@@ -148,6 +148,7 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
                 Subtitle = SubtitlePrefix + window.ProcessName,
                 SubtitleMatchStart = matchedProcess ? SubtitlePrefix.Length : null,
                 Badge = "ws " + context.Wm.LabelFor(window.WorkspaceName),
+                BadgeHere = window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
                 UsageKey = "win:" + window.ProcessName,
                 IconPath = identity.ExePath(window),
                 Actions = ctx => ActionKits.Window(actions, window, identity.ExePath(window), ctx),

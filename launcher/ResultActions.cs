@@ -71,6 +71,7 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 /// <param name="Input">Opens a text-entry level: the search box takes text (placeholder <paramref name="InputPlaceholder"/>)
 /// and the rows are built from it as you type, e.g. "Add alias".</param>
 /// <param name="ThenQuery">With <see cref="ActionFlags.KeepOpen"/>: the query the launcher shows afterwards.</param>
+/// <param name="Glance">What Enter does, said short for the selected row's hint ("Switch to ws 31"); null uses the title.</param>
 internal sealed record ResultAction(
     string Title,
     string Glyph,
@@ -85,7 +86,8 @@ internal sealed record ResultAction(
     string? UsageWorkspace = null,
     Func<string, IReadOnlyList<ResultAction>>? Input = null,
     string? InputPlaceholder = null,
-    string? ThenQuery = null)
+    string? ThenQuery = null,
+    string? Glance = null)
 {
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
@@ -148,28 +150,35 @@ internal static class ActionKits
         return list;
     }
 
+    /// <summary>The selected row's hint for focusing a window: "Focus" when it's on the current workspace (or GlazeWM's
+    /// workspaces are unknown), otherwise "Switch to ws 31".</summary>
+    private static string FocusGlance(WmSnapshot wm, WmWindow window, string? here) =>
+        here is null || window.WorkspaceName is null || window.WorkspaceName == here ? "Focus" : $"Switch to ws {wm.LabelFor(window.WorkspaceName)}";
+
     /// <summary>Actions for an application. <paramref name="running"/> are its open windows.</summary>
     public static IReadOnlyList<ResultAction> App(Actions actions, AppEntry app, IReadOnlyList<WmWindow> running, ActionContext ctx)
     {
         var list = new List<ResultAction>(5);
+        var here = ctx.Wm.FocusedWorkspace?.Name;
         if (ctx.TargetWorkspace is { } target)
         {
             var label = ctx.Wm.LabelFor(target);
             list.Add(new ResultAction($"Open on workspace {label}", "\uE7C4", () => actions.LaunchOn(app, target, follow: true),
-                UsageWorkspace: target,
+                UsageWorkspace: target, Glance: $"Open on ws {label}",
                 Shifted: new ResultAction($"Open on workspace {label}{StayHere}", "\uE7C4", () => actions.LaunchOn(app, target, follow: false),
                     UsageWorkspace: target)));
         }
         else if (running.Count > 0)
         {
             list.Add(new ResultAction(running.Count == 1 ? "Focus open window" : "Focus next open window", "\uE8A7",
-                () => actions.FocusOrCycle(running, ctx.Wm)));
+                () => actions.FocusOrCycle(running, ctx.Wm), Glance: running.Count == 1 ? FocusGlance(ctx.Wm, running[0], here) : null));
             list.Add(new ResultAction("Open new window", "\uE710", () => { actions.Launch(app); return Task.CompletedTask; },
                 Shortcut: KeyChord.CtrlEnter));
         }
         else
         {
-            list.Add(new ResultAction("Open", "\uE8E5", () => { actions.Launch(app); return Task.CompletedTask; }));
+            list.Add(new ResultAction("Open", "\uE8E5", () => { actions.Launch(app); return Task.CompletedTask; },
+                Glance: here is null ? null : $"Open on ws {ctx.Wm.LabelFor(here)}"));
         }
 
         list.Add(new ResultAction("Open on workspace", "\uE7C4", null, Hint: "Ctrl+1‒9",
@@ -201,13 +210,13 @@ internal static class ActionKits
         {
             var label = ctx.Wm.LabelFor(target);
             list.Add(new ResultAction($"Move to workspace {label}", "\uE7C4", () => actions.MoveWindow(window, target, follow: true),
-                UsageWorkspace: target,
+                UsageWorkspace: target, Glance: $"Move to ws {label}",
                 Shifted: new ResultAction($"Move to workspace {label}{StayHere}", "\uE7C4", () => actions.MoveWindow(window, target, follow: false),
                     UsageWorkspace: target)));
         }
         else
         {
-            list.Add(new ResultAction("Focus window", "\uE8A7", () => actions.FocusWindow(window)));
+            list.Add(new ResultAction("Focus window", "\uE8A7", () => actions.FocusWindow(window), Glance: FocusGlance(ctx.Wm, window, here)));
         }
 
         if (here is not null && window.WorkspaceName != here)

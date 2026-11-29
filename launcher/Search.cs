@@ -56,6 +56,8 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public required string Title { get; init; }
     public string Subtitle { get; init; } = "";
     public string Badge { get; init; } = "";
+    /// <summary>The badge names the current workspace (a window here): drawn as the highlighted chip.</summary>
+    public bool BadgeHere { get; init; }
     public string Glyph { get; init; } = "";
     public required string UsageKey { get; init; }
     /// <summary>What this result can do, built on demand. The first action is the default (Enter).</summary>
@@ -124,6 +126,20 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public Visibility AliasVisibility => MatchedAlias is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility GlyphVisibility => Icon is null && Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private string _enterHint = "";
+    /// <summary>What Enter does ("↵ Switch to ws 31"), set by the window on the selected row only, so unselected rows
+    /// never build their actions.</summary>
+    public string EnterHint
+    {
+        get => _enterHint;
+        set
+        {
+            if (_enterHint == value) return;
+            _enterHint = value;
+            PropertyChanged?.Invoke(this, new(nameof(EnterHint)));
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }

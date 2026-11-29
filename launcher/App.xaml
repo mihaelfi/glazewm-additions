@@ -3,20 +3,42 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
-    <!-- Same palette as the Zebar bar (src/widget.css): navy #151b30, accent #b6acff. -->
-    <SolidColorBrush x:Key="BgBrush" Color="#151B30"/>
-    <SolidColorBrush x:Key="InputBrush" Color="#1C2341"/>
-    <SolidColorBrush x:Key="HoverBrush" Color="#1E2645"/>
-    <SolidColorBrush x:Key="SelBrush" Color="#2A3258"/>
-    <SolidColorBrush x:Key="SelectionBorderBrush" Color="#515B89"/>
-    <SolidColorBrush x:Key="AccentBrush" Color="#B6ACFF"/>
-    <SolidColorBrush x:Key="MatchBrush" Color="#DDCEFF"/>
-    <SolidColorBrush x:Key="MatchBackgroundBrush" Color="#386C52C7"/>
-    <SolidColorBrush x:Key="TextBrush" Color="#E6E8F2"/>
-    <SolidColorBrush x:Key="MutedBrush" Color="#8A90B0"/>
-    <SolidColorBrush x:Key="BadgeBrush" Color="#262D50"/>
-    <SolidColorBrush x:Key="DangerBrush" Color="#FF8FA3"/>
+    <!-- "Refined Steel": the Zebar bar's tokens (bar.css). Surfaces bg / face / raised, 1 px edges, steel accent. -->
+    <SolidColorBrush x:Key="BgBrush" Color="#0A111B"/>
+    <SolidColorBrush x:Key="FaceBrush" Color="#0F1926"/>
+    <SolidColorBrush x:Key="FaceRaisedBrush" Color="#132134"/>
+    <SolidColorBrush x:Key="EdgeBrush" Color="#24364A"/>
+    <SolidColorBrush x:Key="EdgeStrongBrush" Color="#3A5672"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#E4EDF6"/>
+    <SolidColorBrush x:Key="MutedBrush" Color="#9FB1C4"/>
+    <SolidColorBrush x:Key="FaintBrush" Color="#6B7F95"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#69BBE9"/>
+    <!-- Matched characters: bold, in the accent's bright tone, no box behind them. -->
+    <SolidColorBrush x:Key="MatchBrush" Color="#8FD3FF"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#FF6B6B"/>
+
+    <!-- Chips and keycaps -->
+    <SolidColorBrush x:Key="KeycapEdgeBrush" Color="#2C4058"/>
+    <SolidColorBrush x:Key="FocusFaceBrush" Color="#17334C"/>
+    <SolidColorBrush x:Key="FocusTextBrush" Color="#F0F7FF"/>
+    <SolidColorBrush x:Key="ChipBrush" Color="#1A2434"/>
+    <SolidColorBrush x:Key="ChipEdgeBrush" Color="#4A586B"/>
+    <SolidColorBrush x:Key="ChipTextBrush" Color="#BAC9D8"/>
+
+    <!-- Rows: hover, and the selected row's steel fill and edge (lighter at the left, where the accent bar is). -->
+    <SolidColorBrush x:Key="HoverBrush" Color="#0F1926"/>
+    <SolidColorBrush x:Key="HoverEdgeBrush" Color="#1C2B3C"/>
+    <LinearGradientBrush x:Key="SelBrush" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#1F3851" Offset="0"/>
+      <GradientStop Color="#142334" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="SelectionBorderBrush" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#5D9FC7" Offset="0"/>
+      <GradientStop Color="#2A4259" Offset="1"/>
+    </LinearGradientBrush>
+
     <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
   </Application.Resources>
 </Application>
