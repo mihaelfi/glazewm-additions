@@ -108,11 +108,14 @@ weather (°C) → input language → **network** (connection icon and live rates
 ## Workspace app icons
 
 - Each workspace button shows its number and then one icon per distinct app in that workspace, sorted by name.
-- `src/workspace-apps.ts` maps process names to Nerd Font glyph classes (`knownApps`):
-  ChatGPT, Claude, Discord, Docker Desktop, Explorer, Firefox, FxSound, Chrome, Jellyfin, Edge,
-  Excel, Outlook (`outlook`/`olk`), PowerPoint, Word, Notepad, PyCharm, ShareX, Signal, Spotify,
-  Steam, VS Code, Windows Terminal.
-- An unknown app gets two-letter initials in a small pill instead.
+- `src/workspace-apps.ts` maps process names to Nerd Font glyph classes (`knownApps`, grouped by kind): browsers,
+  Microsoft 365 (Teams, Outlook, Word, Excel, PowerPoint, OneNote, OneDrive), AI and chat apps (ChatGPT, Claude, the
+  GitHub Copilot app, Discord, Signal, Slack, WhatsApp), development tools (VS Code, Visual Studio, JetBrains IDEs,
+  Docker, Git tools, Postman, PuTTY, Wireshark, Notepad++), terminals and shells, Windows tools (Explorer, Task Manager,
+  Settings, Calculator, Remote Desktop, …) and media apps. `appFamilies` adds a few prefix matches when there's no exact
+  entry (other JetBrains IDEs, PDF readers, archivers, database tools, Python); those keep the process name as label.
+- An unknown app gets two-letter initials in a small pill instead: the first letters of its first two words
+  (`ms-teams` → `MT`), or its first two letters for a one-word name.
 - Live updates: it runs its own `WmClient` and subscribes to window, workspace, monitor
   and pause events, waiting 50 ms to batch bursts, then calls `queryWorkspaces`. If that
   connection drops it falls back to the Zebar glazewm provider's data.
@@ -120,7 +123,10 @@ weather (°C) → input language → **network** (connection icon and live rates
   webfont (licence in `public/workspace-icons-LICENSE.txt`), with codepoints set in
   `src/workspace-icons.css`. **To add an app you need three things: an entry in
   `knownApps`, a CSS rule with its codepoint, and the glyph in the subset font.** An
-  existing glyph can be reused without touching the font.
+  existing glyph can be reused without touching the font. The subset is built from Nerd Fonts 3.5.1's
+  `SymbolsNerdFontMono-Regular.ttf` (one 2048-unit square per glyph) with fontTools: collect every `nf-…` class in
+  `workspace-apps.ts`, look up its codepoint in that release's `glyphnames.json`, write one CSS rule per class, and
+  subset the font to those codepoints as woff2 (`layout_features` empty).
 
 ## CPU, RAM and GPU (front end)
 
@@ -387,6 +393,11 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 Newest first. Covers the whole pack, front end and collector.
 
 ### 2026-11-29
+- **More workspace app icons** (user request): `knownApps` grew from 22 to about 50 apps (Teams, OneNote, OneDrive,
+  the GitHub Copilot app, Visual Studio, JetBrains IDEs, terminals and shells, Windows tools, Slack, WhatsApp, VLC, …)
+  plus `appFamilies` prefix matches; the two-letter initials stay the fallback. `workspace-icons.woff2` was rebuilt
+  from the Nerd Fonts 3.5.1 Mono symbols font with all 53 glyphs (9.9 KB); the existing 22 are unchanged within 1 font
+  unit. See Workspace app icons for how to rebuild it.
 - **Battery and tiling direction as steel cards** (user feedback: they looked out of place, the direction misaligned). The
   tiling toggle was a text arrow in a shorter button; it is now a full-height square card with a split-pane icon
   (`tilingHorizontal` / `tilingVertical` in `bar-icon.tsx`). The battery was plain text; it is now a card with a

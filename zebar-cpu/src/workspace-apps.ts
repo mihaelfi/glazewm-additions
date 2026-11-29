@@ -8,28 +8,78 @@ export interface WorkspaceApp {
 }
 
 const knownApps: [label: string, glyph: string, processes: string[]][] = [
+  // Browsers
+  ['Firefox', 'nf-fa-firefox', ['firefox']],
+  ['Google Chrome', 'nf-fa-chrome', ['chrome']],
+  ['Microsoft Edge', 'nf-fa-edge', ['msedge']],
+
+  // Microsoft 365
+  ['Microsoft Excel', 'nf-md-microsoft_excel', ['excel']],
+  ['Microsoft OneNote', 'nf-md-microsoft_onenote', ['onenote']],
+  ['Microsoft Outlook', 'nf-md-microsoft_outlook', ['outlook', 'olk']],
+  ['Microsoft PowerPoint', 'nf-md-microsoft_powerpoint', ['powerpnt']],
+  ['Microsoft Teams', 'nf-md-microsoft_teams', ['ms-teams', 'teams']],
+  ['Microsoft Word', 'nf-md-microsoft_word', ['winword']],
+  ['OneDrive', 'nf-md-microsoft_onedrive', ['onedrive']],
+
+  // AI and chat
   ['ChatGPT', 'nf-cod-openai', ['chatgpt']],
   ['Claude', 'nf-cod-claude', ['claude']],
   ['Discord', 'nf-fa-discord', ['discord', 'discordcanary', 'discordptb']],
-  ['Docker Desktop', 'nf-dev-docker', ['docker desktop']],
-  ['File Explorer', 'nf-md-folder_outline', ['explorer']],
-  ['Firefox', 'nf-fa-firefox', ['firefox']],
-  ['FxSound', 'nf-md-equalizer', ['fxsound']],
-  ['Google Chrome', 'nf-fa-chrome', ['chrome']],
-  ['Jellyfin', 'nf-md-play_circle_outline', ['jellyfinmediaplayer', 'jellyfin desktop']],
-  ['Microsoft Edge', 'nf-fa-edge', ['msedge']],
-  ['Microsoft Excel', 'nf-md-microsoft_excel', ['excel']],
-  ['Microsoft Outlook', 'nf-md-microsoft_outlook', ['outlook', 'olk']],
-  ['Microsoft PowerPoint', 'nf-md-microsoft_powerpoint', ['powerpnt']],
-  ['Microsoft Word', 'nf-md-microsoft_word', ['winword']],
-  ['Notepad', 'nf-md-note_text_outline', ['notepad']],
-  ['PyCharm', 'nf-dev-pycharm', ['pycharm', 'pycharm64']],
-  ['ShareX', 'nf-md-share_variant', ['sharex']],
+  ['GitHub Copilot', 'nf-cod-copilot', ['github']],
   ['Signal', 'nf-md-message_outline', ['signal']],
+  ['Slack', 'nf-md-slack', ['slack']],
+  ['WhatsApp', 'nf-md-whatsapp', ['whatsapp', 'whatsapp.root']],
+
+  // Development
+  ['Docker Desktop', 'nf-dev-docker', ['docker desktop', 'docker']],
+  ['Git Extensions', 'nf-dev-git', ['gitextensions']],
+  ['GitHub Desktop', 'nf-md-github', ['github desktop', 'githubdesktop']],
+  ['IntelliJ IDEA', 'nf-dev-intellij', ['idea64', 'idea']],
+  ['Notepad++', 'nf-md-note_text', ['notepad++']],
+  ['Postman', 'nf-dev-postman', ['postman']],
+  ['PuTTY', 'nf-dev-putty', ['putty']],
+  ['PyCharm', 'nf-dev-pycharm', ['pycharm', 'pycharm64']],
+  ['Rider', 'nf-dev-rider', ['rider64', 'rider']],
+  ['Visual Studio', 'nf-md-microsoft_visual_studio', ['devenv']],
+  ['Visual Studio Code', 'nf-dev-vscode', ['code', 'code - insiders']],
+  ['WebStorm', 'nf-dev-webstorm', ['webstorm64', 'webstorm']],
+  ['Wireshark', 'nf-custom-wireshark', ['wireshark']],
+
+  // Terminals and shells
+  ['Command Prompt', 'nf-cod-terminal_cmd', ['cmd']],
+  ['Console', 'nf-md-console', ['conhost']],
+  ['PowerShell', 'nf-cod-terminal_powershell', ['powershell', 'pwsh']],
+  ['Windows Terminal', 'nf-md-console', ['windowsterminal', 'wt']],
+
+  // Windows
+  ['Calculator', 'nf-md-calculator', ['calculatorapp']],
+  ['Calendar', 'nf-md-calendar', ['hxcalendarappimm']],
+  ['Character Map', 'nf-md-format_letter_case', ['charmap']],
+  ['File Explorer', 'nf-md-folder_outline', ['explorer']],
+  ['Notepad', 'nf-md-note_text_outline', ['notepad']],
+  ['Remote Desktop', 'nf-md-remote_desktop', ['mstsc']],
+  ['Settings', 'nf-md-cog', ['systemsettings']],
+  ['Task Manager', 'nf-md-monitor', ['taskmgr']],
+
+  // Media and other
+  ['Citrix Workspace', 'nf-md-remote_desktop', ['selfservice']],
+  ['FxSound', 'nf-md-equalizer', ['fxsound']],
+  ['Jellyfin', 'nf-md-play_circle_outline', ['jellyfinmediaplayer', 'jellyfin desktop']],
+  ['Obsidian', 'nf-custom-obsidian', ['obsidian']],
+  ['ShareX', 'nf-md-share_variant', ['sharex']],
   ['Spotify', 'nf-fa-spotify', ['spotify']],
   ['Steam', 'nf-fa-steam', ['steam', 'steamwebhelper']],
-  ['Visual Studio Code', 'nf-dev-vscode', ['code', 'code - insiders']],
-  ['Windows Terminal', 'nf-md-console', ['windowsterminal', 'wt']],
+  ['VLC', 'nf-md-vlc', ['vlc']],
+];
+
+/** Families matched by the start of the process name when there's no exact entry; the label stays the process name. */
+const appFamilies: [pattern: RegExp, glyph: string][] = [
+  [/^(clion|goland|datagrip|phpstorm|rubymine|rustrover|dataspell)/, 'nf-dev-jetbrains'],
+  [/^(acrord|acrobat|sumatra)/, 'nf-md-file_pdf_box'],
+  [/^(7z|winrar|winzip)/, 'nf-md-zip_box'],
+  [/^(ssms|dbeaver|azuredatastudio)/, 'nf-md-database'],
+  [/^python/, 'nf-md-language_python'],
 ];
 
 const appByProcess = new Map(knownApps.flatMap(([label, glyph, processes]) => {
@@ -44,6 +94,9 @@ function appForProcess(processName: string): WorkspaceApp | null {
   const key = label.toLowerCase();
   const knownApp = appByProcess.get(key);
   if (knownApp) return knownApp;
+
+  const family = appFamilies.find(([pattern]) => pattern.test(key));
+  if (family) return { key, label, glyph: family[1] };
 
   const [first = '', second] = label.match(/[\p{L}\p{N}]+/gu) ?? [];
   const letters = Array.from(first);
