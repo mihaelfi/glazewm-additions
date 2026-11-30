@@ -76,6 +76,9 @@ keep the root search mixed and open a command into its own page with its own fil
 Alfred browses folders with → and goes back with ←). Fluent Search and Windows Start show scope tabs you switch with the
 keyboard. VS Code's quick open lists every prefix when you type `?`.
 
+- **Ctrl+J / Ctrl+N down, Ctrl+P up** · `done` 2026-11-30, `verify` with the real keyboard (moved from the older
+  launcher; user decision: Ctrl+K keeps opening the actions). `navigation.emacsKeys` (on; Settings › General). Results,
+  browsing and the Ctrl+K list; no existing binding used these chords. See `launcher.md` (Using it).
 - **Sections in the mixed results** · `done` 2026-11-28, `verify` with the real keyboard (see `launcher.md`, Using it). The proposal was: No prefix = everything, as now, but grouped: a top hit, then a section per
   provider with a cap (about 5 windows, 4 apps, 3 tabs, 5 files and folders, 3 commands) and a "Show all 248 files ›" row
   that opens that scope. Enter on the top hit stays one keystroke.
@@ -177,9 +180,17 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 ### New result sources (providers)
 
 - **Go to workspace** · `done` 2026-11-27. A query that is only `@19` (or `@3`, using the usual one-digit rule) shows "Go to workspace N" on top; Enter switches.
-- **GlazeWM cheat sheet** · `idea` · M. Read the keybindings from the live `config.yaml` (reload when the file
-  changes) and make them searchable: type "move window" or "alt+shift" and see the key and what it does. Open
-  questions: a prefix (`?` or `keys`) or mixed into normal results; whether Enter runs the command.
+- **GlazeWM cheat sheet** · `done` 2026-11-30, `verify` live (moved from the older launcher; user decisions: prefix `!`,
+  chip "Keys", keyword-only by default, Enter runs a GlazeWM binding, `cheatSheetHotkey` empty by default, `--keys`,
+  YamlDotNet). The Keys scope lists GlazeWM's keybindings and binding modes from the live `config.yaml` (read only,
+  re-parsed when it changes) and the launcher's own keys from its settings, searchable by title, keys, command and
+  group, with keycaps. See `docs/launcher.md` (Using it, Known issues). Follow-ups:
+  - **`InLauncher` from the key handling itself** · `idea` · S. The in-launcher key list is written next to
+    `MainWindow.HandleKey` and kept in step by hand; a table both read would keep them from drifting.
+  - **WorkspaceManager and `GLAZEWM_CONFIG_PATH`** · `idea` · S. The cheat sheet honours GlazeWM's config-path override;
+    the workspace sync still writes `%USERPROFILE%\.glzr\glazewm\config.yaml` only.
+  - **GlazeWM's `general` commands** · `idea` · S. `startup_commands` and the window rules aren't keys, but a "what runs
+    at start" view could reuse the parser.
 - **Shortcut folder** · `done` 2026-11-30, `verify` live (moved from the older launcher). `indexedFolders` (Settings ›
   Search › Shortcut folders; default none): `.lnk` shortcuts to folders, shares, files and apps, `.url` links and plain
   files become results with the folder's badge, in their own "Shortcuts" section after Apps (4 rows) and in `?`;

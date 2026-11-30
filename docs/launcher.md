@@ -60,26 +60,59 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   a row doesn't re-trim its title.
 - **↑ ↓ and Tab / Shift+Tab wrap around** in the results and the action list: ↑ on the top row goes to the last, ↓ on
   the last goes to the top. Page Up / Page Down move 8 rows and stop at the ends.
+- **Ctrl+J and Ctrl+N move down, Ctrl+P up** (from the older launcher; `navigation.emacsKeys`, on by default), wrapping
+  like ↓ ↑, in the results, folder browsing and the Ctrl+K list (its submenus and text-entry levels too). Ctrl alone:
+  Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
 - An **empty query** lists recent items for the current workspace ("Recent"), then up to four files and folders you
   opened anywhere ("Recently opened": Windows' own Recent items, `%APPDATA%\Microsoft\Windows\Recent`, with when you opened
   them), then every open window (other workspaces first, "Open windows") as a window switcher. The Files scope (`?`) with
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
-  order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5). A section with more ends in a
+  order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5), Keys (0 by default: keys show only through `!`). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General).
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
-  `>` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys lacks). Typing a prefix first in the All scope
+  `>` · Keys `!` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  lacks; `!` for the keyboard-shortcut cheat sheet). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. Windows (`<`) covers
   windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab and browser favorites; Files (`?`) covers
   files, folders and the shortcut folders' contents. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
   apps, all commands, all windows and tabs; Files lists recent files, the known folders and every shortcut). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
-  Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `!!`
-  history, `_` Terminal profiles, `{` VS Code workspaces.
+  Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `_`
+  Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
+- **Keyboard shortcuts (the Keys scope, `!`;** from the older launcher's cheat sheet, `search.providers.keys`, on by
+  default): every key, searchable. An empty `!` lists, in this order: the launcher's global keys (its hotkey, the Keys
+  hotkey when set, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), GlazeWM's `keybindings` and then each binding mode's keys in
+  config order (subtitle `GlazeWM · <group>` or `resize mode · <group>`), and last the keys inside the launcher
+  (`Launcher · Inside the launcher`: Enter and its variants, Ctrl+K, Ctrl+0–9, Ctrl+W, the selection keys, Ctrl+Tab,
+  each scope prefix, browsing keys, Ctrl+,, Esc). Each row shows its key combinations as keycaps at the right (⇧ for
+  Shift; combinations that don't fit are left out). Typing searches the title, the keys (`alt+shift+3` or
+  `alt shift 3`), the commands (shown and highlighted in the subtitle, `GlazeWM · move --workspace 3; focus --workspace 3`)
+  and the group; the title wins a tie.
+  - **GlazeWM's keys** come from its `config.yaml` (`GLAZEWM_CONFIG_PATH` when set, else
+    `%USERPROFILE%\.glzr\glazewm\config.yaml`), read with YamlDotNet and **never written**. Each binding gets a readable
+    title ("Move window to workspace 3 and follow" for `move` + `focus` to the same place), and the comment right above
+    it is its group (first sentence), kept for the bindings below it until a blank line. Bindings and modes that drive
+    the launcher itself (they name `glazelauncher`, or turn the `glazeSignalMode` mode on or off) are left out: the
+    launcher's own hotkey row stands for them. The file's time and size are checked when the launcher opens; it is
+    parsed again (in the background, about 50 ms) only when they or `glazeSignalMode` changed. A missing or invalid
+    file shows one pinned row in `!` saying why (`GlazeWM's config isn't valid YAML (line 12): …`; Ctrl+K › Copy path),
+    and the launcher's keys are still listed.
+  - **Enter on a GlazeWM row runs it** (`↵ Run in GlazeWM`): the launcher closes, gives focus back to the window that
+    was in front (GlazeWM's commands act on its focused window), and sends each command exactly as the config has it,
+    in order, through `GlazeClient` (no quotes added; the first one GlazeWM refuses stops the rest, logged). Ctrl+K:
+    Run · Copy keys (`Alt+H, Alt+←`) · Copy command (`move --workspace 3; focus --workspace 3`). Launcher-key rows have
+    nothing to run (an inert "Press the keys to use it" and Copy keys; no ↵ in the footer). Ctrl+1–9 do nothing here.
+  - **Keyword-only by default** (`search.sectionSizes.keys` = 0): typing in All never shows keys, so ordinary searches
+    don't get dozens of keybinding rows. A size above 0 adds a "Keys" section after "Files and folders" (`! for all`),
+    still never on the home screen.
+  - **Opening it straight away:** the optional Keys hotkey (`cheatSheetHotkey`, none by default; the older launcher
+    used Alt+Shift+/) or `GlazeLauncher.exe --keys`, which a GlazeWM keybinding can run: the launcher opens in `!`; when
+    open elsewhere it switches to `!`; when already showing the keys it closes.
 - Typing searches **apps** (Start menu and Store apps, from `shell:AppsFolder`), **open windows** (by title or process),
   **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, **shortcut folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
@@ -219,6 +252,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Browser favorite | Open (↵: the tab where it's open, else a new tab; Shift+↵ Open in new window) · Open in new tab (Ctrl+↵, even when open) · Open in new window · Copy URL |
 | Shortcut (shortcut folders) | Folder target: Open (↵, `folders.openIn`, Shift+↵ new window in `tab` mode) · Open shell here › (local only, Ctrl+↵) · Open file location · Copy path · Open shortcut location. File or app target: Open (↵, the `.lnk`) · for a local target the indexed file's other actions on the target (Open file location Ctrl+↵, Open with ›, Run as administrator Ctrl+Shift+↵ for programs, Open shell in its folder ›, Copy path); for a network target Open file location (Ctrl+↵) and Copy path · Open shortcut location. Web link: Open (↵) · Copy URL · Open file location (Ctrl+↵, the `.url`). Plain file: as an indexed file. All: aliases |
 | Go to workspace, browser tab | One default action each |
+| Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
@@ -285,6 +319,7 @@ is the launcher's behaviour from before the key existed.
 {
   "version": 1,
   "hotkey": "Alt+Space",
+  "cheatSheetHotkey": "",
   "glazeSignalMode": "glazelauncher-open",
   "switchToEnglish": true,
   "aliases": { "codex": "app:<AppsFolder ID>" },
@@ -297,12 +332,13 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true },
-    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true, "keys": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5, "keys": 0 }
   },
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true },
-  "favorites": { "folders": ["Launcher favorites"], "detectOpen": true }
+  "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
+  "navigation": { "emacsKeys": true }
 }
 ```
 
@@ -311,6 +347,12 @@ is the launcher's behaviour from before the key existed.
   another program holds is retried every 5 s, as Alt+Space always was; an invalid value falls back to Alt+Space. A hand
   edit takes effect at once if Windows lets the launcher register the new key; otherwise the old key stays (logged, and
   shown on the General page).
+- `cheatSheetHotkey` (default `""`, none: nothing changes until set): opens the launcher in the Keys scope (`!`), or
+  closes it when it already shows the keys (see "Keyboard shortcuts" in Using it). Same form and rules as `hotkey`, and
+  it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
+  like `hotkey`; an unusable value registers nothing (logged, and shown on the General page).
+- `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
+  `false`: those chords do nothing, as before. Read on each key press.
 - `glazeSignalMode`: the GlazeWM binding mode whose activation toggles the launcher (see "Opening it through GlazeWM"
   in Using it). Default `glazelauncher-open`; trimmed on load; `""` turns it off; `null` means the default. Read on each
   GlazeWM event, so a change applies at once. Without the GlazeWM keybinding nothing turns the mode on, so the default
@@ -357,12 +399,14 @@ is the launcher's behaviour from before the key existed.
   changes), `favorites` browser favorites (default on; with no bookmark folder of the configured names it shows nothing
   and doesn't keep the `^` chip on its own), `shortcuts` the shortcut folders (default on; behind `?`; with no
   `indexedFolders` it shows nothing and doesn't keep the `?` chip on its own; off also shows GlazeIndex hits inside the
-  folders again).
+  folders again), `keys` the keyboard-shortcut cheat sheet (default on; behind `!`; off hides the Keys chip, and a typed
+  `!` is then plain text). Turning `keys` off also stops the config.yaml check on open.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
   is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged); `favorites` the
-  "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4).
+  "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4); `keys` the "Keys" section,
+  last, **0 by default** (keyword-only: keys show only after `!`).
 - Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
@@ -391,13 +435,15 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
 - **General:** the launcher hotkey: the current one, Change… (or Enter on the field) waits for "the new keys" (the current
   hotkey is released meanwhile, so pressing it again reaches the field; Esc or leaving the field cancels; a refused
   combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
-  program holds the keys and the old hotkey stays). Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
+  program holds the keys and the old hotkey stays). Keyboard shortcuts hotkey (`cheatSheetHotkey`): the same field and
+  key capture, "None" when unset, Change… and Clear, with its own status line. Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
   saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
-  launcher is open" (`switchToEnglish`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`).
+  launcher is open" (`switchToEnglish`) and "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up"
+  (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`).
   Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
+  Files and folders, Shortcut folders, Commands, Keyboard shortcuts) with its switch, its rows in All (Known folders share the Files row) and its prefix.
   Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
   "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
@@ -460,7 +506,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 
 | File | Role |
 |---|---|
-| `App.xaml.cs` | Single instance (mutex `Local\GlazeLauncher.Instance`), the launcher hotkey through `HotkeyService`, named-pipe server `GlazeLauncher`, the detached relaunch, and crash recovery |
+| `App.xaml.cs` | Single instance (mutex `Local\GlazeLauncher.Instance`), the launcher hotkey and the optional Keys hotkey through two `HotkeyService`s (each refuses the other's key), named-pipe server `GlazeLauncher`, the detached relaunch, and crash recovery |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager) |
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
@@ -469,7 +515,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose |
 | `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` |
-| `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys) |
+| `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text), `HotkeySpec` (which setting a service owns and its texts: `Launcher` for `hotkey`, always set, Alt+Space as the fallback; `Keys` for `cheatSheetHotkey`, optional) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys; `TryChange(null)` turns an optional key off; `Conflict` refuses the other service's key) |
+| `KeyCatalog.cs` | The cheat sheet's data (from the older launcher's `ShortcutCatalog`): `KeyEntry` (combinations, title, group, source, commands), `KeyCatalog.LoadGlazeConfig` (YamlDotNet over `config.yaml`: `keybindings` then each `binding_modes` entry, groups from the comment above, `Describe` titles, `KeyLabel` keycaps, skips what drives the launcher), `LauncherKeys` (the launcher's keys from its settings; `InLauncher` is the in-launcher key list, kept in step with `MainWindow.HandleKey` by hand) and `KeyCatalogCache` (time + size + signal-mode stamp; parses only when it changed; `Error` for a missing or invalid file) |
+| `KeySearchProvider.cs` | The Keys scope (`!`): the list order (global launcher keys, GlazeWM's, in-launcher keys) as a rank for the empty query, matching on title, keys, commands, group and source, a pinned error row, `ActionsFor` (Run with `RestoreFocus`, Copy keys, Copy command; an inert row for launcher keys) and `RunAsync` (each command as written, through `GlazeClient.RunCommand`, stopping at the first refusal). `RefreshAsync` checks the config on each open on a pool thread |
 | `KeyboardLayout.cs` | `KeyboardLayoutSwitcher`: switches to the first installed English layout once the launcher has focus (`ActivateKeyboardLayout`; the previous language is read from the launcher's own thread, which now holds the shared language), and on hide restores it per `DecideRestore`: not if the user changed it while open, not in per-window language mode; if focus already moved, posts `WM_INPUTLANGCHANGEREQUEST` to the new foreground window too. `MainWindow` calls `Apply` at Input priority after showing and `Restore` before hiding |
 | `OpenWith.cs` | Open with ›: rules for a file, the Enter rule, Windows' handlers (`SHAssocEnumHandlers`, `IAssocHandler`), Choose an app… candidates, `AddRule`; `OpenWith.Shared` is what `ActionKits.File` uses |
 | `ExplorerFolders.cs` | `folders.openIn = tab`: `Decide` (pure: an Explorer tab showing the folder, preferring this workspace, then a shown one; else a window for a new tab in that order; else a new window), `OpenAsync` (reads the tabs live, then `Actions.FocusWindow` and `ExplorerTabs.SelectAsync` / `OpenInNewTabAsync`, falling back to the result's own new-window open). `ExplorerFolders.Shared` is what `ActionKits.OpenFolder` reads; in `window` mode the folder actions are the same objects as before |
@@ -546,7 +594,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
     **Windows Error Reporting is disabled on this PC** (`HKLM\…\Windows Error Reporting\Disabled = 1`), so that layer does
     nothing here; it helps on PCs where it's on. The `--restart` rule keeps the two from ending up with two copies.
   - Doesn't cover native crashes, hangs or being killed on this PC; the supervisor does.
-- **Command line:** `GlazeLauncher.exe --toggle|--show|--hide|--reindex|--sync|--settings|--quit` forwards the command to the running instance over the pipe. With no argument a second start toggles.
+- **Command line:** `GlazeLauncher.exe --toggle|--show|--hide|--keys|--reindex|--sync|--settings|--quit` forwards the command to the running instance over the pipe. With no argument a second start toggles.
   `--ensure` (for the GlazeWM keybinding) starts and opens the launcher when it isn't running, and does nothing when it is.
 - **Debug pipe commands** (send them with a `NamedPipeClientStream` to `GlazeLauncher` opened with `PipeDirection.Out`,
   since the server is in-only and `InOut` gets "access denied"; not available as exe flags): `query:<text>` types a query,
@@ -604,7 +652,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | File | Covers |
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
-| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`) |
+| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` `!` (and that `@`, `=` … aren't), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`, keys in All and `!`) |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
@@ -615,11 +663,12 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `ShortcutFolderTests.cs` | Shortcut folders on synthetic temp folders (`.lnk` files made with `IShellLink`, or for network targets written byte by byte from a simple ID list, because making them through the shell looks the server up; `.url` files written as text; generic `\\server\share` names). Ported from the older launcher's `PlacesTests`: a scan (folder, file and web links, plain files, `desktop.ini` and hidden files skipped, subfolder groups), missing and network roots skipped, `IsFolderTarget`, a link to a share is a network folder, changed links re-read. New: a recording `IPathProbe` proves no UNC or mapped-network-drive path is ever checked (and the network read stays under 2 s; a server lookup took about 5 s), mapped drives count as network, network icon files, badges, the watcher, a setting change and a folder created later; the provider (subtitles, badge, icon and browsing only when local, name / target / group matching and highlights, home / `@N` / `?`, loose matches only in `?`, `Offers`); actions per kind (local and network folders, `folders.openIn = tab`, program and network file shortcuts, web links, plain files, shell items); the engine (section after Apps, `?` only, switch and size, an alias, **no indexed folders = results and chips as before**); index hits inside the folders; settings (defaults, cleanup, unknown keys) |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
-| `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord` |
-| `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did |
+| `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
+| `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings. No test registers a real key |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension` |
-| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` parsing and what a second start forwards |
+| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards |
+| `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
 | `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
@@ -719,6 +768,16 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   fake results, plus a 100 % DPI on-screen capture of the window region). Not yet checked on the installed launcher:
   the chamfered region at 125/150 % scaling and when moving between monitors with different scaling, the selection
   motion with the real keyboard, and the Enter hint for files with an Open with Enter rule (it shows the rule's title).
+- **The keyboard-shortcut cheat sheet (`!`), the Keys hotkey, `--keys` and Ctrl+J / N / P (2026-11-30) are not deployed
+  or checked live.** Checked: unit tests; a read-only parse of the real `config.yaml` (35 GlazeWM rows, the Alt+Space
+  launcher binding and the `glazelauncher-open` mode left out, the file unchanged, about 50 ms on first use); an
+  offscreen render of the `!` list (empty, `move`, `ctrl+`) and of the General and Search pages. Not yet checked:
+  Enter on GlazeWM rows from the real launcher (focus goes back to the previous window first; a `focus --direction` or
+  `move --workspace` row should act on it), `shell-exec` rows (the program starts from GlazeWM), entering `resize` mode
+  from a row, the Keys hotkey with the real keyboard (open, switch to `!`, close) and Change…/Clear on its field, a key
+  another program holds, `--keys` from a GlazeWM keybinding, editing `config.yaml` while the launcher is resident (the
+  next open shows the change), Ctrl+J / N / P with the real keyboard in the results, the Ctrl+K list and while browsing,
+  and the keycaps at 125/150 % scaling. `InLauncher` (the in-launcher key list) is kept in step with `HandleKey` by hand.
 
 **Testing tip:** a throwaway WinForms window (`[System.Windows.Forms.Application]::Run($form)` from a background PowerShell)
 is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out of the real `%LOCALAPPDATA%`
@@ -756,6 +815,23 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Keyboard-shortcut cheat sheet on `!` (the Keys scope), the Keys hotkey and Ctrl+J / N / P** (moved from the older
+  launcher's `ShortcutCatalog`, `ShortcutProvider` and key handling; the last of the migration sessions). The user's
+  choices: the prefix `!` with the chip "Keys" (not "Shortcuts", the shortcut-folder section), `cheatSheetHotkey` empty
+  by default, YamlDotNet as in the older launcher, a `--keys` option, Ctrl+K keeps opening the actions. New
+  `KeyCatalog.cs` (`KeyEntry`, `KeyCatalog`, `KeyCatalogCache`) and `KeySearchProvider.cs`. `Search.cs`:
+  `ResultKind.Key`, `SearchScope.Keys` (`!`, last chip), the "Keys" section, `ResultItem.Keys` (keycaps).
+  `SteelControls.cs`: `KeyHints.KeysOnly` (every word a key combination) and `!` as a leading key. `MainWindow`: the row
+  template draws `Keys` at the right; `ShowLauncher(scope)`, `ToggleKeys`; a default action that does nothing gets no
+  `↵` in the footer; `NavigationKeys` (Ctrl+J / N / P) before the other keys. `Hotkey.cs`: `HotkeySpec`, so
+  `HotkeyService` serves both keys (the launcher hotkey's behaviour, log lines and texts unchanged), `TryChange(null)`,
+  `Conflict`. `App.xaml.cs`: the provider (Enter sends commands through `GlazeClient.RunCommand`), the Keys hotkey
+  (id `0x4C32`), `--keys`. `Settings.cs`: `cheatSheetHotkey` (`""`), `search.providers.keys` (on),
+  `search.sectionSizes.keys` (0, keyword-only), `navigation.emacsKeys` (on). Settings window: a Keys hotkey field (the
+  shared key capture, Clear), the emacs-keys checkbox, a "Keyboard shortcuts" provider row. New package YamlDotNet
+  18.1.0 (publish adds `YamlDotNet.dll`). Pinned tests changed on purpose: `!` is now a prefix, the scope lists and the
+  home footer include Keys. Tests: `KeyCatalogTests.cs` (40), more in `ActionTests.cs`, `HotkeyTests.cs`,
+  `GlazeSignalTests.cs`; 465 in all. Not deployed; see Known issues.
 - **Shortcut folders** (moved from the older launcher's `ShortcutFolders` in `Places.cs`, `PlacesProvider` and
   `ShellLink`; its `ShortcutCatalog` is the keybinding cheat sheet, not part of this). The existing `indexedFolders`
   setting is now used (default still `[]`: no change until a folder is added). The user's choices: default empty, an
