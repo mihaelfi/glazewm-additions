@@ -223,10 +223,20 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
   - **Site icons (favicons) for tab rows** · `done` 2026-11-30, `verify` live (moved from the older launcher).
     `browserTabs.siteIcons` (on): the page's icon from the browser's own `Favicons` database (by the active tab's URL, or
     the title through `History`), the browser on the corner chip. Private copies in the launcher's `cache\`, deleted on
-    exit. Favicons for other results (favorites next) can use `ResultItem.PreferredIcon` and `SiteIcons`.
-  - **Browser favorites (bookmarks)** · `ready` · M (next migration session, from the older launcher): favorites from a
-    named bookmarks folder, "open?" badges through `History` titles, opening in a new tab. Seams: `BrowserProfile`
-    (`UserDataDirectory`, `ExecutableName`), `UrlMatch.SamePage`, `BrowserData` (profiles, `DatabaseCopies`), `SiteIcons`.
+    exit. Favicons for other results (favorites use them) go through `ResultItem.PreferredIcon` and `SiteIcons`.
+  - **Browser favorites (bookmarks)** · `done` 2026-11-30, `verify` live (moved from the older launcher; user decisions:
+    own "Favorites" section after Browser tabs, 3 rows; site icons follow `browserTabs.siteIcons`; a `detectOpen`
+    switch; Ctrl+↵ new tab and aliases; the folder list on Settings › Search). Bookmarks in folders named in
+    `favorites.folders` (default `Launcher favorites`), every Edge and Chrome profile; in All and `^`; badges
+    `★ open · ws 11` / `★ open?` / `★ favorite` from active tabs' URLs and History titles; Enter goes to the open tab
+    (live check) or opens a new tab with `--profile-directory`, Shift+Enter a new window.
+    - **A window of the favorite's own profile** · `idea` · S. A new tab goes to a window of the right browser on the
+      nearest workspace, but the browser then opens it in that profile's last window, which may be elsewhere. Telling a
+      window's profile apart (its title or the profile button's accessible name) would let the launcher focus the right one.
+    - **Favorites in Recent** · `idea` · S. Favorites record frecency but, like tabs, never show on the home screen.
+      Showing recently used ones under "Recent" is a small change if wanted.
+    - **Firefox bookmarks** · `idea` · M. `places.sqlite` (copied like History) holds bookmarks and titles; it needs its own
+      reader and opening rules (`-P <profile>`), and Firefox tabs aren't readable yet (see below).
   - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
     browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.

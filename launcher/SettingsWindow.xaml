@@ -360,7 +360,24 @@
           </CheckBox>
           <CheckBox x:Name="TabSiteIcons" Click="TabSiteIcons_Click" Margin="0,6,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="Show site icons. A tab row shows the page's icon from the browser's own icon database (the browser stays on its corner). The launcher reads private copies of that database and the browser history, refreshed at most once a minute and deleted when it exits."/>
+                       Text="Show site icons. A tab or favorite row shows the page's icon from the browser's own icon database (the browser stays on its corner). The launcher reads private copies of that database and the browser history, refreshed at most once a minute and deleted when it exits."/>
+          </CheckBox>
+
+          <ContentControl Style="{StaticResource Section}" Content="FAVORITES"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
+                     Text="Bookmarks inside folders with these names become results (type ^ for tabs and favorites), from every Edge and Chrome profile. A folder can be anywhere in your bookmarks, and its subfolders count too. To start, make a bookmarks folder called “Launcher favorites” in your browser."/>
+          <ListBox x:Name="FavoriteFolderList" ItemTemplate="{StaticResource RowTemplate}" MaxHeight="160"/>
+          <TextBlock x:Name="FavoriteFoldersEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4"
+                     Text="No folders, so there are no favorites."/>
+          <DockPanel Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveFavoriteFolder_Click"/>
+            <Button DockPanel.Dock="Right" Content="Add" Click="AddFavoriteFolder_Click"/>
+            <TextBox x:Name="FavoriteFolderName" KeyDown="FavoriteFolderName_KeyDown" VerticalAlignment="Center" Margin="0,0,8,0"
+                     ToolTip="A bookmarks folder name; Enter adds it"/>
+          </DockPanel>
+          <CheckBox x:Name="DetectOpenFavorites" Click="DetectOpenFavorites_Click" Margin="0,12,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Detect open favorites. The badge says where a favorite is already open (from the active tabs' addresses, and page titles in a private copy of the browser history, deleted when the launcher exits), and Enter goes to that tab, briefly trying tabs with a matching title. Off: Enter always opens a new tab."/>
           </CheckBox>
           <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>

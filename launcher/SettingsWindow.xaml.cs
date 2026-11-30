@@ -196,6 +196,7 @@ public partial class SettingsWindow : Window
         ["size.apps"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Apps, (s, v) => s.Search.SectionSizes.Apps = v),
         ["size.tabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Tabs, (s, v) => s.Search.SectionSizes.Tabs = v),
         ["size.explorerTabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.ExplorerTabs, (s, v) => s.Search.SectionSizes.ExplorerTabs = v),
+        ["size.favorites"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Favorites, (s, v) => s.Search.SectionSizes.Favorites = v),
         ["size.commands"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Commands, (s, v) => s.Search.SectionSizes.Commands = v),
         ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
     };
@@ -277,6 +278,7 @@ public partial class SettingsWindow : Window
         (ProviderSwitches.AppsKey, "Apps", "Start menu and Store apps", "size.apps", "."),
         (ProviderSwitches.WindowsKey, "Open windows", "Windows GlazeWM manages, by title or program", "size.windows", "<"),
         (ProviderSwitches.TabsKey, "Browser tabs", "Open Chrome and Edge tabs", "size.tabs", "^"),
+        (ProviderSwitches.FavoritesKey, "Browser favorites", "Bookmarks in the folders named below, from Edge and Chrome", "size.favorites", "^"),
         (ProviderSwitches.ExplorerTabsKey, "Explorer tabs", "Open File Explorer tabs, by folder name or path", "size.explorerTabs", "^"),
         (ProviderSwitches.FoldersKey, "Known folders", "Home, Desktop, Downloads, Documents, Pictures, Music, Videos", null, "?"),
         (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items", "size.files", "?"),
@@ -344,6 +346,68 @@ public partial class SettingsWindow : Window
         foreach (var (key, box) in _sizeBoxes) box.Text = Numbers[key].Get(_settings.Current).ToString();
         MatchTabUrls.IsChecked = _settings.Current.BrowserTabs.MatchUrls;
         TabSiteIcons.IsChecked = _settings.Current.BrowserTabs.SiteIcons;
+        LoadFavoriteFolders();
+    }
+
+    private void LoadFavoriteFolders()
+    {
+        var favorites = _settings.Current.Favorites;
+        FavoriteFolderList.ItemsSource = favorites.Folders.Select(folder => new Row(folder, "", Value: folder)).ToList();
+        FavoriteFolderList.Visibility = favorites.Folders.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FavoriteFoldersEmpty.Visibility = favorites.Folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DetectOpenFavorites.IsChecked = favorites.DetectOpen;
+    }
+
+    private void FavoriteFolderName_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        AddFavoriteFolder();
+    }
+
+    private void AddFavoriteFolder_Click(object sender, RoutedEventArgs e) => AddFavoriteFolder();
+
+    private void AddFavoriteFolder()
+    {
+        var name = FavoriteFolderName.Text.Trim();
+        if (name.Length == 0) { SearchStatus.Text = "Type the name of a bookmarks folder first."; return; }
+        if (_settings.Current.Favorites.Folders.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            SearchStatus.Text = $"“{name}” is already in the list.";
+            return;
+        }
+        if (!_settings.Update(s => s.Favorites.Folders = FavoriteSettings.CleanFolders([.. s.Favorites.Folders, name])))
+        {
+            SearchStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+            return;
+        }
+        FavoriteFolderName.Clear();
+        SearchStatus.Text = "Favorites from that folder show the next time the launcher opens.";
+        LoadFavoriteFolders();
+    }
+
+    private void RemoveFavoriteFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (FavoriteFolderList.SelectedItem is not Row { Value: string folder }) { SearchStatus.Text = "Select a folder first."; return; }
+        if (!_settings.Update(s => s.Favorites.Folders = s.Favorites.Folders
+                .Where(f => !string.Equals(f, folder, StringComparison.OrdinalIgnoreCase)).ToList()))
+        {
+            SearchStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+            return;
+        }
+        SearchStatus.Text = "";
+        LoadFavoriteFolders();
+    }
+
+    private void DetectOpenFavorites_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = DetectOpenFavorites.IsChecked == true;
+        if (!_settings.Update(s => s.Favorites.DetectOpen = on))
+        {
+            DetectOpenFavorites.IsChecked = !on;
+            SearchStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+        else SearchStatus.Text = "";
     }
 
     private void TabSiteIcons_Click(object sender, RoutedEventArgs e)
@@ -560,6 +624,7 @@ public partial class SettingsWindow : Window
     private static string KindOf(string target) =>
         target.StartsWith("app:", StringComparison.Ordinal) ? "app"
         : target.StartsWith("folder:", StringComparison.Ordinal) ? "folder"
+        : target.StartsWith("fav:", StringComparison.Ordinal) ? "favorite"
         : target.StartsWith("cmd:", StringComparison.Ordinal) ? "command" : "";
 
     private void AliasList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowAlias();

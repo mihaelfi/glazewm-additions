@@ -66,7 +66,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
-  order: Windows (5 rows), Apps (4), Browser tabs (3), Explorer tabs (3), Commands (3), Files and folders (5). A section with more ends in a
+  order: Windows (5 rows), Apps (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General).
@@ -74,13 +74,13 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   `>` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys lacks). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. Windows (`<`) covers
-  windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
+  windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab and browser favorites. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
   apps, all commands, all windows and tabs; Files lists recent files and the known folders). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
   Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `!!`
   history, `_` Terminal profiles, `{` VS Code workspaces.
 - Typing searches **apps** (Start menu and Store apps, from `shell:AppsFolder`), **open windows** (by title or process),
-  **open Chrome and Edge tabs**, **open File Explorer tabs**, **folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
+  **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
   Matching ranks exact > prefix or whole word > word start > initials (`vsc` → Visual Studio Code) > substring > subsequence.
   Within one match tier, a concrete open window on another workspace comes first, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
@@ -100,6 +100,26 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   With `browserTabs.siteIcons` (on by default) a tab row shows the **page's own icon** (favicon) in place of the tab
   glyph once it's found, with the browser still on the corner chip. Icons come from the browser's own `Favicons`
   database: the active tab by its URL, other tabs by their title through `History`, else any icon of the same site.
+- **Browser favorites** (from the older launcher; `search.providers.favorites`, on by default): the bookmarks inside
+  bookmark folders named in `favorites.folders` (default `Launcher favorites`; any case, at any level of the bookmarks,
+  subfolders included), from every profile of Edge and Chrome. Make such a folder in the browser to use them; without one
+  nothing changes. They show from the first letter in their own "Favorites" section after Browser tabs (3 rows) and in
+  the Tabs scope (`^`, which with an empty query lists them all), never on the home screen or with `@N`. A favorite
+  matches by name, then by address (scheme ignored, highlighted in the subtitle), then by its subfolder. The row has the
+  site's icon (with `browserTabs.siteIcons`; a star until it's found) with the browser on the corner chip, the subtitle
+  `Edge favorite · <subfolder> · example.com/page` (the profile's name is added, `Edge favorite (Work)`, when that
+  browser has favorites in more than one profile), and a badge chip: `★ open · ws 11` when the page is open,
+  `★ open? · ws 11` when only a page title another favorite also expects matched, `★ favorite` otherwise.
+  - **Already open** (`favorites.detectOpen`, on): the address bar of each browser window's active tab (exact; the page
+    or a page under it counts), and the titles the browser's `History` recorded for the favorite's URL and the pages
+    under it, matched against background tabs' titles. History is read from a private copy (`cache\favorites\`, deleted
+    with the rest of `cache\`). On Enter the launcher checks live, off the UI thread: each window's address bar, then
+    each background tab with a matching title is selected in turn and the address bar read (up to 600 ms each), so two
+    pages that share a title are told apart; when none is the page, the window's original tab is selected again.
+  - **Enter** switches to the workspace and tab where it's open; otherwise it focuses a window of that browser (on this
+    workspace first, then a shown one, then any, switching there) and opens the page in a new tab with
+    `<browser>.exe --profile-directory=<profile> <url>`. **Shift+Enter** opens it in a new browser window, **Ctrl+Enter**
+    in a new tab even when it's open. Ctrl+K adds Copy URL and aliases. With `detectOpen` off, Enter always opens a new tab.
 - **Explorer tabs** (from the older launcher; `search.providers.explorerTabs`, on by default): every tab of every File
   Explorer window GlazeWM manages, on any workspace and screen, matched by folder name and then by path (`projects` finds
   `…\Projects\launcher`, with the path highlighted in the subtitle). A row shows the folder's icon with Explorer's icon on
@@ -139,7 +159,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   the monitor you were on when you opened the launcher (`@3` → `13` on the primary monitor, `23` on the next one), the same
   rule as Alt+N; two digits (`@23`) are taken literally. The launcher also opens on that monitor. By default your view follows the window; hold **Shift** to stay where you are
   (Hyprland's "silent"). The chip at the right of the search box shows the target (`→ ws 13`).
-- **Aliases:** extra names for apps, folders and commands, so `codex` finds ChatGPT. Add one with Ctrl+K › **Add alias…**
+- **Aliases:** extra names for apps, folders, browser favorites and commands, so `codex` finds ChatGPT. Add one with Ctrl+K › **Add alias…**
   (see Result actions). An alias matches exactly or by prefix only (`codex`, `cod`; not `dex`), ranks like a name match of
   the same tier, and works with `@N` (`codex @3`). A name match of the same quality wins over the alias. When the alias is
   what found the result, it shows as a small tag after the title (`ChatGPT [codex]`) with the typed part highlighted.
@@ -174,8 +194,9 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
-| App, folder, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
+| App, folder, favorite, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
 | Explorer tab | Switch to tab (↵) · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
+| Browser favorite | Open (↵: the tab where it's open, else a new tab; Shift+↵ Open in new window) · Open in new tab (Ctrl+↵, even when open) · Open in new window · Copy URL |
 | Go to workspace, browser tab | One default action each |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
@@ -256,11 +277,12 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "folders": true, "files": true, "commands": true },
-    "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "explorerTabs": 3, "commands": 3, "files": 5 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "folders": true, "files": true, "commands": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5 }
   },
   "folders": { "openIn": "window" },
-  "browserTabs": { "matchUrls": true, "siteIcons": true }
+  "browserTabs": { "matchUrls": true, "siteIcons": true },
+  "favorites": { "folders": ["Launcher favorites"], "detectOpen": true }
 }
 ```
 
@@ -289,7 +311,16 @@ is the launcher's behaviour from before the key existed.
   browser's `Local State`) to `%LOCALAPPDATA%\GlazeLauncher\cache\<browser>-<profile>\`, at most once a minute and only when
   they changed, and reads the copies. They hold browsing history, so `cache\` is deleted when the launcher exits (also
   before a crash replacement, and at start for leftovers of a killed run) and as soon as this is turned off. `false`:
-  nothing is copied or read and rows show the tab glyph as before.
+  nothing is copied or read and rows show the tab glyph as before. Favorite rows follow this setting too (their site icon).
+- `favorites.folders` (default `["Launcher favorites"]`): bookmark folder names whose bookmarks become results, matched
+  by name (any case) at any level of the bookmarks, subfolders included, in every profile of Edge and Chrome. Trimmed,
+  blanks and repeats dropped on load; `null` means the default; `[]` means no favorites. Read when the launcher opens.
+  A browser's `Bookmarks` file is parsed again only when it changes.
+- `favorites.detectOpen` (default `true`): tell whether a favorite is open (badge) and go to its tab on Enter (see Using
+  it). Reads the active tabs' address bars (also when `browserTabs.matchUrls` is off, while there are favorites) and a
+  private copy of each profile's `History` in `cache\favorites\` (at most once a minute, only when changed; deleted with
+  `cache\` on exit and as soon as this is turned off). `false`: no History is read, the badge only says `★ favorite`, and
+  Enter always opens a new tab.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
 - `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
@@ -297,13 +328,15 @@ is the launcher's behaviour from before the key existed.
   scope lists still list open windows by workspace.
 - `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
   off is hidden, and its prefix types as a normal character (`folders` and `files` both stand behind `?`; `windows`,
-  `tabs` and `explorerTabs` behind `<`; `tabs` and `explorerTabs` behind `^`). Go to workspace (`@N`) has no switch.
+  `tabs` and `explorerTabs` behind `<`; `tabs`, `explorerTabs` and `favorites` behind `^`). Go to workspace (`@N`) has no switch.
   `tabs` is Chrome and Edge, `explorerTabs` File Explorer (default on: Explorer tab rows appear in searches; nothing else
-  changes).
+  changes), `favorites` browser favorites (default on; with no bookmark folder of the configured names it shows nothing
+  and doesn't keep the `^` chip on its own).
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
-  is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged).
+  is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged); `favorites` the
+  "Favorites" section, between them.
 - Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
@@ -337,9 +370,11 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   launcher is open" (`switchToEnglish`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`).
   Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
-- **Search:** one row per provider (Apps, Open windows, Browser tabs, Explorer tabs, Known folders, Files and folders,
-  Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix. Browser tabs: "Match
-  tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`).
+- **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
+  Files and folders, Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
+  Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
+  favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
+  "Detect open favorites" (`favorites.detectOpen`).
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
@@ -414,10 +449,12 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
 | `BrowserTabSearchProvider.cs` | Browser tab rows from the shared `BrowserTabReader` cache (refreshed when the launcher opens; asks for the address bar when `matchUrls` or `siteIcons` needs it). Titles go through `BrowserProfile.CleanTitle`. Enter selects the tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
-| `BrowserTabReader.cs` | The Chrome and Edge tab cache, shared by tab results and favorites, read on a background thread using only the browsers' accessibility chrome: one bounded walk per window finds the tab strip (the profile's class names) and, when a caller or a registered demand (`WantAddress`) asks, the address bar (`ValuePattern`), whose URL belongs to the tab whose cached `IsSelected` is true. A request for the snapshot being read joins that read, so an open walks each window once. `Select` picks a tab by runtime ID within its window. |
-| `BrowserProfile.cs` | The browser table (from the older launcher): name, process, tab-strip class names, Chromium status-suffix regex, address-bar class, `User Data` folder, exe. `All` = Edge, Chrome; `For(process)`. **Another Chromium browser** (Brave, Vivaldi): add an entry to `All` with its process name, `User Data` folder and exe; the Chromium tab-strip classes and suffix regex usually fit (check its tab strip's class with an accessibility inspector). Firefox needs a different reader. |
-| `UrlMatch.cs` | `WithoutScheme` (shown and matched), `Normalize` and `SamePage` (scheme, `www.`, fragment, trailing `/` ignored; for favorites next) |
-| `BrowserData.cs` | A browser's `User Data` folder (from the older launcher): `BrowserData.ProfileDirectories` (profiles in `Local State`, re-read when it changes; `Default` otherwise) and `DatabaseCopies` (private copies of locked databases in `cache\<browser>-<profile>\`, with `-journal`/`-wal`, at most once a minute and only when changed; `DeleteAll`, static `Delete`). Favorites can reuse both |
+| `BrowserTabReader.cs` | The Chrome and Edge tab cache, shared by tab results and favorites, read on a background thread using only the browsers' accessibility chrome: one bounded walk per window finds the tab strip (the profile's class names) and, when a caller or a registered demand (`WantAddress`) asks, the address bar (`ValuePattern`), whose URL belongs to the tab whose cached `IsSelected` is true. A request for the snapshot being read or last read joins that read (each launcher open has a new snapshot), so an open walks each window once. `Select` picks a tab by runtime ID within its window; `TabsOf` and `ReadAddress` read one window now (`IBrowserTabControl`, for the favorites' live check). |
+| `BrowserProfile.cs` | The browser table (from the older launcher): name, process, tab-strip class names, Chromium status-suffix regex, address-bar class, `User Data` folder, exe (`ResolveExecutable`: Windows' App Paths, the user's then the machine's, else the bare name; cached). `All` = Edge, Chrome; `For(process)`. **Another Chromium browser** (Brave, Vivaldi): add an entry to `All` with its process name, `User Data` folder and exe; the Chromium tab-strip classes and suffix regex usually fit (check its tab strip's class with an accessibility inspector); its tabs, site icons and favorites then work. Firefox needs a different reader. |
+| `UrlMatch.cs` | `WithoutScheme` (shown and matched), `Normalize` and `SamePage` (scheme, `www.`, fragment, trailing `/` ignored), `IsSameOrUnder` (the page or a page under it: `/team/items` is under `/team`, `/team2` isn't; favorites) |
+| `BrowserData.cs` | A browser's `User Data` folder (from the older launcher): `BrowserData.Profiles` / `ProfileDirectories` (profiles in `Local State` with their shown names, re-read when it changes; `Default` otherwise) and `DatabaseCopies` (private copies of locked databases in `cache\<browser>-<profile>\`, with `-journal`/`-wal`, at most once a minute and only when changed, made again at once if deleted meanwhile; `DeleteAll`, static `Delete`). Site icons and favorites (their own instance in `cache\favorites\`) use both |
+| `BrowserFavorites.cs` | `Favorite` (name, URL, subfolder, browser, profile folder and name; `Key` = `fav:<browser>\|<profile>\|<url>`, for frecency and aliases), `BrowserFavorites` (from the older launcher's `ChromiumFavorites`: `Parse` walks every root of a `Bookmarks` file and keeps bookmarks inside folders with a configured name, at any depth; one per URL; bookmarklets and non-absolute URLs skipped (`IsOpenable`); `Load` reads every profile, re-parsing a file only when it or the folder list changes) and `FavoriteHistory` (the older `ChromiumHistory`: titles per favorite from a copied `History`, `LIKE` on the normalized URL then `IsSameOrUnder`, newest first, 25 each; `Clear`) |
+| `FavoriteSearchProvider.cs` | Favorites as results (see Using it). `RefreshAsync` (when the launcher opens): bookmarks on a pool thread, joins the shared tab read with the address bar, asks `SiteIcons` in advance, and loads History titles in the background (`Changed` → `MainWindow.RefreshResults` when they arrive). `Search` matches name, URL (−60) and subfolder (−80) and computes the badge from `FavoriteStatus.Evaluate` (an active tab's URL, else a background tab title from the expected titles: the name plus History's; uncertain when another favorite expects the title too). `Offers` is false without favorites, so the provider doesn't keep the `^` chip alone. `FavoriteLocator`: `BrowserWindows` (this workspace, shown, any), `Find` (the live check through `IBrowserTabControl`), `Arguments` / `Open` (`--profile-directory`, `--new-window`, quoted; ShellExecute; if the exe can't start, only an http/https page goes to the default browser, never a file or another app's protocol) |
 | `SiteIcons.cs` | Favicons for tab rows (the older launcher's `ChromiumIcons`): `Lookup` on the copied `Favicons` with `History` attached (exact URL from `UrlCandidates`, which adds the scheme, `www.` and the root slash Chrome's address bar leaves out; then the title's most recent page; then any page of the same site; the bitmap nearest 32 px), `Decode` to a frozen image. `Cached` / `Request` serve the UI: one background thread of its own (below normal priority), hits kept, misses retried after a minute. `Clear` when the setting goes off. `App.xaml.cs` deletes `cache\` on start, exit and crash replacement (only the resident instance) |
 | `MainWindow.xaml.cs` (`LoadIcon`) | `ResultItem.PreferredIcon` (`ResultIcon`: `Cached`, `Request`): a known icon is shown at once (no flicker while typing); otherwise the glyph or `IconPath` icon shows and the preferred one replaces it when found. Browser tab rows use it for site icons |
 | `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
@@ -536,12 +573,13 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | File | Covers |
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
-| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows |
+| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows (favorites in All and `^`) |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
-| `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys |
+| `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand) |
+| `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
 | `SiteIconTests.cs` | Site icons on small generated `Favicons`/`History` databases (synthetic pages) in the temp data folder, ported from the older launcher: a title finds the most recent page's 32 px icon, exact URL beats title, same-site fallback, unknown pages, missing profile or folder, corrupt image data; new: scheme-less address-bar URLs (`UrlCandidates`), every `Local State` profile, an unreadable `Local State`, copies in `cache\` and refreshed only after a minute, `DeleteAll`/`Delete`, background `Request` / `Cached`, `Clear`; the provider sets `PreferredIcon` only with `siteIcons` on (and with `matchUrls` off the row is otherwise as before); the setting. The provider gets its own browser table, so no test reads real browser data |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
@@ -575,6 +613,15 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   swapping glyph → icon in the real window, the icon at 125/150 % scaling, `cache\` gone after Quit and after a
   supervisor restart, and turning the setting off. The copies can be large (History grows to tens of MB); they're
   refreshed at most once a minute, only on launcher opens.
+- **Browser favorites (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests on generated
+  `Local State`, `Bookmarks` and `History` files, and an offscreen render of the Search page. Not yet checked: real
+  Edge and Chrome bookmark folders and several profiles, the badges against real tabs, Enter's live check (a candidate tab
+  is visibly selected for a moment, up to 600 ms each, and the original comes back when none is the page), the new tab
+  landing in the focused window (a 150 ms wait after focusing, as in the older launcher), `--profile-directory` with a
+  second profile, Shift+Enter and Ctrl+Enter, the Add/Remove folder buttons with the real mouse, and `cache\favorites\`
+  gone after Quit and when `detectOpen` is turned off. A favorite of another profile opens in that profile's last
+  window, which may not be the window just focused (backlog). With `detectOpen` on and favorites present, the address
+  bars are read on every open even when `browserTabs.matchUrls` and `siteIcons` are off.
 - Minimized windows are sometimes missing from results (needs a repro). Tracked in the backlog.
 - **Aliases and result actions (Ctrl+K)** were confirmed by the user with the real keyboard on 2026-11-28. Not yet checked:
   hand edits of `aliases` in `settings.json`, a command alias, and Shift-click on action rows.
@@ -669,6 +716,22 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Browser favorites** (moved from the older launcher's `ChromiumFavorites`, `FavoritesProvider`, `FavoriteLocator`,
+  `ChromiumHistory` and `UrlMatch.IsSameOrUnder`; the user's choices: an own "Favorites" section after Browser tabs with
+  3 rows, site icons follow `browserTabs.siteIcons`, a `detectOpen` switch, Ctrl+↵ new tab and aliases, the folder list
+  on Settings › Search). New `BrowserTabReader.cs` (the tab reading moved out of `BrowserTabSearchProvider.cs`, shared,
+  one read per open; tab rows unchanged), `BrowserFavorites.cs` (`Favorite`, `BrowserFavorites`, `FavoriteHistory`) and
+  `FavoriteSearchProvider.cs` (provider, `FavoriteStatus`, `FavoriteLocator`). `UrlMatch.IsSameOrUnder`;
+  `BrowserData.Profiles` (shown profile names); `DatabaseCopies` makes a copy again at once when it was deleted (site
+  icons' Clear removes all of `cache\`); `BrowserProfile.ResolveExecutable`. `Search.cs`: `ResultKind.Favorite`, in All
+  and `^`, the "Favorites" section. `ISearchProvider.Offers` (default true) so favorites without folders don't keep the
+  `^` chip. New settings `search.providers.favorites` (on), `search.sectionSizes.favorites` (3), `favorites.folders`
+  (`["Launcher favorites"]`), `favorites.detectOpen` (on); Settings › Search: a provider row, a FAVORITES section (folder
+  list, name box, Add, Remove) and "Detect open favorites". `App.xaml.cs` wires the provider, deletes the favorites'
+  History copies when `detectOpen` goes off, and describes `fav:` alias targets; the Aliases page tags them "favorite".
+  With no bookmark folder of those names the results and chips are as before (tested). The default-browser fallback
+  (browser exe can't start) opens only http/https pages. Tests: `FavoriteTests.cs` (51), one in `BrowserTabTests.cs`, and the
+  scope table in `QueryAndScopeTests.cs` updated. Not deployed; see Known issues.
 - **Site icons for browser tabs** (moved from the older launcher's `ChromiumIcons`): new `BrowserData.cs`
   (`ProfileDirectories`, `DatabaseCopies`) and `SiteIcons.cs` (lookups on its own background thread). `Search.cs`:
   `ResultItem.PreferredIcon` / `ResultIcon`, a generic "icon the provider finds itself"; `MainWindow.LoadIcon` shows it
