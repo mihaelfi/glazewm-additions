@@ -882,6 +882,13 @@ public partial class MainWindow : Window
             if (key == Key.Escape) return true;
         }
 
+        // Ctrl+J / Ctrl+N down, Ctrl+P up (navigation.emacsKeys): the results, folder browsing and the action list.
+        if (NavigationKeys.Step(key, mods, _settings?.Current.Navigation.EmacsKeys ?? true) is { } step)
+        {
+            Move(step, wrap: true);
+            return true;
+        }
+
         switch (key)
         {
             case Key.Escape:
@@ -1154,6 +1161,23 @@ public partial class MainWindow : Window
         ActionList.SelectedItem = row;
         HandleEnter(Keyboard.Modifiers);
         e.Handled = true;
+    }
+}
+
+/// <summary>The Emacs-style selection keys (<c>navigation.emacsKeys</c>): Ctrl+J and Ctrl+N down, Ctrl+P up. Ctrl alone,
+/// so Ctrl+Shift+N and the like stay free; Ctrl+K keeps opening the action list.</summary>
+internal static class NavigationKeys
+{
+    /// <summary>+1 (down), -1 (up), or null when the chord isn't one of them or the keys are off.</summary>
+    public static int? Step(Key key, ModifierKeys modifiers, bool enabled)
+    {
+        if (!enabled || modifiers != ModifierKeys.Control) return null;
+        return key switch
+        {
+            Key.J or Key.N => 1,
+            Key.P => -1,
+            _ => null,
+        };
     }
 }
 

@@ -288,6 +288,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Switch the keyboard to English while the launcher is open. The previous language comes back when it closes, unless you change the language in the launcher yourself."/>
           </CheckBox>
+          <CheckBox x:Name="EmacsKeys" Click="EmacsKeys_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="FOLDERS"/>
           <CheckBox x:Name="OpenFoldersInTab" Click="OpenFoldersInTab_Click">

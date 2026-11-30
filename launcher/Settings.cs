@@ -60,7 +60,20 @@ internal sealed class LauncherSettings
     /// <summary>Browser favorites (bookmarks in named folders).</summary>
     public FavoriteSettings Favorites { get; set; } = new();
 
+    /// <summary>Extra keys for moving the selection in the launcher.</summary>
+    public NavigationSettings Navigation { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Moving the selection in the results and the action list.</summary>
+internal sealed class NavigationSettings
+{
+    /// <summary>Ctrl+J and Ctrl+N move down, Ctrl+P up (wrapping like ↑ ↓), as in Emacs, fzf and the older launcher.
+    /// Off: those chords do nothing, as before.</summary>
+    public bool EmacsKeys { get; set; } = true;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
@@ -473,6 +486,7 @@ internal sealed class SettingsStore : IDisposable
         s.BrowserTabs ??= new();
         var favorites = s.Favorites ??= new();
         favorites.Folders = FavoriteSettings.CleanFolders(favorites.Folders);
+        s.Navigation ??= new();
         return s;
     }
 

@@ -244,4 +244,50 @@ public sealed class ActionTests : IDisposable
         Assert.Equal("Ctrl+0", KeyChord.CtrlDigit(0).Label);
         Assert.Equal("Ctrl+W", new KeyChord(Key.W, ModifierKeys.Control).Label);
     }
+
+    [Theory]
+    [InlineData(Key.J, ModifierKeys.Control, true, 1)]
+    [InlineData(Key.N, ModifierKeys.Control, true, 1)]
+    [InlineData(Key.P, ModifierKeys.Control, true, -1)]
+    [InlineData(Key.J, ModifierKeys.Control, false, null)]           // navigation.emacsKeys off: nothing, as before
+    [InlineData(Key.P, ModifierKeys.Control, false, null)]
+    [InlineData(Key.K, ModifierKeys.Control, true, null)]            // Ctrl+K keeps opening the actions
+    [InlineData(Key.N, ModifierKeys.Control | ModifierKeys.Shift, true, null)]
+    [InlineData(Key.J, ModifierKeys.None, true, null)]               // typing a j
+    [InlineData(Key.P, ModifierKeys.Alt | ModifierKeys.Control, true, null)]
+    public void Emacs_keys_move_the_selection(Key key, ModifierKeys mods, bool enabled, int? step)
+    {
+        Assert.Equal(step, NavigationKeys.Step(key, mods, enabled));
+    }
+
+    [Fact]
+    public void No_action_uses_the_emacs_navigation_chords()
+    {
+        var ctx = Context();
+        var window = TestData.Window("Editor", "editor", "12");
+        IReadOnlyList<ResultAction>[] lists =
+        [
+            ActionKits.App(_actions, App(), [], ctx),
+            ActionKits.App(_actions, App(), [window], ctx),
+            ActionKits.Window(_actions, window, @"C:\Program Files\Editor\editor.exe", ctx),
+            ActionKits.Folder(@"D:\Projects"),
+            ActionKits.File(@"D:\Projects\notes.md"),
+            ActionKits.File(@"D:\Tools\setup.exe"),
+        ];
+        foreach (var list in lists)
+            foreach (var key in new[] { Key.J, Key.N, Key.P })
+                Assert.Null(ResultAction.Find(list, new KeyChord(key, ModifierKeys.Control), allowConfirm: true));
+    }
+
+    [Fact]
+    public void Emacs_keys_are_on_by_default_and_can_be_turned_off()
+    {
+        Assert.True(new LauncherSettings().Navigation.EmacsKeys);
+        Assert.Contains("\"emacsKeys\": true", File.ReadAllText(TestData.Settings(_dir).FilePath));
+        Assert.True(TestData.Settings(_dir, """{ "navigation": null }""").Current.Navigation.EmacsKeys);
+        var off = TestData.Settings(_dir, """{ "navigation": { "emacsKeys": false, "future": 1 } }""");
+        Assert.False(off.Current.Navigation.EmacsKeys);
+        off.Update(s => s.WindowWidth = 800);
+        Assert.Contains("\"future\": 1", File.ReadAllText(off.FilePath));
+    }
 }

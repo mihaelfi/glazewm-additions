@@ -116,6 +116,7 @@ public partial class SettingsWindow : Window
         HotkeyStatus.Text = _hotkey.Status;
         GlazeSignalBox.Text = s.GlazeSignalMode;
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
+        EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
         WidthBox.Text = s.WindowWidth.ToString();
         HomeRecentBox.Text = s.Home.Recent.ToString();
@@ -247,6 +248,16 @@ public partial class SettingsWindow : Window
         if (!_settings.Update(s => s.SwitchToEnglish = on))
         {
             SwitchToEnglish.IsChecked = !on;
+            GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+    }
+
+    private void EmacsKeys_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = EmacsKeys.IsChecked == true;
+        if (!_settings.Update(s => s.Navigation.EmacsKeys = on))
+        {
+            EmacsKeys.IsChecked = !on;
             GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
         }
     }
