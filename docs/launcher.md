@@ -13,6 +13,34 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 - **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
   The content fades and slides into place over 125 ms. Typing, navigation, closing and opening a result respond immediately.
+- **Opening it through GlazeWM** (optional, from the older launcher): GlazeWM can own the launcher key without starting
+  a process per press. A keybinding turns a GlazeWM binding mode on and straight off again; the launcher, already
+  subscribed to GlazeWM's events, sees the mode turn on and toggles at once. The mode's name is the `glazeSignalMode`
+  setting (`glazelauncher-open` by default; empty turns it off). The GlazeWM side (not part of this repo's config;
+  add it yourself if you want it):
+
+  ```yaml
+  binding_modes:
+    - name: 'glazelauncher-open'
+      keybindings:
+        - commands: ['wm-disable-binding-mode --name glazelauncher-open']
+          bindings: ['escape']
+
+  keybindings:
+    - commands:
+        - 'wm-enable-binding-mode --name glazelauncher-open'
+        - 'wm-disable-binding-mode --name glazelauncher-open'
+        - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeLauncher.exe --ensure'
+      bindings: ['alt+space']
+  ```
+
+  - **Launcher running:** the signal toggles it within milliseconds. The `--ensure` process started alongside sees the
+    running launcher and exits without sending anything (a "toggle" would close it again).
+  - **Launcher not running:** `--ensure` starts it and opens it (about a second), like `--show`.
+  - **GlazeWM paused or not running:** GlazeWM doesn't take the key, so the launcher's own hotkey handles it.
+
+  The mode is turned off by the same key press, so GlazeWM's other keys keep working (while a mode is active, GlazeWM
+  only honours that mode's keys; the `escape` binding is a way out if it ever stays on).
 - **The look ("Refined Steel", the bar's tokens):** dark steel surfaces (`#0a111b` / `#0f1926` / `#132134`), 1 px
   edges, the steel accent `#69bbe9`, and chamfered (cut-corner) frames like the bar's: the window itself (cut 6 px, with
   accent notches on its edge), the search box, the selected row, workspace chips (`ws 31`; a window on the current
@@ -185,6 +213,7 @@ is the launcher's behaviour from before the key existed.
 {
   "version": 1,
   "hotkey": "Alt+Space",
+  "glazeSignalMode": "glazelauncher-open",
   "aliases": { "codex": "app:<AppsFolder ID>" },
   "indexedFolders": [ { "path": "C:/launcher shortcuts", "badge": "Shortcut" } ],
   "openWith": [
@@ -206,6 +235,10 @@ is the launcher's behaviour from before the key existed.
   another program holds is retried every 5 s, as Alt+Space always was; an invalid value falls back to Alt+Space. A hand
   edit takes effect at once if Windows lets the launcher register the new key; otherwise the old key stays (logged, and
   shown on the General page).
+- `glazeSignalMode`: the GlazeWM binding mode whose activation toggles the launcher (see "Opening it through GlazeWM"
+  in Using it). Default `glazelauncher-open`; trimmed on load; `""` turns it off; `null` means the default. Read on each
+  GlazeWM event, so a change applies at once. Without the GlazeWM keybinding nothing turns the mode on, so the default
+  changes nothing by itself.
 - `windowWidth`: the launcher's width in DIPs, 560–1200. Applied when it next opens.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
@@ -246,7 +279,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
 - **General:** the launcher hotkey: the current one, Change… (or Enter on the field) waits for "the new keys" (the current
   hotkey is released meanwhile, so pressing it again reaches the field; Esc or leaving the field cancels; a refused
   combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
-  program holds the keys and the old hotkey stays). Window width, the three home-screen sizes, and "Open windows first".
+  program holds the keys and the old hotkey stays). Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
+  saved on leaving the field or Enter, trimmed; empty turns it off). Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Known folders, Files and folders, Commands) with
   its switch, its rows in All (Known folders share the Files row) and its prefix.
@@ -309,7 +343,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 |---|---|
 | `App.xaml.cs` | Single instance (mutex `Local\GlazeLauncher.Instance`), the launcher hotkey through `HotkeyService`, named-pipe server `GlazeLauncher`, the detached relaunch, and crash recovery |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager) |
-| `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
+| `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
 | `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag), `WindowIdentity` |
@@ -379,6 +413,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
     nothing here; it helps on PCs where it's on. The `--restart` rule keeps the two from ending up with two copies.
   - Doesn't cover native crashes, hangs or being killed on this PC; the supervisor does.
 - **Command line:** `GlazeLauncher.exe --toggle|--show|--hide|--reindex|--sync|--settings|--quit` forwards the command to the running instance over the pipe. With no argument a second start toggles.
+  `--ensure` (for the GlazeWM keybinding) starts and opens the launcher when it isn't running, and does nothing when it is.
 - **Debug pipe commands** (send them with a `NamedPipeClientStream` to `GlazeLauncher` opened with `PipeDirection.Out`,
   since the server is in-only and `InOut` gets "access denied"; not available as exe flags): `query:<text>` types a query,
   `enter`, `enter:ctrl` or `enter:shift` runs what Enter would (nothing while hidden), `actions` opens the
@@ -444,6 +479,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension` |
+| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` parsing and what a second start forwards |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
@@ -484,6 +520,12 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   opening a file through a Windows handler (`IAssocHandler.Invoke`) and through a rule with a real app.
 - **Choose an app… lists every indexed copy of an exe** (`notepad` lists eight Wine `notepad.exe` files from Steam's
   Proton folders). Ranking or grouping by folder is in the backlog.
+- **Opening through GlazeWM (`glazeSignalMode`, `--ensure`; 2026-11-30) is not deployed or checked live.** Checked:
+  unit tests on recorded GlazeWM messages. Not yet checked: that the window takes focus when opened from the IPC event
+  (no key press reached the launcher, so it relies on `ForceForeground`'s thread-input attach, as the older launcher
+  did), the cold start through `--ensure`, and Esc ending a mode left on. `--ensure` while the launcher is down starts
+  an unsupervised copy (as `--show` does); a supervisor restarting the launcher at the same moment would then find it
+  running, and its copy exits with code 0, which ends the supervisor too.
 - **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
   unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
   and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
@@ -530,6 +572,14 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Opening through GlazeWM** (moved from the older launcher): new setting `glazeSignalMode` (default
+  `glazelauncher-open`, empty = off; Settings › General, "Open through GlazeWM"). `GlazeClient.cs` subscribes to
+  `binding_modes_changed` on its existing connection (no second socket) and raises `BindingModesChanged` without a tree
+  re-query; `App.xaml.cs` toggles the launcher when the named mode turns on, like the hotkey. `--ensure` is a new command
+  line option: a fresh start opens the launcher (as `--show`), a second start sends nothing (`App.ForwardedCommand`).
+  The hotkey and every other command are unchanged, and nothing turns the mode on until the user adds the GlazeWM
+  keybinding (Using it). Tests: `GlazeSignalTests.cs` (the older launcher's signal cases on `GlazeClient.Dispatch`, the
+  setting, `--ensure`). Not deployed; see Known issues.
 - **Settings window: General and Search pages** (from the backlog; the user's choices for this step: "Open windows first"
   as a switch, the home-screen sizes as the "max results", a scope with every provider off loses its chip and prefix,
   section size 0 = keyword-only). New settings, all defaulting to the behaviour before: `windowWidth`, `home.*`,

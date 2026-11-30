@@ -77,6 +77,7 @@ public sealed class GlazeClient
         "window_managed", "window_unmanaged", "focus_changed", "focused_container_moved",
         "workspace_activated", "workspace_deactivated", "workspace_updated",
         "monitor_added", "monitor_updated", "monitor_removed", "user_config_changed",
+        "binding_modes_changed",
     ];
 
     private readonly CancellationTokenSource _cts = new();
@@ -95,6 +96,10 @@ public sealed class GlazeClient
 
     /// <summary>Raised on a thread-pool thread with the type of every subscribed event.</summary>
     public event Action<string>? EventReceived;
+
+    /// <summary>Raised on a thread-pool thread with the names of the binding modes now active (empty when they all
+    /// turned off). The launcher's GlazeWM keybinding turns a mode on and straight off again to signal "open".</summary>
+    public event Action<IReadOnlyList<string>>? BindingModesChanged;
 
     /// <summary>Raised on a thread-pool thread: true once connected and the first snapshot is in, false when the connection drops.</summary>
     public event Action<bool>? ConnectionChanged;
@@ -158,7 +163,7 @@ public sealed class GlazeClient
         }
     }
 
-    private void Dispatch(ReadOnlyMemory<byte> json)
+    internal void Dispatch(ReadOnlyMemory<byte> json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -177,6 +182,13 @@ public sealed class GlazeClient
         {
             if (!root.TryGetProperty("data", out var data)) return;
             var eventType = data.GetProperty("eventType").GetString();
+            if (eventType == "binding_modes_changed")
+            {
+                // Changes nothing in the tree: no re-query, and raised first so the launcher opens without waiting.
+                Raise(BindingModesChanged, BindingModeNames(data));
+                Raise(EventReceived, eventType);
+                return;
+            }
             if (eventType == "window_managed" && data.TryGetProperty("managedWindow", out var w))
             {
                 var win = ParseWindow(w, null);
@@ -243,6 +255,24 @@ public sealed class GlazeClient
     }
 
     // ---- parsing ---------------------------------------------------------------
+
+    /// <summary>The <c>newBindingModes[].name</c> of a <c>binding_modes_changed</c> event's data.</summary>
+    internal static IReadOnlyList<string> BindingModeNames(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("newBindingModes", out var modes)
+            || modes.ValueKind != JsonValueKind.Array) return [];
+        var names = new List<string>();
+        foreach (var mode in modes.EnumerateArray())
+            if (mode.ValueKind == JsonValueKind.Object && mode.TryGetProperty("name", out var name) && name.GetString() is { Length: > 0 } n)
+                names.Add(n);
+        return names;
+    }
+
+    /// <summary>True when <paramref name="modeName"/> (the <c>glazeSignalMode</c> setting) is among the active modes.
+    /// An empty setting turns the signal off.</summary>
+    internal static bool IsSignal(IReadOnlyList<string> activeModes, string? modeName) =>
+        !string.IsNullOrWhiteSpace(modeName)
+        && activeModes.Any(mode => string.Equals(mode, modeName.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private static WmSnapshot ParseSnapshot(JsonElement data)
     {

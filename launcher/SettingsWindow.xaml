@@ -269,6 +269,20 @@
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="Ctrl, Alt or Win with a key. Alt+0–9, Alt+Shift+0–9 and Ctrl+Alt+R are the workspace keys. If another program holds the keys you press, the current hotkey stays."/>
 
+          <ContentControl Style="{StaticResource Section}" Content="OPEN THROUGH GLAZEWM"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="220"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="GlazeSignalBox" FontFamily="Cascadia Mono, Consolas"
+                     LostKeyboardFocus="GlazeSignal_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="GlazeWM binding mode (glazelauncher-open by default; empty turns it off)"/>
+          </Grid>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="When a GlazeWM keybinding turns this binding mode on, the launcher opens or closes at once, like its hotkey. That lets GlazeWM own the key without starting a process per press. The launcher's own hotkey still works while GlazeWM is paused or not running."/>
+
           <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>

@@ -16,6 +16,12 @@ internal sealed class LauncherSettings
     /// <summary>The launcher hotkey (<see cref="LauncherHotkey"/>: "Ctrl+Alt+K", "Win+Space"). Applied at start and when it changes.</summary>
     public string Hotkey { get; set; } = "Alt+Space";
 
+    public const string DefaultGlazeSignalMode = "glazelauncher-open";
+
+    /// <summary>The GlazeWM binding mode whose activation toggles the launcher, so a GlazeWM keybinding can open it
+    /// without starting a process (see docs/launcher.md, "Opening it through GlazeWM"). Empty turns it off.</summary>
+    public string GlazeSignalMode { get; set; } = DefaultGlazeSignalMode;
+
     /// <summary>Extra name → a result's stable ID (its usage key: <c>app:…</c>, <c>folder:…</c> or <c>cmd:…</c>). See <see cref="AliasBook"/>.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
 
@@ -321,6 +327,7 @@ internal sealed class SettingsStore : IDisposable
     private static LauncherSettings Normalize(LauncherSettings s)
     {
         s.Hotkey ??= "Alt+Space";
+        s.GlazeSignalMode = s.GlazeSignalMode?.Trim() ?? LauncherSettings.DefaultGlazeSignalMode;
         s.WorkspaceOrder = string.Equals(s.WorkspaceOrder?.Trim(), WorkspaceGroups.LeftToRightOrder, StringComparison.OrdinalIgnoreCase)
             ? WorkspaceGroups.LeftToRightOrder : WorkspaceGroups.PrimaryFirst;
         var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

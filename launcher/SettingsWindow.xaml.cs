@@ -114,6 +114,7 @@ public partial class SettingsWindow : Window
         var s = _settings.Current;
         if (!_capturing) HotkeyBox.Text = _hotkey.Current.ToString();
         HotkeyStatus.Text = _hotkey.Status;
+        GlazeSignalBox.Text = s.GlazeSignalMode;
         WidthBox.Text = s.WindowWidth.ToString();
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
@@ -217,6 +218,22 @@ public partial class SettingsWindow : Window
             box.Text = current.ToString();
             status.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
         }
+    }
+
+    /// <summary>Saves the GlazeWM binding-mode name when the field loses focus (or on Enter); empty turns the signal off.</summary>
+    private void GlazeSignal_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var current = _settings.Current.GlazeSignalMode;
+        var mode = GlazeSignalBox.Text.Trim();
+        GlazeSignalBox.Text = mode;
+        if (mode == current) return;
+        if (!_settings.Update(s => s.GlazeSignalMode = mode))
+        {
+            GlazeSignalBox.Text = current;
+            GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+            return;
+        }
+        GeneralStatus.Text = mode.Length == 0 ? "Opening through GlazeWM is off." : $"GlazeWM binding mode '{mode}' now opens the launcher.";
     }
 
     private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e)

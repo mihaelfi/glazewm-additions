@@ -16,7 +16,9 @@ public partial class App : Application
     private const int HotkeyId = 0x4C31;
 
     // The launcher hotkey (settings.json "hotkey", Alt+Space by default) is registered by HotkeyService.
-    // GlazeWM must not bind it (its keyboard hook would swallow it) and PowerToys Run must be off or rebound.
+    // GlazeWM's keyboard hook swallows keys it binds, so GlazeWM may only bind it through the binding-mode signal
+    // ("glazeSignalMode", see OnBindingModesChanged); the hotkey then still works whenever GlazeWM is paused or not
+    // running. PowerToys Run must be off or rebound.
     private HotkeyService? _hotkey;
 
     // Workspace keys, owned here instead of in GlazeWM's config: no process start per key press, and the
@@ -49,7 +51,7 @@ public partial class App : Application
         if (!restart && Mutex.TryOpenExisting(MutexName, out var existing))
         {
             existing.Dispose();
-            SendToRunningInstance(command ?? "toggle");
+            if (ForwardedCommand(command) is { } forward) SendToRunningInstance(forward);
             Shutdown();
             return;
         }
@@ -86,7 +88,7 @@ public partial class App : Application
             _mutex = new Mutex(true, MutexName, out owner);
             if (!owner)
             {
-                SendToRunningInstance(command ?? "toggle");
+                if (ForwardedCommand(command) is { } forward) SendToRunningInstance(forward);
                 Shutdown();
                 return;
             }
@@ -150,6 +152,7 @@ public partial class App : Application
         _hotkey.Start();
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
+        _glaze.BindingModesChanged += OnBindingModesChanged;
 
         actions.InternalCommand += cmd => Dispatcher.BeginInvoke(() => Execute(cmd));
 
@@ -162,9 +165,34 @@ public partial class App : Application
         });
         _ = Task.Run(() => PipeServer(_cts.Token));
 
-        if (command is "show" or "toggle") _window.ShowLauncher();
+        if (command is "show" or "toggle" or "ensure") _window.ShowLauncher();
         else if (command is "settings") OpenSettings(null);
     }
+
+    /// <summary>
+    /// GlazeWM's side of the launcher key: a keybinding turns the <c>glazeSignalMode</c> binding mode on and straight
+    /// off again (and also runs <c>GlazeLauncher.exe --ensure</c> in case the launcher isn't running). The mode turning
+    /// on toggles the launcher, like its own hotkey, without a process start. Read per event, so a settings change
+    /// applies at once.
+    /// </summary>
+    private void OnBindingModesChanged(IReadOnlyList<string> modes)
+    {
+        if (!GlazeClient.IsSignal(modes, _settings?.Current.GlazeSignalMode)) return;
+        Log.Info($"GlazeWM binding mode '{_settings!.Current.GlazeSignalMode}' signalled: toggle");
+        Dispatcher.BeginInvoke(() => _window?.Toggle());
+    }
+
+    /// <summary>
+    /// What a second start sends to the running instance: its command, or "toggle" without one. <c>--ensure</c> (from
+    /// the GlazeWM keybinding, see <see cref="OnBindingModesChanged"/>) sends nothing: the running launcher already
+    /// toggled on the binding-mode signal, and a second toggle would close it again.
+    /// </summary>
+    internal static string? ForwardedCommand(string? command) => command switch
+    {
+        "ensure" => null,
+        null => "toggle",
+        _ => command,
+    };
 
     /// <summary>
     /// Keeps the launcher up. Errors on the UI thread are logged and skipped. If they repeat quickly,
@@ -277,12 +305,12 @@ public partial class App : Application
         else Log.Info(on ? "workspace hotkeys registered" : "workspace hotkeys released (GlazeWM disconnected)");
     }
 
-    private static string? ParseCommand(string[] args)
+    internal static string? ParseCommand(string[] args)
     {
         foreach (var a in args)
         {
             var s = a.TrimStart('-', '/').ToLowerInvariant();
-            if (s is "toggle" or "show" or "hide" or "quit" or "reindex" or "sync" or "settings") return s;
+            if (s is "toggle" or "show" or "hide" or "quit" or "reindex" or "sync" or "settings" or "ensure") return s;
         }
         return null;
     }
