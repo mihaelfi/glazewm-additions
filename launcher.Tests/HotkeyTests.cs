@@ -70,4 +70,69 @@ public class HotkeyTests
         Assert.Null(LauncherHotkey.Check(ModifierKeys.Windows, Key.Space));
         Assert.NotNull(LauncherHotkey.Check(ModifierKeys.Control, Key.LeftShift));
     }
+
+    // ---- the optional Keys hotkey (cheatSheetHotkey) and the shared service; only paths that never register a key ----
+
+    private static HotkeyService Service(SettingsStore settings, HotkeySpec spec) =>
+        new(IntPtr.Zero, 0x7F00, settings, System.Windows.Threading.Dispatcher.CurrentDispatcher, spec);
+
+    [Fact]
+    public void The_keys_hotkey_is_off_by_default_and_registers_nothing()
+    {
+        using var dir = new TempDir();
+        var keys = Service(TestData.Settings(dir), HotkeySpec.Keys);
+
+        keys.Start();
+
+        Assert.Null(keys.Current);
+        Assert.Equal("", keys.Text);
+        Assert.False(keys.Registered);
+        Assert.StartsWith("None set", keys.Status);
+        Assert.True(HotkeySpec.Keys.Optional);
+        Assert.False(HotkeySpec.Launcher.Optional);
+    }
+
+    [Fact]
+    public void The_two_hotkeys_cant_be_the_same()
+    {
+        using var dir = new TempDir();
+        var settings = TestData.Settings(dir, """{ "cheatSheetHotkey": "Alt+Space" }""");
+        var keys = Service(settings, HotkeySpec.Keys);
+        keys.Conflict = key => key == LauncherHotkey.Default ? "it's the launcher hotkey" : null;
+
+        keys.Start();
+        Assert.Null(keys.Current);
+        Assert.Contains("it's the launcher hotkey", keys.Status);
+
+        Assert.False(keys.TryChange(LauncherHotkey.Default, out var message));
+        Assert.Equal("Alt+Space can't be used: it's the launcher hotkey.", message);
+        Assert.Equal("Alt+Space", settings.Current.CheatSheetHotkey); // unchanged
+    }
+
+    [Fact]
+    public void Clearing_turns_only_the_optional_key_off()
+    {
+        using var dir = new TempDir();
+        var settings = TestData.Settings(dir, """{ "cheatSheetHotkey": "not a key" }""");
+        var keys = Service(settings, HotkeySpec.Keys);
+        keys.Start();
+
+        Assert.True(keys.TryChange(null, out _));
+        Assert.Null(keys.Current);
+        Assert.Equal("", settings.Current.CheatSheetHotkey);
+        Assert.False(Service(settings, HotkeySpec.Launcher).TryChange(null, out var message));
+        Assert.Equal("The hotkey can't be empty.", message);
+        Assert.Equal("Alt+Space", settings.Current.Hotkey);
+    }
+
+    [Fact]
+    public void The_specs_read_and_write_their_own_setting()
+    {
+        var s = new LauncherSettings();
+        HotkeySpec.Keys.Write(s, "Ctrl+Alt+K");
+
+        Assert.Equal("Ctrl+Alt+K", HotkeySpec.Keys.Read(s));
+        Assert.Equal("Alt+Space", HotkeySpec.Launcher.Read(s));
+        Assert.Equal(LauncherHotkey.Default, HotkeySpec.Launcher.Fallback);
+    }
 }

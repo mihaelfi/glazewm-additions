@@ -26,17 +26,20 @@ public partial class SettingsWindow : Window
     private readonly SettingsStore _settings;
     private readonly AliasBook _aliases;
     private readonly HotkeyService _hotkey;
-    private bool _capturing;
+    private readonly HotkeyService _keysHotkey;
+    /// <summary>The hotkey field waiting for new keys, if any.</summary>
+    private TextBox? _capturing;
     private IndexClient _index = new(); // its own back-off: a new one on Refresh retries at once
     private List<OpenWithRule> _rules = [];
     private bool _loading;
     private bool _indexLoaded;
 
-    internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey)
+    internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey, HotkeyService keysHotkey)
     {
         _settings = settings;
         _aliases = aliases;
         _hotkey = hotkey;
+        _keysHotkey = keysHotkey;
         InitializeComponent();
         Pages.ItemsSource = new List<PageItem>
         {
@@ -50,12 +53,15 @@ public partial class SettingsWindow : Window
         SourceInitialized += (_, _) => Native.DarkTitleBar(new WindowInteropHelper(this).Handle);
         _settings.Changed += OnSettingsChanged;
         Action hotkeyStatus = () => Dispatcher.BeginInvoke(() => HotkeyStatus.Text = _hotkey.Status);
+        Action keysHotkeyStatus = () => Dispatcher.BeginInvoke(() => KeysHotkeyStatus.Text = _keysHotkey.Status);
         _hotkey.StatusChanged += hotkeyStatus;
+        _keysHotkey.StatusChanged += keysHotkeyStatus;
         Closed += (_, _) =>
         {
             _settings.Changed -= OnSettingsChanged;
             _hotkey.StatusChanged -= hotkeyStatus;
-            if (_capturing) _hotkey.Resume();
+            _keysHotkey.StatusChanged -= keysHotkeyStatus;
+            if (_capturing is { } box) ServiceFor(box).Resume();
         };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsTyping) Close(); };
         BuildProviderRows();
@@ -112,8 +118,10 @@ public partial class SettingsWindow : Window
     private void LoadGeneral()
     {
         var s = _settings.Current;
-        if (!_capturing) HotkeyBox.Text = _hotkey.Current.ToString();
+        if (_capturing != HotkeyBox) HotkeyBox.Text = _hotkey.Text;
         HotkeyStatus.Text = _hotkey.Status;
+        if (_capturing != KeysHotkeyBox) KeysHotkeyBox.Text = KeysHotkeyText;
+        KeysHotkeyStatus.Text = _keysHotkey.Status;
         GlazeSignalBox.Text = s.GlazeSignalMode;
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
@@ -125,67 +133,87 @@ public partial class SettingsWindow : Window
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
     }
 
+    private string KeysHotkeyText => _keysHotkey.Current is null ? "None" : _keysHotkey.Text;
+
+    private HotkeyService ServiceFor(TextBox box) => box == KeysHotkeyBox ? _keysHotkey : _hotkey;
+
+    private TextBlock StatusFor(TextBox box) => box == KeysHotkeyBox ? KeysHotkeyStatus : HotkeyStatus;
+
+    private string ShownText(TextBox box) => box == KeysHotkeyBox ? KeysHotkeyText : _hotkey.Text;
+
+    /// <summary>Change… (or Enter / Space on a hotkey field): wait for the new keys in that field.</summary>
     private void HotkeyChange_Click(object sender, RoutedEventArgs e)
     {
-        // The current hotkey is released meanwhile, so pressing it again reaches this field instead of the launcher.
-        _hotkey.Suspend();
-        _capturing = true;
-        HotkeyBox.Text = "Press the new keys…";
-        HotkeyStatus.Text = "Hold Ctrl, Alt or Win and press a key. Esc cancels.";
-        HotkeyBox.Focus();
-        Keyboard.Focus(HotkeyBox);
+        var box = sender switch
+        {
+            TextBox field => field,
+            FrameworkElement { Tag: "keys" } => KeysHotkeyBox,
+            _ => HotkeyBox,
+        };
+        if (_capturing is { } other && other != box) EndCapture(other);
+        // The current key is released meanwhile, so pressing it again reaches this field instead of the launcher.
+        ServiceFor(box).Suspend();
+        _capturing = box;
+        box.Text = "Press the new keys…";
+        StatusFor(box).Text = "Hold Ctrl, Alt or Win and press a key. Esc cancels.";
+        box.Focus();
+        Keyboard.Focus(box);
     }
 
-    private void HotkeyReset_Click(object sender, RoutedEventArgs e) => ChangeHotkey(LauncherHotkey.Default);
+    private void HotkeyReset_Click(object sender, RoutedEventArgs e) => ChangeHotkey(HotkeyBox, LauncherHotkey.Default);
+
+    private void KeysHotkeyClear_Click(object sender, RoutedEventArgs e) => ChangeHotkey(KeysHotkeyBox, null);
 
     private void HotkeyBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (!_capturing)
+        if (sender is not TextBox box) return;
+        if (_capturing != box)
         {
-            if (e.Key is Key.Enter or Key.Space) { HotkeyChange_Click(sender, e); e.Handled = true; }
+            if (e.Key is Key.Enter or Key.Space) { HotkeyChange_Click(box, e); e.Handled = true; }
             return;
         }
         e.Handled = true;
         var key = e.Key switch { Key.System => e.SystemKey, Key.ImeProcessed => e.ImeProcessedKey, _ => e.Key };
         var modifiers = Keyboard.Modifiers;
-        if (key == Key.Escape && modifiers == ModifierKeys.None) { EndCapture(); return; }
+        if (key == Key.Escape && modifiers == ModifierKeys.None) { EndCapture(box); return; }
         if (LauncherHotkey.IsModifierKey(key))
         {
-            HotkeyBox.Text = LauncherHotkey.Format(modifiers, Key.None) + "+…";
+            box.Text = LauncherHotkey.Format(modifiers, Key.None) + "+…";
             return;
         }
         if (LauncherHotkey.Check(modifiers, key) is { } problem)
         {
-            HotkeyBox.Text = LauncherHotkey.Format(modifiers, key);
-            HotkeyStatus.Text = $"{HotkeyBox.Text} can't be used: {problem}. Try again, or Esc.";
+            box.Text = LauncherHotkey.Format(modifiers, key);
+            StatusFor(box).Text = $"{box.Text} can't be used: {problem}. Try again, or Esc.";
             return;
         }
-        _capturing = false;
-        ChangeHotkey(new LauncherHotkey(modifiers, key));
+        ChangeHotkey(box, new LauncherHotkey(modifiers, key));
     }
 
     private void HotkeyBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (_capturing) EndCapture();
+        if (sender is TextBox box && _capturing == box) EndCapture(box);
     }
 
     /// <summary>Leaves "press the new keys" without a change.</summary>
-    private void EndCapture()
+    private void EndCapture(TextBox box)
     {
-        _capturing = false;
-        _hotkey.Resume();
-        HotkeyBox.Text = _hotkey.Current.ToString();
-        HotkeyStatus.Text = _hotkey.Status;
+        _capturing = null;
+        var service = ServiceFor(box);
+        service.Resume();
+        box.Text = ShownText(box);
+        StatusFor(box).Text = service.Status;
     }
 
-    private void ChangeHotkey(LauncherHotkey hotkey)
+    /// <summary>Takes <paramref name="hotkey"/> for that field (null clears the optional Keys hotkey).</summary>
+    private void ChangeHotkey(TextBox box, LauncherHotkey? hotkey)
     {
-        _capturing = false;
-        _hotkey.TryChange(hotkey, out var message);
-        HotkeyBox.Text = _hotkey.Current.ToString();
-        HotkeyStatus.Text = message;
+        if (_capturing == box) _capturing = null;
+        var service = ServiceFor(box);
+        service.TryChange(hotkey, out var message);
+        box.Text = ShownText(box);
+        StatusFor(box).Text = message;
     }
-
     /// <summary>The number fields: their range, and where each lives in the settings.</summary>
     private static readonly Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> Numbers = new()
     {

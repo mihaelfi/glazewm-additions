@@ -107,11 +107,39 @@ internal readonly record struct LauncherHotkey(ModifierKeys Modifiers, Key Key)
     }
 }
 
+/// <summary>Which setting a <see cref="HotkeyService"/> registers and how it talks about it.</summary>
+/// <param name="Name">For the log: "hotkey" (the launcher's, as its lines always said) or "keys hotkey".</param>
+/// <param name="Fallback">Used when the text can't be read; null makes the key optional (empty = none).</param>
+/// <param name="Purpose">"opens the launcher": the status line says "Alt+Space opens the launcher."</param>
+/// <param name="WhileHeld">Ends the status line "Alt+Space is held by another program…" while it does.</param>
+/// <param name="RetryLog">The log line's advice while another program holds the key.</param>
+internal sealed record HotkeySpec(
+    string Name,
+    Func<LauncherSettings, string> Read,
+    Action<LauncherSettings, string> Write,
+    LauncherHotkey? Fallback,
+    string Purpose,
+    string WhileHeld,
+    string RetryLog)
+{
+    /// <summary>The launcher hotkey (<c>hotkey</c>), always set; Alt+Space when the text is unusable.</summary>
+    public static readonly HotkeySpec Launcher = new("hotkey", s => s.Hotkey, (s, v) => s.Hotkey = v, LauncherHotkey.Default,
+        "opens the launcher", " (PowerToys Run?). The launcher tries again every 5 s; GlazeLauncher.exe --toggle works meanwhile.",
+        "another program owns it (PowerToys Run?). Retrying every 5 s; 'GlazeLauncher.exe --toggle' works meanwhile.");
+
+    /// <summary>The cheat-sheet hotkey (<c>cheatSheetHotkey</c>): opens the launcher in Keys. Empty (the default) means none.</summary>
+    public static readonly HotkeySpec Keys = new("keys hotkey", s => s.CheatSheetHotkey, (s, v) => s.CheatSheetHotkey = v, null,
+        "opens the launcher in Keys (!)", ". The launcher tries again every 5 s; typing ! in the launcher works meanwhile.",
+        "another program owns it. Retrying every 5 s.");
+
+    public bool Optional => Fallback is null;
+}
+
 /// <summary>
-/// Registers the launcher hotkey from <c>settings.json</c> on the launcher window and keeps it in step with the file.
-/// At start a key another program holds is retried every 5 s (as Alt+Space always was, for PowerToys Run). A change
-/// from the settings window or a hand edit takes the new key only if it can be registered; otherwise the old key stays
-/// and <see cref="Status"/> says why. UI thread only.
+/// Registers a launcher hotkey from <c>settings.json</c> (<see cref="HotkeySpec"/>: the launcher's own, or the optional
+/// Keys one) on the launcher window and keeps it in step with the file. At start a key another program holds is retried
+/// every 5 s (as Alt+Space always was, for PowerToys Run). A change from the settings window or a hand edit takes the new
+/// key only if it can be registered; otherwise the old key stays and <see cref="Status"/> says why. UI thread only.
 /// </summary>
 internal sealed class HotkeyService
 {
@@ -120,59 +148,109 @@ internal sealed class HotkeyService
     private readonly IntPtr _hwnd;
     private readonly int _id;
     private readonly SettingsStore _settings;
+    private readonly HotkeySpec _spec;
     private DispatcherTimer? _retry;
     private bool _suspended;
 
-    public HotkeyService(IntPtr hwnd, int id, SettingsStore settings, Dispatcher dispatcher)
+    public HotkeyService(IntPtr hwnd, int id, SettingsStore settings, Dispatcher dispatcher, HotkeySpec? spec = null)
     {
         _hwnd = hwnd;
         _id = id;
         _settings = settings;
-        _settings.Changed += s => dispatcher.BeginInvoke(() => ApplyFromFile(s.Hotkey));
+        _spec = spec ?? HotkeySpec.Launcher;
+        Current = _spec.Fallback;
+        _settings.Changed += s => dispatcher.BeginInvoke(() => ApplyFromFile(_spec.Read(s)));
     }
 
-    /// <summary>The key that opens the launcher (or will, once another program releases it).</summary>
-    public LauncherHotkey Current { get; private set; } = LauncherHotkey.Default;
+    /// <summary>The key (or the one it will be, once another program releases it); null when an optional key is off.</summary>
+    public LauncherHotkey? Current { get; private set; }
+
+    /// <summary><see cref="Current"/> as text; empty when off.</summary>
+    public string Text => Current?.ToString() ?? "";
 
     public bool Registered { get; private set; }
 
-    /// <summary>One line for the settings window: what opens the launcher, or what went wrong.</summary>
+    /// <summary>Why another key can't be this one (it's the other launcher hotkey), or null.</summary>
+    public Func<LauncherHotkey, string?>? Conflict { get; set; }
+
+    /// <summary>One line for the settings window: what the key does, or what went wrong.</summary>
     public string Status { get; private set; } = "";
 
     public event Action? StatusChanged;
 
     public void Start()
     {
-        var text = _settings.Current.Hotkey;
+        var text = _spec.Read(_settings.Current);
         string? note = null;
-        if (!LauncherHotkey.TryParse(text, out var hotkey, out var error))
+        LauncherHotkey hotkey;
+        if (_spec.Optional && string.IsNullOrWhiteSpace(text))
         {
-            Log.Error($"hotkey \"{text}\" in settings.json can't be used ({error}); using {LauncherHotkey.Default}");
+            Current = null;
+            SetStatus(OffText);
+            return;
+        }
+        bool usable = LauncherHotkey.TryParse(text, out hotkey, out var error);
+        if (usable && Conflict?.Invoke(hotkey) is { } clash) (usable, error) = (false, clash);
+        if (!usable)
+        {
+            if (_spec.Fallback is not { } fallback)
+            {
+                Log.Error($"{_spec.Name} \"{text}\" in settings.json can't be used ({error}); none registered");
+                Current = null;
+                SetStatus($"\"{text}\" in settings.json can't be used ({error}).");
+                return;
+            }
+            Log.Error($"{_spec.Name} \"{text}\" in settings.json can't be used ({error}); using {fallback}");
             note = $"\"{text}\" in settings.json can't be used ({error}). ";
-            hotkey = LauncherHotkey.Default;
+            hotkey = fallback;
         }
         Current = hotkey;
         if (Register(hotkey))
         {
-            Log.Info($"hotkey {hotkey} registered");
+            Log.Info($"{_spec.Name} {hotkey} registered");
             SetStatus(note + ActiveText);
             return;
         }
-        Log.Error($"RegisterHotKey({hotkey}) failed, error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}: " +
-                  "another program owns it (PowerToys Run?). Retrying every 5 s; 'GlazeLauncher.exe --toggle' works meanwhile.");
+        Log.Error($"RegisterHotKey({hotkey}) failed, error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}: {_spec.RetryLog}");
         StartRetry(note);
     }
 
-    /// <summary>Makes <paramref name="next"/> the hotkey and saves it, if Windows lets the launcher register it.
-    /// Otherwise the current key stays. <paramref name="message"/> is the outcome in words.</summary>
-    public bool TryChange(LauncherHotkey next, out string message)
+    /// <summary>Makes <paramref name="next"/> the key and saves it, if Windows lets the launcher register it; null turns an
+    /// optional key off. Otherwise the current key stays. <paramref name="message"/> is the outcome in words.</summary>
+    public bool TryChange(LauncherHotkey? next, out string message)
     {
+        if (next is null)
+        {
+            if (!_spec.Optional) { message = $"The {_spec.Name} can't be empty."; return false; }
+            if (_spec.Read(_settings.Current).Length > 0 && !_settings.Update(s => _spec.Write(s, "")))
+            {
+                message = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+                SetStatus(message);
+                return false;
+            }
+            StopRetry();
+            Unregister();
+            _suspended = false;
+            if (Current is not null) Log.Info($"{_spec.Name} turned off (in the settings window)");
+            Current = null;
+            message = OffText;
+            SetStatus(message);
+            return true;
+        }
+        if (Conflict?.Invoke(next.Value) is { } clash)
+        {
+            Resume();
+            message = $"{next} can't be used: {clash}.";
+            SetStatus(message);
+            return false;
+        }
+
         StopRetry();
         Unregister();
         _suspended = false;
-        if (Register(next))
+        if (Register(next.Value))
         {
-            if (next.ToString() != _settings.Current.Hotkey && !_settings.Update(s => s.Hotkey = next.ToString()))
+            if (next.ToString() != _spec.Read(_settings.Current) && !_settings.Update(s => _spec.Write(s, next.ToString()!)))
             {
                 Unregister();
                 RegisterOrRetry(Current);
@@ -181,20 +259,20 @@ internal sealed class HotkeyService
                 return false;
             }
             Current = next;
-            Log.Info($"hotkey {next} registered (changed in the settings window)");
+            Log.Info($"{_spec.Name} {next} registered (changed in the settings window)");
             message = ActiveText;
             SetStatus(message);
             return true;
         }
         int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-        Log.Info($"hotkey {next} refused, error {error}; keeping {Current}");
+        Log.Info($"{_spec.Name} {next} refused, error {error}; keeping {Describe(Current)}");
         RegisterOrRetry(Current);
-        message = $"{next} is taken by another program or by Windows. {Current} still opens the launcher.";
+        message = $"{next} is taken by another program or by Windows.{StillText}";
         SetStatus(message);
         return false;
     }
 
-    /// <summary>Releases the hotkey while the settings window waits for new keys, so pressing the current one reaches it.</summary>
+    /// <summary>Releases the key while the settings window waits for new keys, so pressing the current one reaches it.</summary>
     public void Suspend()
     {
         StopRetry();
@@ -215,18 +293,41 @@ internal sealed class HotkeyService
         Unregister();
     }
 
-    private string ActiveText => $"{Current} opens the launcher.";
+    private string ActiveText => $"{Current} {_spec.Purpose}.";
+
+    private string OffText => "None set: type ! in the launcher, or Change… to pick a key.";
+
+    /// <summary>" Alt+Space still opens the launcher." (empty when an optional key is off).</summary>
+    private string StillText => Current is null ? "" : $" {Current} still {_spec.Purpose}.";
+
+    private static string Describe(LauncherHotkey? hotkey) => hotkey?.ToString() ?? "none";
 
     /// <summary>A hand edit (or our own save, which changes nothing here).</summary>
     private void ApplyFromFile(string text)
     {
+        if (_spec.Optional && string.IsNullOrWhiteSpace(text))
+        {
+            if (Current is null) return;
+            StopRetry();
+            Unregister();
+            Current = null;
+            Log.Info($"{_spec.Name} turned off (settings.json changed)");
+            SetStatus(OffText);
+            return;
+        }
         if (!LauncherHotkey.TryParse(text, out var hotkey, out var error))
         {
-            Log.Info($"hotkey \"{text}\" in settings.json can't be used ({error}); keeping {Current}");
-            SetStatus($"\"{text}\" in settings.json can't be used ({error}). {Current} still opens the launcher.");
+            Log.Info($"{_spec.Name} \"{text}\" in settings.json can't be used ({error}); keeping {Describe(Current)}");
+            SetStatus($"\"{text}\" in settings.json can't be used ({error}).{StillText}");
             return;
         }
         if (hotkey == Current) return;
+        if (Conflict?.Invoke(hotkey) is { } clash)
+        {
+            Log.Info($"{_spec.Name} \"{text}\" in settings.json can't be used ({clash}); keeping {Describe(Current)}");
+            SetStatus($"\"{text}\" in settings.json can't be used ({clash}).{StillText}");
+            return;
+        }
         if (_suspended)
         {
             Current = hotkey; // registered on Resume
@@ -237,13 +338,13 @@ internal sealed class HotkeyService
         if (Register(hotkey))
         {
             Current = hotkey;
-            Log.Info($"hotkey {hotkey} registered (settings.json changed)");
+            Log.Info($"{_spec.Name} {hotkey} registered (settings.json changed)");
             SetStatus(ActiveText);
             return;
         }
-        Log.Info($"hotkey {hotkey} from settings.json refused, error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}; keeping {Current}");
+        Log.Info($"{_spec.Name} {hotkey} from settings.json refused, error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}; keeping {Describe(Current)}");
         RegisterOrRetry(Current);
-        SetStatus($"{hotkey} (from settings.json) is taken by another program or by Windows. {Current} still opens the launcher.");
+        SetStatus($"{hotkey} (from settings.json) is taken by another program or by Windows.{StillText}");
     }
 
     private bool Register(LauncherHotkey hotkey)
@@ -258,23 +359,23 @@ internal sealed class HotkeyService
         Registered = false;
     }
 
-    private void RegisterOrRetry(LauncherHotkey hotkey)
+    private void RegisterOrRetry(LauncherHotkey? hotkey)
     {
-        if (!Register(hotkey)) StartRetry(null);
+        if (hotkey is { } key && !Register(key)) StartRetry(null);
     }
 
     /// <summary>Takes the key as soon as the other program releases it, without a restart.</summary>
     private void StartRetry(string? note)
     {
         StopRetry();
-        SetStatus($"{note}{Current} is held by another program (PowerToys Run?). The launcher tries again every 5 s; " +
-                  "GlazeLauncher.exe --toggle works meanwhile.");
+        if (Current is not { } current) return;
+        SetStatus($"{note}{current} is held by another program{_spec.WhileHeld}");
         _retry = new DispatcherTimer { Interval = RetryInterval };
         _retry.Tick += (_, _) =>
         {
-            if (!Register(Current)) return;
+            if (Current is not { } key || !Register(key)) return;
             StopRetry();
-            Log.Info($"hotkey {Current} registered (after retry)");
+            Log.Info($"{_spec.Name} {key} registered (after retry)");
             SetStatus(ActiveText);
         };
         _retry.Start();

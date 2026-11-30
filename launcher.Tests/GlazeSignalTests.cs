@@ -100,6 +100,7 @@ public sealed class GlazeSignalTests : IDisposable
     [InlineData(new[] { "--ensure" }, "ensure")]
     [InlineData(new[] { "--detached", "--ensure" }, "ensure")]
     [InlineData(new[] { "--show" }, "show")]
+    [InlineData(new[] { "--keys" }, "keys")]
     [InlineData(new[] { "--detached" }, null)]
     public void Ensure_is_a_command_line_option(string[] args, string? expected)
     {
@@ -112,6 +113,7 @@ public sealed class GlazeSignalTests : IDisposable
     [InlineData("show", "show")]
     [InlineData("toggle", "toggle")]
     [InlineData("quit", "quit")]
+    [InlineData("keys", "keys")]
     public void A_second_start_with_ensure_leaves_the_running_launcher_alone(string? command, string? forwarded)
     {
         Assert.Equal(forwarded, App.ForwardedCommand(command));

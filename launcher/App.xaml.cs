@@ -20,6 +20,9 @@ public partial class App : Application
     // ("glazeSignalMode", see OnBindingModesChanged); the hotkey then still works whenever GlazeWM is paused or not
     // running. PowerToys Run must be off or rebound.
     private HotkeyService? _hotkey;
+    // The optional cheat-sheet hotkey (settings.json "cheatSheetHotkey", none by default): opens the launcher in Keys (!).
+    private const int KeysHotkeyId = 0x4C32;
+    private HotkeyService? _keysHotkey;
 
     // Workspace keys, owned here instead of in GlazeWM's config: no process start per key press, and the
     // target monitor follows the foreground window or the cursor (see WorkspaceGroups.TargetMonitor).
@@ -166,7 +169,7 @@ public partial class App : Application
                 new WorkspaceSearchProvider(actions),
                 files,
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
-                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Current.ToString()),
+                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
             ],
             _usage, aliases, _settings);
 
@@ -183,7 +186,12 @@ public partial class App : Application
         var hwnd = _window.Prepare();
         HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
         _hotkey = new HotkeyService(hwnd, HotkeyId, _settings, Dispatcher);
+        _keysHotkey = new HotkeyService(hwnd, KeysHotkeyId, _settings, Dispatcher, HotkeySpec.Keys);
+        // The two keys can't be the same (Windows would refuse the second registration with a misleading reason).
+        _hotkey.Conflict = key => _keysHotkey.Current == key ? "it's the Keys hotkey" : null;
+        _keysHotkey.Conflict = key => _hotkey.Current == key ? "it's the launcher hotkey" : null;
         _hotkey.Start();
+        _keysHotkey.Start();
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
         _glaze.BindingModesChanged += OnBindingModesChanged;
@@ -200,6 +208,7 @@ public partial class App : Application
         _ = Task.Run(() => PipeServer(_cts.Token));
 
         if (command is "show" or "toggle" or "ensure") _window.ShowLauncher();
+        else if (command is "keys") _window.ShowLauncher(SearchScope.Keys);
         else if (command is "settings") OpenSettings(null);
     }
 
@@ -349,7 +358,7 @@ public partial class App : Application
         foreach (var a in args)
         {
             var s = a.TrimStart('-', '/').ToLowerInvariant();
-            if (s is "toggle" or "show" or "hide" or "quit" or "reindex" or "sync" or "settings" or "ensure") return s;
+            if (s is "toggle" or "show" or "hide" or "quit" or "reindex" or "sync" or "settings" or "ensure" or "keys") return s;
         }
         return null;
     }
@@ -359,6 +368,7 @@ public partial class App : Application
         if (msg != Native.WM_HOTKEY) return IntPtr.Zero;
         int id = wParam.ToInt32();
         if (id == HotkeyId) _window?.Toggle();
+        else if (id == KeysHotkeyId) _window?.ToggleKeys();
         else if (id is >= FocusSlotHotkeyBase and <= FocusSlotHotkeyBase + 9) _ = _workspaces?.FocusSlot(id - FocusSlotHotkeyBase);
         else if (id is >= MoveSlotHotkeyBase and <= MoveSlotHotkeyBase + 9) _ = _workspaces?.MoveToSlot(id - MoveSlotHotkeyBase);
         else if (id == SyncHotkeyId) _ = _workspaces?.SyncNow();
@@ -374,6 +384,8 @@ public partial class App : Application
         {
             case "toggle": _window?.Toggle(); break;
             case "show": _window?.ShowLauncher(); break;
+            // The cheat sheet: opens in Keys (!), switches an open launcher to it, or closes it (like the Keys hotkey).
+            case "keys": _window?.ToggleKeys(); break;
             case "hide": _window?.HideLauncher(restoreFocus: true); break;
             case "reindex": _ = ReindexAsync(); break;
             case "sync": _ = _workspaces?.SyncNow(); break;
@@ -419,11 +431,11 @@ public partial class App : Application
     /// <summary>Shows the settings window (one at a time), on <paramref name="page"/> when given.</summary>
     private void OpenSettings(string? page)
     {
-        if (_settings is null || _aliases is null || _hotkey is null) return;
+        if (_settings is null || _aliases is null || _hotkey is null || _keysHotkey is null) return;
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false);
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -455,6 +467,7 @@ public partial class App : Application
         _glaze?.Stop();
         _usage?.Save();
         _hotkey?.Release();
+        _keysHotkey?.Release();
         Shutdown();
     }
 

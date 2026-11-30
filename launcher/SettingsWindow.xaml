@@ -261,13 +261,24 @@
           <ContentControl Style="{StaticResource Section}" Content="LAUNCHER HOTKEY"/>
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="Reset to Alt+Space" Margin="8,0,0,0" Click="HotkeyReset_Click"/>
-            <Button DockPanel.Dock="Right" x:Name="HotkeyChange" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click"/>
+            <Button DockPanel.Dock="Right" x:Name="HotkeyChange" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="launcher"/>
             <TextBox x:Name="HotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
                      PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
           </DockPanel>
           <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="Ctrl, Alt or Win with a key. Alt+0–9, Alt+Shift+0–9 and Ctrl+Alt+R are the workspace keys. If another program holds the keys you press, the current hotkey stays."/>
+
+          <ContentControl Style="{StaticResource Section}" Content="KEYBOARD SHORTCUTS HOTKEY"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Clear" Margin="8,0,0,0" Click="KeysHotkeyClear_Click"/>
+            <Button DockPanel.Dock="Right" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="keys"/>
+            <TextBox x:Name="KeysHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
+                     PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
+          </DockPanel>
+          <TextBlock x:Name="KeysHotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="Opens the launcher straight in Keys (!): every GlazeWM keybinding and the launcher's own keys, searchable; Enter runs a GlazeWM binding. None by default (type ! instead); the older launcher used Alt+Shift+/."/>
 
           <ContentControl Style="{StaticResource Section}" Content="OPEN THROUGH GLAZEWM"/>
           <Grid>
