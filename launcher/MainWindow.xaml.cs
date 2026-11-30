@@ -11,7 +11,7 @@ namespace GlazeLauncher;
 
 public partial class MainWindow : Window
 {
-    private const double WidthDip = 720;
+    private double _widthDip = LauncherSettings.DefaultWindowWidth;
     /// <summary>The window's corner cut in DIPs: the frame drawn in XAML and the window region use the same value.</summary>
     public const double FrameCut = 6;
     private static readonly Duration OpenDuration = new(TimeSpan.FromMilliseconds(125));
@@ -22,7 +22,10 @@ public partial class MainWindow : Window
     private readonly Actions _actions;
     private readonly IconCache _icons;
     private readonly FolderBrowser _browser;
+    private readonly SettingsStore? _settings;
     private SearchScope _scope = SearchScope.All;
+    /// <summary>The scopes with a provider switched on (All always); the others' chips are hidden.</summary>
+    private IReadOnlyList<SearchScope> _available = Scopes.List.Select(s => s.Scope).ToList();
 
     private WmSnapshot _wm = WmSnapshot.Empty;
     private IntPtr _hwnd;
@@ -31,8 +34,9 @@ public partial class MainWindow : Window
     private long _openVersion;
 
     internal MainWindow(GlazeClient glaze, ShellIndex shellIndex, SearchEngine search, Actions actions, IconCache icons,
-        FolderBrowser browser)
+        FolderBrowser browser, SettingsStore? settings = null)
     {
+        _settings = settings;
         _glaze = glaze;
         _shellIndex = shellIndex;
         _search = search;
@@ -111,6 +115,7 @@ public partial class MainWindow : Window
         // there, and a one-digit "@N" means that monitor's workspace group, the same rule as Alt+N.
         var snapshot = _glaze.Snapshot;
         _wm = snapshot.WithTarget(WorkspaceGroups.TargetMonitor(snapshot, _previousForeground));
+        ApplySettings();
         _scope = SearchScope.All;
         Placeholder.Text = Scopes.Placeholder(_scope);
         QueryBox.Text = "";
@@ -193,7 +198,7 @@ public partial class MainWindow : Window
     private void PlaceOn(WmMonitor? monitor)
     {
         if (monitor is null) return;
-        int widthPx = (int)Math.Round(WidthDip * monitor.Scale);
+        int widthPx = (int)Math.Round(_widthDip * monitor.Scale);
         int x = monitor.X + (monitor.Width - widthPx) / 2;
         int y = monitor.Y + monitor.Height / 5;
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
@@ -261,7 +266,7 @@ public partial class MainWindow : Window
         if (_settingText) return;
         // A prefix typed first in the All scope (. < ? >) picks that scope and becomes its chip.
         if (_scope == SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length > 0
-            && Scopes.ForPrefix(QueryBox.Text[0]) is { } prefixed)
+            && Scopes.ForPrefix(QueryBox.Text[0]) is { } prefixed && _available.Contains(prefixed))
         {
             SetScope(prefixed, QueryBox.Text[1..]);
             return;
@@ -365,7 +370,7 @@ public partial class MainWindow : Window
             var scopeName = Scopes.List.First(s => s.Scope == _scope).Name.ToLowerInvariant();
             Footer.Text = (_scope, QueryBox.Text.Length) switch
             {
-                (SearchScope.All, 0) => "Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   Ctrl+Tab scope   Esc close",
+                (SearchScope.All, 0) => Scopes.HomeFooter(_available),
                 (SearchScope.All, _) => "No matches   Esc close",
                 (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",
                 _ => $"No {scopeName} match   Ctrl+Tab scope   Esc close",
@@ -1091,9 +1096,22 @@ public partial class MainWindow : Window
 
     private void CycleScope(int delta)
     {
-        int index = Array.FindIndex(Scopes.List, s => s.Scope == _scope);
-        int count = Scopes.List.Length;
-        SetScope(Scopes.List[((index + delta) % count + count) % count].Scope);
+        int index = Math.Max(0, _available.ToList().IndexOf(_scope));
+        int count = _available.Count;
+        SetScope(_available[((index + delta) % count + count) % count]);
+    }
+
+    /// <summary>Settings that apply when the launcher opens (it's hidden while the settings window is used):
+    /// the window width and which scope chips are offered.</summary>
+    private void ApplySettings()
+    {
+        _widthDip = _settings?.Current.WindowWidth ?? LauncherSettings.DefaultWindowWidth;
+        if (Width != _widthDip) Width = _widthDip;
+        var available = _search.AvailableScopes();
+        if (available.SequenceEqual(_available)) return;
+        _available = available;
+        foreach (var (scope, chip, _) in _chips)
+            chip.Visibility = available.Contains(scope) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Results_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)

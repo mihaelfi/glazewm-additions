@@ -101,11 +101,26 @@ internal static class TestData
 }
 
 /// <summary>A provider that returns whatever the test gives it.</summary>
-internal sealed class FakeProvider(ResultKind kind, Func<SearchContext, IEnumerable<ProviderResult>> results, int priority = 0) : ISearchProvider
+internal class FakeProvider(ResultKind kind, Func<SearchContext, IEnumerable<ProviderResult>> results, int priority = 0,
+    string? settingKey = null) : ISearchProvider
 {
     public FakeProvider(ResultKind kind, params ProviderResult[] fixedResults) : this(kind, _ => fixedResults) { }
 
     public int Priority => priority;
     public ResultKind Kind => kind;
+    public string? SettingKey => settingKey;
     public IEnumerable<ProviderResult> Search(SearchContext context) => results(context);
+}
+
+/// <summary>A provider whose cache refreshes when the launcher opens; counts the refreshes.</summary>
+internal sealed class FakeRefreshingProvider(ResultKind kind, string settingKey)
+    : FakeProvider(kind, _ => [], settingKey: settingKey), IRefreshableSearchProvider
+{
+    public int Refreshes { get; private set; }
+
+    public Task RefreshAsync(WmSnapshot snapshot)
+    {
+        Refreshes++;
+        return Task.CompletedTask;
+    }
 }

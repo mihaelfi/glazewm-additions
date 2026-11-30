@@ -1,0 +1,73 @@
+using System.Windows.Input;
+
+namespace GlazeLauncher.Tests;
+
+/// <summary>The launcher hotkey's text form (Hotkey.cs).</summary>
+public class HotkeyTests
+{
+    [Theory]
+    [InlineData("Alt+Space", "Alt+Space")]
+    [InlineData("alt + space", "Alt+Space")]
+    [InlineData("Ctrl+Alt+K", "Ctrl+Alt+K")]
+    [InlineData("shift+ctrl+k", "Ctrl+Shift+K")]
+    [InlineData("Win+F2", "Win+F2")]
+    [InlineData("Windows+Space", "Win+Space")]
+    [InlineData("Control+Shift+1", "Ctrl+Shift+1")]
+    [InlineData("Ctrl+Alt+3", "Ctrl+Alt+3")]
+    [InlineData("Alt+Esc", "Alt+Esc")]
+    [InlineData("Ctrl+Return", "Ctrl+Enter")]
+    [InlineData("Ctrl+PgDn", "Ctrl+PageDown")]
+    [InlineData("Alt+OemComma", "Alt+OemComma")]
+    public void Reads_and_writes_the_canonical_form(string text, string canonical)
+    {
+        Assert.True(LauncherHotkey.TryParse(text, out var hotkey, out var error), error);
+        Assert.Equal(canonical, hotkey.ToString());
+        Assert.True(LauncherHotkey.TryParse(canonical, out var again, out _));
+        Assert.Equal(hotkey, again);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Space")]               // no modifier
+    [InlineData("Shift+A")]             // Shift alone would fire while typing
+    [InlineData("Ctrl+Alt")]            // no key
+    [InlineData("Ctrl+A+B")]            // two keys
+    [InlineData("Ctrl++A")]
+    [InlineData("Ctrl+Foo")]
+    [InlineData("Ctrl+12")]             // a number is not a key name
+    [InlineData("Alt+3")]               // workspace keys
+    [InlineData("Alt+Shift+0")]
+    [InlineData("Ctrl+Alt+R")]
+    public void Refuses_what_cannot_be_the_hotkey(string? text)
+    {
+        Assert.False(LauncherHotkey.TryParse(text, out _, out var error));
+        Assert.NotEmpty(error);
+    }
+
+    [Fact]
+    public void The_default_registers_exactly_as_before()
+    {
+        Assert.Equal("Alt+Space", LauncherHotkey.Default.ToString());
+        Assert.Equal(Native.MOD_ALT | Native.MOD_NOREPEAT, LauncherHotkey.Default.NativeModifiers);
+        Assert.Equal(0x20u, LauncherHotkey.Default.VirtualKey);   // VK_SPACE
+        Assert.Equal(LauncherHotkey.Default.ToString(), new LauncherSettings().Hotkey);
+    }
+
+    [Fact]
+    public void Modifiers_map_to_RegisterHotKey_flags()
+    {
+        var hotkey = new LauncherHotkey(ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Windows, Key.K);
+
+        Assert.Equal(Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_WIN | Native.MOD_NOREPEAT, hotkey.NativeModifiers);
+        Assert.Equal((uint)'K', hotkey.VirtualKey);
+    }
+
+    [Fact]
+    public void Pressed_keys_are_shown_while_choosing()
+    {
+        Assert.Equal("Ctrl+Alt", LauncherHotkey.Format(ModifierKeys.Control | ModifierKeys.Alt, Key.None));
+        Assert.Null(LauncherHotkey.Check(ModifierKeys.Windows, Key.Space));
+        Assert.NotNull(LauncherHotkey.Check(ModifierKeys.Control, Key.LeftShift));
+    }
+}

@@ -15,10 +15,9 @@ public partial class App : Application
     private const string PipeName = "GlazeLauncher";
     private const int HotkeyId = 0x4C31;
 
-    // Alt+Space. GlazeWM must not bind it (its keyboard hook would swallow it) and
-    // PowerToys Run must be off or rebound.
-    private const uint HotkeyModifiers = Native.MOD_ALT | Native.MOD_NOREPEAT;
-    private const uint HotkeyVk = 0x20; // VK_SPACE
+    // The launcher hotkey (settings.json "hotkey", Alt+Space by default) is registered by HotkeyService.
+    // GlazeWM must not bind it (its keyboard hook would swallow it) and PowerToys Run must be off or rebound.
+    private HotkeyService? _hotkey;
 
     // Workspace keys, owned here instead of in GlazeWM's config: no process start per key press, and the
     // target monitor follows the foreground window or the cursor (see WorkspaceGroups.TargetMonitor).
@@ -106,7 +105,7 @@ public partial class App : Application
         var shellIndex = _shellIndex = new ShellIndex(sta);
         _usage = new UsageStore();
         _usage.Load();
-        // Aliases read the settings; the indexed folders and the hotkey are later steps.
+        // Aliases, the hotkey, the search options and the window width read the settings; the indexed folders are a later step.
         _settings = new SettingsStore();
         _settings.Load();
         _settings.Watch();
@@ -124,7 +123,7 @@ public partial class App : Application
         var identity = new WindowIdentity();
         var actions = new Actions(_glaze, _usage, identity);
         var index = new IndexClient();
-        var files = new FileSearchProvider(index, shellIndex);
+        var files = new FileSearchProvider(index, shellIndex, _settings);
         var openWith = OpenWith.Shared = new OpenWith(_settings, shellIndex, index);
         var search = new SearchEngine(
             [
@@ -136,18 +135,19 @@ public partial class App : Application
                 new WorkspaceSearchProvider(actions),
                 files,
             ],
-            _usage, aliases);
+            _usage, aliases, _settings);
 
         _workspaces = new WorkspaceManager(_glaze);
         _ = new WindowRescue(_glaze, Dispatcher);
 
-        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index));
+        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings);
         files.Changed += _window.RefreshResults;
         openWith.CandidatesChanged += _window.RefreshActionInput;
         _window.SettingsRequested += () => OpenSettings(null);
         var hwnd = _window.Prepare();
         HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
-        RegisterHotkeyWithRetry(hwnd);
+        _hotkey = new HotkeyService(hwnd, HotkeyId, _settings, Dispatcher);
+        _hotkey.Start();
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
 
@@ -250,22 +250,6 @@ public partial class App : Application
         catch (Exception e) { Log.Error("could not start a replacement instance", e); }
     }
 
-    /// <summary>Registers Alt+Space; if another program holds it (PowerToys Run), retries every
-    /// 5 s so the launcher takes over as soon as it is released, without a restart.</summary>
-    private void RegisterHotkeyWithRetry(IntPtr hwnd)
-    {
-        if (Native.RegisterHotKey(hwnd, HotkeyId, HotkeyModifiers, HotkeyVk)) { Log.Info("hotkey Alt+Space registered"); return; }
-        Log.Error($"RegisterHotKey(Alt+Space) failed, error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}: " +
-                  "another program owns it (PowerToys Run?). Retrying every 5 s; 'GlazeLauncher.exe --toggle' works meanwhile.");
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        timer.Tick += (_, _) =>
-        {
-            if (!Native.RegisterHotKey(hwnd, HotkeyId, HotkeyModifiers, HotkeyVk)) return;
-            timer.Stop();
-            Log.Info("hotkey Alt+Space registered (after retry)");
-        };
-        timer.Start();
-    }
 
     private void SetWorkspaceHotkeys(IntPtr hwnd, bool on)
     {
@@ -368,11 +352,11 @@ public partial class App : Application
     /// <summary>Shows the settings window (one at a time), on <paramref name="page"/> when given.</summary>
     private void OpenSettings(string? page)
     {
-        if (_settings is null || _aliases is null) return;
+        if (_settings is null || _aliases is null || _hotkey is null) return;
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false);
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -401,7 +385,7 @@ public partial class App : Application
         _cts.Cancel();
         _glaze?.Stop();
         _usage?.Save();
-        if (_window is not null) Native.UnregisterHotKey(_window.Handle, HotkeyId);
+        _hotkey?.Release();
         Shutdown();
     }
 

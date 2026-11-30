@@ -13,7 +13,7 @@ internal sealed class LauncherSettings
 
     public int Version { get; set; } = CurrentVersion;
 
-    /// <summary>The launcher hotkey. Read, not applied yet (Alt+Space is fixed for now).</summary>
+    /// <summary>The launcher hotkey (<see cref="LauncherHotkey"/>: "Ctrl+Alt+K", "Win+Space"). Applied at start and when it changes.</summary>
     public string Hotkey { get; set; } = "Alt+Space";
 
     /// <summary>Extra name → a result's stable ID (its usage key: <c>app:…</c>, <c>folder:…</c> or <c>cmd:…</c>). See <see cref="AliasBook"/>.</summary>
@@ -30,8 +30,115 @@ internal sealed class LauncherSettings
     /// GlazeWM config that binds 11–19 to the leftmost monitor). See <see cref="WorkspaceGroups"/>.</summary>
     public string WorkspaceOrder { get; set; } = WorkspaceGroups.PrimaryFirst;
 
+    public const int DefaultWindowWidth = 720, MinWindowWidth = 560, MaxWindowWidth = 1200;
+
+    /// <summary>The launcher window's width in DIPs (the height follows the results).</summary>
+    public int WindowWidth { get; set; } = DefaultWindowWidth;
+
+    /// <summary>How many rows each part of the home screen (empty query, All scope) shows.</summary>
+    public HomeSettings Home { get; set; } = new();
+
+    /// <summary>Which providers search, how many rows each shows in the mixed results, and ranking.</summary>
+    public SearchSettings Search { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+internal sealed class HomeSettings
+{
+    public const int MaxRows = 20, MaxOpenWindows = 200;
+
+    /// <summary>"Recent": the launcher's own most used items for this workspace.</summary>
+    public int Recent { get; set; } = 6;
+    /// <summary>"Recently opened": Windows' Recent items (files and folders opened anywhere).</summary>
+    public int RecentlyOpened { get; set; } = 4;
+    /// <summary>"Open windows": the window switcher at the bottom.</summary>
+    public int OpenWindows { get; set; } = 40;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+internal sealed class SearchSettings
+{
+    /// <summary>Within one match tier, open windows (other workspaces first) rank above apps and commands.
+    /// Off: the tier, then the score (match, provider and frecency) decide alone.</summary>
+    public bool OpenWindowsFirst { get; set; } = true;
+
+    public ProviderSwitches Providers { get; set; } = new();
+
+    public SectionSizes SectionSizes { get; set; } = new();
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Providers on or off. Off: they search nowhere, and a scope chip with no provider left is hidden.</summary>
+internal sealed class ProviderSwitches
+{
+    public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
+        FilesKey = "files", CommandsKey = "commands";
+
+    public bool Apps { get; set; } = true;
+    public bool Windows { get; set; } = true;
+    public bool Tabs { get; set; } = true;
+    /// <summary>Known folders (Downloads, Documents, …).</summary>
+    public bool Folders { get; set; } = true;
+    /// <summary>Files and folders from GlazeIndex, and Windows' recently opened items.</summary>
+    public bool Files { get; set; } = true;
+    public bool Commands { get; set; } = true;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
+    public bool IsOn(string? key) => key switch
+    {
+        AppsKey => Apps,
+        WindowsKey => Windows,
+        TabsKey => Tabs,
+        FoldersKey => Folders,
+        FilesKey => Files,
+        CommandsKey => Commands,
+        _ => true,
+    };
+
+    public void Set(string key, bool on)
+    {
+        switch (key)
+        {
+            case AppsKey: Apps = on; break;
+            case WindowsKey: Windows = on; break;
+            case TabsKey: Tabs = on; break;
+            case FoldersKey: Folders = on; break;
+            case FilesKey: Files = on; break;
+            case CommandsKey: Commands = on; break;
+        }
+    }
+}
+
+/// <summary>Rows per section in the mixed results (All scope). 0 keeps that kind out of All entirely: it shows only
+/// through its prefix or chip.</summary>
+internal sealed class SectionSizes
+{
+    public const int Max = 20;
+
+    public int Windows { get; set; } = 5;
+    public int Apps { get; set; } = 4;
+    public int Tabs { get; set; } = 3;
+    public int Commands { get; set; } = 3;
+    /// <summary>Files and folders (GlazeIndex and the known folders share the section).</summary>
+    public int Files { get; set; } = 5;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    public int For(ResultKind kind) => kind switch
+    {
+        ResultKind.Window => Windows,
+        ResultKind.App => Apps,
+        ResultKind.Tab => Tabs,
+        ResultKind.Command => Commands,
+        ResultKind.File => Files,
+        _ => int.MaxValue,
+    };
 }
 
 internal sealed class IndexedFolder
@@ -231,6 +338,19 @@ internal sealed class SettingsStore : IDisposable
             rule.Arguments ??= OpenWithRule.DefaultArguments;
             rule.Extensions = (rule.Extensions ?? []).Select(OpenWithRule.NormalizeExtension).OfType<string>().Distinct().ToList();
         }
+        s.WindowWidth = Math.Clamp(s.WindowWidth, LauncherSettings.MinWindowWidth, LauncherSettings.MaxWindowWidth);
+        var home = s.Home ??= new();
+        home.Recent = Math.Clamp(home.Recent, 0, HomeSettings.MaxRows);
+        home.RecentlyOpened = Math.Clamp(home.RecentlyOpened, 0, HomeSettings.MaxRows);
+        home.OpenWindows = Math.Clamp(home.OpenWindows, 0, HomeSettings.MaxOpenWindows);
+        var search = s.Search ??= new();
+        search.Providers ??= new();
+        var sizes = search.SectionSizes ??= new();
+        sizes.Windows = Math.Clamp(sizes.Windows, 0, SectionSizes.Max);
+        sizes.Apps = Math.Clamp(sizes.Apps, 0, SectionSizes.Max);
+        sizes.Tabs = Math.Clamp(sizes.Tabs, 0, SectionSizes.Max);
+        sizes.Commands = Math.Clamp(sizes.Commands, 0, SectionSizes.Max);
+        sizes.Files = Math.Clamp(sizes.Files, 0, SectionSizes.Max);
         return s;
     }
 

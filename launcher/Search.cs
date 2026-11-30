@@ -37,6 +37,26 @@ internal static class Scopes
 
     public static string Placeholder(SearchScope scope) => List.First(s => s.Scope == scope).Placeholder;
 
+    private static readonly Dictionary<SearchScope, string> LegendNames = new()
+    {
+        [SearchScope.Apps] = "apps",
+        [SearchScope.Windows] = "windows and tabs",
+        [SearchScope.Tabs] = "tabs",
+        [SearchScope.Files] = "files",
+        [SearchScope.Commands] = "commands",
+    };
+
+    /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available.</summary>
+    public static string HomeFooter(IEnumerable<SearchScope> available)
+    {
+        var parts = new List<string> { "Type to search" };
+        foreach (var (scope, _, prefix, _) in List)
+            if (prefix is { } p && available.Contains(scope)) parts.Add($"{p} {LegendNames[scope]}");
+        parts.Add("Ctrl+Tab scope");
+        parts.Add("Esc close");
+        return string.Join("   ", parts);
+    }
+
     /// <summary>The Windows scope (<c>&lt;</c>) covers everything already open: windows and browser tabs.</summary>
     public static bool Includes(SearchScope scope, ResultKind kind) => scope switch
     {
@@ -254,26 +274,45 @@ internal static class Fuzzy
     }
 }
 
-/// <summary>Merges provider results with one ranking policy.</summary>
-internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, UsageStore usage, AliasBook aliases)
+/// <summary>Merges provider results with one ranking policy. <paramref name="settings"/> (optional) supplies the
+/// provider switches, section sizes, home-screen limits and ranking option; without it, the defaults apply.</summary>
+internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, UsageStore usage, AliasBook aliases,
+    SettingsStore? settings = null)
 {
-    private const int MaxResults = 40;
-    private const int MaxRecents = 6;
+    private static readonly LauncherSettings Defaults = new();
 
-    public Task RefreshAsync(WmSnapshot snapshot) => Task.WhenAll(
-        providers.OfType<IRefreshableSearchProvider>().Select(provider => provider.RefreshAsync(snapshot)));
+    private LauncherSettings Options => settings?.Current ?? Defaults;
+
+    /// <summary>Refreshes the caches of the providers that are on (a provider switched off costs nothing).</summary>
+    public Task RefreshAsync(WmSnapshot snapshot)
+    {
+        var switches = Options.Search.Providers;
+        return Task.WhenAll(providers.OfType<IRefreshableSearchProvider>()
+            .Where(provider => switches.IsOn(provider.SettingKey))
+            .Select(provider => provider.RefreshAsync(snapshot)));
+    }
+
+    /// <summary>The scope chips to offer: All, and each scope with at least one provider switched on.</summary>
+    public IReadOnlyList<SearchScope> AvailableScopes()
+    {
+        var switches = Options.Search.Providers;
+        return Scopes.List.Select(s => s.Scope)
+            .Where(scope => scope == SearchScope.All || providers.Any(provider => provider.Kind != ResultKind.Workspace
+                && Scopes.Includes(scope, provider.Kind) && switches.IsOn(provider.SettingKey)))
+            .ToList();
+    }
 
     private const int MaxListed = 400;
-    private const int MaxHomeSection = 4;
 
-    /// <summary>Sections of the mixed results, in order, with how many rows each shows before "Show all".</summary>
-    private static readonly (ResultKind Kind, string Name, int Cap, SearchScope Scope)[] Sections =
+    /// <summary>Sections of the mixed results, in order; how many rows each shows before "Show all" is a setting
+    /// (<see cref="SectionSizes"/>).</summary>
+    private static readonly (ResultKind Kind, string Name, SearchScope Scope)[] Sections =
     [
-        (ResultKind.Window, "Windows", 5, SearchScope.Windows),
-        (ResultKind.App, "Apps", 4, SearchScope.Apps),
-        (ResultKind.Tab, "Browser tabs", 3, SearchScope.Tabs),
-        (ResultKind.Command, "Commands", 3, SearchScope.Commands),
-        (ResultKind.File, "Files and folders", 5, SearchScope.Files),
+        (ResultKind.Window, "Windows", SearchScope.Windows),
+        (ResultKind.App, "Apps", SearchScope.Apps),
+        (ResultKind.Tab, "Browser tabs", SearchScope.Tabs),
+        (ResultKind.Command, "Commands", SearchScope.Commands),
+        (ResultKind.File, "Files and folders", SearchScope.Files),
     ];
 
     /// <summary>
@@ -285,6 +324,10 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     public List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope = SearchScope.All)
     {
         query = query with { Text = query.Text.ToLowerInvariant() };
+        var options = Options;
+        var sizes = options.Search.SectionSizes;
+        var switches = options.Search.Providers;
+        bool openFirst = options.Search.OpenWindowsFirst;
         var currentWs = wm.FocusedWorkspace?.Name;
         bool home = query.Text.Length == 0;
         var recents = home
@@ -296,7 +339,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var pinned = new List<ResultItem>();
         foreach (var provider in providers)
         {
-            if (!Scopes.Includes(scope, provider.Kind)) continue;
+            if (!Scopes.Includes(scope, provider.Kind) || !switches.IsOn(provider.SettingKey)) continue;
+            // Section size 0: that kind shows only through its own scope, never in All (not even the home screen).
+            if (scope == SearchScope.All && sizes.For(provider.Kind) == 0) continue;
             foreach (var result in provider.Search(context))
             {
                 if (result.Pinned) pinned.Add(result.Item);
@@ -314,22 +359,23 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         {
             var recentItems = results.Where(entry => entry.Result.TargetWindow is null && entry.Result.HomeSection is null && entry.Score > 0)
                 .OrderByDescending(entry => entry.Score)
-                .Take(MaxRecents).Select(entry => entry.Result.Item).ToList();
+                .Take(options.Home.Recent).Select(entry => entry.Result.Item).ToList();
             // Provider sections such as "Recently opened" (Windows' Recent items), without what Recent already shows.
             var shownIds = recentItems.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
             var homeSections = results.Where(entry => entry.Result.HomeSection is not null && !shownIds.Contains(entry.Result.Item.Id))
                 .GroupBy(entry => entry.Result.HomeSection!)
                 .Select(group => (Name: group.Key, Items: group.OrderByDescending(entry => entry.Score)
-                    .Take(MaxHomeSection).Select(entry => entry.Result.Item).ToList()))
+                    .Take(options.Home.RecentlyOpened).Select(entry => entry.Result.Item).ToList()))
                 .ToList();
             var openItems = results.Where(entry => entry.Result.TargetWindow is not null)
                 .OrderByDescending(entry => OpenPriority(entry.Result.TargetWindow, currentWs))
                 .ThenBy(entry => entry.Result.TargetWindow?.WorkspaceName, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
-                .Take(MaxResults).Select(entry => entry.Result.Item).ToList();
+                .Take(options.Home.OpenWindows).Select(entry => entry.Result.Item).ToList();
             var rows = pinned;
             if (recentItems.Count > 0) rows.AddRange([ResultItem.Header("Recent"), .. recentItems]);
-            foreach (var (name, items) in homeSections) rows.AddRange([ResultItem.Header(name, "? for all"), .. items]);
+            foreach (var (name, items) in homeSections)
+                if (items.Count > 0) rows.AddRange([ResultItem.Header(name, "? for all"), .. items]);
             if (openItems.Count > 0) rows.AddRange([ResultItem.Header("Open windows"), .. openItems]);
             return rows;
         }
@@ -349,7 +395,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         }
 
         var ordered = results.OrderByDescending(entry => entry.Result.Match.Quality)
-            .ThenByDescending(entry => OpenPriority(entry.Result.TargetWindow, currentWs))
+            .ThenByDescending(entry => openFirst ? OpenPriority(entry.Result.TargetWindow, currentWs) : 0)
             .ThenByDescending(entry => entry.Score)
             .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
             .ThenBy(entry => entry.Result.Item.Id, StringComparer.Ordinal)
@@ -366,8 +412,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             var top = ordered[0];
             ranked.Add(ResultItem.Header("Top hit"));
             ranked.Add(top.Result.Item);
-            foreach (var (kind, name, cap, sectionScope) in Sections)
+            foreach (var (kind, name, sectionScope) in Sections)
             {
+                int cap = sizes.For(kind);
                 var inSection = ordered.Where(entry => entry.Kind == kind && !ReferenceEquals(entry.Result.Item, top.Result.Item)).ToList();
                 if (inSection.Count == 0) continue;
                 var prefix = Scopes.List.First(s => s.Scope == sectionScope).Prefix;

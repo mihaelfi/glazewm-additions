@@ -32,6 +32,8 @@ internal interface ISearchProvider
     int Priority { get; }
     /// <summary>Its section in the mixed results and the scopes that show it.</summary>
     ResultKind Kind { get; }
+    /// <summary>Its on/off switch in settings.json (<see cref="ProviderSwitches"/>); null means always on.</summary>
+    string? SettingKey => null;
     IEnumerable<ProviderResult> Search(SearchContext context);
 }
 
@@ -49,6 +51,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
 
     public int Priority => 12;
     public ResultKind Kind => ResultKind.App;
+    public string SettingKey => ProviderSwitches.AppsKey;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -119,6 +122,7 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
 
     public int Priority => 24;
     public ResultKind Kind => ResultKind.Window;
+    public string SettingKey => ProviderSwitches.WindowsKey;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -161,6 +165,7 @@ internal sealed class FolderSearchProvider(ShellIndex index, AliasBook aliases) 
 {
     public int Priority => 16;
     public ResultKind Kind => ResultKind.File;
+    public string SettingKey => ProviderSwitches.FoldersKey;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -239,6 +244,7 @@ internal sealed class CommandSearchProvider(Actions actions, AliasBook aliases) 
 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.Command;
+    public string SettingKey => ProviderSwitches.CommandsKey;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {

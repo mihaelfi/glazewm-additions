@@ -1,0 +1,192 @@
+namespace GlazeLauncher.Tests;
+
+/// <summary>The General and Search settings: their defaults, how they load, and how the engine and scopes follow them.</summary>
+public sealed class SearchOptionsTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+    private readonly UsageStore _usage;
+
+    public SearchOptionsTests() => _usage = new UsageStore(_dir.File("usage.json"));
+
+    public void Dispose() => _dir.Dispose();
+
+    private SearchEngine Engine(SettingsStore? settings, params ISearchProvider[] providers) =>
+        new(providers, _usage, TestData.Aliases(settings ?? TestData.Settings(_dir)), settings);
+
+    private static string[] Titles(IEnumerable<ResultItem> rows) => rows.Select(r => r.Title).ToArray();
+
+    private static ProviderResult[] Many(string prefix, int count) =>
+        Enumerable.Range(0, count).Select(i => TestData.Hit($"{prefix}{i}", score: 500 - i)).ToArray();
+
+    [Fact]
+    public void Defaults_match_the_behaviour_before_these_settings()
+    {
+        var s = new LauncherSettings();
+
+        Assert.Equal(720, s.WindowWidth);
+        Assert.Equal((6, 4, 40), (s.Home.Recent, s.Home.RecentlyOpened, s.Home.OpenWindows));
+        Assert.True(s.Search.OpenWindowsFirst);
+        var p = s.Search.Providers;
+        Assert.True(p.Apps && p.Windows && p.Tabs && p.Folders && p.Files && p.Commands);
+        var z = s.Search.SectionSizes;
+        Assert.Equal((5, 4, 3, 3, 5), (z.Windows, z.Apps, z.Tabs, z.Commands, z.Files));
+    }
+
+    [Fact]
+    public void New_keys_are_written_with_the_defaults()
+    {
+        var text = File.ReadAllText(TestData.Settings(_dir).FilePath);
+
+        Assert.Contains("\"windowWidth\": 720", text);
+        Assert.Contains("\"recentlyOpened\": 4", text);
+        Assert.Contains("\"openWindowsFirst\": true", text);
+        Assert.Contains("\"sectionSizes\"", text);
+        Assert.Contains("\"tabs\": true", text);
+    }
+
+    [Fact]
+    public void Out_of_range_values_and_nulls_are_fixed_on_load()
+    {
+        var s = TestData.Settings(_dir, """
+            {
+              "windowWidth": 100,
+              "home": { "recent": -3, "openWindows": 999 },
+              "search": { "providers": null, "sectionSizes": { "apps": 99, "tabs": -1 } }
+            }
+            """).Current;
+
+        Assert.Equal(560, s.WindowWidth);
+        Assert.Equal((0, 4, 200), (s.Home.Recent, s.Home.RecentlyOpened, s.Home.OpenWindows));
+        Assert.True(s.Search.Providers.Apps);
+        Assert.Equal((20, 0, 5), (s.Search.SectionSizes.Apps, s.Search.SectionSizes.Tabs, s.Search.SectionSizes.Windows));
+        Assert.Equal(1200, TestData.Settings(_dir, """{ "windowWidth": 5000, "home": null, "search": null }""").Current.WindowWidth);
+    }
+
+    [Fact]
+    public void Unknown_keys_inside_the_new_sections_survive_a_save()
+    {
+        var store = TestData.Settings(_dir, """
+            { "search": { "futureSearch": 1, "providers": { "futureProvider": false }, "sectionSizes": { "futureSize": 2 } },
+              "home": { "futureHome": "x" } }
+            """);
+
+        store.Update(s => s.WindowWidth = 800);
+
+        var text = File.ReadAllText(store.FilePath);
+        Assert.Contains("\"futureSearch\": 1", text);
+        Assert.Contains("\"futureProvider\": false", text);
+        Assert.Contains("\"futureSize\": 2", text);
+        Assert.Contains("\"futureHome\": \"x\"", text);
+    }
+
+    [Fact]
+    public void A_settings_file_with_defaults_ranks_exactly_like_no_settings()
+    {
+        ISearchProvider[] providers =
+        [
+            new FakeProvider(ResultKind.Window, [TestData.Hit("w0", MatchQuality.Exact, 1000), .. Many("w", 7).Skip(1)]),
+            new FakeProvider(ResultKind.App, Many("a", 6)),
+            new FakeProvider(ResultKind.Tab, Many("t", 5)),
+            new FakeProvider(ResultKind.File, Many("f", 5)),
+        ];
+        var withFile = Engine(TestData.Settings(_dir), providers).Search(Query.Parse("x"), TestData.Snapshot());
+        var without = new SearchEngine(providers, _usage, TestData.Aliases(TestData.Settings(_dir))).Search(Query.Parse("x"), TestData.Snapshot());
+
+        Assert.Equal(Titles(without), Titles(withFile));
+    }
+
+    [Fact]
+    public async Task A_provider_switched_off_searches_nowhere_and_isnt_refreshed()
+    {
+        var store = TestData.Settings(_dir, """{ "search": { "providers": { "apps": false, "tabs": false } } }""");
+        var tabs = new FakeRefreshingProvider(ResultKind.Tab, ProviderSwitches.TabsKey);
+        var windows = new FakeRefreshingProvider(ResultKind.Window, ProviderSwitches.WindowsKey);
+        var engine = Engine(store,
+            new FakeProvider(ResultKind.App, _ => [TestData.Hit("App")], settingKey: ProviderSwitches.AppsKey),
+            new FakeProvider(ResultKind.Command, _ => [TestData.Hit("Command")], settingKey: ProviderSwitches.CommandsKey),
+            tabs, windows);
+
+        Assert.Equal(["Top hit", "Command"], Titles(engine.Search(Query.Parse("x"), TestData.Snapshot())));
+        Assert.Empty(engine.Search(Query.Parse("x"), TestData.Snapshot(), SearchScope.Apps));
+        await engine.RefreshAsync(TestData.Snapshot());
+        Assert.Equal((0, 1), (tabs.Refreshes, windows.Refreshes));
+    }
+
+    [Fact]
+    public void Size_0_keeps_a_kind_out_of_All_but_not_out_of_its_scope()
+    {
+        var store = TestData.Settings(_dir, """{ "search": { "sectionSizes": { "apps": 0 } } }""");
+        _usage.Record("App", "11");
+        var engine = Engine(store,
+            new FakeProvider(ResultKind.App, TestData.Hit("App", MatchQuality.Exact, 1000)),
+            new FakeProvider(ResultKind.Command, TestData.Hit("Command")));
+
+        Assert.Equal(["Top hit", "Command"], Titles(engine.Search(Query.Parse("x"), TestData.Snapshot())));
+        Assert.DoesNotContain("App", Titles(engine.Search(Query.Parse(""), TestData.Snapshot())));
+        Assert.Equal(["App"], Titles(engine.Search(Query.Parse("x"), TestData.Snapshot(), SearchScope.Apps)));
+    }
+
+    [Fact]
+    public void Section_sizes_and_home_limits_come_from_the_settings()
+    {
+        var store = TestData.Settings(_dir, """
+            { "search": { "sectionSizes": { "windows": 2 } }, "home": { "recent": 2, "recentlyOpened": 0, "openWindows": 3 } }
+            """);
+        foreach (var key in new[] { "r1", "r1", "r1", "r2", "r2", "r3" }) _usage.Record(key, "11");
+        var windows = Enumerable.Range(0, 5).Select(i => TestData.Hit($"win{i}", score: 500 - i, window: TestData.Window("x", workspace: "12"))).ToArray();
+        var engine = Engine(store,
+            new FakeProvider(ResultKind.Window, windows),
+            new FakeProvider(ResultKind.App, [TestData.Hit("top", MatchQuality.Exact, 1000), .. new[] { "r1", "r2", "r3" }.Select(k => TestData.Hit(k, MatchQuality.None))]),
+            new FakeProvider(ResultKind.File, new ProviderResult(TestData.Item("opened"), default, HomeSection: "Recently opened", HomeRank: 1)));
+
+        Assert.Equal(["Top hit", "top", "Windows", "win0", "win1", "Show all 5 windows"],
+            Titles(engine.Search(Query.Parse("x"), TestData.Snapshot())));
+        Assert.Equal(["Recent", "r1", "r2", "Open windows", "win0", "win1", "win2"],
+            Titles(engine.Search(Query.Parse(""), TestData.Snapshot())));
+    }
+
+    [Fact]
+    public void Without_open_windows_first_only_tier_and_score_decide()
+    {
+        var store = TestData.Settings(_dir, """{ "search": { "openWindowsFirst": false } }""");
+        var engine = Engine(store, new FakeProvider(ResultKind.Window,
+            TestData.Hit("Zed", MatchQuality.Strong, 500),
+            TestData.Hit("Here", MatchQuality.Strong, 100, TestData.Window("w", workspace: "11")),
+            TestData.Hit("Elsewhere", MatchQuality.Strong, 100, TestData.Window("w", workspace: "12")),
+            TestData.Hit("Aardvark", MatchQuality.Strong, 500)));
+
+        Assert.Equal(["Aardvark", "Zed", "Elsewhere", "Here"], Titles(engine.Search(Query.Parse("x"), TestData.Snapshot(), SearchScope.Windows)));
+    }
+
+    [Fact]
+    public void A_scope_chip_stays_while_any_provider_behind_it_is_on()
+    {
+        ISearchProvider[] providers =
+        [
+            new FakeProvider(ResultKind.App, _ => [], settingKey: ProviderSwitches.AppsKey),
+            new FakeProvider(ResultKind.Window, _ => [], settingKey: ProviderSwitches.WindowsKey),
+            new FakeProvider(ResultKind.Tab, _ => [], settingKey: ProviderSwitches.TabsKey),
+            new FakeProvider(ResultKind.File, _ => [], settingKey: ProviderSwitches.FoldersKey),
+            new FakeProvider(ResultKind.File, _ => [], settingKey: ProviderSwitches.FilesKey),
+            new FakeProvider(ResultKind.Command, _ => [], settingKey: ProviderSwitches.CommandsKey),
+            new FakeProvider(ResultKind.Workspace, _ => []),
+        ];
+        SearchScope[] all = [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Commands];
+
+        Assert.Equal(all, Engine(TestData.Settings(_dir), providers).AvailableScopes());
+        Assert.Equal(all, Engine(TestData.Settings(_dir, """{ "search": { "providers": { "windows": false, "folders": false } } }"""), providers).AvailableScopes());
+        Assert.Equal([SearchScope.All, SearchScope.Windows, SearchScope.Commands],
+            Engine(TestData.Settings(_dir, """{ "search": { "providers": { "apps": false, "tabs": false, "folders": false, "files": false } } }"""), providers)
+                .AvailableScopes());
+    }
+
+    [Fact]
+    public void The_home_footer_lists_the_available_prefixes()
+    {
+        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   Ctrl+Tab scope   Esc close",
+            Scopes.HomeFooter(Scopes.List.Select(s => s.Scope)));
+        Assert.Equal("Type to search   . apps   < windows and tabs   > commands   Ctrl+Tab scope   Esc close",
+            Scopes.HomeFooter([SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Commands]));
+        Assert.Equal("Type to search   Ctrl+Tab scope   Esc close", Scopes.HomeFooter([SearchScope.All]));
+    }
+}

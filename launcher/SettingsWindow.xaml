@@ -252,8 +252,85 @@
 
     <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,20,28,24">
       <Grid>
+        <!-- ======================= General ======================= -->
+        <StackPanel x:Name="GeneralPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="General"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="Changes are saved at once. The hotkey works right away; the width and the home screen apply the next time the launcher opens."/>
+
+          <ContentControl Style="{StaticResource Section}" Content="LAUNCHER HOTKEY"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Reset to Alt+Space" Margin="8,0,0,0" Click="HotkeyReset_Click"/>
+            <Button DockPanel.Dock="Right" x:Name="HotkeyChange" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click"/>
+            <TextBox x:Name="HotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
+                     PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
+          </DockPanel>
+          <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="Ctrl, Alt or Win with a key. Alt+0–9, Alt+Shift+0–9 and Ctrl+Alt+R are the workspace keys. If another program holds the keys you press, the current hotkey stays."/>
+
+          <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="WidthBox" Width="80" Tag="width" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="Width, in pixels at 100 % scaling (560–1200; 720 by default)"/>
+          </Grid>
+
+          <ContentControl Style="{StaticResource Section}" Content="HOME SCREEN"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" Text="What an empty search shows, in rows per part. 0 hides that part."/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBox x:Name="HomeRecentBox" Width="80" Margin="0,0,0,6" Tag="home.recent" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Recent: what you use most on this workspace (0–20; 6 by default)"/>
+            <TextBox Grid.Row="1" x:Name="HomeOpenedBox" Width="80" Margin="0,0,0,6" Tag="home.recentlyOpened" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Recently opened: files and folders you opened anywhere (0–20; 4 by default)"/>
+            <TextBox Grid.Row="2" x:Name="HomeWindowsBox" Width="80" Tag="home.openWindows" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="Open windows: the window switcher (0–200; 40 by default)"/>
+          </Grid>
+
+          <ContentControl Style="{StaticResource Section}" Content="RANKING"/>
+          <CheckBox x:Name="OpenWindowsFirst" Click="OpenWindowsFirst_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Open windows first: among equally good matches, a window that's already open (on another workspace first) comes before apps and commands"/>
+          </CheckBox>
+          <TextBlock x:Name="GeneralStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Search ======================= -->
+        <StackPanel x:Name="SearchPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Search"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="What the launcher searches, and how many rows each kind shows in the mixed results (the All scope). A kind that's off isn't searched at all; when nothing is left behind a scope, its chip and prefix go away. A size of 0 keeps a kind out of All: it shows only through its prefix or chip."/>
+          <ContentControl Style="{StaticResource Section}" Content="PROVIDERS"/>
+          <Grid x:Name="ProviderGrid">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+          </Grid>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0"
+                     Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section."/>
+          <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
         <!-- ======================= Open with ======================= -->
-        <StackPanel x:Name="OpenWithPage">
+        <StackPanel x:Name="OpenWithPage" Visibility="Collapsed">
           <TextBlock Style="{StaticResource PageTitle}" Text="Open with"/>
           <TextBlock Style="{StaticResource Muted}"
                      Text="Your apps for Ctrl+K › Open with › on files, listed before the apps Windows offers. With “Use for Enter”, Enter opens those files with the app, and Ctrl+K keeps “Open with default app”. You can also add an app from the launcher: Open with › Choose an app…"/>

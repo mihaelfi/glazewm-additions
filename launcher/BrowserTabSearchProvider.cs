@@ -18,6 +18,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
 
     public int Priority => 72;
     public ResultKind Kind => ResultKind.Tab;
+    public string SettingKey => ProviderSwitches.TabsKey;
 
     public Task RefreshAsync(WmSnapshot snapshot)
     {

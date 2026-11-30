@@ -48,7 +48,7 @@ with providers and actions around it.
   which adds noticeable delay, and it only works while GlazeWM runs.
 - **Launcher settings file** · `done` 2026-11-27. `%LOCALAPPDATA%\GlazeLauncher\settings.json` with
   `version`, `hotkey`, `aliases` and `indexedFolders` (`Settings.cs`). Loaded at start, reloaded on hand edits, saved
-  atomically. Aliases use it; the shortcut folder and the hotkey are still to build on it.
+  atomically. Aliases use it, and since 2026-11-30 the hotkey; the shortcut folder is still to build on it.
 - **Window backend without GlazeWM** · `idea` · M. The launcher already starts and finds apps without GlazeWM.
   Put window listing and focusing behind one interface with two backends: GlazeWM IPC, and plain Win32
   (enumerate top-level windows, restore if minimized, bring to front). Decide per feature what it means
@@ -103,10 +103,12 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 - **Launcher settings window** · `doing` (user request). Built 2026-11-28 with the pages whose settings already
   existed: Open with, Aliases, File index (see `launcher.md`, Settings window); `verify` with the real keyboard and mouse.
   The rest, agreed with the user on 2026-11-28 for a later session (each needs launcher wiring first):
-  - **General page** · `idea` · M. The hotkey: `hotkey` is read but Alt+Space is fixed; apply it (re-register, with a
-    "press the new keys" field) and say when another program holds it.
-  - **Search page** · `idea` · M. Providers on/off and order, section sizes, scope prefixes; all hard-coded in `Search.cs`
-    today.
+  - **General page** · `done` 2026-11-30, `verify` live. The hotkey is applied (re-registered, with a "press the new
+    keys" field, and a status line when another program holds it), window width, home-screen sizes, and "Open windows
+    first" as a switch (the user's choices).
+  - **Search page** · `done` 2026-11-30, `verify` live. Providers on/off (a scope with none left loses its chip and
+    prefix) and section sizes (0 = keyword-only: only through the prefix or chip). Left as `idea`: provider order and
+    editable scope prefixes.
   - **Workspaces page** · `idea` · S. A read-only overview (the user's choice): each monitor with its group and
     workspaces, a Sync now button, and the settle watch on/off (needs a setting in `WorkspaceManager`).
   The proposal was: A normal window (the popup closes on blur), same theme, opened

@@ -9,8 +9,9 @@ namespace GlazeLauncher;
 /// <summary>
 /// The launcher's settings, in a normal window (the launcher popup closes when it loses focus, so it can't hold
 /// them). Opened by the "Launcher settings" command, Ctrl+, in the launcher, or <c>GlazeLauncher.exe --settings</c>.
-/// Pages: Open with (rules in settings.json), Aliases (settings.json through <see cref="AliasBook"/>), File index
-/// (GlazeIndex's own settings, through its pipe). Every change is saved at once; there is no Save button.
+/// Pages: General (hotkey, width, home screen, ranking) and Search (providers, section sizes), Open with (rules in
+/// settings.json), Aliases (settings.json through <see cref="AliasBook"/>), File index (GlazeIndex's own settings,
+/// through its pipe). Every change is saved at once; there is no Save button.
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -24,18 +25,23 @@ public partial class SettingsWindow : Window
 
     private readonly SettingsStore _settings;
     private readonly AliasBook _aliases;
+    private readonly HotkeyService _hotkey;
+    private bool _capturing;
     private IndexClient _index = new(); // its own back-off: a new one on Refresh retries at once
     private List<OpenWithRule> _rules = [];
     private bool _loading;
     private bool _indexLoaded;
 
-    internal SettingsWindow(SettingsStore settings, AliasBook aliases)
+    internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey)
     {
         _settings = settings;
         _aliases = aliases;
+        _hotkey = hotkey;
         InitializeComponent();
         Pages.ItemsSource = new List<PageItem>
         {
+            new("general", "General", "\uE713"),
+            new("search", "Search", "\uE721"),
             new("openwith", "Open with", OpenWith.Glyph),
             new("aliases", "Aliases", ""),
             new("index", "File index", ""),
@@ -43,14 +49,24 @@ public partial class SettingsWindow : Window
         FileHint.Text = "Edit settings.json ›";
         SourceInitialized += (_, _) => Native.DarkTitleBar(new WindowInteropHelper(this).Handle);
         _settings.Changed += OnSettingsChanged;
-        Closed += (_, _) => _settings.Changed -= OnSettingsChanged;
+        Action hotkeyStatus = () => Dispatcher.BeginInvoke(() => HotkeyStatus.Text = _hotkey.Status);
+        _hotkey.StatusChanged += hotkeyStatus;
+        Closed += (_, _) =>
+        {
+            _settings.Changed -= OnSettingsChanged;
+            _hotkey.StatusChanged -= hotkeyStatus;
+            if (_capturing) _hotkey.Resume();
+        };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsTyping) Close(); };
+        BuildProviderRows();
+        LoadGeneral();
+        LoadSearch();
         LoadRules(0);
         LoadAliases();
         Pages.SelectedIndex = 0;
     }
 
-    /// <summary>Shows a page by key ("openwith", "aliases", "index").</summary>
+    /// <summary>Shows a page by key ("general", "search", "openwith", "aliases", "index").</summary>
     public void ShowPage(string key)
     {
         if (Pages.ItemsSource is List<PageItem> pages && pages.FindIndex(p => p.Key == key) is >= 0 and var i) Pages.SelectedIndex = i;
@@ -62,6 +78,8 @@ public partial class SettingsWindow : Window
     private void OnSettingsChanged(LauncherSettings _) => Dispatcher.BeginInvoke(() =>
     {
         if (!IsLoaded || IsTyping) return;
+        LoadGeneral();
+        LoadSearch();
         LoadRules(null);
         LoadAliases();
     });
@@ -69,6 +87,8 @@ public partial class SettingsWindow : Window
     private void Pages_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var key = (Pages.SelectedItem as PageItem)?.Key;
+        GeneralPage.Visibility = key == "general" ? Visibility.Visible : Visibility.Collapsed;
+        SearchPage.Visibility = key == "search" ? Visibility.Visible : Visibility.Collapsed;
         OpenWithPage.Visibility = key == "openwith" ? Visibility.Visible : Visibility.Collapsed;
         AliasPage.Visibility = key == "aliases" ? Visibility.Visible : Visibility.Collapsed;
         IndexPage.Visibility = key == "index" ? Visibility.Visible : Visibility.Collapsed;
@@ -85,6 +105,214 @@ public partial class SettingsWindow : Window
     {
         // Enter commits a field: leaving it runs its LostFocus save.
         if (e.Key == Key.Enter) { Keyboard.ClearFocus(); e.Handled = true; }
+    }
+
+    // ==================================== General ====================================
+
+    private void LoadGeneral()
+    {
+        var s = _settings.Current;
+        if (!_capturing) HotkeyBox.Text = _hotkey.Current.ToString();
+        HotkeyStatus.Text = _hotkey.Status;
+        WidthBox.Text = s.WindowWidth.ToString();
+        HomeRecentBox.Text = s.Home.Recent.ToString();
+        HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
+        HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
+        OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
+    }
+
+    private void HotkeyChange_Click(object sender, RoutedEventArgs e)
+    {
+        // The current hotkey is released meanwhile, so pressing it again reaches this field instead of the launcher.
+        _hotkey.Suspend();
+        _capturing = true;
+        HotkeyBox.Text = "Press the new keys…";
+        HotkeyStatus.Text = "Hold Ctrl, Alt or Win and press a key. Esc cancels.";
+        HotkeyBox.Focus();
+        Keyboard.Focus(HotkeyBox);
+    }
+
+    private void HotkeyReset_Click(object sender, RoutedEventArgs e) => ChangeHotkey(LauncherHotkey.Default);
+
+    private void HotkeyBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_capturing)
+        {
+            if (e.Key is Key.Enter or Key.Space) { HotkeyChange_Click(sender, e); e.Handled = true; }
+            return;
+        }
+        e.Handled = true;
+        var key = e.Key switch { Key.System => e.SystemKey, Key.ImeProcessed => e.ImeProcessedKey, _ => e.Key };
+        var modifiers = Keyboard.Modifiers;
+        if (key == Key.Escape && modifiers == ModifierKeys.None) { EndCapture(); return; }
+        if (LauncherHotkey.IsModifierKey(key))
+        {
+            HotkeyBox.Text = LauncherHotkey.Format(modifiers, Key.None) + "+…";
+            return;
+        }
+        if (LauncherHotkey.Check(modifiers, key) is { } problem)
+        {
+            HotkeyBox.Text = LauncherHotkey.Format(modifiers, key);
+            HotkeyStatus.Text = $"{HotkeyBox.Text} can't be used: {problem}. Try again, or Esc.";
+            return;
+        }
+        _capturing = false;
+        ChangeHotkey(new LauncherHotkey(modifiers, key));
+    }
+
+    private void HotkeyBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_capturing) EndCapture();
+    }
+
+    /// <summary>Leaves "press the new keys" without a change.</summary>
+    private void EndCapture()
+    {
+        _capturing = false;
+        _hotkey.Resume();
+        HotkeyBox.Text = _hotkey.Current.ToString();
+        HotkeyStatus.Text = _hotkey.Status;
+    }
+
+    private void ChangeHotkey(LauncherHotkey hotkey)
+    {
+        _capturing = false;
+        _hotkey.TryChange(hotkey, out var message);
+        HotkeyBox.Text = _hotkey.Current.ToString();
+        HotkeyStatus.Text = message;
+    }
+
+    /// <summary>The number fields: their range, and where each lives in the settings.</summary>
+    private static readonly Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> Numbers = new()
+    {
+        ["width"] = (LauncherSettings.MinWindowWidth, LauncherSettings.MaxWindowWidth, s => s.WindowWidth, (s, v) => s.WindowWidth = v),
+        ["home.recent"] = (0, HomeSettings.MaxRows, s => s.Home.Recent, (s, v) => s.Home.Recent = v),
+        ["home.recentlyOpened"] = (0, HomeSettings.MaxRows, s => s.Home.RecentlyOpened, (s, v) => s.Home.RecentlyOpened = v),
+        ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
+        ["size.windows"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Windows, (s, v) => s.Search.SectionSizes.Windows = v),
+        ["size.apps"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Apps, (s, v) => s.Search.SectionSizes.Apps = v),
+        ["size.tabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Tabs, (s, v) => s.Search.SectionSizes.Tabs = v),
+        ["size.commands"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Commands, (s, v) => s.Search.SectionSizes.Commands = v),
+        ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
+    };
+
+    /// <summary>Saves a number field when it loses focus (or on Enter): clamped to its range, refused if not a number.</summary>
+    private void Number_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox { Tag: string key } box || !Numbers.TryGetValue(key, out var field)) return;
+        var status = key.StartsWith("size.", StringComparison.Ordinal) ? SearchStatus : GeneralStatus;
+        int current = field.Get(_settings.Current);
+        if (!int.TryParse(box.Text.Trim(), out int value))
+        {
+            box.Text = current.ToString();
+            status.Text = $"Enter a whole number from {field.Min} to {field.Max}.";
+            return;
+        }
+        int clamped = Math.Clamp(value, field.Min, field.Max);
+        box.Text = clamped.ToString();
+        status.Text = clamped != value ? $"Kept within {field.Min}–{field.Max}: {clamped}." : "";
+        if (clamped == current) return;
+        if (!_settings.Update(s => field.Set(s, clamped)))
+        {
+            box.Text = current.ToString();
+            status.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+    }
+
+    private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = OpenWindowsFirst.IsChecked == true;
+        if (!_settings.Update(s => s.Search.OpenWindowsFirst = on))
+        {
+            OpenWindowsFirst.IsChecked = !on;
+            GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+    }
+
+    // ==================================== Search ====================================
+
+    /// <summary>One row per provider switch: name, what it finds, its section size (or what it shares) and its prefix.</summary>
+    private static readonly (string Key, string Title, string Detail, string? SizeKey, string Prefix)[] ProviderRows =
+    [
+        (ProviderSwitches.AppsKey, "Apps", "Start menu and Store apps", "size.apps", "."),
+        (ProviderSwitches.WindowsKey, "Open windows", "Windows GlazeWM manages, by title or program", "size.windows", "<"),
+        (ProviderSwitches.TabsKey, "Browser tabs", "Open Chrome and Edge tabs", "size.tabs", "^"),
+        (ProviderSwitches.FoldersKey, "Known folders", "Home, Desktop, Downloads, Documents, Pictures, Music, Videos", null, "?"),
+        (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items", "size.files", "?"),
+        (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands", "size.commands", ">"),
+    ];
+
+    private readonly Dictionary<string, CheckBox> _providerBoxes = [];
+    private readonly Dictionary<string, TextBox> _sizeBoxes = [];
+
+    private void BuildProviderRows()
+    {
+        var header = new[] { "", "ROWS IN ALL", "PREFIX" };
+        ProviderGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int c = 1; c < header.Length; c++)
+            AddCell(new TextBlock { Text = header[c], Style = (Style)FindResource("Label"), Margin = new Thickness(16, 0, 0, 4) }, 0, c);
+
+        for (int i = 0; i < ProviderRows.Length; i++)
+        {
+            var (key, title, detail, sizeKey, prefix) = ProviderRows[i];
+            int row = i + 1;
+            ProviderGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = title, FontSize = 14 });
+            text.Children.Add(new TextBlock { Text = detail, Style = (Style)FindResource("Muted") });
+            var box = new CheckBox { Content = text, Tag = key, Margin = new Thickness(0, 6, 0, 6) };
+            box.Click += Provider_Click;
+            _providerBoxes[key] = box;
+            AddCell(box, row, 0);
+
+            if (sizeKey is null)
+                AddCell(new TextBlock
+                {
+                    Text = "with Files", Style = (Style)FindResource("Muted"), Margin = new Thickness(16, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                }, row, 1);
+            else
+            {
+                var size = new TextBox { Width = 60, Tag = sizeKey, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                size.LostKeyboardFocus += Number_LostFocus;
+                size.KeyDown += Field_KeyDown;
+                _sizeBoxes[sizeKey] = size;
+                AddCell(size, row, 1);
+            }
+            AddCell(new TextBlock
+            {
+                Text = prefix, FontFamily = (System.Windows.Media.FontFamily)FindResource("MonoFont"), FontSize = 14,
+                Foreground = (System.Windows.Media.Brush)FindResource("AccentBrush"), Margin = new Thickness(24, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            }, row, 2);
+        }
+    }
+
+    private void AddCell(UIElement element, int row, int column)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        ProviderGrid.Children.Add(element);
+    }
+
+    private void LoadSearch()
+    {
+        var search = _settings.Current.Search;
+        foreach (var (key, box) in _providerBoxes) box.IsChecked = search.Providers.IsOn(key);
+        foreach (var (key, box) in _sizeBoxes) box.Text = Numbers[key].Get(_settings.Current).ToString();
+    }
+
+    private void Provider_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string key } box) return;
+        bool on = box.IsChecked == true;
+        if (!_settings.Update(s => s.Search.Providers.Set(key, on)))
+        {
+            box.IsChecked = !on;
+            SearchStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+        else SearchStatus.Text = "";
     }
 
     // ==================================== Open with ====================================

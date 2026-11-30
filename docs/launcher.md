@@ -11,7 +11,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 ## Using it
 
-- **Alt+Space** toggles it. It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
+- **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
   The content fades and slides into place over 125 ms. Typing, navigation, closing and opening a result respond immediately.
 - **The look ("Refined Steel", the bar's tokens):** dark steel surfaces (`#0a111b` / `#0f1926` / `#132134`), 1 px
   edges, the steel accent `#69bbe9`, and chamfered (cut-corner) frames like the bar's: the window itself (cut 6 px, with
@@ -35,7 +35,8 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
   order: Windows (5 rows), Apps (4), Browser tabs (3), Commands (3), Files and folders (5). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
-  switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers.
+  switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
+  providers search at all, and the home screen's sizes are settings (Settings › Search and General).
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
   `>` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys lacks). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
@@ -176,8 +177,9 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 
 ## Settings file
 
-`%LOCALAPPDATA%\GlazeLauncher\settings.json` (`Settings.cs`). `aliases` (`Aliases.cs`) and `openWith` (`OpenWith.cs`) are in
-use; `hotkey` and `indexedFolders` are read but not used yet. The settings window edits it (see below).
+`%LOCALAPPDATA%\GlazeLauncher\settings.json` (`Settings.cs`). Everything in it is in use except `indexedFolders` (read,
+not used yet). The settings window edits it (see below). Every key is optional; a missing one means the default, which
+is the launcher's behaviour from before the key existed.
 
 ```json
 {
@@ -187,9 +189,36 @@ use; `hotkey` and `indexedFolders` are read but not used yet. The settings windo
   "indexedFolders": [ { "path": "C:/launcher shortcuts", "badge": "Shortcut" } ],
   "openWith": [
     { "name": "VS Code", "exe": "C:\\…\\Code.exe", "arguments": "\"{path}\"", "extensions": [".md", ".txt"], "enter": true }
-  ]
+  ],
+  "workspaceOrder": "primaryFirst",
+  "windowWidth": 720,
+  "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
+  "search": {
+    "openWindowsFirst": true,
+    "providers": { "apps": true, "windows": true, "tabs": true, "folders": true, "files": true, "commands": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "commands": 3, "files": 5 }
+  }
 }
 ```
+
+- `hotkey` (`Hotkey.cs`): Ctrl, Alt or Win (Shift optional) with one key, any case: `Ctrl+Alt+K`, `Win+Space`,
+  `Ctrl+Shift+F2`. The launcher's workspace keys (Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R) are refused. At start a key
+  another program holds is retried every 5 s, as Alt+Space always was; an invalid value falls back to Alt+Space. A hand
+  edit takes effect at once if Windows lets the launcher register the new key; otherwise the old key stays (logged, and
+  shown on the General page).
+- `windowWidth`: the launcher's width in DIPs, 560–1200. Applied when it next opens.
+- `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
+  `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
+- `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
+  commands. Off: the tier, then the score (match, provider priority, frecency) decide alone. The home screen and empty
+  scope lists still list open windows by workspace.
+- `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
+  off is hidden, and its prefix types as a normal character (`folders` and `files` both stand behind `?`; `windows` and
+  `tabs` behind `<`). Go to workspace (`@N`) has no switch.
+- `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
+  the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
+  the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section.
+- Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
   the program starts in the file's folder. `extensions` are stored lower case with the dot (`md`, `*.md` → `.md`); `*`
@@ -212,8 +241,15 @@ use; `hotkey` and `indexedFolders` are read but not used yet. The settings windo
 (`Native.DarkTitleBar`). One at a time (`App.OpenSettings`); opening it hides the launcher; Esc closes it unless a text
 field has focus. GlazeWM tiles it like any window. Every change is saved at once; "Edit settings.json ›" at the bottom left
 opens the file. A change to `settings.json` from elsewhere (a hand edit, Ctrl+K › Add alias) reloads the pages unless a
-field is being typed in. Pages (agreed with the user 2026-11-28; General, Search and Workspaces come later, see the backlog):
+field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces comes later, see the backlog). General opens first:
 
+- **General:** the launcher hotkey: the current one, Change… (or Enter on the field) waits for "the new keys" (the current
+  hotkey is released meanwhile, so pressing it again reaches the field; Esc or leaving the field cancels; a refused
+  combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
+  program holds the keys and the old hotkey stays). Window width, the three home-screen sizes, and "Open windows first".
+  Numbers save when the field loses focus or on Enter, clamped to their range.
+- **Search:** one row per provider (Apps, Open windows, Browser tabs, Known folders, Files and folders, Commands) with
+  its switch, its rows in All (Known folders share the Files row) and its prefix.
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
@@ -271,15 +307,16 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 
 | File | Role |
 |---|---|
-| `App.xaml.cs` | Single instance (mutex `Local\GlazeLauncher.Instance`), Alt+Space `RegisterHotKey` (retried every 5 s while another program holds it), named-pipe server `GlazeLauncher`, the detached relaunch, and crash recovery |
+| `App.xaml.cs` | Single instance (mutex `Local\GlazeLauncher.Instance`), the launcher hotkey through `HotkeyService`, named-pipe server `GlazeLauncher`, the detached relaunch, and crash recovery |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager) |
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
-| `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking, shared result model (`MatchedAlias` for the tag), `WindowIdentity` |
+| `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag), `WindowIdentity` |
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose |
-| `Settings.cs` | `LauncherSettings` and `SettingsStore`: load, watch, atomic save of `settings.json` |
+| `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` |
+| `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys) |
 | `OpenWith.cs` | Open with ›: rules for a file, the Enter rule, Windows' handlers (`SHAssocEnumHandlers`, `IAssocHandler`), Choose an app… candidates, `AddRule`; `OpenWith.Shared` is what `ActionKits.File` uses |
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window) |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
@@ -404,6 +441,8 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord` |
+| `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did |
+| `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension` |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
@@ -445,6 +484,11 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   opening a file through a Windows handler (`IAssocHandler.Invoke`) and through a rule with a real app.
 - **Choose an app… lists every indexed copy of an exe** (`notepad` lists eight Wine `notepad.exe` files from Steam's
   Proton folders). Ranking or grouping by folder is in the backlog.
+- **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
+  unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
+  and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
+  program holds (the status line and keeping the old key), a hand edit of `hotkey`, hidden scope chips after switching a
+  provider off, and the window width on a monitor with different scaling.
 - **The Refined Steel restyle (2026-11-29) was checked offscreen only** (a throwaway harness rendering the real XAML with
   fake results, plus a 100 % DPI on-screen capture of the window region). Not yet checked on the installed launcher:
   the chamfered region at 125/150 % scaling and when moving between monitors with different scaling, the selection
@@ -486,6 +530,18 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Settings window: General and Search pages** (from the backlog; the user's choices for this step: "Open windows first"
+  as a switch, the home-screen sizes as the "max results", a scope with every provider off loses its chip and prefix,
+  section size 0 = keyword-only). New settings, all defaulting to the behaviour before: `windowWidth`, `home.*`,
+  `search.openWindowsFirst`, `search.providers.*`, `search.sectionSizes.*` (see Settings file); `hotkey` is now applied.
+  New `Hotkey.cs` (`LauncherHotkey`, `HotkeyService`) replaces the fixed Alt+Space registration in `App.xaml.cs` (same log
+  lines and 5 s retry at start). `Search.cs`: `SearchEngine` takes the `SettingsStore` and reads the switches, sizes, home
+  limits and ranking option on each search; skips refreshing providers that are off; `AvailableScopes()`;
+  `Scopes.HomeFooter` builds the empty-query legend (unchanged text by default). `ISearchProvider.SettingKey` (default
+  null = always on), set by the app, window, tab, folder, file and command providers. `FileSearchProvider` asks the index
+  for one more result than a files section above 11 rows. `MainWindow`: width, hidden chips, prefixes and Ctrl+Tab
+  follow the settings when the launcher opens. `SettingsWindow.xaml(.cs)`: the two pages in the existing style. Tests:
+  `HotkeyTests.cs`, `SearchOptionsTests.cs` (189 tests in all). Not deployed; see Known issues for what's unchecked.
 - **Test project** `launcher.Tests/` (see Tests): characterization tests for matching, query parsing and scopes, ranking
   and sections, the home screen, providers, aliases, workspace groups, action lists and shortcuts, and settings, so the
   features moving over from the older launcher can't change today's behaviour unnoticed. Ideas from the older launcher's

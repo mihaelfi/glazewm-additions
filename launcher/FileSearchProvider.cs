@@ -6,10 +6,10 @@ namespace GlazeLauncher;
 /// in the cache. Until then the previous query's results that still match are shown, so the list doesn't flicker.
 /// Only the newest query is ever in flight. On the home screen, recently opened files and folders are listed.
 /// </summary>
-internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell) : ISearchProvider
+internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, SettingsStore? settings = null) : ISearchProvider
 {
     public const string KeyPrefix = "path:";
-    private const int Limit = 12;
+    private const int MinLimit = 12;
     private const int ScopedLimit = 60; // the Files scope (?)
     private const int MinLetters = 3;
     private const int MaxRecents = 8;
@@ -25,6 +25,10 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell) :
 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.File;
+    public string SettingKey => ProviderSwitches.FilesKey;
+
+    /// <summary>Results asked for in the All scope: 12, or one more than a larger section shows (so "Show more" still appears).</summary>
+    private int Limit => Math.Max(MinLimit, (settings?.Current.Search.SectionSizes.Files ?? 0) + 1);
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
