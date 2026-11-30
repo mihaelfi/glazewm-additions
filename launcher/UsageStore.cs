@@ -6,10 +6,10 @@ namespace GlazeLauncher;
 /// Frecency per item, globally and per workspace, stored in %LOCALAPPDATA%\GlazeLauncher\usage.json.
 /// Each use adds 1 to a score that halves every <see cref="HalfLifeDays"/> days.
 /// </summary>
-internal sealed class UsageStore
+internal sealed class UsageStore(string? path = null)
 {
     private const double HalfLifeDays = 10;
-    private static readonly string FilePath = Paths.File("usage.json");
+    private readonly string _filePath = path ?? Paths.File("usage.json");
 
     private sealed class Entry
     {
@@ -24,8 +24,8 @@ internal sealed class UsageStore
     {
         try
         {
-            if (File.Exists(FilePath))
-                _entries = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath)) ?? new();
+            if (File.Exists(_filePath))
+                _entries = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(_filePath)) ?? new();
         }
         catch (Exception e) { Log.Error("usage load", e); }
     }
@@ -80,9 +80,9 @@ internal sealed class UsageStore
         {
             Dictionary<string, Entry> snapshot;
             lock (_entries) snapshot = new(_entries);
-            var tmp = FilePath + ".tmp";
+            var tmp = _filePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot));
-            File.Move(tmp, FilePath, overwrite: true);
+            File.Move(tmp, _filePath, overwrite: true);
         }
         catch (Exception e) { Log.Error("usage save", e); }
     }

@@ -1,0 +1,111 @@
+using System.Runtime.CompilerServices;
+
+// The launcher keeps some state in statics (WorkspaceGroups.LeftToRight, OpenWith.Shared, the data folder),
+// so tests run one at a time. They take well under a second together.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace GlazeLauncher.Tests;
+
+internal static class TestSetup
+{
+    public static readonly string DataDir = Path.Combine(Path.GetTempPath(), "GlazeLauncher.Tests");
+
+    /// <summary>Runs before any test: the launcher's log, usage and settings files go to a temp folder, never the real one.
+    /// It's emptied first, because the test host doesn't always run exit handlers.</summary>
+    [ModuleInitializer]
+    internal static void Init()
+    {
+        TestData.DeleteQuietly(DataDir);
+        Paths.UseDataDir(DataDir);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => TestData.DeleteQuietly(DataDir);
+    }
+}
+
+/// <summary>A temp folder deleted on dispose.</summary>
+internal sealed class TempDir : IDisposable
+{
+    public string Path { get; } = System.IO.Path.Combine(TestSetup.DataDir, Guid.NewGuid().ToString("N"));
+
+    public TempDir() => Directory.CreateDirectory(Path);
+
+    public string File(string name) => System.IO.Path.Combine(Path, name);
+
+    public void Dispose() => TestData.DeleteQuietly(Path);
+}
+
+internal static class TestData
+{
+    /// <summary>Best effort: antivirus can briefly lock a file a test just wrote, and cleanup must not fail a test.</summary>
+    public static void DeleteQuietly(string path)
+    {
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+                else if (File.Exists(path)) File.Delete(path);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    public static WmMonitor Monitor(int x, int y = 0, bool focus = false) => new(x, y, 1920, 1080, 1.0, focus);
+
+    public static WmWorkspace Workspace(string name, int monitor = 0, bool focus = false, bool displayed = false, string? label = null) =>
+        new("ws-" + name, name, label ?? name, displayed || focus, focus, monitor);
+
+    private static long _nextHandle = 0x7EEE0000;
+
+    /// <summary>A window with a handle no real window has, so Win32 lookups on it find nothing.</summary>
+    public static WmWindow Window(string title, string process = "app", string? workspace = "11", bool focus = false) =>
+        new(Guid.NewGuid().ToString(), Interlocked.Increment(ref _nextHandle), title, process, workspace, focus);
+
+    /// <summary>One primary monitor with workspaces 11 (focused) to 19.</summary>
+    public static WmSnapshot Snapshot(params WmWindow[] windows) => new(
+        [Monitor(0, focus: true)],
+        [Workspace("11", focus: true), .. Enumerable.Range(12, 8).Select(n => Workspace(n.ToString()))],
+        windows);
+
+    /// <summary>The primary monitor (group 1, focused, 11 shown) and one to its right (group 2, 21 shown).</summary>
+    public static WmSnapshot TwoMonitors(params WmWindow[] windows) => new(
+        [Monitor(0, focus: true), Monitor(1920)],
+        [Workspace("11", 0, focus: true), Workspace("12", 0), Workspace("21", 1, displayed: true), Workspace("22", 1)],
+        windows);
+
+    public static SettingsStore Settings(TempDir dir, string? json = null)
+    {
+        var path = dir.File("settings.json");
+        if (json is not null) File.WriteAllText(path, json);
+        var store = new SettingsStore(path);
+        store.Load();
+        return store;
+    }
+
+    public static AliasBook Aliases(SettingsStore settings) => new(settings, target => target);
+
+    public static ResultItem Item(string title, string? id = null) => new()
+    {
+        Id = id ?? title,
+        Title = title,
+        UsageKey = id ?? title,
+        Actions = _ => [],
+    };
+
+    public static ProviderResult Hit(string title, MatchQuality quality = MatchQuality.Substring, double score = 500,
+        WmWindow? window = null, string? id = null) =>
+        new(Item(title, id), new TextMatch(quality, score), window);
+}
+
+/// <summary>A provider that returns whatever the test gives it.</summary>
+internal sealed class FakeProvider(ResultKind kind, Func<SearchContext, IEnumerable<ProviderResult>> results, int priority = 0) : ISearchProvider
+{
+    public FakeProvider(ResultKind kind, params ProviderResult[] fixedResults) : this(kind, _ => fixedResults) { }
+
+    public int Priority => priority;
+    public ResultKind Kind => kind;
+    public IEnumerable<ProviderResult> Search(SearchContext context) => results(context);
+}

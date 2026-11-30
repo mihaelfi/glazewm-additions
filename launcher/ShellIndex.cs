@@ -45,8 +45,8 @@ internal sealed class ShellIndex(StaWorker worker)
     private DateTime _loadedAt = DateTime.MinValue;
     private Task? _loading;
 
-    public IReadOnlyList<AppEntry> Apps { get; private set; } = [];
-    public IReadOnlyList<KnownFolder> Folders { get; private set; } = [];
+    public IReadOnlyList<AppEntry> Apps { get; internal set; } = [];
+    public IReadOnlyList<KnownFolder> Folders { get; internal set; } = [];
     public event Action? Changed;
 
     public Task RefreshIfStale()

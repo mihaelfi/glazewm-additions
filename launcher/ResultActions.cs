@@ -42,6 +42,9 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 
     public KeyChord WithoutShift => this with { Modifiers = Modifiers & ~ModifierKeys.Shift };
 
+    /// <summary>The label; the record's generated ToString would print <see cref="WithoutShift"/> forever.</summary>
+    public override string ToString() => Label;
+
     public string Label
     {
         get

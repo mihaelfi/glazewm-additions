@@ -381,6 +381,34 @@ redirected copy. A launcher you start from the shell therefore logs to a differe
 than the real instance GlazeWM starts. Check the real instance with read-only window checks or ask the user. The computer-use
 screenshot tool can't target the popup (it has no taskbar or Start entry); use the `snapshot` pipe command instead.
 
+## Tests
+
+`launcher.Tests/` (xUnit, same target framework as the launcher; it references `launcher/GlazeLauncher.csproj`, whose
+internals are visible to it). From the repository root:
+
+```powershell
+dotnet test launcher.Tests
+```
+
+They pin today's behaviour so a change can't break it unnoticed, and run in about a second. Every test runs on in-memory
+data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher's data folder (`Paths.UseDataDir`) at
+`%TEMP%\GlazeLauncher.Tests`, emptied at start, so tests never write the real `launcher.log`, `usage.json` or
+`settings.json`. Tests run one at a time, because `WorkspaceGroups.LeftToRight` and `OpenWith.Shared` are static.
+
+| File | Covers |
+|---|---|
+| `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
+| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows |
+| `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
+| `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders |
+| `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
+| `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
+| `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord` |
+| `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension` |
+
+Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
+`FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
+
 ## Known issues and unverified
 
 - **PowerToys Run must stay off** (it was turned off on 2026-11-27). If it is turned back on, it takes Alt+Space again:
@@ -456,6 +484,17 @@ agent's shell only sees its redirected copy.
 ## Change log
 
 Newest first.
+
+### 2026-11-30
+- **Test project** `launcher.Tests/` (see Tests): characterization tests for matching, query parsing and scopes, ranking
+  and sections, the home screen, providers, aliases, workspace groups, action lists and shortcuts, and settings, so the
+  features moving over from the older launcher can't change today's behaviour unnoticed. Ideas from the older launcher's
+  fuzzy, ranking and settings tests were adapted to this code. Production changes, none of them behavioural:
+  `GlazeLauncher.csproj` `InternalsVisibleTo`; `Paths.DataDir` is created on first use and `Paths.UseDataDir` can move
+  it; `Log` finds its file through `Paths` on each write; `UsageStore` takes an optional file path; `ShellIndex.Apps` and
+  `Folders` have internal setters. One bug found: `KeyChord.ToString()` recursed forever (the record printed its own
+  `WithoutShift`), which would have crashed any log line or message that formatted a chord; it now returns `Label`.
+  `.gitignore` ignores the test build output.
 
 ### 2026-11-29
 - **"Refined Steel" restyle of the launcher and its settings window** (the look the user chose from the style mockups,

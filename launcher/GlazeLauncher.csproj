@@ -27,6 +27,7 @@
   <ItemGroup>
     <!-- WPF's implicit usings leave out System.IO (Path clashes with Shapes.Path); we don't use Shapes. -->
     <Using Include="System.IO" />
+    <InternalsVisibleTo Include="GlazeLauncher.Tests" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,67 @@
+namespace GlazeLauncher.Tests;
+
+/// <summary>Query parsing (<c>@N</c>) and the scope prefixes.</summary>
+public class QueryAndScopeTests
+{
+    [Theory]
+    [InlineData("chrome @3", "chrome", "3")]
+    [InlineData("@3 chrome", "chrome", "3")]
+    [InlineData("chrome @23", "chrome", "23")]
+    [InlineData("@3", "", "3")]
+    [InlineData("  chrome  ", "chrome", null)]
+    [InlineData("chrome @123", "chrome @123", null)]   // three digits are not a workspace
+    [InlineData("a@3", "a@3", null)]                   // must start a word
+    [InlineData("@3x", "@3x", null)]                   // must end a word
+    [InlineData("@", "@", null)]
+    [InlineData("open @2 now", "open  now", "2")]      // the inner spaces are kept as they are
+    public void At_N_is_split_off_the_text(string raw, string text, string? token)
+    {
+        Assert.Equal(new Query(text, token), Query.Parse(raw));
+    }
+
+    [Theory]
+    [InlineData('.', SearchScope.Apps)]
+    [InlineData('<', SearchScope.Windows)]
+    [InlineData('^', SearchScope.Tabs)]
+    [InlineData('?', SearchScope.Files)]
+    [InlineData('>', SearchScope.Commands)]
+    public void Each_scope_has_its_prefix(char prefix, object scope)
+    {
+        Assert.Equal((SearchScope)scope, Scopes.ForPrefix(prefix));
+    }
+
+    [Theory]
+    [InlineData('!')]   // reserved for the shortcut cheat sheet (a later session)
+    [InlineData('@')]   // workspaces
+    [InlineData('=')]
+    [InlineData('$')]
+    [InlineData('_')]
+    [InlineData('{')]
+    [InlineData('a')]
+    [InlineData('\\')]
+    public void Other_characters_are_not_prefixes(char c)
+    {
+        Assert.Null(Scopes.ForPrefix(c));
+    }
+
+    [Fact]
+    public void Chips_are_in_order_with_All_first()
+    {
+        Assert.Equal(
+            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Commands],
+            Scopes.List.Select(s => s.Scope));
+        Assert.Null(Scopes.List[0].Prefix);
+    }
+
+    [Theory]
+    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace })]
+    [InlineData(SearchScope.Apps, new[] { ResultKind.App })]
+    [InlineData(SearchScope.Windows, new[] { ResultKind.Window, ResultKind.Tab })]
+    [InlineData(SearchScope.Tabs, new[] { ResultKind.Tab })]
+    [InlineData(SearchScope.Files, new[] { ResultKind.File })]
+    [InlineData(SearchScope.Commands, new[] { ResultKind.Command })]
+    public void A_scope_shows_its_kinds_only(object scope, object kinds)
+    {
+        Assert.Equal((ResultKind[])kinds, Enum.GetValues<ResultKind>().Where(kind => Scopes.Includes((SearchScope)scope, kind)));
+    }
+}

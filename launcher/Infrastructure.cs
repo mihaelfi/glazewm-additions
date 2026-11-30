@@ -4,10 +4,19 @@ namespace GlazeLauncher;
 
 internal static class Paths
 {
-    public static readonly string DataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GlazeLauncher");
+    private static string? _dataDir;
 
-    static Paths() => Directory.CreateDirectory(DataDir);
+    public static string DataDir => _dataDir ??= Created(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GlazeLauncher"));
+
+    /// <summary>Points the data folder elsewhere (tests), so nothing touches the real one.</summary>
+    internal static void UseDataDir(string dir) => _dataDir = Created(dir);
+
+    private static string Created(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
 
     public static string File(string name) => Path.Combine(DataDir, name);
 }
@@ -16,7 +25,7 @@ internal static class Paths
 internal static class Log
 {
     private static readonly object Gate = new();
-    private static readonly string LogPath = Paths.File("launcher.log");
+    private static string LogPath => Paths.File("launcher.log");
 
     public static void Init()
     {

@@ -2,6 +2,8 @@
 /launcher/bin/
 /launcher/obj/
 /launcher/publish/
+/launcher.Tests/bin/
+/launcher.Tests/obj/
 /supervisor/target/
 /indexer/target/
 /indexer/out/

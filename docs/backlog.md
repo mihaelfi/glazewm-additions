@@ -16,6 +16,9 @@ with providers and actions around it.
 
 ### Foundations
 
+- **Launcher tests** · `done` 2026-11-30 (for the move of the older launcher's features). `launcher.Tests/` pins
+  today's matching, ranking, sections, home screen, aliases, workspace groups, action shortcuts and settings
+  (`dotnet test launcher.Tests`; see `docs/launcher.md`, Tests). Each ported feature adds its own tests.
 - **Refined Steel look** · `done` 2026-11-29 (user's choice). Steel palette shared with the bar, cut-corner window and
   rows, bold accent match text, springy selection bar, "↵ what Enter does" hint on the selected row, settings window
   restyled. See `docs/launcher.md`. `verify` at 125/150 % scaling and across monitors.
