@@ -100,6 +100,14 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   the folder. They have their own "Explorer tabs" section after "Browser tabs" and show in `^` and `<`. Network folders
   never get a shell icon lookup (an unreachable server would stall it); `::{…}` locations (This PC) only switch.
 - **Folders:** Search for Home, Desktop, Downloads, Documents, Pictures, Music, or Videos and press Enter to open the folder in File Explorer. Results show the Windows icon and the current user's registered path, including redirected locations. Used folders can appear in recents.
+- **Folders in Explorer tabs** (optional, from the older launcher; `folders.openIn`, Settings › General › Folders). By
+  default (`window`) Enter on a folder opens a new Explorer window, as before. With `tab`, Enter on any folder result
+  (known folders, indexed folders, recents and recently opened, rows while browsing) switches to an Explorer tab already
+  showing it, on any workspace (this workspace's first, then one that's shown); otherwise it opens the folder in a new
+  tab of an Explorer window, picked on the focused workspace first, then a workspace that's shown, then any (switching
+  there); a new window only when no Explorer window is open or the tab didn't open. **Shift+Enter** opens a new window.
+  The tabs are read again at Enter, so a tab navigated away since the launcher opened isn't used. No keystrokes are
+  simulated (the tab strip's Add New Tab button, then `Navigate2`). Needs GlazeWM: without it, folders open in a window.
 - **Files and folders anywhere** (from the GlazeIndex service, [`indexer.md`](indexer.md)): from 3 letters, the index's
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
   substring matches, above loose subsequence matches). The subtitle has the size (a folder's total) and the containing
@@ -155,8 +163,8 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
 | Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
-| Folder, command | Their default action (Open in File Explorer / Run) |
-| Indexed folder | Open (↵) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
+| Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
+| Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
 | App, folder, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
 | Explorer tab | Switch to tab (↵) · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
@@ -242,7 +250,8 @@ is the launcher's behaviour from before the key existed.
     "openWindowsFirst": true,
     "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "folders": true, "files": true, "commands": true },
     "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "explorerTabs": 3, "commands": 3, "files": 5 }
-  }
+  },
+  "folders": { "openIn": "window" }
 }
 ```
 
@@ -258,6 +267,10 @@ is the launcher's behaviour from before the key existed.
 - `switchToEnglish`: switch the keyboard to English while the launcher is open and back when it closes (see Using it).
   Default `true`, the one new key whose default changes behaviour: the user relied on it in the older launcher.
 - `windowWidth`: the launcher's width in DIPs, 560–1200. Applied when it next opens.
+- `folders.openIn`: `"window"` (the default, the behaviour before the key: Enter on a folder opens a new Explorer
+  window) or `"tab"` (the older launcher's way: an Explorer tab already showing it, else a new tab, else a new window;
+  Shift+Enter a new window). See "Folders in Explorer tabs" in Using it. Any case; anything else means `window`. Read
+  when a folder's actions are built, so a change applies at once.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
 - `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
@@ -302,7 +315,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
   program holds the keys and the old hotkey stays). Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
   saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
-  launcher is open" (`switchToEnglish`). Window width, the three home-screen sizes, and "Open windows first".
+  launcher is open" (`switchToEnglish`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`).
+  Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Explorer tabs, Known folders, Files and folders,
   Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
@@ -375,6 +389,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys) |
 | `KeyboardLayout.cs` | `KeyboardLayoutSwitcher`: switches to the first installed English layout once the launcher has focus (`ActivateKeyboardLayout`; the previous language is read from the launcher's own thread, which now holds the shared language), and on hide restores it per `DecideRestore`: not if the user changed it while open, not in per-window language mode; if focus already moved, posts `WM_INPUTLANGCHANGEREQUEST` to the new foreground window too. `MainWindow` calls `Apply` at Input priority after showing and `Restore` before hiding |
 | `OpenWith.cs` | Open with ›: rules for a file, the Enter rule, Windows' handlers (`SHAssocEnumHandlers`, `IAssocHandler`), Choose an app… candidates, `AddRule`; `OpenWith.Shared` is what `ActionKits.File` uses |
+| `ExplorerFolders.cs` | `folders.openIn = tab`: `Decide` (pure: an Explorer tab showing the folder, preferring this workspace, then a shown one; else a window for a new tab in that order; else a new window), `OpenAsync` (reads the tabs live, then `Actions.FocusWindow` and `ExplorerTabs.SelectAsync` / `OpenInNewTabAsync`, falling back to the result's own new-window open). `ExplorerFolders.Shared` is what `ActionKits.OpenFolder` reads; in `window` mode the folder actions are the same objects as before |
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window) |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
@@ -490,13 +505,14 @@ dotnet test launcher.Tests
 They pin today's behaviour so a change can't break it unnoticed, and run in about a second. Every test runs on in-memory
 data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher's data folder (`Paths.UseDataDir`) at
 `%TEMP%\GlazeLauncher.Tests`, emptied at start, so tests never write the real `launcher.log`, `usage.json` or
-`settings.json`. Tests run one at a time, because `WorkspaceGroups.LeftToRight` and `OpenWith.Shared` are static.
+`settings.json`. Tests run one at a time, because `WorkspaceGroups.LeftToRight`, `OpenWith.Shared` and `ExplorerFolders.Shared` are static.
 
 | File | Covers |
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
 | `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
+| `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
@@ -559,12 +575,14 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   and a run with the setting off.
 - **The tab badge (2026-11-30) was checked offscreen only** (a throwaway harness rendering the real row template with
   the Edge icon at 100 % and 150 %). Not yet checked in the installed launcher, and with Chrome's icon.
-- **Explorer tabs (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and one read of a
-  real Explorer window through `ExplorerTabs.ReadAsync` on an STA worker (folder, tab window and active tab found). The
-  selection and new-tab code is the older launcher's, used daily there. Not yet checked here: switching to a tab on a
-  hidden workspace, two tabs with the same name, a network folder's tab, Explorer set to show full paths, and how long
-  a read takes with many windows. Only Explorer windows GlazeWM manages are listed. Reading and switching share the shell
-  worker with icon loading, so a hung Explorer delays icons (never typing).
+- **Explorer tabs (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and a throwaway
+  harness on a real Explorer window through `ExplorerTabs` on an STA worker: read (folder, tab window, active tab), a new
+  tab with a folder (about 0.5 s) and selecting the first tab again (about 0.2 s, confirmed by the tab's window). Not yet
+  checked here: switching to a tab on a hidden workspace, two tabs with the same name, a network folder's tab, Explorer
+  set to show full paths, how long a read takes with many windows, and `folders.openIn = tab` from the real launcher
+  (Enter, Shift+Enter, the footer). Only Explorer windows GlazeWM manages are listed and reused. Reading and switching
+  share the shell worker with icon loading, so a hung Explorer delays icons (never typing); a new tab can hold the worker
+  for up to about 6 s if Explorer doesn't respond.
 - **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
   unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
   and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
@@ -611,6 +629,15 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Folders open in an Explorer tab** (moved from the older launcher; the user's choices: default `window`, today's
+  behaviour, and in `window` mode Enter never looks for open tabs; Shift+Enter always a new window): new setting
+  `folders.openIn` (`window` | `tab`; Settings › General › Folders, "Open folders in an Explorer tab"). New
+  `ExplorerFolders.cs` (`Decide`, `OpenAsync`, `Shared`). `ResultActions.cs`: `ActionKits.OpenFolder` builds every folder
+  result's Enter (indexed folders, recents, browsing rows through `ActionKits.Folder`; known folders in
+  `SearchProviders.cs`), with a Shift variant only in `tab` mode; `ShiftHint` labels it in the footer
+  (`MainWindow.xaml.cs`; the workspace "stay" variants keep `+ ⇧ stay`). The other folder actions and their keys are
+  unchanged; Shift+Enter on a folder had no binding of its own (it ran Enter). `Settings.cs`: `FolderSettings`.
+  `App.xaml.cs` sets `ExplorerFolders.Shared`. Tests: `ExplorerFolderTests.cs` (15). Not deployed; see Known issues.
 - **Explorer tabs as results** (moved from the older launcher; the user's choices: provider on by default, its own
   section): new `ExplorerTabs.cs` (the older launcher's `ExplorerTabs`, its Explorer tab source and `PathMatch`, now on the
   shared shell STA worker) and `ExplorerTabSearchProvider.cs`. New settings `search.providers.explorerTabs` (on) and

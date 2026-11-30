@@ -289,6 +289,12 @@
                        Text="Switch the keyboard to English while the launcher is open. The previous language comes back when it closes, unless you change the language in the launcher yourself."/>
           </CheckBox>
 
+          <ContentControl Style="{StaticResource Section}" Content="FOLDERS"/>
+          <CheckBox x:Name="OpenFoldersInTab" Click="OpenFoldersInTab_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Open folders in an Explorer tab. Enter on a folder switches to a tab already showing it (on any workspace), or opens it in a new tab of an Explorer window, one on this workspace first; Shift+Enter opens a new window. Off: every folder opens in a new window."/>
+          </CheckBox>
+
           <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>

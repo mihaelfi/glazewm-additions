@@ -207,6 +207,10 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
   every GlazeWM-managed Explorer window is a result (`search.providers.explorerTabs`, on; own "Explorer tabs" section,
   `search.sectionSizes.explorerTabs`); Enter switches workspace, selects the tab and focuses the window. Shell windows
   collection plus `ShellTabWindowClass`/`IShellBrowser` and UI Automation (`ExplorerTabs.cs`).
+  - **Folders open in an Explorer tab** · `done` 2026-11-30, `verify` live (moved from the older launcher; user decision:
+    default `window`, today's behaviour). `folders.openIn = tab` (Settings › General › Folders): Enter on any folder
+    result switches to a tab already showing it or opens a new tab in an Explorer window (this workspace first);
+    Shift+Enter a new window.
   - **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
     floating-ignored Explorer window or one with GlazeWM down is missing.
 - **IDE tabs (VS Code, Rider, Visual Studio)** · `idea` · L. Open editors aren't readable from outside reliably, so each IDE needs

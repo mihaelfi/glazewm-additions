@@ -51,6 +51,9 @@ internal sealed class LauncherSettings
     /// <summary>Which providers search, how many rows each shows in the mixed results, and ranking.</summary>
     public SearchSettings Search { get; set; } = new();
 
+    /// <summary>What Enter on a folder result does.</summary>
+    public FolderSettings Folders { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -156,6 +159,19 @@ internal sealed class SectionSizes
         ResultKind.File => Files,
         _ => int.MaxValue,
     };
+}
+
+/// <summary>Folder results (known folders, the index, recents, browsing).</summary>
+internal sealed class FolderSettings
+{
+    public const string Window = "window", Tab = "tab";
+
+    /// <summary><c>window</c> (the default, as before): Enter opens a new Explorer window. <c>tab</c> (the older launcher's
+    /// way): Enter switches to an Explorer tab already showing the folder, or opens a new tab in an Explorer window, and
+    /// Shift+Enter opens a new window. See <see cref="ExplorerFolders"/>.</summary>
+    public string OpenIn { get; set; } = Window;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 internal sealed class IndexedFolder
@@ -370,6 +386,9 @@ internal sealed class SettingsStore : IDisposable
         sizes.ExplorerTabs = Math.Clamp(sizes.ExplorerTabs, 0, SectionSizes.Max);
         sizes.Commands = Math.Clamp(sizes.Commands, 0, SectionSizes.Max);
         sizes.Files = Math.Clamp(sizes.Files, 0, SectionSizes.Max);
+        var folders = s.Folders ??= new();
+        folders.OpenIn = string.Equals(folders.OpenIn?.Trim(), FolderSettings.Tab, StringComparison.OrdinalIgnoreCase)
+            ? FolderSettings.Tab : FolderSettings.Window;
         return s;
     }
 

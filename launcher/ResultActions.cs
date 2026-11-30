@@ -280,12 +280,30 @@ internal static class ActionKits
     /// <summary>Actions for a folder from the file index: open, a shell in it (Ctrl+Enter, elevated with Ctrl+Shift+Enter).</summary>
     public static IReadOnlyList<ResultAction> Folder(string path, bool excluded = false) =>
     [
-        new("Open", "\uE838", () => { Actions.OpenPath(path); return Task.CompletedTask; }),
+        OpenFolder("Open", path, () => Actions.OpenPath(path)),
         ShellMenu(path, "Open shell here", mainShortcuts: true),
         ShowInFolder(path),
         CopyPath(path),
         IndexExclusion(path, excluded),
     ];
+
+    /// <summary>
+    /// A folder result's Enter. With <c>folders.openIn = tab</c> (<see cref="ExplorerFolders"/>) it switches to an Explorer
+    /// tab showing the folder or opens a new tab, and Shift+Enter runs <paramref name="openWindow"/>; otherwise it is
+    /// <paramref name="openWindow"/>, a new Explorer window, exactly as before (no Shift variant, so Shift+Enter does the same).
+    /// </summary>
+    public static ResultAction OpenFolder(string title, string path, Action openWindow) =>
+        ExplorerFolders.Shared is { OpenInTab: true } folders
+            ? new(title, FolderGlyph, () => folders.OpenAsync(path, openWindow),
+                Shifted: new("Open in new window", FolderGlyph, () => { openWindow(); return Task.CompletedTask; }))
+            : new(title, FolderGlyph, () => { openWindow(); return Task.CompletedTask; });
+
+    private const string FolderGlyph = "\uE838";
+
+    /// <summary>The footer's note for a default action's Shift variant: "+ ⇧ stay" for the workspace ones, otherwise its
+    /// key and title ("Shift+↵ Open in new window").</summary>
+    public static string ShiftHint(ResultAction shifted) =>
+        shifted.Title.EndsWith(StayHere, StringComparison.Ordinal) ? "+ ⇧ stay" : "Shift+↵ " + shifted.Title;
 
     /// <summary>Actions for an open Explorer tab: switch to it (↵), a shell in its folder (Ctrl+Enter, elevated with
     /// Ctrl+Shift+Enter) and Copy path, for folders with a file system path on this PC.</summary>

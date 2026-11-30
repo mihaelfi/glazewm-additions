@@ -129,6 +129,7 @@ public partial class App : Application
         var openWith = OpenWith.Shared = new OpenWith(_settings, shellIndex, index);
         // Explorer's tabs are read and switched on the shell worker, as icons are: COM and UI Automation, never the UI thread.
         var explorerTabs = new ExplorerTabs(sta);
+        ExplorerFolders.Shared = new ExplorerFolders(_settings, explorerTabs, _glaze, actions);
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),

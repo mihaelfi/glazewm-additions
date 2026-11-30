@@ -410,7 +410,7 @@ public partial class MainWindow : Window
                 catch (Exception e) { Log.Error($"footer {action.Title}", e); }
             }
         }
-        if (actions[0].Shifted is not null) parts.Add("+ ⇧ stay");
+        if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
         if (item.BrowsePath is not null) parts.Insert(1, "→ browse");
         parts.Add("Ctrl+Tab scope");
         Footer.Text = string.Join("   ", parts);

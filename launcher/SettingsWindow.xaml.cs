@@ -116,6 +116,7 @@ public partial class SettingsWindow : Window
         HotkeyStatus.Text = _hotkey.Status;
         GlazeSignalBox.Text = s.GlazeSignalMode;
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
+        OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
         WidthBox.Text = s.WindowWidth.ToString();
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
@@ -244,6 +245,16 @@ public partial class SettingsWindow : Window
         if (!_settings.Update(s => s.SwitchToEnglish = on))
         {
             SwitchToEnglish.IsChecked = !on;
+            GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+    }
+
+    private void OpenFoldersInTab_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = OpenFoldersInTab.IsChecked == true;
+        if (!_settings.Update(s => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window))
+        {
+            OpenFoldersInTab.IsChecked = !on;
             GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
         }
     }
