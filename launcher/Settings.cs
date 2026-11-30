@@ -29,7 +29,7 @@ internal sealed class LauncherSettings
     /// <summary>Extra name → a result's stable ID (its usage key: <c>app:…</c>, <c>folder:…</c> or <c>cmd:…</c>). See <see cref="AliasBook"/>.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
 
-    /// <summary>Folders whose items become results. Not used yet.</summary>
+    /// <summary>Shortcut folders: everything in them becomes a result (<see cref="ShortcutFolderIndex"/>). Empty by default.</summary>
     public List<IndexedFolder> IndexedFolders { get; set; } = [];
 
     /// <summary>The user's own "Open with" apps for file results, in order. See <see cref="OpenWith"/>.</summary>
@@ -95,7 +95,8 @@ internal sealed class SearchSettings
 internal sealed class ProviderSwitches
 {
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
-        FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites";
+        FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
+        ShortcutsKey = "shortcuts";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -105,6 +106,9 @@ internal sealed class ProviderSwitches
     /// <summary>Browser favorites (<see cref="FavoriteSearchProvider"/>); with no bookmark folder of the configured names
     /// there is nothing to show.</summary>
     public bool Favorites { get; set; } = true;
+    /// <summary>The contents of the shortcut folders (<c>indexedFolders</c>, <see cref="ShortcutSearchProvider"/>); with no
+    /// folder there is nothing to show.</summary>
+    public bool Shortcuts { get; set; } = true;
     /// <summary>Known folders (Downloads, Documents, …).</summary>
     public bool Folders { get; set; } = true;
     /// <summary>Files and folders from GlazeIndex, and Windows' recently opened items.</summary>
@@ -121,6 +125,7 @@ internal sealed class ProviderSwitches
         TabsKey => Tabs,
         ExplorerTabsKey => ExplorerTabs,
         FavoritesKey => Favorites,
+        ShortcutsKey => Shortcuts,
         FoldersKey => Folders,
         FilesKey => Files,
         CommandsKey => Commands,
@@ -136,6 +141,7 @@ internal sealed class ProviderSwitches
             case TabsKey: Tabs = on; break;
             case ExplorerTabsKey: ExplorerTabs = on; break;
             case FavoritesKey: Favorites = on; break;
+            case ShortcutsKey: Shortcuts = on; break;
             case FoldersKey: Folders = on; break;
             case FilesKey: Files = on; break;
             case CommandsKey: Commands = on; break;
@@ -151,6 +157,8 @@ internal sealed class SectionSizes
 
     public int Windows { get; set; } = 5;
     public int Apps { get; set; } = 4;
+    /// <summary>The "Shortcuts" section (shortcut folders), after "Apps".</summary>
+    public int Shortcuts { get; set; } = 4;
     public int Tabs { get; set; } = 3;
     /// <summary>The "Explorer tabs" section, after "Favorites".</summary>
     public int ExplorerTabs { get; set; } = 3;
@@ -169,6 +177,7 @@ internal sealed class SectionSizes
         ResultKind.Tab => Tabs,
         ResultKind.ExplorerTab => ExplorerTabs,
         ResultKind.Favorite => Favorites,
+        ResultKind.Shortcut => Shortcuts,
         ResultKind.Command => Commands,
         ResultKind.File => Files,
         _ => int.MaxValue,
@@ -228,10 +237,28 @@ internal sealed class FavoriteSettings
 
 internal sealed class IndexedFolder
 {
+    /// <summary>A local folder (<c>C:\launcher shortcuts</c>); a network folder is never read.</summary>
     public string Path { get; set; } = "";
+    /// <summary>The badge on its results; null or blank means <see cref="Shortcut.DefaultBadge"/>.</summary>
     public string? Badge { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>Paths trimmed, blanks and repeats (any case, trailing backslash ignored) dropped, blank badges null.</summary>
+    public static List<IndexedFolder> Clean(IEnumerable<IndexedFolder?>? folders)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<IndexedFolder>();
+        foreach (var folder in folders ?? [])
+        {
+            if (folder is null || string.IsNullOrWhiteSpace(folder.Path)) continue;
+            folder.Path = folder.Path.Trim();
+            if (!seen.Add(PathMatch.Normalize(folder.Path))) continue;
+            folder.Badge = string.IsNullOrWhiteSpace(folder.Badge) ? null : folder.Badge.Trim();
+            list.Add(folder);
+        }
+        return list;
+    }
 }
 
 /// <summary>
@@ -415,7 +442,7 @@ internal sealed class SettingsStore : IDisposable
             if (!string.IsNullOrWhiteSpace(alias) && !string.IsNullOrWhiteSpace(target)) aliases[alias.Trim()] = target;
         }
         s.Aliases = aliases;
-        s.IndexedFolders = (s.IndexedFolders ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Path)).ToList();
+        s.IndexedFolders = IndexedFolder.Clean(s.IndexedFolders);
         s.OpenWith = (s.OpenWith ?? []).Where(r => r is not null && !string.IsNullOrWhiteSpace(r.Exe)).ToList();
         foreach (var rule in s.OpenWith)
         {
@@ -434,6 +461,7 @@ internal sealed class SettingsStore : IDisposable
         var sizes = search.SectionSizes ??= new();
         sizes.Windows = Math.Clamp(sizes.Windows, 0, SectionSizes.Max);
         sizes.Apps = Math.Clamp(sizes.Apps, 0, SectionSizes.Max);
+        sizes.Shortcuts = Math.Clamp(sizes.Shortcuts, 0, SectionSizes.Max);
         sizes.Tabs = Math.Clamp(sizes.Tabs, 0, SectionSizes.Max);
         sizes.ExplorerTabs = Math.Clamp(sizes.ExplorerTabs, 0, SectionSizes.Max);
         sizes.Favorites = Math.Clamp(sizes.Favorites, 0, SectionSizes.Max);

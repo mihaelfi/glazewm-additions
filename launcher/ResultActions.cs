@@ -255,7 +255,7 @@ internal static class ActionKits
     /// first shell (folders; files use those keys for Open file location and Run as administrator); shortcuts are found in
     /// submenus. Each normal row also runs its elevated twin with Shift+Enter.
     /// </summary>
-    private static ResultAction ShellMenu(string folder, string title, bool mainShortcuts)
+    internal static ResultAction ShellMenu(string folder, string title, bool mainShortcuts)
     {
         var shells = new List<(string Name, Actions.ShellKind Kind)>(3);
         if (Actions.HasWindowsTerminal) shells.Add(("Terminal", Actions.ShellKind.Terminal));
@@ -331,12 +331,22 @@ internal static class ActionKits
     /// folder, normal and elevated.</summary>
     public static IReadOnlyList<ResultAction> File(string path)
     {
-        var folder = Path.GetDirectoryName(path) ?? path;
         var open = new ResultAction("Open", "\uE8E5", () => { Actions.OpenPath(path); return Task.CompletedTask; });
         var openWith = OpenWith.Shared;
         // A rule that is the Enter action for this extension comes first ("Open with VS Code"), the default app after it.
         var list = new List<ResultAction>(10);
         list.AddRange(openWith?.DefaultActions(path, open) ?? [open]);
+        list.AddRange(FileExtras(path));
+        return list;
+    }
+
+    /// <summary>A file's actions after its Enter ones: Open file location (Ctrl+Enter), Open with ›, Run as administrator
+    /// (programs), a shell in its folder ›, Copy path. Shortcuts to a file reuse them for the target.</summary>
+    public static IReadOnlyList<ResultAction> FileExtras(string path)
+    {
+        var folder = Path.GetDirectoryName(path) ?? path;
+        var openWith = OpenWith.Shared;
+        var list = new List<ResultAction>(6);
         list.Add(ShowInFolder(path) with { Shortcut = KeyChord.CtrlEnter });
         if (openWith is not null) list.Add(openWith.Menu(path));
         if (Runnable.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
@@ -346,10 +356,10 @@ internal static class ActionKits
         return list;
     }
 
-    private static ResultAction ShowInFolder(string path) =>
+    internal static ResultAction ShowInFolder(string path) =>
         new("Open file location", "", () => { Actions.ShowInExplorer(path); return Task.CompletedTask; }, Detail: Path.GetDirectoryName(path));
 
-    private static ResultAction CopyPath(string path) =>
+    internal static ResultAction CopyPath(string path) =>
         new("Copy path", CopyGlyph, () => { Actions.CopyText(path); return Task.CompletedTask; }, Detail: path, Flags: ActionFlags.NoUsage);
 
     /// <summary>A result with one thing to do.</summary>

@@ -50,7 +50,23 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             }
         }
         var known = shell.Folders.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return hits.Where(h => !known.Contains(h.Path)).Select(ToResult).ToList();
+        var shortcutRoots = ShortcutRoots(settings?.Current);
+        return hits.Where(h => !known.Contains(h.Path) && !IsInside(h.Path, shortcutRoots)).Select(ToResult).ToList();
+    }
+
+    /// <summary>The shortcut folders (<c>indexedFolders</c>), each ending in a backslash, while the shortcuts provider is
+    /// on: what's inside them shows as shortcut results, not again as plain index hits.</summary>
+    internal static string[] ShortcutRoots(LauncherSettings? current)
+    {
+        if (current is null || current.IndexedFolders.Count == 0 || !current.Search.Providers.Shortcuts) return [];
+        return current.IndexedFolders.Select(f => PathMatch.Normalize(f.Path).TrimEnd('\\') + "\\").ToArray();
+    }
+
+    internal static bool IsInside(string path, string[] roots)
+    {
+        foreach (var root in roots)
+            if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     private void Request((string Text, int Limit) key)

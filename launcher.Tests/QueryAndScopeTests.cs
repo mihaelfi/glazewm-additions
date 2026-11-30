@@ -54,11 +54,11 @@ public class QueryAndScopeTests
     }
 
     [Theory]
-    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite })]
+    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut })]
     [InlineData(SearchScope.Apps, new[] { ResultKind.App })]
     [InlineData(SearchScope.Windows, new[] { ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab })]
     [InlineData(SearchScope.Tabs, new[] { ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite })]
-    [InlineData(SearchScope.Files, new[] { ResultKind.File })]
+    [InlineData(SearchScope.Files, new[] { ResultKind.File, ResultKind.Shortcut })]
     [InlineData(SearchScope.Commands, new[] { ResultKind.Command })]
     public void A_scope_shows_its_kinds_only(object scope, object kinds)
     {

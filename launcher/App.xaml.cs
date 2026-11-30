@@ -110,7 +110,7 @@ public partial class App : Application
         var shellIndex = _shellIndex = new ShellIndex(sta);
         _usage = new UsageStore();
         _usage.Load();
-        // Aliases, the hotkey, the search options and the window width read the settings; the indexed folders are a later step.
+        // Aliases, the hotkey, the search options, the window width and the shortcut folders read the settings.
         _settings = new SettingsStore();
         _settings.Load();
         _settings.Watch();
@@ -124,7 +124,8 @@ public partial class App : Application
             _ = _workspaces?.SyncNow();
         };
         FavoriteSearchProvider? favorites = null;
-        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, target));
+        ShortcutSearchProvider? shortcuts = null;
+        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target));
         var siteIcons = new SiteIcons();
         _settings.Changed += s =>
         {
@@ -148,6 +149,9 @@ public partial class App : Application
             if (!s.Favorites.DetectOpen) _ = Task.Run(favoriteHistory.Clear);
         };
         favorites = new FavoriteSearchProvider(_glaze, actions, aliases, _settings, browserTabs, siteIcons, favoriteHistory);
+        // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
+        var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
+        shortcuts = new ShortcutSearchProvider(shortcutIndex, aliases);
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
@@ -156,6 +160,7 @@ public partial class App : Application
                 favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex, aliases),
+                shortcuts,
                 new CommandSearchProvider(actions, aliases),
                 new WorkspaceSearchProvider(actions),
                 files,
@@ -168,6 +173,8 @@ public partial class App : Application
         _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings);
         files.Changed += _window.RefreshResults;
         favorites.Changed += _window.RefreshResults;
+        shortcutIndex.Changed += _window.RefreshResults;
+        _ = shortcutIndex.StartAsync();
         openWith.CandidatesChanged += _window.RefreshActionInput;
         _window.SettingsRequested += () => OpenSettings(null);
         var hwnd = _window.Prepare();
@@ -426,10 +433,11 @@ public partial class App : Application
 
     private Task ReindexAsync() => _shellIndex?.Refresh() ?? Task.CompletedTask;
 
-    /// <summary>The title of the result an alias points at (app, folder, favorite or command), for "Move alias … from X".</summary>
-    private static string? DescribeTarget(ShellIndex index, FavoriteSearchProvider? favorites, string target)
+    /// <summary>The title of the result an alias points at (app, folder, favorite, shortcut or command), for "Move alias … from X".</summary>
+    private static string? DescribeTarget(ShellIndex index, FavoriteSearchProvider? favorites, ShortcutSearchProvider? shortcuts, string target)
     {
         if (target.StartsWith("fav:", StringComparison.Ordinal)) return favorites?.Describe(target);
+        if (target.StartsWith(Shortcut.KeyPrefix, StringComparison.Ordinal)) return shortcuts?.Describe(target);
         if (target.StartsWith("app:", StringComparison.Ordinal))
             return index.Apps.FirstOrDefault(app => app.UsageKey == target)?.Name;
         if (target.StartsWith("folder:", StringComparison.Ordinal))
