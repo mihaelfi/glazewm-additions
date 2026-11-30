@@ -352,6 +352,12 @@
           </Grid>
           <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0"
                      Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section."/>
+
+          <ContentControl Style="{StaticResource Section}" Content="BROWSER TABS"/>
+          <CheckBox x:Name="MatchTabUrls" Click="MatchTabUrls_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Match tabs by URL. Each browser window's active tab also matches by its address (with or without https://), which shows in its subtitle. Off: tabs match by title only, as before."/>
+          </CheckBox>
           <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 

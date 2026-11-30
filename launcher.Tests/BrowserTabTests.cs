@@ -1,0 +1,217 @@
+namespace GlazeLauncher.Tests;
+
+/// <summary>Browser tabs v2: the browser table, title cleanup, URLs of active tabs and the <c>browserTabs.matchUrls</c>
+/// setting (all on in-memory tabs; the UI Automation read isn't exercised here). Titles and URLs are synthetic.</summary>
+public sealed class BrowserTabTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+    private readonly Actions _actions;
+    private readonly WmWindow _chrome = TestData.Window("Google Chrome", "chrome", "12");
+    private readonly WmWindow _edge = TestData.Window("Microsoft Edge", "msedge", "11");
+    private static readonly IReadOnlyDictionary<string, double> NoRecents = new Dictionary<string, double>();
+
+    public BrowserTabTests()
+    {
+        WorkspaceGroups.LeftToRight = false;
+        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+    }
+
+    public void Dispose() => _dir.Dispose();
+
+    private SearchContext Context(string query, SearchScope scope = SearchScope.All) =>
+        new(Query.Parse(query).ToLower(), TestData.Snapshot(_chrome, _edge), NoRecents, AliasBook.NoHits, scope);
+
+    private BrowserTabSearchProvider Provider(string? settingsJson = null, params BrowserTabSearchProvider.BrowserTab[] tabs) =>
+        new(new GlazeClient(), new WindowIdentity(), _actions, settingsJson is null ? null : TestData.Settings(_dir, settingsJson))
+        {
+            Tabs = tabs.Length > 0 ? tabs :
+            [
+                new(_chrome, 1, "1.1", "Release notes", IsActive: true, Url: "example.com/releases/2026"),
+                new(_chrome, 1, "1.2", "Team wiki"),
+                new(_edge, 2, "2.1", "Inbox", IsActive: true, Url: "https://mail.example.org/inbox"),
+            ],
+        };
+
+    // ---- the browser table and title cleanup (ported from the older launcher) ---------------
+
+    [Theory]
+    [InlineData("Docs - Sleeping - Memory usage - 133 MB", "Docs")]
+    [InlineData("Builds - Example CI - Memory usage - 249 MB", "Builds - Example CI")]
+    [InlineData("localhost - Network error", "localhost")]
+    [InlineData("Mail - Someone - Example Mail - Sleeping - Memory usage - 455 MB", "Mail - Someone - Example Mail")]
+    [InlineData("Projects - Home - Memory usage - 61.6 MB", "Projects - Home")]
+    [InlineData("Video - Audio playing", "Video")]
+    [InlineData("Call - Using your camera and microphone", "Call")]
+    [InlineData("  Plain title  ", "Plain title")]
+    [InlineData("A - B", "A - B")]
+    public void Status_suffixes_are_stripped_from_tab_titles(string accessibleName, string expected)
+    {
+        Assert.Equal(expected, BrowserProfile.Edge.CleanTitle(accessibleName));
+        Assert.Equal(expected, BrowserProfile.Chrome.CleanTitle(accessibleName));
+    }
+
+    [Fact]
+    public void A_profile_without_a_suffix_rule_only_trims()
+    {
+        var profile = BrowserProfile.Edge with { StatusSuffix = null };
+
+        Assert.Equal("A - Sleeping", profile.CleanTitle("  A - Sleeping  "));
+    }
+
+    [Fact]
+    public void Browsers_are_found_by_process_name_in_any_case()
+    {
+        Assert.Same(BrowserProfile.Edge, BrowserProfile.For("msedge"));
+        Assert.Same(BrowserProfile.Edge, BrowserProfile.For("MSEDGE"));
+        Assert.Same(BrowserProfile.Chrome, BrowserProfile.For("chrome"));
+        Assert.Null(BrowserProfile.For("firefox"));
+        Assert.Null(BrowserProfile.For(null));
+    }
+
+    [Fact]
+    public void Every_browser_has_its_own_process_and_data_folder_and_the_chromium_tab_strips()
+    {
+        Assert.Equal(["Edge", "Chrome"], BrowserProfile.All.Select(b => b.Name));
+        Assert.Equal(BrowserProfile.All.Count, BrowserProfile.All.Select(b => b.ProcessName).Distinct().Count());
+        Assert.Equal(BrowserProfile.All.Count, BrowserProfile.All.Select(b => b.UserDataDirectory).Distinct().Count());
+        Assert.All(BrowserProfile.All, b =>
+        {
+            Assert.NotNull(b.ExecutableName);
+            Assert.True(b.IsTabStrip("TabContainer"));
+            Assert.True(b.IsTabStrip("EdgeVerticalTabContainerView"));
+            Assert.True(b.IsTabStrip("HorizontalTabStripRegionView"));
+            Assert.False(b.IsTabStrip("TabbedPane"));
+        });
+    }
+
+    // ---- URLs ------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("https://example.com/a/", "example.com/a")]
+    [InlineData("HTTP://example.com", "example.com")]
+    [InlineData("example.com/a?b=1", "example.com/a?b=1")]
+    [InlineData("  file:///C:/docs/x.html ", "/C:/docs/x.html")]
+    [InlineData("example.com/path://odd", "example.com/path://odd")]
+    public void Urls_are_shown_without_their_scheme(string url, string expected) =>
+        Assert.Equal(expected, UrlMatch.WithoutScheme(url));
+
+    [Theory]
+    [InlineData("HTTPS://www.Example.com/a/b/#x", "Example.com/a/b")]
+    [InlineData("example.com", "example.com")]
+    [InlineData("http://www.example.com/", "example.com")]
+    public void Urls_normalize_for_comparison(string url, string expected) =>
+        Assert.Equal(expected, UrlMatch.Normalize(url));
+
+    [Fact]
+    public void Same_page_ignores_scheme_www_case_fragment_and_trailing_slash()
+    {
+        Assert.True(UrlMatch.SamePage("https://www.Example.com/a/#top", "example.com/a"));
+        Assert.False(UrlMatch.SamePage("https://example.com/a", "https://example.com/ab"));
+        Assert.False(UrlMatch.SamePage(null, "example.com"));
+        Assert.False(UrlMatch.SamePage("", ""));
+    }
+
+    // ---- the provider ----------------------------------------------------------------------
+
+    [Fact]
+    public void The_active_tab_shows_its_url_and_other_tabs_stay_as_before()
+    {
+        var provider = Provider();
+
+        var active = Assert.Single(provider.Search(Context("release"))).Item;
+        Assert.Equal("Chrome tab (active) · example.com/releases/2026", active.Subtitle);
+        Assert.Null(active.SubtitleMatchStart);
+        Assert.Equal("ws 12", active.Badge);
+
+        var other = Assert.Single(provider.Search(Context("wiki"))).Item;
+        Assert.Equal("Chrome tab", other.Subtitle);
+        Assert.Equal("Edge tab (active) · mail.example.org/inbox", Assert.Single(provider.Search(Context("inbox"))).Item.Subtitle);
+    }
+
+    [Fact]
+    public void The_active_tab_matches_by_url_with_or_without_the_scheme_highlighted_in_the_subtitle()
+    {
+        var provider = Provider();
+
+        foreach (var query in new[] { "mail.example", "https://mail.example.org/in", "example.org/inbox" })
+        {
+            var item = Assert.Single(provider.Search(Context(query))).Item;
+            Assert.Equal("Inbox", item.Title);
+            Assert.Equal("Edge tab (active) · ".Length, item.SubtitleMatchStart);
+        }
+
+        var row = Assert.Single(provider.Search(Context("mail.example"))).Item;
+        row.Highlight("mail.example");
+        Assert.Equal(Enumerable.Range(0, "mail.example".Length).ToArray(), row.SubtitleText.Positions!);
+        Assert.Null(row.TitleText.Positions);
+    }
+
+    [Fact]
+    public void Background_tabs_never_match_by_url()
+    {
+        var provider = Provider(null, new BrowserTabSearchProvider.BrowserTab(_chrome, 1, "1.1", "Docs", IsActive: false, Url: "example.com/docs"));
+
+        Assert.Empty(provider.Search(Context("example")));
+        Assert.Equal("Chrome tab", Assert.Single(provider.Search(Context("docs"))).Item.Subtitle);
+    }
+
+    [Fact]
+    public void A_title_match_beats_a_url_match_of_the_same_quality()
+    {
+        var provider = Provider(null, new BrowserTabSearchProvider.BrowserTab(_chrome, 1, "1.1", "Releases page", IsActive: true, Url: "releases.example.com"));
+
+        var hit = Assert.Single(provider.Search(Context("releases")));
+        Assert.Null(hit.Item.SubtitleMatchStart);
+        Assert.Equal(Fuzzy.Match("releases", "Releases page"), hit.Match);
+    }
+
+    [Fact]
+    public void Loose_url_matches_show_only_in_a_scope()
+    {
+        var provider = Provider();
+
+        Assert.Empty(provider.Search(Context("mlxmplrg")));
+        Assert.Equal("Inbox", Assert.Single(provider.Search(Context("mlxmplrg", SearchScope.Tabs))).Item.Title);
+    }
+
+    [Fact]
+    public void With_match_urls_off_tabs_are_titles_only_as_before()
+    {
+        var provider = Provider("""{ "browserTabs": { "matchUrls": false } }""");
+
+        Assert.Empty(provider.Search(Context("mail.example")));
+        Assert.Equal("Chrome tab", Assert.Single(provider.Search(Context("release"))).Item.Subtitle);
+        Assert.Equal("Edge tab", Assert.Single(provider.Search(Context("inbox"))).Item.Subtitle);
+    }
+
+    [Fact]
+    public void Identity_scope_and_selection_are_unchanged()
+    {
+        var provider = Provider();
+        var item = Assert.Single(provider.Search(Context("inbox"))).Item;
+
+        Assert.Equal($"tab:{_edge.Id}:2.1", item.Id);
+        Assert.Equal("browser-tabs:msedge", item.UsageKey);
+        Assert.Equal("\uE774", item.Glyph);
+        Assert.Equal(["Switch to tab"], item.Actions(new ActionContext(TestData.Snapshot(_chrome, _edge), null)).Select(a => a.Title));
+        Assert.Empty(provider.Search(Context("")));
+        Assert.Equal(3, provider.Search(Context("", SearchScope.Tabs)).Count());
+        Assert.Empty(provider.Search(Context("inbox @3")));
+    }
+
+    // ---- settings --------------------------------------------------------------------------
+
+    [Fact]
+    public void Browser_tab_settings_default_on_survive_nulls_and_keep_unknown_keys()
+    {
+        Assert.True(TestData.Settings(_dir).Current.BrowserTabs.MatchUrls);
+        Assert.True(TestData.Settings(_dir, """{ "browserTabs": null }""").Current.BrowserTabs.MatchUrls);
+
+        var settings = TestData.Settings(_dir, """{ "browserTabs": { "matchUrls": false, "future": 7 } }""");
+        Assert.False(settings.Current.BrowserTabs.MatchUrls);
+        Assert.True(settings.Update(s => s.BrowserTabs.MatchUrls = true));
+        var saved = File.ReadAllText(settings.FilePath);
+        Assert.Contains("\"matchUrls\": true", saved);
+        Assert.Contains("\"future\": 7", saved);
+    }
+}

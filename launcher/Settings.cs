@@ -54,6 +54,9 @@ internal sealed class LauncherSettings
     /// <summary>What Enter on a folder result does.</summary>
     public FolderSettings Folders { get; set; } = new();
 
+    /// <summary>Browser tab results (Chrome and Edge).</summary>
+    public BrowserTabSettings BrowserTabs { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -170,6 +173,17 @@ internal sealed class FolderSettings
     /// way): Enter switches to an Explorer tab already showing the folder, or opens a new tab in an Explorer window, and
     /// Shift+Enter opens a new window. See <see cref="ExplorerFolders"/>.</summary>
     public string OpenIn { get; set; } = Window;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Browser tab results (<see cref="BrowserTabSearchProvider"/>). The provider's on/off switch and section size
+/// stay in <see cref="SearchSettings"/>.</summary>
+internal sealed class BrowserTabSettings
+{
+    /// <summary>Read each browser window's address bar: its active tab also matches by URL (scheme-insensitive), and its
+    /// subtitle shows the URL. Off: tab rows are as before (titles only).</summary>
+    public bool MatchUrls { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -389,6 +403,7 @@ internal sealed class SettingsStore : IDisposable
         var folders = s.Folders ??= new();
         folders.OpenIn = string.Equals(folders.OpenIn?.Trim(), FolderSettings.Tab, StringComparison.OrdinalIgnoreCase)
             ? FolderSettings.Tab : FolderSettings.Window;
+        s.BrowserTabs ??= new();
         return s;
     }
 

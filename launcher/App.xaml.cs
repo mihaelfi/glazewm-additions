@@ -134,7 +134,7 @@ public partial class App : Application
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
                 new WindowSearchProvider(identity, actions),
-                new BrowserTabSearchProvider(_glaze, identity, actions),
+                new BrowserTabSearchProvider(_glaze, identity, actions, _settings),
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex, aliases),
                 new CommandSearchProvider(actions, aliases),

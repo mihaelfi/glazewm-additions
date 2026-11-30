@@ -92,6 +92,11 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
   bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
   and workspace in its subtitle and chip. Enter switches to that workspace and selects the existing tab. Chrome and Edge use Windows UI Automation without an extension or a change to browser settings.
+  Titles lose the status text Chromium appends (`Docs - Sleeping - Memory usage - 133 MB` → `Docs`). With
+  `browserTabs.matchUrls` (on by default) each browser window's address bar is read too, so its **active tab** also
+  matches by URL, with or without `https://` (`example.com/rel` finds it, the match highlighted in the subtitle), and its
+  subtitle says `Edge tab (active) · example.com/releases`. A title match of the same quality ranks above a URL match.
+  Background tabs expose no URL, so they match by title only (from the older launcher).
 - **Explorer tabs** (from the older launcher; `search.providers.explorerTabs`, on by default): every tab of every File
   Explorer window GlazeWM manages, on any workspace and screen, matched by folder name and then by path (`projects` finds
   `…\Projects\launcher`, with the path highlighted in the subtitle). A row shows the folder's icon with Explorer's icon on
@@ -251,7 +256,8 @@ is the launcher's behaviour from before the key existed.
     "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "folders": true, "files": true, "commands": true },
     "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "explorerTabs": 3, "commands": 3, "files": 5 }
   },
-  "folders": { "openIn": "window" }
+  "folders": { "openIn": "window" },
+  "browserTabs": { "matchUrls": true }
 }
 ```
 
@@ -271,6 +277,9 @@ is the launcher's behaviour from before the key existed.
   window) or `"tab"` (the older launcher's way: an Explorer tab already showing it, else a new tab, else a new window;
   Shift+Enter a new window). See "Folders in Explorer tabs" in Using it. Any case; anything else means `window`. Read
   when a folder's actions are built, so a change applies at once.
+- `browserTabs.matchUrls` (default `true`): read each browser window's address bar when the launcher opens; the active
+  tab then matches by URL (scheme ignored) and shows it in its subtitle. `false`: tab rows are exactly as before (titles
+  only, `Chrome tab`), and the address bar isn't read. Read on each search and refresh, so a change applies at once.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
 - `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
@@ -319,7 +328,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Explorer tabs, Known folders, Files and folders,
-  Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
+  Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix. Browser tabs: "Match
+  tabs by URL" (`browserTabs.matchUrls`).
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
@@ -393,7 +403,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window) |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
-| `BrowserTabSearchProvider.cs` | Refreshes the Chrome and Edge tab cache on a background thread using only their accessibility tab strips. Selects a tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
+| `BrowserTabSearchProvider.cs` | Refreshes the Chrome and Edge tab cache on a background thread using only their accessibility chrome: one bounded walk finds the tab strip (the profile's class names) and, with `browserTabs.matchUrls`, the address bar (`ValuePattern`), whose URL belongs to the tab whose cached `IsSelected` is true. Titles go through `BrowserProfile.CleanTitle`. Selects a tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
+| `BrowserProfile.cs` | The browser table (from the older launcher): name, process, tab-strip class names, Chromium status-suffix regex, address-bar class, `User Data` folder, exe. `All` = Edge, Chrome; `For(process)`. **Another Chromium browser** (Brave, Vivaldi): add an entry to `All` with its process name, `User Data` folder and exe; the Chromium tab-strip classes and suffix regex usually fit (check its tab strip's class with an accessibility inspector). Firefox needs a different reader. |
+| `UrlMatch.cs` | `WithoutScheme` (shown and matched), `Normalize` and `SamePage` (scheme, `www.`, fragment, trailing `/` ignored; for favorites next) |
 | `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
 | `ExplorerTabSearchProvider.cs` | Explorer tabs as results: refreshed on open like browser tabs (no COM call without an Explorer window), matched by name then path, actions from `ActionKits.ExplorerTab`; Enter runs `Actions.FocusWindow` (switching workspace) and then selects the tab |
 | `Actions.cs` | What actions do: `Run` (records frecency, logs failures), launch, `LaunchOn`, `RunAsAdmin`, `FocusOrCycle`, `MoveWindow`, `CloseWindow`, `EndTask`, `ShowInExplorer`, commands. Open app and window results share a focus path that runs `focus --workspace N` for hidden workspaces, restores a minimized window (Win32 `SW_RESTORE`, then waits up to 600 ms for GlazeWM to stop reporting it as minimized, because focusing it earlier leaves GlazeWM's focus on the previous window), then runs `focus --container-id`. After an `@N` launch, the next matching `window_managed` window (within 15 s) gets `move --workspace N` and uses the same focus path if following. |
@@ -515,6 +527,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
+| `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord` |
@@ -535,6 +548,11 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   hand off to another process (only Notepad silent → ws 23 was tested). Store apps whose process name doesn't match their package
   may need an entry in `PackagedProcessAliases`.
 - Browser tab search depends on the tab controls Chrome and Edge expose through accessibility. Fullscreen and collapsed tab groups have not been checked.
+- **Browser tabs v2 (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and a throwaway
+  harness calling the real read on an open Edge window: tabs, the active tab and its URL found (Edge's address bar
+  includes the scheme), 25–110 ms. Not yet checked: Chrome (its address bar leaves out `https://`), Edge with vertical
+  tabs, a window whose address bar is being typed in (its text is taken as the URL until the next open), PWA / app
+  windows without an address bar (the walk then runs its full 180 nodes), and the new checkbox from the real window.
 - Minimized windows are sometimes missing from results (needs a repro). Tracked in the backlog.
 - **Aliases and result actions (Ctrl+K)** were confirmed by the user with the real keyboard on 2026-11-28. Not yet checked:
   hand edits of `aliases` in `settings.json`, a command alias, and Shift-click on action rows.
@@ -629,6 +647,15 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Browser tabs v2** (moved from the older launcher; the user's choices: title cleanup always on, `matchUrls` off means
+  rows exactly as before, only Edge and Chrome in the table): new `BrowserProfile.cs` (the browser table, `CleanTitle`) and
+  `UrlMatch.cs`. `BrowserTabSearchProvider.cs`: browsers from the table instead of a hard-coded switch; titles cleaned;
+  the bounded chrome walk also finds the address bar (`Edit` added to the walked types only when needed) and the tab
+  items' `IsSelected` is cached, so the active tab gets the window's URL; the active tab matches by URL (score −60 like
+  Explorer paths, so a title of the same quality wins; subsequence matches still dropped in All) and shows
+  `(active) · <url>` in its subtitle. Selection, IDs, section, size and scopes unchanged. New setting
+  `browserTabs.matchUrls` (on; `Settings.cs` `BrowserTabSettings`), a "Browser tabs" section on the Search page.
+  `App.xaml.cs` passes the settings. Tests: `BrowserTabTests.cs` (29). Not deployed; see Known issues.
 - **Folders open in an Explorer tab** (moved from the older launcher; the user's choices: default `window`, today's
   behaviour, and in `window` mode Enter never looks for open tabs; Shift+Enter always a new window): new setting
   `folders.openIn` (`window` | `tab`; Settings › General › Folders, "Open folders in an Explorer tab"). New

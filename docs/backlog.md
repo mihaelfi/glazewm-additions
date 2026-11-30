@@ -216,10 +216,18 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 - **IDE tabs (VS Code, Rider, Visual Studio)** · `idea` · L. Open editors aren't readable from outside reliably, so each IDE needs
   a small plugin that reports its open files (for example over a local named pipe). A cheaper first step: each IDE's own
   list of recent projects and solutions.
-- **Browser tabs, version 2** · `idea` · L. Today's UI Automation approach needs no install, but it only sees tab titles (no URLs),
-  only Chrome and Edge (no Firefox), only windows GlazeWM manages, and fullscreen and collapsed tab groups are unchecked. A browser
-  extension plus a native messaging host would add URLs, Firefox, and possibly history and bookmarks, at the cost of installing
-  something in each browser. Decide whether that trade is worth it before building.
+- **Browser tabs, version 2** · without an extension `done` 2026-11-30, `verify` live (moved from the older launcher).
+  A browser table (`BrowserProfile.cs`, Edge and Chrome; Brave or Vivaldi is one entry), titles without Chromium's status
+  suffixes, and the active tab's URL from each window's address bar, matched scheme-insensitively and shown in its
+  subtitle (`browserTabs.matchUrls`, on; Settings › Search › Browser tabs). Still open:
+  - **Site icons (favicons) for tab rows** · `in progress` 2026-11-30 (next commit of this migration).
+  - **Browser favorites (bookmarks)** · `ready` · M (next migration session, from the older launcher): favorites from a
+    named bookmarks folder, "open?" badges through `History` titles, opening in a new tab. Seams: `BrowserProfile`
+    (`UserDataDirectory`, `ExecutableName`), `UrlMatch.SamePage`.
+  - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
+    browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
+    at the cost of installing something in each browser. Decide whether that trade is worth it before building.
+  - Only windows GlazeWM manages; fullscreen and collapsed tab groups are unchecked.
 - **Clipboard history** · `idea` · M–L. Search past clipboard entries and paste one into the window that was in front.
   The launcher is already resident, so it can listen for clipboard changes (`AddClipboardFormatListener`) instead of polling.
   Alternative to weigh first: read Windows' own clipboard history (Win+V, WinRT `Clipboard.GetHistoryItemsAsync`), which
