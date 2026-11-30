@@ -56,7 +56,7 @@ with providers and actions around it.
   which adds noticeable delay, and it only works while GlazeWM runs.
 - **Launcher settings file** · `done` 2026-11-27. `%LOCALAPPDATA%\GlazeLauncher\settings.json` with
   `version`, `hotkey`, `aliases` and `indexedFolders` (`Settings.cs`). Loaded at start, reloaded on hand edits, saved
-  atomically. Aliases use it, and since 2026-11-30 the hotkey; the shortcut folder is still to build on it.
+  atomically. Aliases use it, since 2026-11-30 the hotkey, and since 2026-11-30 the shortcut folders (`indexedFolders`).
 - **Window backend without GlazeWM** · `idea` · M. The launcher already starts and finds apps without GlazeWM.
   Put window listing and focusing behind one interface with two backends: GlazeWM IPC, and plain Win32
   (enumerate top-level windows, restore if minimized, bring to front). Decide per feature what it means
@@ -180,7 +180,16 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 - **GlazeWM cheat sheet** · `idea` · M. Read the keybindings from the live `config.yaml` (reload when the file
   changes) and make them searchable: type "move window" or "alt+shift" and see the key and what it does. Open
   questions: a prefix (`?` or `keys`) or mixed into normal results; whether Enter runs the command.
-- **Shortcut folder** · `idea` · S. Index a folder the user picks (for example `C:\launcher shortcuts`) and show its items with their own badge.
+- **Shortcut folder** · `done` 2026-11-30, `verify` live (moved from the older launcher). `indexedFolders` (Settings ›
+  Search › Shortcut folders; default none): `.lnk` shortcuts to folders, shares, files and apps, `.url` links and plain
+  files become results with the folder's badge, in their own "Shortcuts" section after Apps (4 rows) and in `?`;
+  watched, not polled; network targets never contacted. See `docs/launcher.md` (Using it, Known issues). Follow-ups:
+  - **"Open shortcut folder" command / "Add to shortcut folder" action** · `idea` · S. The older launcher had a command to
+    open the folder and a way to make a new shortcut (its `CreateShortcut`); here you add shortcuts in Explorer.
+  - **Run as administrator keeps the shortcut's arguments** · `idea` · S. Today it runs the target exe; `runas` on the
+    `.lnk` itself would keep its arguments and working folder.
+  - **`@N` for app shortcuts** · `idea` · S. Open an app shortcut on workspace N like an app (needs the launch-then-move
+    path apps use).
 - **Recent files** · `done` 2026-11-28 as "Recently opened" on the home screen and in the Files scope. Start from Windows' own recent items (`%APPDATA%\Microsoft\Windows\Recent`), which needs
   no indexing service. Later perhaps per-app jump lists.
 - **File and folder index, Everything-style (shared helper)** · `done` 2026-11-28. The GlazeIndex service

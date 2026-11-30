@@ -66,7 +66,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
-  order: Windows (5 rows), Apps (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5). A section with more ends in a
+  order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General).
@@ -74,13 +74,14 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   `>` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys lacks). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. Windows (`<`) covers
-  windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab and browser favorites. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
-  apps, all commands, all windows and tabs; Files lists recent files and the known folders). The Files scope asks the index
+  windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab and browser favorites; Files (`?`) covers
+  files, folders and the shortcut folders' contents. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
+  apps, all commands, all windows and tabs; Files lists recent files, the known folders and every shortcut). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
   Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `!!`
   history, `_` Terminal profiles, `{` VS Code workspaces.
 - Typing searches **apps** (Start menu and Store apps, from `shell:AppsFolder`), **open windows** (by title or process),
-  **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
+  **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, **shortcut folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
   Matching ranks exact > prefix or whole word > word start > initials (`vsc` → Visual Studio Code) > substring > subsequence.
   Within one match tier, a concrete open window on another workspace comes first, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
@@ -130,12 +131,31 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 - **Folders:** Search for Home, Desktop, Downloads, Documents, Pictures, Music, or Videos and press Enter to open the folder in File Explorer. Results show the Windows icon and the current user's registered path, including redirected locations. Used folders can appear in recents.
 - **Folders in Explorer tabs** (optional, from the older launcher; `folders.openIn`, Settings › General › Folders). By
   default (`window`) Enter on a folder opens a new Explorer window, as before. With `tab`, Enter on any folder result
-  (known folders, indexed folders, recents and recently opened, rows while browsing) switches to an Explorer tab already
+  (known folders, indexed folders, shortcut-folder folders, recents and recently opened, rows while browsing) switches to an Explorer tab already
   showing it, on any workspace (this workspace's first, then one that's shown); otherwise it opens the folder in a new
   tab of an Explorer window, picked on the focused workspace first, then a workspace that's shown, then any (switching
   there); a new window only when no Explorer window is open or the tab didn't open. **Shift+Enter** opens a new window.
   The tabs are read again at Enter, so a tab navigated away since the launcher opened isn't used. No keystrokes are
   simulated (the tab strip's Add New Tab button, then `Navigate2`). Needs GlazeWM: without it, folders open in a window.
+- **Shortcut folders** (from the older launcher; `indexedFolders`, Settings › Search › Shortcut folders; none by default,
+  so nothing changes until you add one). Everything in those folders becomes a result: `.lnk` shortcuts to folders,
+  network shares (`\\server\share`), files and apps, `.url` web links, and plain files; subfolders (4 levels) become
+  groups, shown in the subtitle (`Folder · launcher shortcuts › Network · \\server\share\public`). Hidden and system
+  files and `desktop.ini` are skipped; at most 2,000 items. They have their own "Shortcuts" section right after Apps
+  (4 rows) and show in the Files scope (`?`, which with an empty query lists them all); on the home screen only as
+  recents, never with `@N`. A row matches by name, then by its target (path or URL, highlighted in the subtitle), then
+  by its group, or by an alias, and carries its folder's badge (`badge`, default `Shortcut`). GlazeIndex hits inside a
+  shortcut folder are left out, so the `.lnk` files don't show twice (only while the provider is on).
+  - **Network targets are never contacted** while indexing or searching: a `.lnk` is read for its stored target and
+    never resolved, and a target that is a UNC path or on a mapped network drive is never checked on disk, never gets a
+    shell icon (a glyph instead), and can't be browsed with →. A network shortcut folder itself is refused. Only Enter
+    (or an action) reaches the share, and that runs off the UI thread.
+  - **Enter:** a folder target opens like every folder result (`folders.openIn`, Shift+↵ new window); a network folder
+    opens through `explorer.exe "<path>"`, so only Explorer waits for the server. A file or app shortcut opens the
+    `.lnk` itself (its arguments and working folder are kept), a `.url` the page, a plain file with its default app or
+    your Open with Enter rule; all through ShellExecute (no inherited handles).
+  - **Kept current without polling:** a `FileSystemWatcher` per folder rescans 500 ms after a change (only changed
+    links are read again); a folder that didn't exist is picked up the next time the launcher opens.
 - **Files and folders anywhere** (from the GlazeIndex service, [`indexer.md`](indexer.md)): from 3 letters, the index's
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
   substring matches, above loose subsequence matches). The subtitle has the size (a folder's total) and the containing
@@ -159,7 +179,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   the monitor you were on when you opened the launcher (`@3` → `13` on the primary monitor, `23` on the next one), the same
   rule as Alt+N; two digits (`@23`) are taken literally. The launcher also opens on that monitor. By default your view follows the window; hold **Shift** to stay where you are
   (Hyprland's "silent"). The chip at the right of the search box shows the target (`→ ws 13`).
-- **Aliases:** extra names for apps, folders, browser favorites and commands, so `codex` finds ChatGPT. Add one with Ctrl+K › **Add alias…**
+- **Aliases:** extra names for apps, folders, browser favorites, shortcuts and commands, so `codex` finds ChatGPT. Add one with Ctrl+K › **Add alias…**
   (see Result actions). An alias matches exactly or by prefix only (`codex`, `cod`; not `dex`), ranks like a name match of
   the same tier, and works with `@N` (`codex @3`). A name match of the same quality wins over the alias. When the alias is
   what found the result, it shows as a small tag after the title (`ChatGPT [codex]`) with the typed part highlighted.
@@ -194,9 +214,10 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
-| App, folder, favorite, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
+| App, folder, favorite, shortcut, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
 | Explorer tab | Switch to tab (↵) · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
 | Browser favorite | Open (↵: the tab where it's open, else a new tab; Shift+↵ Open in new window) · Open in new tab (Ctrl+↵, even when open) · Open in new window · Copy URL |
+| Shortcut (shortcut folders) | Folder target: Open (↵, `folders.openIn`, Shift+↵ new window in `tab` mode) · Open shell here › (local only, Ctrl+↵) · Open file location · Copy path · Open shortcut location. File or app target: Open (↵, the `.lnk`) · for a local target the indexed file's other actions on the target (Open file location Ctrl+↵, Open with ›, Run as administrator Ctrl+Shift+↵ for programs, Open shell in its folder ›, Copy path); for a network target Open file location (Ctrl+↵) and Copy path · Open shortcut location. Web link: Open (↵) · Copy URL · Open file location (Ctrl+↵, the `.url`). Plain file: as an indexed file. All: aliases |
 | Go to workspace, browser tab | One default action each |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
@@ -257,8 +278,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 
 ## Settings file
 
-`%LOCALAPPDATA%\GlazeLauncher\settings.json` (`Settings.cs`). Everything in it is in use except `indexedFolders` (read,
-not used yet). The settings window edits it (see below). Every key is optional; a missing one means the default, which
+`%LOCALAPPDATA%\GlazeLauncher\settings.json` (`Settings.cs`). Everything in it is in use. The settings window edits it (see below). Every key is optional; a missing one means the default, which
 is the launcher's behaviour from before the key existed.
 
 ```json
@@ -277,8 +297,8 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "folders": true, "files": true, "commands": true },
-    "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5 }
   },
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true },
@@ -298,6 +318,10 @@ is the launcher's behaviour from before the key existed.
 - `switchToEnglish`: switch the keyboard to English while the launcher is open and back when it closes (see Using it).
   Default `true`, the one new key whose default changes behaviour: the user relied on it in the older launcher.
 - `windowWidth`: the launcher's width in DIPs, 560–1200. Applied when it next opens.
+- `indexedFolders` (default `[]`, no shortcut folders: results as before): the shortcut folders (see Using it), each
+  `{ "path": "<local folder>", "badge": "<text>" }`; `badge` is optional (blank or missing = `Shortcut`). Paths are
+  trimmed, blanks and repeats (any case, trailing `\` ignored) dropped on load; `null` means `[]`. Network folders and
+  folders that don't exist are skipped (a missing one is picked up once it exists). A change rescans at once.
 - `folders.openIn`: `"window"` (the default, the behaviour before the key: Enter on a folder opens a new Explorer
   window) or `"tab"` (the older launcher's way: an Explorer tab already showing it, else a new tab, else a new window;
   Shift+Enter a new window). See "Folders in Explorer tabs" in Using it. Any case; anything else means `window`. Read
@@ -331,12 +355,14 @@ is the launcher's behaviour from before the key existed.
   `tabs` and `explorerTabs` behind `<`; `tabs`, `explorerTabs` and `favorites` behind `^`). Go to workspace (`@N`) has no switch.
   `tabs` is Chrome and Edge, `explorerTabs` File Explorer (default on: Explorer tab rows appear in searches; nothing else
   changes), `favorites` browser favorites (default on; with no bookmark folder of the configured names it shows nothing
-  and doesn't keep the `^` chip on its own).
+  and doesn't keep the `^` chip on its own), `shortcuts` the shortcut folders (default on; behind `?`; with no
+  `indexedFolders` it shows nothing and doesn't keep the `?` chip on its own; off also shows GlazeIndex hits inside the
+  folders again).
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
   is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged); `favorites` the
-  "Favorites" section, between them.
+  "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4).
 - Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
@@ -346,7 +372,7 @@ is the launcher's behaviour from before the key existed.
   left to right) or `"leftToRight"` (every monitor by position, the primary too), for a GlazeWM config that binds
   `11`–`19` to the leftmost monitor. A change re-syncs the workspaces at once. See Workspace manager.
 
-- Alias targets are a result's usage key (`app:…`, `folder:…`, `cmd:<title>`), the same IDs `usage.json` uses. Hand
+- Alias targets are a result's usage key (`app:…`, `folder:…`, `fav:…`, `shortcut:<the .lnk/.url/file>`, `cmd:<title>`), the same IDs `usage.json` uses. Hand
   edits may use any case; `AliasBook` normalizes. An alias whose target is gone (an uninstalled app) is ignored.
 - Written with defaults when missing. Reading allows comments and trailing commas. Keys this build doesn't know are kept
   on save (`[JsonExtensionData]`).
@@ -371,10 +397,12 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
+  Files and folders, Shortcut folders, Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
   Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
-  "Detect open favorites" (`favorites.detectOpen`).
+  "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
+  one's badge as a tag, Add folder… (a folder picker; a network folder is refused with the reason) and Remove, and the
+  selected folder's badge (saved on Enter or leaving the field; empty = `Shortcut`).
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
@@ -459,6 +487,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `MainWindow.xaml.cs` (`LoadIcon`) | `ResultItem.PreferredIcon` (`ResultIcon`: `Cached`, `Request`): a known icon is shown at once (no flicker while typing); otherwise the glyph or `IconPath` icon shows and the preferred one replaces it when found. Browser tab rows use it for site icons |
 | `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
 | `ExplorerTabSearchProvider.cs` | Explorer tabs as results: refreshed on open like browser tabs (no COM call without an Explorer window), matched by name then path, actions from `ActionKits.ExplorerTab`; Enter runs `Actions.FocusWindow` (switching workspace) and then selects the tab |
+| `ShellLink.cs` | `IShellLinkW` (from the older launcher): `ReadTarget` (the stored path, the saved attributes' directory flag and the icon file, without `Resolve`), `Create` (tests) |
+| `ShortcutFolders.cs` | `Shortcut` (name, file, `ShortcutKind`, target, `IsNetwork`, icon path, group, badge; `Key` = `shortcut:<file>`), `IPathProbe` (the only file-system questions about a target; tests record them), `ShortcutFolders` (the older launcher's reader: `Scan`, `Read`, `IsFolderTarget`, `ReadUrl`, `IsNetwork`: UNC or a `GetDriveType` network drive; per-file cache by write time) and `ShortcutFolderIndex` (scans on the shell STA worker, at start, when `indexedFolders` changes and 500 ms after a `FileSystemWatcher` event; `CheckRootsAsync` on each open for folders that appeared; `Changed` → `MainWindow.RefreshResults`) |
+| `ShortcutSearchProvider.cs` | Shortcut results (see Using it): match, subtitle, badge, icon (none for network), `BrowsePath` for local folders; `ShortcutActions.For` per kind, reusing `ActionKits.OpenFolder`, `ShellMenu`, `FileExtras` (the file kit after its Enter actions), `ShowInFolder` and `CopyPath`; `Open` (ShellExecute on a pool thread), `OpenInExplorer` (network folders) |
 | `Actions.cs` | What actions do: `Run` (records frecency, logs failures), launch, `LaunchOn`, `RunAsAdmin`, `FocusOrCycle`, `MoveWindow`, `CloseWindow`, `EndTask`, `ShowInExplorer`, commands. Open app and window results share a focus path that runs `focus --workspace N` for hidden workspaces, restores a minimized window (Win32 `SW_RESTORE`, then waits up to 600 ms for GlazeWM to stop reporting it as minimized, because focusing it earlier leaves GlazeWM's focus on the previous window), then runs `focus --container-id`. After an `@N` launch, the next matching `window_managed` window (within 15 s) gets `move --workspace N` and uses the same focus path if following. |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. |
 | `UsageStore.cs` | Frecency (half-life 10 days), global and per workspace, saved to `usage.json` |
@@ -469,7 +500,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `IndexClient.cs` | Client for GlazeIndex on `\\.\pipe\GlazeIndex` (`search<TAB>limit<TAB>text`, JSON reply); 150 ms connect timeout, 15 s back-off when the service is down |
 | `WindowsRecent.cs` | Windows' Recent items: the newest `.lnk` files in the Recent folder resolved with `IShellLinkW` on a background thread, at most every 5 s; existing targets only; `Changed` refreshes the home screen. `FileSearchProvider.Recents` shows them under "Recently opened" (`ProviderResult.HomeSection`) |
 | `FolderBrowser.cs` | Folder browsing: the current folder and sort, the listing (`children`) and deeper matches (`search` with `in`) from GlazeIndex, fetched in the background with the newest request winning; builds the rows. `MainWindow` owns the keys and the chrome (`OpenFolder`, `BrowseUp`, `CloseBrowse`, `RenderBrowse`) |
-| `FileSearchProvider.cs` | Files and folders from GlazeIndex: background query (only the newest in flight), cached reply, `Changed` → `MainWindow.RefreshResults`; recents for the home screen; `ResultItem.FixedTitleMatches` carries the service's highlight |
+| `FileSearchProvider.cs` | Files and folders from GlazeIndex: background query (only the newest in flight), cached reply, `Changed` → `MainWindow.RefreshResults`; recents for the home screen; `ResultItem.FixedTitleMatches` carries the service's highlight; hits inside a shortcut folder are dropped while the shortcuts provider is on (`ShortcutRoots`, `IsInside`) |
 | `Native.cs`, `Infrastructure.cs` | Win32 interop; the shared background STA worker |
 
 - **Matching a window to an app.** An app's IDs are its AppsFolder ID (an AUMID or a path), its exe name, its name with spaces removed, and for packaged apps the family name plus a small alias table (`PackagedProcessAliases`: Terminal, Notepad, Calculator, Paint). A window's IDs are its process name, its process's packaged AUMID (`GetApplicationUserModelId`), and its window AUMID (`PKEY_AppUserModel_ID`). They match if the two sets share any ID. Squirrel apps (Discord) point at `Update.exe`, which is ignored; the name match covers them.
@@ -573,7 +604,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | File | Covers |
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
-| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows (favorites in All and `^`) |
+| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`) |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
@@ -581,6 +612,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand) |
 | `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
 | `SiteIconTests.cs` | Site icons on small generated `Favicons`/`History` databases (synthetic pages) in the temp data folder, ported from the older launcher: a title finds the most recent page's 32 px icon, exact URL beats title, same-site fallback, unknown pages, missing profile or folder, corrupt image data; new: scheme-less address-bar URLs (`UrlCandidates`), every `Local State` profile, an unreadable `Local State`, copies in `cache\` and refreshed only after a minute, `DeleteAll`/`Delete`, background `Request` / `Cached`, `Clear`; the provider sets `PreferredIcon` only with `siteIcons` on (and with `matchUrls` off the row is otherwise as before); the setting. The provider gets its own browser table, so no test reads real browser data |
+| `ShortcutFolderTests.cs` | Shortcut folders on synthetic temp folders (`.lnk` files made with `IShellLink`, or for network targets written byte by byte from a simple ID list, because making them through the shell looks the server up; `.url` files written as text; generic `\\server\share` names). Ported from the older launcher's `PlacesTests`: a scan (folder, file and web links, plain files, `desktop.ini` and hidden files skipped, subfolder groups), missing and network roots skipped, `IsFolderTarget`, a link to a share is a network folder, changed links re-read. New: a recording `IPathProbe` proves no UNC or mapped-network-drive path is ever checked (and the network read stays under 2 s; a server lookup took about 5 s), mapped drives count as network, network icon files, badges, the watcher, a setting change and a folder created later; the provider (subtitles, badge, icon and browsing only when local, name / target / group matching and highlights, home / `@N` / `?`, loose matches only in `?`, `Offers`); actions per kind (local and network folders, `folders.openIn = tab`, program and network file shortcuts, web links, plain files, shell items); the engine (section after Apps, `?` only, switch and size, an alias, **no indexed folders = results and chips as before**); index hits inside the folders; settings (defaults, cleanup, unknown keys) |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord` |
@@ -623,6 +655,14 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   window, which may not be the window just focused (backlog). With `detectOpen` on and favorites present, the address
   bars are read on every open even when `browserTabs.matchUrls` and `siteIcons` are off.
 - Minimized windows are sometimes missing from results (needs a repro). Tracked in the backlog.
+- **Shortcut folders (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests (real `.lnk`
+  and `.url` files in temp folders, a watcher, the engine) and an offscreen render of the Search page. Not yet checked:
+  a real shortcut folder with the user's shortcuts (an unreachable share among them: the launcher must stay quick), the
+  icons of `.lnk`/`.url` rows and the glyph on network rows, Enter on a network folder (Explorer opens and waits for
+  the server, the launcher doesn't) with `folders.openIn` `window` and `tab`, an app shortcut with arguments, a `.url`,
+  Add folder… with the real folder picker, editing a badge, and the watcher picking up a new shortcut while the
+  launcher is resident. Run as administrator on an app shortcut runs the target exe, so the shortcut's arguments are
+  not passed (backlog).
 - **Aliases and result actions (Ctrl+K)** were confirmed by the user with the real keyboard on 2026-11-28. Not yet checked:
   hand edits of `aliases` in `settings.json`, a command alias, and Shift-click on action rows.
 - **The workspace keys need the launcher.** The supervisor restarts it after any crash at once and after a hang in about
@@ -716,6 +756,21 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Shortcut folders** (moved from the older launcher's `ShortcutFolders` in `Places.cs`, `PlacesProvider` and
+  `ShellLink`; its `ShortcutCatalog` is the keybinding cheat sheet, not part of this). The existing `indexedFolders`
+  setting is now used (default still `[]`: no change until a folder is added). The user's choices: default empty, an
+  own "Shortcuts" section right after Apps with 4 rows, in the Files scope `?` only, and GlazeIndex hits inside the
+  folders hidden. New `ShellLink.cs`, `ShortcutFolders.cs` (`Shortcut`, `IPathProbe`, `ShortcutFolders`,
+  `ShortcutFolderIndex`) and `ShortcutSearchProvider.cs` (provider, `ShortcutActions`). Network targets (UNC or mapped
+  network drives) are never probed, resolved or given a shell icon; a network shortcut folder is refused. Folders open
+  through `ActionKits.OpenFolder` (`folders.openIn`, Shift+↵); other items open with ShellExecute on a pool thread.
+  `Search.cs`: `ResultKind.Shortcut`, the section, `?`. `Settings.cs`: `search.providers.shortcuts` (on),
+  `search.sectionSizes.shortcuts` (4), `IndexedFolder.Clean`. `ResultActions.cs`: `ActionKits.FileExtras` split out of
+  `File` (same actions in the same order); `ShowInFolder`, `CopyPath`, `ShellMenu` internal. `FileSearchProvider.cs`
+  drops hits inside the folders while the provider is on. `App.xaml.cs` wires the index and describes `shortcut:`
+  alias targets; the Aliases page tags them "shortcut". Settings › Search: a "Shortcut folders" provider row and a
+  SHORTCUT FOLDERS section (list with badge tags, Add folder…, Remove, badge field). Tests: `ShortcutFolderTests.cs`
+  (41), the scope table in `QueryAndScopeTests.cs`; 407 in all. Not deployed; see Known issues.
 - **Browser favorites** (moved from the older launcher's `ChromiumFavorites`, `FavoritesProvider`, `FavoriteLocator`,
   `ChromiumHistory` and `UrlMatch.IsSameOrUnder`; the user's choices: an own "Favorites" section after Browser tabs with
   3 rows, site icons follow `browserTabs.siteIcons`, a `detectOpen` switch, Ctrl+↵ new tab and aliases, the folder list

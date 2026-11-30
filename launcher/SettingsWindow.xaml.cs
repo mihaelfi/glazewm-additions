@@ -194,6 +194,7 @@ public partial class SettingsWindow : Window
         ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
         ["size.windows"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Windows, (s, v) => s.Search.SectionSizes.Windows = v),
         ["size.apps"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Apps, (s, v) => s.Search.SectionSizes.Apps = v),
+        ["size.shortcuts"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Shortcuts, (s, v) => s.Search.SectionSizes.Shortcuts = v),
         ["size.tabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Tabs, (s, v) => s.Search.SectionSizes.Tabs = v),
         ["size.explorerTabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.ExplorerTabs, (s, v) => s.Search.SectionSizes.ExplorerTabs = v),
         ["size.favorites"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Favorites, (s, v) => s.Search.SectionSizes.Favorites = v),
@@ -282,6 +283,7 @@ public partial class SettingsWindow : Window
         (ProviderSwitches.ExplorerTabsKey, "Explorer tabs", "Open File Explorer tabs, by folder name or path", "size.explorerTabs", "^"),
         (ProviderSwitches.FoldersKey, "Known folders", "Home, Desktop, Downloads, Documents, Pictures, Music, Videos", null, "?"),
         (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items", "size.files", "?"),
+        (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed below: shortcuts, links and files", "size.shortcuts", "?"),
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands", "size.commands", ">"),
     ];
 
@@ -347,6 +349,100 @@ public partial class SettingsWindow : Window
         MatchTabUrls.IsChecked = _settings.Current.BrowserTabs.MatchUrls;
         TabSiteIcons.IsChecked = _settings.Current.BrowserTabs.SiteIcons;
         LoadFavoriteFolders();
+        LoadShortcutFolders();
+    }
+
+    // ---- shortcut folders ----
+
+    private const string NotSaved = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+
+    private void LoadShortcutFolders()
+    {
+        var selected = (ShortcutFolderList.SelectedItem as Row)?.Value as string;
+        var folders = _settings.Current.IndexedFolders;
+        var rows = folders.Select(f => new Row(f.Path, "", f.Badge ?? Shortcut.DefaultBadge, f.Path)).ToList();
+        ShortcutFolderList.ItemsSource = rows;
+        ShortcutFolderList.SelectedItem = rows.FirstOrDefault(r => string.Equals(r.Value as string, selected, StringComparison.OrdinalIgnoreCase));
+        ShortcutFolderList.Visibility = folders.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShortcutFoldersEmpty.Visibility = folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowShortcutBadge();
+    }
+
+    private IndexedFolder? SelectedShortcutFolder => ShortcutFolderList.SelectedItem is Row { Value: string path }
+        ? _settings.Current.IndexedFolders.FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase))
+        : null;
+
+    private void ShowShortcutBadge()
+    {
+        var folder = SelectedShortcutFolder;
+        ShortcutBadge.IsEnabled = folder is not null;
+        ShortcutBadge.Text = folder?.Badge ?? "";
+    }
+
+    private void ShortcutFolderList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowShortcutBadge();
+
+    private void AddShortcutFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Shortcut folder: everything in it becomes a result" };
+        if (dialog.ShowDialog(this) != true) return;
+        var path = dialog.FolderName;
+        // The launcher never reads a network folder (an unreachable server would stall it).
+        if (ShortcutFolders.IsNetwork(path, RealPathProbe.Instance))
+        {
+            SearchStatus.Text = "That's a network folder. Shortcut folders must be on this PC; put shortcuts to network folders in one.";
+            return;
+        }
+        if (_settings.Current.IndexedFolders.Any(f => PathMatch.Same(f.Path, path)))
+        {
+            SearchStatus.Text = $"{path} is already in the list.";
+            return;
+        }
+        if (!_settings.Update(s => s.IndexedFolders = IndexedFolder.Clean([.. s.IndexedFolders, new IndexedFolder { Path = path }])))
+        {
+            SearchStatus.Text = NotSaved;
+            return;
+        }
+        SearchStatus.Text = "Its contents show in the launcher in a moment (type ? to see them all).";
+        LoadShortcutFolders();
+        ShortcutFolderList.SelectedItem = (ShortcutFolderList.ItemsSource as List<Row>)?.LastOrDefault();
+    }
+
+    private void RemoveShortcutFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedShortcutFolder is not { } folder) { SearchStatus.Text = "Select a folder first."; return; }
+        if (!_settings.Update(s => s.IndexedFolders = s.IndexedFolders.Where(f => !PathMatch.Same(f.Path, folder.Path)).ToList()))
+        {
+            SearchStatus.Text = NotSaved;
+            return;
+        }
+        SearchStatus.Text = "";
+        LoadShortcutFolders();
+    }
+
+    private void ShortcutBadge_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        SaveShortcutBadge();
+    }
+
+    private void ShortcutBadge_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveShortcutBadge();
+
+    private void SaveShortcutBadge()
+    {
+        if (SelectedShortcutFolder is not { } folder) return;
+        var badge = string.IsNullOrWhiteSpace(ShortcutBadge.Text) ? null : ShortcutBadge.Text.Trim();
+        if (badge == folder.Badge) return;
+        if (!_settings.Update(s =>
+            {
+                foreach (var f in s.IndexedFolders.Where(f => PathMatch.Same(f.Path, folder.Path))) f.Badge = badge;
+            }))
+        {
+            SearchStatus.Text = NotSaved;
+            return;
+        }
+        SearchStatus.Text = badge is null ? $"Its results say “{Shortcut.DefaultBadge}”." : "";
+        LoadShortcutFolders();
     }
 
     private void LoadFavoriteFolders()
@@ -625,6 +721,7 @@ public partial class SettingsWindow : Window
         target.StartsWith("app:", StringComparison.Ordinal) ? "app"
         : target.StartsWith("folder:", StringComparison.Ordinal) ? "folder"
         : target.StartsWith("fav:", StringComparison.Ordinal) ? "favorite"
+        : target.StartsWith(Shortcut.KeyPrefix, StringComparison.Ordinal) ? "shortcut"
         : target.StartsWith("cmd:", StringComparison.Ordinal) ? "command" : "";
 
     private void AliasList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowAlias();

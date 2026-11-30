@@ -351,7 +351,7 @@
             </Grid.ColumnDefinitions>
           </Grid>
           <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0"
-                     Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section."/>
+                     Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section; shortcut folders have their own section after Apps."/>
 
           <ContentControl Style="{StaticResource Section}" Content="BROWSER TABS"/>
           <CheckBox x:Name="MatchTabUrls" Click="MatchTabUrls_Click">
@@ -379,6 +379,21 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Detect open favorites. The badge says where a favorite is already open (from the active tabs' addresses, and page titles in a private copy of the browser history, deleted when the launcher exits), and Enter goes to that tab, briefly trying tabs with a matching title. Off: Enter always opens a new tab."/>
           </CheckBox>
+
+          <ContentControl Style="{StaticResource Section}" Content="SHORTCUT FOLDERS"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
+                     Text="Everything in these folders becomes a result (type ? for files and shortcuts): shortcuts to folders, network shares, files and apps, web links, and plain files. Subfolders show as groups. Network targets are never contacted until you open one. Changes in the folders show up by themselves."/>
+          <ListBox x:Name="ShortcutFolderList" ItemTemplate="{StaticResource RowTemplate}" MaxHeight="160"
+                   SelectionChanged="ShortcutFolderList_SelectionChanged"/>
+          <TextBlock x:Name="ShortcutFoldersEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4"
+                     Text="No folders yet. Add a folder on this PC and put shortcuts in it."/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Button Content="Add folder…" Click="AddShortcutFolder_Click"/>
+            <Button Content="Remove" Click="RemoveShortcutFolder_Click"/>
+          </StackPanel>
+          <TextBlock Style="{StaticResource Label}" Text="Badge on the selected folder's results (↵ saves; empty = Shortcut)"/>
+          <TextBox x:Name="ShortcutBadge" Width="200" HorizontalAlignment="Left" IsEnabled="False"
+                   KeyDown="ShortcutBadge_KeyDown" LostKeyboardFocus="ShortcutBadge_LostFocus"/>
           <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 
