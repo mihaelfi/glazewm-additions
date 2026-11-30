@@ -41,6 +41,11 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
   The mode is turned off by the same key press, so GlazeWM's other keys keep working (while a mode is active, GlazeWM
   only honours that mode's keys; the `escape` binding is a way out if it ever stays on).
+- **The keyboard switches to English while it's open** (`switchToEnglish`, on by default; from the older launcher), so a
+  search typed in Hebrew or another layout still comes out in English letters. The previous language comes back when it
+  closes, also when you click elsewhere. If you change the language yourself while it's open, it's left as you set it.
+  In Windows' per-window language mode only the launcher's window switches, so there's nothing to restore. Without an
+  English layout installed nothing changes (one log line).
 - **The look ("Refined Steel", the bar's tokens):** dark steel surfaces (`#0a111b` / `#0f1926` / `#132134`), 1 px
   edges, the steel accent `#69bbe9`, and chamfered (cut-corner) frames like the bar's: the window itself (cut 6 px, with
   accent notches on its edge), the search box, the selected row, workspace chips (`ws 31`; a window on the current
@@ -214,6 +219,7 @@ is the launcher's behaviour from before the key existed.
   "version": 1,
   "hotkey": "Alt+Space",
   "glazeSignalMode": "glazelauncher-open",
+  "switchToEnglish": true,
   "aliases": { "codex": "app:<AppsFolder ID>" },
   "indexedFolders": [ { "path": "C:/launcher shortcuts", "badge": "Shortcut" } ],
   "openWith": [
@@ -239,6 +245,8 @@ is the launcher's behaviour from before the key existed.
   in Using it). Default `glazelauncher-open`; trimmed on load; `""` turns it off; `null` means the default. Read on each
   GlazeWM event, so a change applies at once. Without the GlazeWM keybinding nothing turns the mode on, so the default
   changes nothing by itself.
+- `switchToEnglish`: switch the keyboard to English while the launcher is open and back when it closes (see Using it).
+  Default `true`, the one new key whose default changes behaviour: the user relied on it in the older launcher.
 - `windowWidth`: the launcher's width in DIPs, 560–1200. Applied when it next opens.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
@@ -280,7 +288,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   hotkey is released meanwhile, so pressing it again reaches the field; Esc or leaving the field cancels; a refused
   combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
   program holds the keys and the old hotkey stays). Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
-  saved on leaving the field or Enter, trimmed; empty turns it off). Window width, the three home-screen sizes, and "Open windows first".
+  saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
+  launcher is open" (`switchToEnglish`). Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Known folders, Files and folders, Commands) with
   its switch, its rows in All (Known folders share the Files row) and its prefix.
@@ -351,6 +360,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose |
 | `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` |
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys) |
+| `KeyboardLayout.cs` | `KeyboardLayoutSwitcher`: switches to the first installed English layout once the launcher has focus (`ActivateKeyboardLayout`; the previous language is read from the launcher's own thread, which now holds the shared language), and on hide restores it per `DecideRestore`: not if the user changed it while open, not in per-window language mode; if focus already moved, posts `WM_INPUTLANGCHANGEREQUEST` to the new foreground window too. `MainWindow` calls `Apply` at Input priority after showing and `Restore` before hiding |
 | `OpenWith.cs` | Open with ›: rules for a file, the Enter rule, Windows' handlers (`SHAssocEnumHandlers`, `IAssocHandler`), Choose an app… candidates, `AddRule`; `OpenWith.Shared` is what `ActionKits.File` uses |
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window) |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
@@ -480,6 +490,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension` |
 | `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` parsing and what a second start forwards |
+| `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
@@ -526,6 +537,10 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   did), the cold start through `--ensure`, and Esc ending a mode left on. `--ensure` while the launcher is down starts
   an unsupervised copy (as `--show` does); a supervisor restarting the launcher at the same moment would then find it
   running, and its copy exits with code 0, which ends the supervisor too.
+- **The English keyboard switch (`switchToEnglish`, 2026-11-30) is not deployed or checked live.** It is the older
+  launcher's code, which the user used daily; checked here by unit tests only. To check: Hebrew → open (English) →
+  close with Esc and by clicking another window (Hebrew back in both), changing the language while open (left as set),
+  and a run with the setting off.
 - **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
   unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
   and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
@@ -572,6 +587,11 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **English keyboard while open** (moved from the older launcher, where the user relied on it): new setting
+  `switchToEnglish` (default on; Settings › General, "Keyboard"). New `KeyboardLayout.cs` (`KeyboardLayoutSwitcher`,
+  the older launcher's logic with the restore rule split out as `DecideRestore`); its Win32 imports are in `Native.cs`.
+  `MainWindow.xaml.cs` applies it after the window has focus and restores it as it hides. Tests:
+  `KeyboardLayoutTests.cs` (the older launcher's layout tests, the restore rule, the setting). Not deployed.
 - **Opening through GlazeWM** (moved from the older launcher): new setting `glazeSignalMode` (default
   `glazelauncher-open`, empty = off; Settings › General, "Open through GlazeWM"). `GlazeClient.cs` subscribes to
   `binding_modes_changed` on its existing connection (no second socket) and raises `BindingModesChanged` without a tree

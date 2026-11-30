@@ -115,6 +115,7 @@ public partial class SettingsWindow : Window
         if (!_capturing) HotkeyBox.Text = _hotkey.Current.ToString();
         HotkeyStatus.Text = _hotkey.Status;
         GlazeSignalBox.Text = s.GlazeSignalMode;
+        SwitchToEnglish.IsChecked = s.SwitchToEnglish;
         WidthBox.Text = s.WindowWidth.ToString();
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
@@ -234,6 +235,16 @@ public partial class SettingsWindow : Window
             return;
         }
         GeneralStatus.Text = mode.Length == 0 ? "Opening through GlazeWM is off." : $"GlazeWM binding mode '{mode}' now opens the launcher.";
+    }
+
+    private void SwitchToEnglish_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = SwitchToEnglish.IsChecked == true;
+        if (!_settings.Update(s => s.SwitchToEnglish = on))
+        {
+            SwitchToEnglish.IsChecked = !on;
+            GeneralStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
     }
 
     private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e)

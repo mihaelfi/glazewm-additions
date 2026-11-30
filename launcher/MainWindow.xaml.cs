@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private WmSnapshot _wm = WmSnapshot.Empty;
     private IntPtr _hwnd;
     private IntPtr _previousForeground;
+    private readonly KeyboardLayoutSwitcher _keyboard = new();
     private bool _hiding;
     private long _openVersion;
 
@@ -128,6 +129,11 @@ public partial class MainWindow : Window
         Native.ForceForeground(_hwnd);
         QueryBox.Focus();
         Keyboard.Focus(QueryBox);
+        if (_settings?.Current.SwitchToEnglish ?? true)
+        {
+            // After the activation messages, so this thread has taken over the shared input language.
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { if (IsVisible && !_hiding) _keyboard.Apply(); });
+        }
         Log.Info($"shown on ws {_wm.FocusedWorkspace?.Name ?? "?"}, foreground={Native.GetForegroundWindow() == _hwnd}");
 
         // The snapshot is kept current by IPC events, but titles can change without an event:
@@ -182,6 +188,8 @@ public partial class MainWindow : Window
         _hiding = true;
         try
         {
+            // While the launcher may still have focus, so the language goes back to the app the user returns to.
+            _keyboard.Restore(_hwnd);
             Hide();
             CloseActions();
             CloseBrowse(restore: false);

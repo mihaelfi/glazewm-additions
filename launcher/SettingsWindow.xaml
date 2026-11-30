@@ -283,6 +283,12 @@
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="When a GlazeWM keybinding turns this binding mode on, the launcher opens or closes at once, like its hotkey. That lets GlazeWM own the key without starting a process per press. The launcher's own hotkey still works while GlazeWM is paused or not running."/>
 
+          <ContentControl Style="{StaticResource Section}" Content="KEYBOARD"/>
+          <CheckBox x:Name="SwitchToEnglish" Click="SwitchToEnglish_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Switch the keyboard to English while the launcher is open. The previous language comes back when it closes, unless you change the language in the launcher yourself."/>
+          </CheckBox>
+
           <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>

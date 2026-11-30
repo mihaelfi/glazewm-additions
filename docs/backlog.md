@@ -23,6 +23,8 @@ with providers and actions around it.
   `glazeSignalMode` (Settings › General) and `--ensure`; GlazeWM can own the launcher key without a process start per
   press, with the launcher's own hotkey as the fallback. Needs the user's GlazeWM keybinding (`docs/launcher.md`, Using
   it); to check: focus when opened from the event, the cold start, the supervisor edge case in Known issues.
+- **English keyboard while open** · `done` 2026-11-30, `verify` live (moved from the older launcher; user decision:
+  on by default). `switchToEnglish` (Settings › General); the previous language comes back on close.
 - **Refined Steel look** · `done` 2026-11-29 (user's choice). Steel palette shared with the bar, cut-corner window and
   rows, bold accent match text, springy selection bar, "↵ what Enter does" hint on the selected row, settings window
   restyled. See `docs/launcher.md`. `verify` at 125/150 % scaling and across monitors.

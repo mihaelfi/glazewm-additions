@@ -76,6 +76,14 @@ internal static class Native
         return GetMonitorInfo(monitor, ref info) ? new POINT { X = info.rcMonitor.Left, Y = info.rcMonitor.Top } : default;
     }
 
+    // ---- keyboard layout ------------------------------------------------------
+    [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint threadId);
+    [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int count, [Out] IntPtr[]? layouts);
+    [DllImport("user32.dll")] public static extern IntPtr ActivateKeyboardLayout(IntPtr layout, uint flags);
+    [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint winIni);
+    public const int WM_INPUTLANGCHANGEREQUEST = 0x0050;
+    public const uint SPI_GETTHREADLOCALINPUTSETTINGS = 0x104E;
+
     // ---- foreground / placement ---------------------------------------------
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);

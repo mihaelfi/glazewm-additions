@@ -22,6 +22,10 @@ internal sealed class LauncherSettings
     /// without starting a process (see docs/launcher.md, "Opening it through GlazeWM"). Empty turns it off.</summary>
     public string GlazeSignalMode { get; set; } = DefaultGlazeSignalMode;
 
+    /// <summary>Switch the keyboard to English while the launcher is open, and back when it closes
+    /// (<see cref="KeyboardLayoutSwitcher"/>).</summary>
+    public bool SwitchToEnglish { get; set; } = true;
+
     /// <summary>Extra name → a result's stable ID (its usage key: <c>app:…</c>, <c>folder:…</c> or <c>cmd:…</c>). See <see cref="AliasBook"/>.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
 
