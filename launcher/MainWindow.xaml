@@ -108,6 +108,9 @@
           <TextBlock x:Name="BadgeText" Text="{Binding Badge}" FontSize="11.5" FontWeight="SemiBold"
                      Foreground="{StaticResource ChipTextBrush}"/>
         </local:ChamferBorder>
+        <!-- A cheat-sheet row's key combinations; combinations that don't fit are left out, not squeezed. -->
+        <local:KeyHints Grid.Column="3" Text="{Binding Keys}" KeysOnly="True" Visibility="{Binding KeysVisibility}"
+                        MaxWidth="240" Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
       </Grid>
       </Grid>
       <DataTemplate.Triggers>

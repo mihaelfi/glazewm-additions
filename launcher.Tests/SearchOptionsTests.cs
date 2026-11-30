@@ -183,7 +183,7 @@ public sealed class SearchOptionsTests : IDisposable
     [Fact]
     public void The_home_footer_lists_the_available_prefixes()
     {
-        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   Ctrl+Tab scope   Esc close",
+        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   ! keys   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter(Scopes.List.Select(s => s.Scope)));
         Assert.Equal("Type to search   . apps   < windows and tabs   > commands   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter([SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Commands]));

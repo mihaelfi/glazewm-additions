@@ -107,7 +107,20 @@ public partial class MainWindow : Window
         else ShowLauncher();
     }
 
-    public void ShowLauncher()
+    /// <summary>The cheat-sheet hotkey and <c>--keys</c>: opens the launcher in the Keys scope (<c>!</c>), switches an open
+    /// launcher to it, or closes it when it's already showing the keys.</summary>
+    public void ToggleKeys()
+    {
+        if (!IsVisible) { ShowLauncher(SearchScope.Keys); return; }
+        if (_scope == SearchScope.Keys && !InActionMode && !Browsing) { HideLauncher(restoreFocus: true); return; }
+        if (InActionMode) CloseActions();
+        if (Browsing) CloseBrowse(restore: false);
+        if (_available.Contains(SearchScope.Keys)) SetScope(SearchScope.Keys, "");
+        Native.ForceForeground(_hwnd);
+    }
+
+    /// <summary>Shows the launcher in All, or in <paramref name="scope"/> when that scope is on.</summary>
+    internal void ShowLauncher(SearchScope? scope = null)
     {
         if (IsVisible) { Native.ForceForeground(_hwnd); return; }
 
@@ -117,7 +130,7 @@ public partial class MainWindow : Window
         var snapshot = _glaze.Snapshot;
         _wm = snapshot.WithTarget(WorkspaceGroups.TargetMonitor(snapshot, _previousForeground));
         ApplySettings();
-        _scope = SearchScope.All;
+        _scope = scope is { } wanted && _available.Contains(wanted) ? wanted : SearchScope.All;
         Placeholder.Text = Scopes.Placeholder(_scope);
         QueryBox.Text = "";
         Refresh(keepSelection: false);
@@ -404,8 +417,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        // The default, then the action list key, then everything reachable by a shortcut.
-        var parts = new List<string> { "↵ " + actions[0].Title };
+        // The default, then the action list key, then everything reachable by a shortcut. A default that does nothing
+        // (a launcher key in the cheat sheet) isn't offered on ↵.
+        var parts = new List<string>();
+        if (!actions[0].IsInert) parts.Add("↵ " + actions[0].Title);
         if (actions.Count > 1) parts.Add("Ctrl+K actions");
         foreach (var action in actions.Skip(1))
         {
@@ -424,7 +439,7 @@ public partial class MainWindow : Window
             }
         }
         if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
-        if (item.BrowsePath is not null) parts.Insert(1, "→ browse");
+        if (item.BrowsePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ browse");
         parts.Add("Ctrl+Tab scope");
         Footer.Text = string.Join("   ", parts);
     }

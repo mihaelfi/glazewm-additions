@@ -201,6 +201,7 @@ public partial class SettingsWindow : Window
         ["size.favorites"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Favorites, (s, v) => s.Search.SectionSizes.Favorites = v),
         ["size.commands"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Commands, (s, v) => s.Search.SectionSizes.Commands = v),
         ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
+        ["size.keys"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Keys, (s, v) => s.Search.SectionSizes.Keys = v),
     };
 
     /// <summary>Saves a number field when it loses focus (or on Enter): clamped to its range, refused if not a number.</summary>
@@ -296,6 +297,7 @@ public partial class SettingsWindow : Window
         (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items", "size.files", "?"),
         (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed below: shortcuts, links and files", "size.shortcuts", "?"),
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands", "size.commands", ">"),
+        (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !", "size.keys", "!"),
     ];
 
     private readonly Dictionary<string, CheckBox> _providerBoxes = [];

@@ -16,6 +16,10 @@ internal sealed class LauncherSettings
     /// <summary>The launcher hotkey (<see cref="LauncherHotkey"/>: "Ctrl+Alt+K", "Win+Space"). Applied at start and when it changes.</summary>
     public string Hotkey { get; set; } = "Alt+Space";
 
+    /// <summary>Opens the launcher straight in the Keys scope (<c>!</c>, the keyboard-shortcut cheat sheet). Same form as
+    /// <see cref="Hotkey"/>; empty (the default) means none.</summary>
+    public string CheatSheetHotkey { get; set; } = "";
+
     public const string DefaultGlazeSignalMode = "glazelauncher-open";
 
     /// <summary>The GlazeWM binding mode whose activation toggles the launcher, so a GlazeWM keybinding can open it
@@ -109,7 +113,7 @@ internal sealed class ProviderSwitches
 {
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
-        ShortcutsKey = "shortcuts";
+        ShortcutsKey = "shortcuts", KeysKey = "keys";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -127,6 +131,9 @@ internal sealed class ProviderSwitches
     /// <summary>Files and folders from GlazeIndex, and Windows' recently opened items.</summary>
     public bool Files { get; set; } = true;
     public bool Commands { get; set; } = true;
+    /// <summary>The keyboard-shortcut cheat sheet (<see cref="KeySearchProvider"/>): GlazeWM's keybindings and the
+    /// launcher's own keys, in the Keys scope (<c>!</c>).</summary>
+    public bool Keys { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -142,6 +149,7 @@ internal sealed class ProviderSwitches
         FoldersKey => Folders,
         FilesKey => Files,
         CommandsKey => Commands,
+        KeysKey => Keys,
         _ => true,
     };
 
@@ -158,6 +166,7 @@ internal sealed class ProviderSwitches
             case FoldersKey: Folders = on; break;
             case FilesKey: Files = on; break;
             case CommandsKey: Commands = on; break;
+            case KeysKey: Keys = on; break;
         }
     }
 }
@@ -180,6 +189,9 @@ internal sealed class SectionSizes
     public int Commands { get; set; } = 3;
     /// <summary>Files and folders (GlazeIndex and the known folders share the section).</summary>
     public int Files { get; set; } = 5;
+    /// <summary>The "Keys" section (the cheat sheet), last. 0 by default: the keys show only after <c>!</c>, so
+    /// ordinary searches don't get dozens of keybinding rows.</summary>
+    public int Keys { get; set; } = 0;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -193,6 +205,7 @@ internal sealed class SectionSizes
         ResultKind.Shortcut => Shortcuts,
         ResultKind.Command => Commands,
         ResultKind.File => Files,
+        ResultKind.Key => Keys,
         _ => int.MaxValue,
     };
 }
@@ -446,6 +459,7 @@ internal sealed class SettingsStore : IDisposable
     private static LauncherSettings Normalize(LauncherSettings s)
     {
         s.Hotkey ??= "Alt+Space";
+        s.CheatSheetHotkey = s.CheatSheetHotkey?.Trim() ?? "";
         s.GlazeSignalMode = s.GlazeSignalMode?.Trim() ?? LauncherSettings.DefaultGlazeSignalMode;
         s.WorkspaceOrder = string.Equals(s.WorkspaceOrder?.Trim(), WorkspaceGroups.LeftToRightOrder, StringComparison.OrdinalIgnoreCase)
             ? WorkspaceGroups.LeftToRightOrder : WorkspaceGroups.PrimaryFirst;
@@ -480,6 +494,7 @@ internal sealed class SettingsStore : IDisposable
         sizes.Favorites = Math.Clamp(sizes.Favorites, 0, SectionSizes.Max);
         sizes.Commands = Math.Clamp(sizes.Commands, 0, SectionSizes.Max);
         sizes.Files = Math.Clamp(sizes.Files, 0, SectionSizes.Max);
+        sizes.Keys = Math.Clamp(sizes.Keys, 0, SectionSizes.Max);
         var folders = s.Folders ??= new();
         folders.OpenIn = string.Equals(folders.OpenIn?.Trim(), FolderSettings.Tab, StringComparison.OrdinalIgnoreCase)
             ? FolderSettings.Tab : FolderSettings.Window;

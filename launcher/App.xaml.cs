@@ -132,6 +132,7 @@ public partial class App : Application
             if (!s.BrowserTabs.SiteIcons) siteIcons.Clear();
         };
         _glaze = new GlazeClient();
+        var glaze = _glaze;
         var identity = new WindowIdentity();
         var actions = new Actions(_glaze, _usage, identity);
         var index = new IndexClient();
@@ -164,6 +165,8 @@ public partial class App : Application
                 new CommandSearchProvider(actions, aliases),
                 new WorkspaceSearchProvider(actions),
                 files,
+                // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
+                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Current.ToString()),
             ],
             _usage, aliases, _settings);
 

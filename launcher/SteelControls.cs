@@ -82,8 +82,9 @@ public sealed class ChamferBorder : Decorator
 /// <summary>
 /// Key hints drawn as small chamfered keycaps: <c>"↵ Open   Ctrl+K actions"</c> renders [↵] Open  [Ctrl][K] actions.
 /// Parts are separated by three spaces. Chords (<c>Ctrl+…</c>, <c>Shift+…</c>) and arrows/↵ are keys anywhere in a part;
-/// Esc, Tab, Backspace and the scope prefixes (<c>. &lt; ^ ? &gt;</c>) only as the first word of a part. Parts that don't
-/// fit are left out; a lone first part is trimmed with an ellipsis.
+/// Esc, Tab, Backspace and the scope prefixes (<c>. &lt; ^ ? &gt; !</c>) only as the first word of a part. With <see cref="KeysOnly"/>
+/// every word is a key combination (the cheat sheet's keycaps). Parts that don't fit are left out; a lone first part is
+/// trimmed with an ellipsis.
 /// The footer and the row hints show the same few strings over and over, so layouts and finished drawings are cached
 /// (shared by all instances, UI thread only): a keystroke that sets a hint seen before costs a dictionary lookup.
 /// </summary>
@@ -101,29 +102,34 @@ public sealed class KeyHints : FrameworkElement
     public static readonly DependencyProperty LabelSizeProperty = DependencyProperty.Register(nameof(LabelSize), typeof(double), typeof(KeyHints),
         new FrameworkPropertyMetadata(11.5, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty KeysOnlyProperty = DependencyProperty.Register(nameof(KeysOnly), typeof(bool), typeof(KeyHints),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+
     public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
     /// <summary>Accent keycaps (the selected row's Enter hint).</summary>
     public bool Strong { get => (bool)GetValue(StrongProperty); set => SetValue(StrongProperty, value); }
     /// <summary>The colour of the words between the keycaps; default the faint text colour.</summary>
     public Brush? LabelBrush { get => (Brush?)GetValue(LabelBrushProperty); set => SetValue(LabelBrushProperty, value); }
     public double LabelSize { get => (double)GetValue(LabelSizeProperty); set => SetValue(LabelSizeProperty, value); }
+    /// <summary>Every word is a key combination ("Alt+Shift+3   H"): no labels.</summary>
+    public bool KeysOnly { get => (bool)GetValue(KeysOnlyProperty); set => SetValue(KeysOnlyProperty, value); }
 
     private const double CapHeight = 17, CapPad = 5, CapMin = 19, CapGap = 2, LabelGap = 5, PartGap = 13, Cut = 3, KeySize = 10.5;
     private static readonly Regex PartSplit = new(@"\s{3,}", RegexOptions.Compiled);
     private static readonly HashSet<string> AnywhereKeys = ["↵", "→", "←", "↑", "↓", "⇧"];
-    private static readonly HashSet<string> LeadingKeys = ["Esc", "Tab", "Backspace", ".", "<", "^", "?", ">", "@"];
+    private static readonly HashSet<string> LeadingKeys = ["Esc", "Tab", "Backspace", ".", "<", "^", "?", ">", "!", "@"];
     private static readonly string[] Modifiers = ["Ctrl+", "Shift+", "Alt+", "Win+"];
 
     private sealed record Piece(string Text, bool Key, double Width, double GapBefore);
     private sealed record Laid(List<List<Piece>> Parts, double Width, double Height);
 
-    private static readonly SmallCache<(string, double, double), Laid> Layouts = new(256);
-    private static readonly SmallCache<(string, bool, Brush, double, double, double, double), Drawing> Drawings = new(256);
+    private static readonly SmallCache<(string, double, double, bool), Laid> Layouts = new(256);
+    private static readonly SmallCache<(string, bool, Brush, double, double, double, double, bool), Drawing> Drawings = new(256);
 
     private static bool IsChord(string word) =>
         word.Length > 1 && word.Contains('+') && Modifiers.Any(m => word.StartsWith(m, StringComparison.Ordinal));
 
-    private static Laid Lay(string text, double labelSize, double ppd)
+    private static Laid Lay(string text, double labelSize, double ppd, bool keysOnly)
     {
         var parts = new List<List<Piece>>();
         foreach (var part in PartSplit.Split(text))
@@ -142,7 +148,7 @@ public sealed class KeyHints : FrameworkElement
             for (int i = 0; i < words.Length; i++)
             {
                 var word = words[i];
-                string[]? keys = IsChord(word) ? word.Split('+', StringSplitOptions.RemoveEmptyEntries)
+                string[]? keys = keysOnly || IsChord(word) ? word.Split('+', StringSplitOptions.RemoveEmptyEntries)
                     : AnywhereKeys.Contains(word) || i == 0 && LeadingKeys.Contains(word) ? [word] : null;
                 if (keys is null) { run.Add(word); continue; }
                 FlushLabel();
@@ -167,8 +173,9 @@ public sealed class KeyHints : FrameworkElement
     private Laid Current(double ppd)
     {
         var text = Text ?? "";
-        var key = (text, LabelSize, ppd);
-        return Layouts.Get(key, () => Lay(text, LabelSize, ppd));
+        bool keysOnly = KeysOnly;
+        var key = (text, LabelSize, ppd, keysOnly);
+        return Layouts.Get(key, () => Lay(text, LabelSize, ppd, keysOnly));
     }
 
     protected override Size MeasureOverride(Size available)
@@ -185,7 +192,7 @@ public sealed class KeyHints : FrameworkElement
         if (laid.Parts.Count == 0) return;
         var label = LabelBrush ?? Palette.Brush("FaintBrush");
         var size = RenderSize;
-        var key = (Text, Strong, label, LabelSize, Math.Round(size.Width * 2) / 2, size.Height, dpi.PixelsPerDip);
+        var key = (Text, Strong, label, LabelSize, Math.Round(size.Width * 2) / 2, size.Height, dpi.PixelsPerDip, KeysOnly);
         dc.DrawDrawing(Drawings.Get(key, () => Draw(laid, Strong, label, size, dpi)));
     }
 
