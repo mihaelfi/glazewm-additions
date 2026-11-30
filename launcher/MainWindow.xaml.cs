@@ -339,6 +339,11 @@ public partial class MainWindow : Window
 
     private void LoadIcon(ResultItem item)
     {
+        if (item.SourceIconPath is { } source && item.SourceIcon is null)
+        {
+            if (_icons.TryGet(source, out var badge)) item.SourceIcon = badge;
+            else _icons.Request(source, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => item.SourceIcon = img));
+        }
         if (item.IconPath is not { } path) return;
         if (_icons.TryGet(path, out var cached, item.IconFolderId)) { item.Icon = cached; return; }
         _icons.Request(path, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => item.Icon = img), item.IconFolderId);

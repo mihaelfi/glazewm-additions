@@ -84,6 +84,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public required Func<ActionContext, IReadOnlyList<ResultAction>> Actions { get; init; }
     public string? IconPath { get; init; }
     public Guid? IconFolderId { get; init; }
+    /// <summary>The app this result lives in (the browser of a tab), drawn as a small badge on the icon's bottom-right
+    /// corner. Any result kind can set it; null for no badge.</summary>
+    public string? SourceIconPath { get; init; }
     public int? SubtitleMatchStart { get; init; }
     /// <summary>The user's alias that found this result; shown as a tag after the title, which isn't highlighted then.</summary>
     public string? MatchedAlias { get; init; }
@@ -141,6 +144,21 @@ internal sealed class ResultItem : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(GlyphVisibility)));
         }
     }
+
+    private ImageSource? _sourceIcon;
+    /// <summary>The loaded <see cref="SourceIconPath"/> icon.</summary>
+    public ImageSource? SourceIcon
+    {
+        get => _sourceIcon;
+        set
+        {
+            _sourceIcon = value;
+            PropertyChanged?.Invoke(this, new(nameof(SourceIcon)));
+            PropertyChanged?.Invoke(this, new(nameof(SourceIconVisibility)));
+        }
+    }
+
+    public Visibility SourceIconVisibility => SourceIcon is null ? Visibility.Collapsed : Visibility.Visible;
 
     public Visibility SubtitleVisibility => Subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility AliasVisibility => MatchedAlias is null ? Visibility.Collapsed : Visibility.Visible;
@@ -462,6 +480,12 @@ internal sealed class WindowIdentity
     public HashSet<string> For(WmWindow w) => Get(w).Ids;
 
     public string? ExePath(WmWindow w) => Get(w).ExePath;
+
+    /// <summary>Tests: what a window's process is, for windows whose handle no real window has.</summary>
+    internal void Remember(WmWindow w, string? exePath)
+    {
+        lock (_cache) _cache[w.Handle] = (new HashSet<string>(StringComparer.OrdinalIgnoreCase) { w.ProcessName.ToLowerInvariant() }, exePath);
+    }
 
     private (HashSet<string> Ids, string? ExePath) Get(WmWindow w)
     {

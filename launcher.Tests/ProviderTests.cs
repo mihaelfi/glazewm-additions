@@ -123,6 +123,31 @@ public sealed class ProviderTests : IDisposable
         Assert.Equal(@"C:\Users\someone\Downloads", result.Item.BrowsePath);
         Assert.Empty(provider.Search(Context("down @3")));
     }
+
+    [Fact]
+    public void A_browser_tab_shows_the_tab_glyph_with_its_browser_as_the_badge()
+    {
+        var chrome = TestData.Window("Google Chrome", "chrome", "12");
+        var notepad = TestData.Window("notes.txt - Notepad", "notepad", "11");
+        var identity = new WindowIdentity();
+        identity.Remember(chrome, @"C:\Browsers\chrome.exe");
+        var wm = TestData.Snapshot(chrome, notepad);
+        var provider = new BrowserTabSearchProvider(new GlazeClient(), identity, _actions)
+        {
+            Tabs = [new BrowserTabSearchProvider.BrowserTab(chrome, 1, "42.1", "Release notes")],
+        };
+
+        var tab = Assert.Single(provider.Search(Context("release", wm))).Item;
+        Assert.Null(tab.IconPath);
+        Assert.Equal("\uE774", tab.Glyph);
+        Assert.Equal(@"C:\Browsers\chrome.exe", tab.SourceIconPath);
+        Assert.Equal("Chrome tab", tab.Subtitle);
+        Assert.Equal("ws 12", tab.Badge);
+
+        // Only results that live inside another app carry a source icon.
+        var window = Assert.Single(new WindowSearchProvider(identity, _actions).Search(Context("notes", wm))).Item;
+        Assert.Null(window.SourceIconPath);
+    }
 }
 
 internal static class QueryExtensions

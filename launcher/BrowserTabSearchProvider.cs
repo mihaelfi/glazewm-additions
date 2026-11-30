@@ -5,7 +5,7 @@ namespace GlazeLauncher;
 
 internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions) : IRefreshableSearchProvider
 {
-    private sealed record BrowserTab(WmWindow Host, uint ProcessId, string RuntimeId, string Title);
+    internal sealed record BrowserTab(WmWindow Host, uint ProcessId, string RuntimeId, string Title);
 
     private static readonly Condition BrowserContainers = new OrCondition(
         WithType(ControlType.Pane), WithType(ControlType.Group), WithType(ControlType.Custom),
@@ -15,6 +15,9 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
     private IReadOnlyList<BrowserTab> _tabs = [];
     private WmSnapshot? _requestedSnapshot;
     private Task? _refresh;
+
+    /// <summary>The tab cache (tests set it; the app fills it from UI Automation in <see cref="RefreshAsync"/>).</summary>
+    internal IReadOnlyList<BrowserTab> Tabs { get => _tabs; set => _tabs = value; }
 
     public int Priority => 72;
     public ResultKind Kind => ResultKind.Tab;
@@ -55,7 +58,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 Subtitle = $"{BrowserName(host.ProcessName)} tab",
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 UsageKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant(),
-                IconPath = identity.ExePath(host),
+                // The tab glyph says "tab" at a glance (the row's own icon); the browser is the badge on its corner.
+                SourceIconPath = identity.ExePath(host),
                 Glyph = "\uE774",
                 Actions = ctx => [new ResultAction("Switch to tab", "\uE774", () => ActivateTabAsync(tab),
                     Glance: ctx.Wm.FocusedWorkspace is { } here && host.WorkspaceName is { } ws && ws != here.Name

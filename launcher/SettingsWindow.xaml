@@ -278,7 +278,7 @@
             <TextBox x:Name="GlazeSignalBox" FontFamily="Cascadia Mono, Consolas"
                      LostKeyboardFocus="GlazeSignal_LostFocus" KeyDown="Field_KeyDown"/>
             <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
-                       Text="GlazeWM binding mode (glazelauncher-open by default; empty turns it off)"/>
+                       Text="Binding mode name (empty turns it off)"/>
           </Grid>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="When a GlazeWM keybinding turns this binding mode on, the launcher opens or closes at once, like its hotkey. That lets GlazeWM own the key without starting a process per press. The launcher's own hotkey still works while GlazeWM is paused or not running."/>

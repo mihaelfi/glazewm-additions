@@ -89,7 +89,9 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   Ctrl+Enter always opens a new window. The badge `● 12 21` shows the workspaces where it's open.
 - **Windows:** Enter switches to the window's workspace if hidden and focuses the selected window. A minimized window is restored first, to the state it had before (tiling or floating). Ctrl+Enter brings it to the current workspace.
 - **Go to a workspace:** a query that is only `@N` shows **Go to workspace N** at the top; Enter switches to it. The same one-digit/two-digit rule as below applies. The usual list stays below it, so ↓ still picks a window or app to send there.
-- **Browser tabs:** Search by tab title. A tab result shows the browser and workspace. Enter switches to that workspace and selects the existing tab. Chrome and Edge use Windows UI Automation without an extension or a change to browser settings.
+- **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
+  bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
+  and workspace in its subtitle and chip. Enter switches to that workspace and selects the existing tab. Chrome and Edge use Windows UI Automation without an extension or a change to browser settings.
 - **Folders:** Search for Home, Desktop, Downloads, Documents, Pictures, Music, or Videos and press Enter to open the folder in File Explorer. Results show the Windows icon and the current user's registered path, including redirected locations. Used folders can appear in recents.
 - **Files and folders anywhere** (from the GlazeIndex service, [`indexer.md`](indexer.md)): from 3 letters, the index's
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
@@ -355,7 +357,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
-| `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag), `WindowIdentity` |
+| `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose |
 | `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` |
@@ -365,7 +367,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window) |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
-| `BrowserTabSearchProvider.cs` | Refreshes the Chrome and Edge tab cache on a background thread using only their accessibility tab strips. Selects a tab by its runtime ID within the original browser window. |
+| `BrowserTabSearchProvider.cs` | Refreshes the Chrome and Edge tab cache on a background thread using only their accessibility tab strips. Selects a tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
 | `Actions.cs` | What actions do: `Run` (records frecency, logs failures), launch, `LaunchOn`, `RunAsAdmin`, `FocusOrCycle`, `MoveWindow`, `CloseWindow`, `EndTask`, `ShowInExplorer`, commands. Open app and window results share a focus path that runs `focus --workspace N` for hidden workspaces, restores a minimized window (Win32 `SW_RESTORE`, then waits up to 600 ms for GlazeWM to stop reporting it as minimized, because focusing it earlier leaves GlazeWM's focus on the previous window), then runs `focus --container-id`. After an `@N` launch, the next matching `window_managed` window (within 15 s) gets `move --workspace N` and uses the same focus path if following. |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. |
 | `UsageStore.cs` | Frecency (half-life 10 days), global and per workspace, saved to `usage.json` |
@@ -482,7 +484,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
 | `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
-| `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders |
+| `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord` |
@@ -541,6 +543,8 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   launcher's code, which the user used daily; checked here by unit tests only. To check: Hebrew → open (English) →
   close with Esc and by clicking another window (Hebrew back in both), changing the language while open (left as set),
   and a run with the setting off.
+- **The tab badge (2026-11-30) was checked offscreen only** (a throwaway harness rendering the real row template with
+  the Edge icon at 100 % and 150 %). Not yet checked in the installed launcher, and with Chrome's icon.
 - **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
   unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
   and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
@@ -587,6 +591,13 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Tab badge** (moved from the older launcher, restyled): a result can name the app it lives in
+  (`ResultItem.SourceIconPath`, loaded into `SourceIcon` by `MainWindow.LoadIcon`); `MainWindow.xaml` draws it as a
+  16 px chamfered chip (cut 3, `FaceBrush` fill, `ChipEdgeBrush` steel edge) over the icon's bottom-right corner.
+  Browser tab rows now show the tab glyph as their icon and the browser as the badge (they showed the browser's icon
+  before), so tabs stand out from windows; the Explorer tabs work can set the same property. `WindowIdentity.Remember`
+  and `BrowserTabSearchProvider.Tabs` are test seams. The General page's binding-mode label is shorter so it doesn't
+  wrap. Tests: a tab row's shape in `ProviderTests.cs`. Not deployed.
 - **English keyboard while open** (moved from the older launcher, where the user relied on it): new setting
   `switchToEnglish` (default on; Settings › General, "Keyboard"). New `KeyboardLayout.cs` (`KeyboardLayoutSwitcher`,
   the older launcher's logic with the restore rule split out as `DecideRestore`); its Win32 imports are in `Native.cs`.

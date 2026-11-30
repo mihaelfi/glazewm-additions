@@ -76,6 +76,12 @@
           <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock Text="{Binding Glyph}" Visibility="{Binding GlyphVisibility}" FontFamily="{StaticResource IconFont}"
                      FontSize="17" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <!-- The app the result lives in (a tab's browser): a small chamfered steel chip over the bottom-right corner. -->
+          <local:ChamferBorder Visibility="{Binding SourceIconVisibility}" Cut="3" Width="16" Height="16" Padding="2"
+                               Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource ChipEdgeBrush}"
+                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-5">
+            <Image Source="{Binding SourceIcon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </local:ChamferBorder>
         </Grid>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <!-- Left-aligned, so the alias tag sits right after the title and the title still trims when long. -->
