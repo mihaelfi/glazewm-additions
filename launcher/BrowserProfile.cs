@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace GlazeLauncher;
 
 /// <summary>
-/// Everything browser-specific about reading tabs (UI Automation) and, for site icons, the browser's "User Data" folder
-/// (from the older launcher). Adding a Chromium browser (Brave, Vivaldi, …) means adding a profile to <see cref="All"/>.
+/// Everything browser-specific about reading tabs (UI Automation) and, for site icons and favorites, the browser's "User
+/// Data" folder and exe (from the older launcher). Adding a Chromium browser (Brave, Vivaldi, …) means adding a profile to <see cref="All"/>.
 /// </summary>
 /// <param name="Name">Shown in results ("Edge tab").</param>
 /// <param name="ProcessName">Process name as GlazeWM reports it (no ".exe").</param>
@@ -13,7 +13,7 @@ namespace GlazeLauncher;
 /// <param name="StatusSuffix">Status text the browser appends to tab names, stripped repeatedly from the end.</param>
 /// <param name="AddressBarClassName">UIA class name of the address bar, which holds the active tab's URL.</param>
 /// <param name="UserDataDirectory">The Chromium "User Data" folder (Local State and each profile's Favicons and History).</param>
-/// <param name="ExecutableName">The browser's exe, for opening pages later (favorites).</param>
+/// <param name="ExecutableName">The browser's exe, for opening favorites (<see cref="ResolveExecutable"/>).</param>
 internal sealed record BrowserProfile(
     string Name,
     string ProcessName,
@@ -69,4 +69,23 @@ internal sealed record BrowserProfile(
         while (title != previous);
         return title;
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> Executables = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The browser's exe from Windows' App Paths (the user's, then the machine's), as the older launcher did;
+    /// else the bare <see cref="ExecutableName"/>, which ShellExecute still finds; null without one. Cached.</summary>
+    public string? ResolveExecutable() =>
+        ExecutableName is null ? null : Executables.GetOrAdd(ExecutableName, static exe =>
+        {
+            foreach (var hive in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+            {
+                try
+                {
+                    using var key = hive.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}");
+                    if (key?.GetValue(null) is string path && File.Exists(path.Trim('"'))) return path.Trim('"');
+                }
+                catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+            }
+            return exe;
+        });
 }

@@ -3,34 +3,47 @@ using System.Text.Json;
 namespace GlazeLauncher;
 
 /// <summary>Reading a Chromium browser's "User Data" folder (from the older launcher): which profiles it has. Site icons
-/// use it now; browser favorites will next.</summary>
+/// and favorites use it.</summary>
 internal static class BrowserData
 {
     private static readonly object Gate = new();
-    private static readonly Dictionary<string, (DateTime Stamp, IReadOnlyList<string> Profiles)> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (DateTime Stamp, IReadOnlyList<BrowserProfileFolder> Profiles)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The profile folders ("Default", "Profile 1", …) listed in <c>Local State</c>, re-read only when that file
     /// changes; just "Default" when it can't be read.</summary>
-    public static IReadOnlyList<string> ProfileDirectories(string userDataDirectory)
+    public static IReadOnlyList<string> ProfileDirectories(string userDataDirectory) =>
+        Profiles(userDataDirectory).Select(profile => profile.Directory).ToList();
+
+    /// <summary>The profiles in <c>Local State</c> with the names the browser shows ("Work"); the folder name when a
+    /// profile has none. Just "Default" when it can't be read.</summary>
+    public static IReadOnlyList<BrowserProfileFolder> Profiles(string userDataDirectory)
     {
         var localState = Path.Combine(userDataDirectory, "Local State");
         DateTime stamp;
         try { stamp = File.GetLastWriteTimeUtc(localState); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ["Default"]; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return [BrowserProfileFolder.Default]; }
 
         lock (Gate)
         {
             if (Cache.TryGetValue(userDataDirectory, out var cached) && cached.Stamp == stamp) return cached.Profiles;
         }
 
-        var names = new List<string>();
+        var profiles = new List<BrowserProfileFolder>();
         try
         {
             using var stream = new FileStream(localState, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var doc = JsonDocument.Parse(stream);
             if (doc.RootElement.TryGetProperty("profile", out var profile)
                 && profile.TryGetProperty("info_cache", out var info) && info.ValueKind == JsonValueKind.Object)
-                names.AddRange(info.EnumerateObject().Select(p => p.Name).Where(name => name.Length > 0));
+            {
+                foreach (var entry in info.EnumerateObject().Where(p => p.Name.Length > 0))
+                {
+                    var name = entry.Value.ValueKind == JsonValueKind.Object && entry.Value.TryGetProperty("name", out var n)
+                        && n.ValueKind == JsonValueKind.String && n.GetString()?.Trim() is { Length: > 0 } shown
+                            ? shown : entry.Name;
+                    profiles.Add(new BrowserProfileFolder(entry.Name, name));
+                }
+            }
         }
         catch (FileNotFoundException) { }
         catch (DirectoryNotFoundException) { }
@@ -39,16 +52,24 @@ internal static class BrowserData
             Log.Info($"browser profiles: reading {localState} failed: {e.Message}");
         }
 
-        IReadOnlyList<string> result = names.Count > 0 ? names : ["Default"];
+        IReadOnlyList<BrowserProfileFolder> result = profiles.Count > 0 ? profiles : [BrowserProfileFolder.Default];
         lock (Gate) Cache[userDataDirectory] = (stamp, result);
         return result;
     }
 }
 
+/// <param name="Directory">The profile's folder in "User Data" ("Default", "Profile 1").</param>
+/// <param name="Name">The name the browser shows for it ("Work").</param>
+internal sealed record BrowserProfileFolder(string Directory, string Name)
+{
+    public static readonly BrowserProfileFolder Default = new("Default", "Default");
+}
+
 /// <summary>
 /// Private copies of a browser profile's databases (Favicons, History). The browser keeps them open and locked, so they're
-/// copied into the launcher's data folder (<c>cache\&lt;browser&gt;-&lt;profile&gt;\</c>), at most once a minute and only
-/// when the source changed. The copies hold browsing history: <see cref="DeleteAll"/> removes them when the launcher exits.
+/// copied into the launcher's data folder (<c>cache\&lt;browser&gt;-&lt;profile&gt;\</c> for site icons,
+/// <c>cache\favorites\…</c> for favorites), at most once a minute and only when the source changed. The copies hold
+/// browsing history: <see cref="DeleteAll"/> removes them when the launcher exits.
 /// </summary>
 internal sealed class DatabaseCopies(string root)
 {
@@ -82,7 +103,9 @@ internal sealed class DatabaseCopies(string root)
         lock (_gate)
         {
             var stamp = databases.Select(name => Path.Combine(source, name)).Where(File.Exists).Max(File.GetLastWriteTimeUtc);
-            if (_copies.TryGetValue(key, out var copy) && (copy.SourceStamp == stamp || Clock() - copy.CopiedAt < RefreshInterval))
+            // A copy deleted meanwhile (another reader of the cache folder cleared it) is made again at once.
+            if (_copies.TryGetValue(key, out var copy) && (copy.SourceStamp == stamp || Clock() - copy.CopiedAt < RefreshInterval)
+                && File.Exists(Path.Combine(folder, databases[0])))
                 return folder;
 
             try

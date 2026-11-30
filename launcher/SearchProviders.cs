@@ -34,6 +34,9 @@ internal interface ISearchProvider
     ResultKind Kind { get; }
     /// <summary>Its on/off switch in settings.json (<see cref="ProviderSwitches"/>); null means always on.</summary>
     string? SettingKey => null;
+    /// <summary>False while it has nothing to search at all (favorites without a bookmark folder of the configured names),
+    /// so it doesn't keep a scope chip on its own.</summary>
+    bool Offers => true;
     IEnumerable<ProviderResult> Search(SearchContext context);
 }
 

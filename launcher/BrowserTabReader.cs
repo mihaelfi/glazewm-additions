@@ -4,6 +4,15 @@ using BrowserTab = GlazeLauncher.BrowserTabSearchProvider.BrowserTab;
 
 namespace GlazeLauncher;
 
+/// <summary>The live browser calls the favorites' check at Enter makes (<see cref="BrowserTabReader"/>; tests fake them).
+/// All blocking: call them off the UI thread.</summary>
+internal interface IBrowserTabControl
+{
+    string? ReadAddress(WmWindow window);
+    IReadOnlyList<BrowserTab> TabsOf(WmWindow window);
+    bool Select(BrowserTab tab);
+}
+
 /// <summary>
 /// The open tabs of every Chrome and Edge window GlazeWM manages (<see cref="BrowserProfile.All"/>), read from each
 /// window's accessibility tab strip on a background thread when the launcher opens. Shared by browser tab results and
@@ -11,7 +20,7 @@ namespace GlazeLauncher;
 /// The address bar (the active tab's URL) is read when the caller or a registered demand (<see cref="WantAddress"/>)
 /// needs it.
 /// </summary>
-internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers = null)
+internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers = null) : IBrowserTabControl
 {
     private static readonly Condition BrowserContainers = new OrCondition(
         WithType(ControlType.Pane), WithType(ControlType.Group), WithType(ControlType.Custom),
@@ -42,13 +51,14 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
     }
 
     /// <summary>Reads the tabs of the snapshot's browser windows in the background. A request for the snapshot being
-    /// read (with the address bar, if asked for) joins that read; anything else is read next.</summary>
+    /// read or last read (with the address bar, if asked for) joins that read; anything else is read next. Each launcher
+    /// open has a snapshot of its own, so a later open always reads again.</summary>
     public Task RefreshAsync(WmSnapshot snapshot, bool readAddress)
     {
         lock (_gate)
         {
             readAddress |= _addressDemands.Any(demand => demand());
-            if (_running && ReferenceEquals(snapshot, _reading) && (_readingAddress || !readAddress)) return _refresh;
+            if (ReferenceEquals(snapshot, _reading) && (_readingAddress || !readAddress)) return _refresh;
             if (ReferenceEquals(snapshot, _pending)) _pendingAddress |= readAddress;
             else (_pending, _pendingAddress) = (snapshot, readAddress);
             if (_running) return _refresh;
@@ -68,7 +78,6 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
                 if (_pending is null)
                 {
                     _running = false;
-                    _reading = null;
                     return;
                 }
                 (snapshot, address) = (_pending, _pendingAddress);
@@ -88,27 +97,48 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
     {
         var tabs = new List<BrowserTab>();
         foreach (var host in snapshot.Windows)
-        {
-            if (BrowserProfile.For(host.ProcessName, browsers) is not { } browser || host.Handle == 0) continue;
-
-            try
-            {
-                var hwnd = new IntPtr(host.Handle);
-                Native.GetWindowThreadProcessId(hwnd, out uint pid);
-                if (pid == 0) continue;
-                var (strip, addressBar) = FindChrome(hwnd, browser, readAddress);
-                var url = addressBar is null ? null : ReadValue(addressBar);
-                foreach (AutomationElement tab in FindTabs(strip))
-                {
-                    var title = browser.CleanTitle(tab.Cached.Name);
-                    if (title.Length == 0 || RuntimeId(tab) is not { } runtimeId) continue;
-                    bool active = tab.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, ignoreDefaultValue: true) is true;
-                    tabs.Add(new BrowserTab(host, pid, runtimeId, title, active, active ? url : null));
-                }
-            }
-            catch (Exception e) when (BrowserUnavailable(e)) { }
-        }
+            if (BrowserProfile.For(host.ProcessName, browsers) is { } browser) ReadWindow(host, browser, readAddress, tabs);
         return tabs;
+    }
+
+    private static void ReadWindow(WmWindow host, BrowserProfile browser, bool readAddress, List<BrowserTab> tabs)
+    {
+        if (host.Handle == 0) return;
+        try
+        {
+            var hwnd = new IntPtr(host.Handle);
+            Native.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0) return;
+            var (strip, addressBar) = FindChrome(hwnd, browser, readAddress);
+            var url = addressBar is null ? null : ReadValue(addressBar);
+            foreach (AutomationElement tab in FindTabs(strip))
+            {
+                var title = browser.CleanTitle(tab.Cached.Name);
+                if (title.Length == 0 || RuntimeId(tab) is not { } runtimeId) continue;
+                bool active = tab.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, ignoreDefaultValue: true) is true;
+                tabs.Add(new BrowserTab(host, pid, runtimeId, title, active, active ? url : null));
+            }
+        }
+        catch (Exception e) when (BrowserUnavailable(e)) { }
+    }
+
+    /// <summary>The window's tabs read now (no URLs). Blocking.</summary>
+    public IReadOnlyList<BrowserTab> TabsOf(WmWindow window)
+    {
+        var tabs = new List<BrowserTab>();
+        if (BrowserProfile.For(window.ProcessName, Browsers) is { } browser) ReadWindow(window, browser, readAddress: false, tabs);
+        return tabs;
+    }
+
+    /// <summary>The window's address bar now (its active tab's URL), or null. Blocking.</summary>
+    public string? ReadAddress(WmWindow window)
+    {
+        if (BrowserProfile.For(window.ProcessName, Browsers) is not { } browser || window.Handle == 0) return null;
+        try
+        {
+            return FindChrome(new IntPtr(window.Handle), browser, readAddress: true).AddressBar is { } bar ? ReadValue(bar) : null;
+        }
+        catch (Exception e) when (BrowserUnavailable(e)) { return null; }
     }
 
     /// <summary>Selects the tab by its runtime ID within its original window (same process). Blocking; false when it's

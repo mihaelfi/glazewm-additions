@@ -123,7 +123,8 @@ public partial class App : Application
             Log.Info($"settings: workspace order is now {s.WorkspaceOrder}; syncing workspaces");
             _ = _workspaces?.SyncNow();
         };
-        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, target));
+        FavoriteSearchProvider? favorites = null;
+        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, target));
         var siteIcons = new SiteIcons();
         _settings.Changed += s =>
         {
@@ -140,11 +141,19 @@ public partial class App : Application
         ExplorerFolders.Shared = new ExplorerFolders(_settings, explorerTabs, _glaze, actions);
         // Browser tabs are read once per launcher open, for every result that needs them.
         var browserTabs = new BrowserTabReader();
+        var favoriteHistory = new FavoriteHistory();
+        _settings.Changed += s =>
+        {
+            // The History copies are only for open detection; they go as soon as it's turned off.
+            if (!s.Favorites.DetectOpen) _ = Task.Run(favoriteHistory.Clear);
+        };
+        favorites = new FavoriteSearchProvider(_glaze, actions, aliases, _settings, browserTabs, siteIcons, favoriteHistory);
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
                 new WindowSearchProvider(identity, actions),
                 new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs),
+                favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex, aliases),
                 new CommandSearchProvider(actions, aliases),
@@ -158,6 +167,7 @@ public partial class App : Application
 
         _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings);
         files.Changed += _window.RefreshResults;
+        favorites.Changed += _window.RefreshResults;
         openWith.CandidatesChanged += _window.RefreshActionInput;
         _window.SettingsRequested += () => OpenSettings(null);
         var hwnd = _window.Prepare();
@@ -416,9 +426,10 @@ public partial class App : Application
 
     private Task ReindexAsync() => _shellIndex?.Refresh() ?? Task.CompletedTask;
 
-    /// <summary>The title of the result an alias points at (app, folder or command), for "Move alias … from X".</summary>
-    private static string? DescribeTarget(ShellIndex index, string target)
+    /// <summary>The title of the result an alias points at (app, folder, favorite or command), for "Move alias … from X".</summary>
+    private static string? DescribeTarget(ShellIndex index, FavoriteSearchProvider? favorites, string target)
     {
+        if (target.StartsWith("fav:", StringComparison.Ordinal)) return favorites?.Describe(target);
         if (target.StartsWith("app:", StringComparison.Ordinal))
             return index.Apps.FirstOrDefault(app => app.UsageKey == target)?.Name;
         if (target.StartsWith("folder:", StringComparison.Ordinal))

@@ -30,4 +30,16 @@ internal static class UrlMatch
     public static bool SamePage(string? a, string? b) =>
         !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b)
         && string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether <paramref name="openUrl"/> is the page <paramref name="favoriteUrl"/> or a page below it (an item
+    /// inside a bookmarked site section), compared as <see cref="Normalize"/> does. <c>example.com/app</c> isn't under
+    /// <c>example.com/ap</c>: the next character must start a path, query or fragment.</summary>
+    public static bool IsSameOrUnder(string? openUrl, string? favoriteUrl)
+    {
+        if (string.IsNullOrWhiteSpace(openUrl) || string.IsNullOrWhiteSpace(favoriteUrl)) return false;
+        var open = Normalize(openUrl);
+        var favorite = Normalize(favoriteUrl);
+        if (favorite.Length == 0 || !open.StartsWith(favorite, StringComparison.OrdinalIgnoreCase)) return false;
+        return open.Length == favorite.Length || open[favorite.Length] is '/' or '?' or '#';
+    }
 }
