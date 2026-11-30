@@ -214,4 +214,38 @@ public sealed class BrowserTabTests : IDisposable
         Assert.Contains("\"matchUrls\": true", saved);
         Assert.Contains("\"future\": 7", saved);
     }
+
+    // ---- the shared reader -----------------------------------------------------------------
+
+    [Fact]
+    public async Task The_shared_reader_reads_a_snapshot_once_and_again_only_for_the_address_bar()
+    {
+        using var gate = new ManualResetEventSlim();
+        var reads = new List<bool>();
+        var reader = new BrowserTabReader
+        {
+            ReadOverride = (_, address) =>
+            {
+                gate.Wait(TimeSpan.FromSeconds(10));
+                lock (reads) reads.Add(address);
+                return [new(_chrome, 1, "1.1", "Docs", IsActive: true, Url: address ? "example.com/docs" : null)];
+            },
+        };
+        var snapshot = TestData.Snapshot(_chrome);
+
+        var first = reader.RefreshAsync(snapshot, readAddress: false);
+        var joined = reader.RefreshAsync(snapshot, readAddress: false);
+        var withAddress = reader.RefreshAsync(snapshot, readAddress: true);
+        gate.Set();
+        await Task.WhenAll(first, joined, withAddress);
+
+        Assert.Same(first, joined);
+        Assert.Equal([false, true], reads);
+        Assert.Equal("example.com/docs", reader.Tabs[0].Url);
+
+        // The next open reads again, with the address bar when another reader of the cache wants it.
+        reader.WantAddress(() => true);
+        await reader.RefreshAsync(TestData.Snapshot(_chrome), readAddress: false);
+        Assert.Equal([false, true, true], reads);
+    }
 }

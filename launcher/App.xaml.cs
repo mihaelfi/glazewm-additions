@@ -138,11 +138,13 @@ public partial class App : Application
         // Explorer's tabs are read and switched on the shell worker, as icons are: COM and UI Automation, never the UI thread.
         var explorerTabs = new ExplorerTabs(sta);
         ExplorerFolders.Shared = new ExplorerFolders(_settings, explorerTabs, _glaze, actions);
+        // Browser tabs are read once per launcher open, for every result that needs them.
+        var browserTabs = new BrowserTabReader();
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
                 new WindowSearchProvider(identity, actions),
-                new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons),
+                new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs),
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex, aliases),
                 new CommandSearchProvider(actions, aliases),
