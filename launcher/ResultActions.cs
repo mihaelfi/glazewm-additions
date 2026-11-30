@@ -287,6 +287,17 @@ internal static class ActionKits
         IndexExclusion(path, excluded),
     ];
 
+    /// <summary>Actions for an open Explorer tab: switch to it (↵), a shell in its folder (Ctrl+Enter, elevated with
+    /// Ctrl+Shift+Enter) and Copy path, for folders with a file system path on this PC.</summary>
+    public static IReadOnlyList<ResultAction> ExplorerTab(Func<Task> switchTo, ExplorerTab tab, string? glance)
+    {
+        var list = new List<ResultAction>(3) { new("Switch to tab", "\uE8A7", switchTo, Glance: glance) };
+        if (!tab.IsShellOnly && !tab.IsNetwork && Path.IsPathFullyQualified(tab.Path))
+            list.Add(ShellMenu(tab.Path, "Open shell here", mainShortcuts: true));
+        if (!tab.IsShellOnly) list.Add(CopyPath(tab.Path));
+        return list;
+    }
+
     /// <summary>Hides a folder from file search (its size still counts), or brings it back; GlazeIndex's <c>exclude</c>
     /// request, which any signed-in user may send. Excluding asks for a second Enter.</summary>
     private static ResultAction IndexExclusion(string path, bool excluded) => excluded

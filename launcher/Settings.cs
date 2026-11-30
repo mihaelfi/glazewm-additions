@@ -86,11 +86,13 @@ internal sealed class SearchSettings
 internal sealed class ProviderSwitches
 {
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
-        FilesKey = "files", CommandsKey = "commands";
+        FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
     public bool Tabs { get; set; } = true;
+    /// <summary>Open File Explorer tabs (<see cref="ExplorerTabSearchProvider"/>).</summary>
+    public bool ExplorerTabs { get; set; } = true;
     /// <summary>Known folders (Downloads, Documents, …).</summary>
     public bool Folders { get; set; } = true;
     /// <summary>Files and folders from GlazeIndex, and Windows' recently opened items.</summary>
@@ -105,6 +107,7 @@ internal sealed class ProviderSwitches
         AppsKey => Apps,
         WindowsKey => Windows,
         TabsKey => Tabs,
+        ExplorerTabsKey => ExplorerTabs,
         FoldersKey => Folders,
         FilesKey => Files,
         CommandsKey => Commands,
@@ -118,6 +121,7 @@ internal sealed class ProviderSwitches
             case AppsKey: Apps = on; break;
             case WindowsKey: Windows = on; break;
             case TabsKey: Tabs = on; break;
+            case ExplorerTabsKey: ExplorerTabs = on; break;
             case FoldersKey: Folders = on; break;
             case FilesKey: Files = on; break;
             case CommandsKey: Commands = on; break;
@@ -134,6 +138,8 @@ internal sealed class SectionSizes
     public int Windows { get; set; } = 5;
     public int Apps { get; set; } = 4;
     public int Tabs { get; set; } = 3;
+    /// <summary>The "Explorer tabs" section, after "Browser tabs".</summary>
+    public int ExplorerTabs { get; set; } = 3;
     public int Commands { get; set; } = 3;
     /// <summary>Files and folders (GlazeIndex and the known folders share the section).</summary>
     public int Files { get; set; } = 5;
@@ -145,6 +151,7 @@ internal sealed class SectionSizes
         ResultKind.Window => Windows,
         ResultKind.App => Apps,
         ResultKind.Tab => Tabs,
+        ResultKind.ExplorerTab => ExplorerTabs,
         ResultKind.Command => Commands,
         ResultKind.File => Files,
         _ => int.MaxValue,
@@ -360,6 +367,7 @@ internal sealed class SettingsStore : IDisposable
         sizes.Windows = Math.Clamp(sizes.Windows, 0, SectionSizes.Max);
         sizes.Apps = Math.Clamp(sizes.Apps, 0, SectionSizes.Max);
         sizes.Tabs = Math.Clamp(sizes.Tabs, 0, SectionSizes.Max);
+        sizes.ExplorerTabs = Math.Clamp(sizes.ExplorerTabs, 0, SectionSizes.Max);
         sizes.Commands = Math.Clamp(sizes.Commands, 0, SectionSizes.Max);
         sizes.Files = Math.Clamp(sizes.Files, 0, SectionSizes.Max);
         return s;

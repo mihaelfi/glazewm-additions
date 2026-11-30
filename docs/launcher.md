@@ -66,7 +66,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
-  order: Windows (5 rows), Apps (4), Browser tabs (3), Commands (3), Files and folders (5). A section with more ends in a
+  order: Windows (5 rows), Apps (4), Browser tabs (3), Explorer tabs (3), Commands (3), Files and folders (5). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General).
@@ -74,13 +74,13 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   `>` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys lacks). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. Windows (`<`) covers
-  windows and browser tabs. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
+  windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
   apps, all commands, all windows and tabs; Files lists recent files and the known folders). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
   Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `!!`
   history, `_` Terminal profiles, `{` VS Code workspaces.
 - Typing searches **apps** (Start menu and Store apps, from `shell:AppsFolder`), **open windows** (by title or process),
-  **open Chrome and Edge tabs**, **folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
+  **open Chrome and Edge tabs**, **open File Explorer tabs**, **folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
   Matching ranks exact > prefix or whole word > word start > initials (`vsc` → Visual Studio Code) > substring > subsequence.
   Within one match tier, a concrete open window on another workspace comes first, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
@@ -92,6 +92,13 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
   bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
   and workspace in its subtitle and chip. Enter switches to that workspace and selects the existing tab. Chrome and Edge use Windows UI Automation without an extension or a change to browser settings.
+- **Explorer tabs** (from the older launcher; `search.providers.explorerTabs`, on by default): every tab of every File
+  Explorer window GlazeWM manages, on any workspace and screen, matched by folder name and then by path (`projects` finds
+  `…\Projects\launcher`, with the path highlighted in the subtitle). A row shows the folder's icon with Explorer's icon on
+  the corner chip (the generic tab badge), `Explorer tab (active) · <path>` and the workspace chip. Enter switches to the
+  window's workspace, selects the tab and focuses the window; Ctrl+K adds Open shell here › and Copy path, and → browses
+  the folder. They have their own "Explorer tabs" section after "Browser tabs" and show in `^` and `<`. Network folders
+  never get a shell icon lookup (an unreachable server would stall it); `::{…}` locations (This PC) only switch.
 - **Folders:** Search for Home, Desktop, Downloads, Documents, Pictures, Music, or Videos and press Enter to open the folder in File Explorer. Results show the Windows icon and the current user's registered path, including redirected locations. Used folders can appear in recents.
 - **Files and folders anywhere** (from the GlazeIndex service, [`indexer.md`](indexer.md)): from 3 letters, the index's
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
@@ -152,6 +159,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Indexed folder | Open (↵) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
 | App, folder, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
+| Explorer tab | Switch to tab (↵) · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
 | Go to workspace, browser tab | One default action each |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
@@ -232,8 +240,8 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "folders": true, "files": true, "commands": true },
-    "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "commands": 3, "files": 5 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "folders": true, "files": true, "commands": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "tabs": 3, "explorerTabs": 3, "commands": 3, "files": 5 }
   }
 }
 ```
@@ -256,11 +264,14 @@ is the launcher's behaviour from before the key existed.
   commands. Off: the tier, then the score (match, provider priority, frecency) decide alone. The home screen and empty
   scope lists still list open windows by workspace.
 - `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
-  off is hidden, and its prefix types as a normal character (`folders` and `files` both stand behind `?`; `windows` and
-  `tabs` behind `<`). Go to workspace (`@N`) has no switch.
+  off is hidden, and its prefix types as a normal character (`folders` and `files` both stand behind `?`; `windows`,
+  `tabs` and `explorerTabs` behind `<`; `tabs` and `explorerTabs` behind `^`). Go to workspace (`@N`) has no switch.
+  `tabs` is Chrome and Edge, `explorerTabs` File Explorer (default on: Explorer tab rows appear in searches; nothing else
+  changes).
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
-  the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section.
+  the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
+  is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged).
 - Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
@@ -293,8 +304,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
   launcher is open" (`switchToEnglish`). Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
-- **Search:** one row per provider (Apps, Open windows, Browser tabs, Known folders, Files and folders, Commands) with
-  its switch, its rows in All (Known folders share the Files row) and its prefix.
+- **Search:** one row per provider (Apps, Open windows, Browser tabs, Explorer tabs, Known folders, Files and folders,
+  Commands) with its switch, its rows in All (Known folders share the Files row) and its prefix.
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
@@ -368,6 +379,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
 | `BrowserTabSearchProvider.cs` | Refreshes the Chrome and Edge tab cache on a background thread using only their accessibility tab strips. Selects a tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
+| `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
+| `ExplorerTabSearchProvider.cs` | Explorer tabs as results: refreshed on open like browser tabs (no COM call without an Explorer window), matched by name then path, actions from `ActionKits.ExplorerTab`; Enter runs `Actions.FocusWindow` (switching workspace) and then selects the tab |
 | `Actions.cs` | What actions do: `Run` (records frecency, logs failures), launch, `LaunchOn`, `RunAsAdmin`, `FocusOrCycle`, `MoveWindow`, `CloseWindow`, `EndTask`, `ShowInExplorer`, commands. Open app and window results share a focus path that runs `focus --workspace N` for hidden workspaces, restores a minimized window (Win32 `SW_RESTORE`, then waits up to 600 ms for GlazeWM to stop reporting it as minimized, because focusing it earlier leaves GlazeWM's focus on the previous window), then runs `focus --container-id`. After an `@N` launch, the next matching `window_managed` window (within 15 s) gets `move --workspace N` and uses the same focus path if following. |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. |
 | `UsageStore.cs` | Frecency (half-life 10 days), global and per workspace, saved to `usage.json` |
@@ -483,6 +496,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
 | `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` (and that `!`, `@`, `=` … aren't), which kinds each scope shows |
+| `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
@@ -545,6 +559,12 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   and a run with the setting off.
 - **The tab badge (2026-11-30) was checked offscreen only** (a throwaway harness rendering the real row template with
   the Edge icon at 100 % and 150 %). Not yet checked in the installed launcher, and with Chrome's icon.
+- **Explorer tabs (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and one read of a
+  real Explorer window through `ExplorerTabs.ReadAsync` on an STA worker (folder, tab window and active tab found). The
+  selection and new-tab code is the older launcher's, used daily there. Not yet checked here: switching to a tab on a
+  hidden workspace, two tabs with the same name, a network folder's tab, Explorer set to show full paths, and how long
+  a read takes with many windows. Only Explorer windows GlazeWM manages are listed. Reading and switching share the shell
+  worker with icon loading, so a hung Explorer delays icons (never typing).
 - **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
   unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
   and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
@@ -591,6 +611,14 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **Explorer tabs as results** (moved from the older launcher; the user's choices: provider on by default, its own
+  section): new `ExplorerTabs.cs` (the older launcher's `ExplorerTabs`, its Explorer tab source and `PathMatch`, now on the
+  shared shell STA worker) and `ExplorerTabSearchProvider.cs`. New settings `search.providers.explorerTabs` (on) and
+  `search.sectionSizes.explorerTabs` (3), with a row on the Search page. `Search.cs`: `ResultKind.ExplorerTab`, in the `^`
+  and `<` scopes, section "Explorer tabs" after "Browser tabs"; the `^` and `<` placeholders mention Explorer tabs.
+  `ResultActions.cs`: `ActionKits.ExplorerTab`. `Native.cs`: `FindWindowEx`. `App.xaml.cs` registers the provider.
+  Browser tabs, their section and size are unchanged. Tests: `ExplorerTabTests.cs` (24 tests);
+  `QueryAndScopeTests.cs` now expects the new kind in All, `<` and `^`. Not deployed; see Known issues.
 - **Tab badge** (moved from the older launcher, restyled): a result can name the app it lives in
   (`ResultItem.SourceIconPath`, loaded into `SourceIcon` by `MainWindow.LoadIcon`); `MainWindow.xaml` draws it as a
   16 px chamfered chip (cut 3, `FaceBrush` fill, `ChipEdgeBrush` steel edge) over the icon's bottom-right corner.

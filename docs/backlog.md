@@ -171,8 +171,8 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 
 - **Explorer in front** · `idea` · M. When the launcher opens over an Explorer window, offer "Terminal here" and
   "Duplicate this folder" (a second Explorer window on the same path, tiled next to it on the same workspace),
-  showing the folder name and path. Reading the current path uses the Shell windows collection, the same API the
-  planned Explorer provider needs, so build them together.
+  showing the folder name and path. Reading the current path uses the Shell windows collection; `ExplorerTabs.cs`
+  (2026-11-30) already reads every tab's folder and which one is active, so this can build on it.
 
 ### New result sources (providers)
 
@@ -203,10 +203,12 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
     manifests, torrent state, saves, build output) even with noisy places skipped; Windows' Recent items are used instead.
 - **Paths and environment variables** · `idea` · M. Typing `%appdata%`, `C:\…` or `~` behaves like Win+R: expands the
   path, suggests child folders as you type, and opens the folder or file.
-- **Explorer windows and tabs** · `idea` · M. Search already-open Explorer paths using the Shell windows collection. Investigate
-  reliable tab enumeration and selection on Windows 11, with window-level results where tabs aren't available.
-  [Shell windows collection](https://learn.microsoft.com/en-us/windows/win32/api/exdisp/nn-exdisp-ishellwindows) ·
-  [Windows 11 File Explorer tabs](https://blogs.windows.com/windowsexperience/2022/10/18/making-the-everyday-easier-with-new-experiences-available-in-windows-11/)
+- **Explorer windows and tabs** · tabs `done` 2026-11-30, `verify` live (moved from the older launcher). Every tab of
+  every GlazeWM-managed Explorer window is a result (`search.providers.explorerTabs`, on; own "Explorer tabs" section,
+  `search.sectionSizes.explorerTabs`); Enter switches workspace, selects the tab and focuses the window. Shell windows
+  collection plus `ShellTabWindowClass`/`IShellBrowser` and UI Automation (`ExplorerTabs.cs`).
+  - **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
+    floating-ignored Explorer window or one with GlazeWM down is missing.
 - **IDE tabs (VS Code, Rider, Visual Studio)** · `idea` · L. Open editors aren't readable from outside reliably, so each IDE needs
   a small plugin that reports its open files (for example over a local named pipe). A cheaper first step: each IDE's own
   list of recent projects and solutions.

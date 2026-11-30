@@ -12,7 +12,7 @@ internal sealed record LauncherCommand(string Title, string Subtitle, string Gly
 }
 
 /// <summary>What a provider returns; decides its section and which scopes show it.</summary>
-internal enum ResultKind { App, Window, Tab, File, Command, Workspace }
+internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab }
 
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
 internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands }
@@ -26,8 +26,8 @@ internal static class Scopes
     [
         (SearchScope.All, "All", null, "Apps, windows, files, commands…   @3 → workspace 3"),
         (SearchScope.Apps, "Apps", '.', "Search apps…"),
-        (SearchScope.Windows, "Windows", '<', "Search open windows and browser tabs…"),
-        (SearchScope.Tabs, "Tabs", '^', "Search browser tabs…"),
+        (SearchScope.Windows, "Windows", '<', "Search open windows and tabs…"),
+        (SearchScope.Tabs, "Tabs", '^', "Search browser and Explorer tabs…"),
         (SearchScope.Files, "Files", '?', "Search files and folders…"),
         (SearchScope.Commands, "Commands", '>', "Search commands…"),
     ];
@@ -57,13 +57,13 @@ internal static class Scopes
         return string.Join("   ", parts);
     }
 
-    /// <summary>The Windows scope (<c>&lt;</c>) covers everything already open: windows and browser tabs.</summary>
+    /// <summary>The Windows scope (<c>&lt;</c>) covers everything already open: windows, browser tabs and Explorer tabs.</summary>
     public static bool Includes(SearchScope scope, ResultKind kind) => scope switch
     {
         SearchScope.All => true,
         SearchScope.Apps => kind == ResultKind.App,
-        SearchScope.Windows => kind is ResultKind.Window or ResultKind.Tab,
-        SearchScope.Tabs => kind == ResultKind.Tab,
+        SearchScope.Windows => kind is ResultKind.Window or ResultKind.Tab or ResultKind.ExplorerTab,
+        SearchScope.Tabs => kind is ResultKind.Tab or ResultKind.ExplorerTab,
         SearchScope.Files => kind == ResultKind.File,
         SearchScope.Commands => kind == ResultKind.Command,
         _ => false,
@@ -329,6 +329,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         (ResultKind.Window, "Windows", SearchScope.Windows),
         (ResultKind.App, "Apps", SearchScope.Apps),
         (ResultKind.Tab, "Browser tabs", SearchScope.Tabs),
+        (ResultKind.ExplorerTab, "Explorer tabs", SearchScope.Tabs),
         (ResultKind.Command, "Commands", SearchScope.Commands),
         (ResultKind.File, "Files and folders", SearchScope.Files),
     ];

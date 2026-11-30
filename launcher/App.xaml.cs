@@ -127,11 +127,14 @@ public partial class App : Application
         var index = new IndexClient();
         var files = new FileSearchProvider(index, shellIndex, _settings);
         var openWith = OpenWith.Shared = new OpenWith(_settings, shellIndex, index);
+        // Explorer's tabs are read and switched on the shell worker, as icons are: COM and UI Automation, never the UI thread.
+        var explorerTabs = new ExplorerTabs(sta);
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
                 new WindowSearchProvider(identity, actions),
                 new BrowserTabSearchProvider(_glaze, identity, actions),
+                new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex, aliases),
                 new CommandSearchProvider(actions, aliases),
                 new WorkspaceSearchProvider(actions),
