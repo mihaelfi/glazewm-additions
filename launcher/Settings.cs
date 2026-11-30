@@ -67,7 +67,23 @@ internal sealed class LauncherSettings
     /// <summary>Extra keys for moving the selection in the launcher.</summary>
     public NavigationSettings Navigation { get; set; } = new();
 
+    /// <summary>Starting the GlazeIndex file index when it isn't running.</summary>
+    public FileIndexSettings FileIndex { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>GlazeIndex in its per-user mode (no admin), started by the launcher. See <see cref="IndexStarter"/>.</summary>
+internal sealed class FileIndexSettings
+{
+    /// <summary>When GlazeIndex can't be reached, start <c>GlazeIndex.exe --user</c> (at most once a minute). Never
+    /// when the GlazeIndex Windows service is installed: then the service is the index.</summary>
+    public bool AutoStart { get; set; } = true;
+
+    /// <summary>GlazeIndex.exe to start. Empty: next to the launcher, then <c>%LOCALAPPDATA%\Programs\GlazeIndex</c>.</summary>
+    public string? ExePath { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
@@ -502,6 +518,8 @@ internal sealed class SettingsStore : IDisposable
         var favorites = s.Favorites ??= new();
         favorites.Folders = FavoriteSettings.CleanFolders(favorites.Folders);
         s.Navigation ??= new();
+        var fileIndex = s.FileIndex ??= new();
+        fileIndex.ExePath = string.IsNullOrWhiteSpace(fileIndex.ExePath) ? null : fileIndex.ExePath.Trim().Trim('"');
         return s;
     }
 

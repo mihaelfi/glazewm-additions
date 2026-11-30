@@ -124,6 +124,7 @@ public partial class SettingsWindow : Window
         KeysHotkeyStatus.Text = _keysHotkey.Status;
         GlazeSignalBox.Text = s.GlazeSignalMode;
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
+        IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
         WidthBox.Text = s.WindowWidth.ToString();
@@ -269,6 +270,16 @@ public partial class SettingsWindow : Window
             return;
         }
         GeneralStatus.Text = mode.Length == 0 ? "Opening through GlazeWM is off." : $"GlazeWM binding mode '{mode}' now opens the launcher.";
+    }
+
+    private void IndexAutoStart_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = IndexAutoStart.IsChecked == true;
+        if (!_settings.Update(s => s.FileIndex.AutoStart = on))
+        {
+            IndexAutoStart.IsChecked = !on;
+            IndexMessage.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
     }
 
     private void SwitchToEnglish_Click(object sender, RoutedEventArgs e)

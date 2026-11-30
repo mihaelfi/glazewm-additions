@@ -196,7 +196,8 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   Folders come first; `node_modules`, `.git`, `AppData`, `Windows` and package caches are pushed down. Results arrive a
   few ms after the keystroke without blocking typing; the previous query's still-matching results stay meanwhile. Known
   folders (Downloads, …) are left to the folder provider. Recently opened files and folders show on the home screen.
-  Without the service the launcher works as before (one log line, then it retries every 15 s).
+  Without the service the launcher works as before (one log line, then it retries every 15 s), and it starts GlazeIndex's
+  per-user mode itself unless the GlazeIndex service is installed (`fileIndex.autoStart`, see Settings file).
 - **Folder browsing:** → (caret at the end of the query) on any folder result (indexed folders, recents, Downloads and the
   other known folders) opens the folder inside the launcher; Ctrl+K still lists its actions. The search box shows the path
   as a chip (`…\Mods\Detailed Tooltips-248`), the chip at the right shows the sort, and the rows show size, file count and
@@ -352,6 +353,11 @@ is the launcher's behaviour from before the key existed.
   it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
   like `hotkey`; an unusable value registers nothing (logged, and shown on the General page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
+- `fileIndex.autoStart` (default `true`): when GlazeIndex can't be reached (at launcher start, or a search or browse
+  request), start `GlazeIndex.exe --user` (its per-user mode, no admin), at most once a minute (`IndexStarter.cs`).
+  Never when the GlazeIndex Windows service is installed (`HKLM\SYSTEM\CurrentControlSet\Services\GlazeIndex`); a
+  stopped service is left alone. `fileIndex.exePath` (default empty) names the exe; empty tries `GlazeIndex.exe` next to
+  the launcher, then `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe`. A missing exe is logged once.
   `false`: those chords do nothing, as before. Read on each key press.
 - `glazeSignalMode`: the GlazeWM binding mode whose activation toggles the launcher (see "Opening it through GlazeWM"
   in Using it). Default `glazelauncher-open`; trimmed on load; `""` turns it off; `null` means the default. Read on each
@@ -458,7 +464,9 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   `settings.set`, `drive`, `exclude`): drives as check boxes with file system, free space, state and entries (unsupported
   ones greyed with the reason), excluded folders (Add folder… / Remove), demoted names anywhere and at the drive root
   (comma separated, Save names), and "Show hidden and system files in search". Without the service it says so; Refresh
-  retries at once (a fresh client, no back-off). Changes apply for every user of the PC (the service's rule).
+  retries at once (a fresh client, no back-off). Changes apply for every user of the PC (the service's rule). At the top,
+  "Start GlazeIndex for this user (no admin) when it isn't running" (`fileIndex.autoStart`), shown even when the index
+  is down.
 
 ## Workspace manager
 
@@ -815,6 +823,13 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-11-30
+- **The launcher starts GlazeIndex when it isn't running** (user request, after file search silently stopped: the
+  per-user index had been started from an agent's shell and ended with it). New `IndexStarter.cs`; `IndexClient` calls
+  it when the pipe can't be reached, and `App` checks once at start. Settings `fileIndex.autoStart` (on) and
+  `fileIndex.exePath` (empty); a check box at the top of the File index page. Never runs when the GlazeIndex service is
+  installed, so a PC with the service behaves as before. Tests: `IndexStarterTests.cs` (candidates and order, the
+  once-a-minute limit, service installed, off, start failure, settings). Checked live: with the index stopped, a
+  launcher restart started it and it loaded its snapshot in 0.1 s.
 - **Keyboard-shortcut cheat sheet on `!` (the Keys scope), the Keys hotkey and Ctrl+J / N / P** (moved from the older
   launcher's `ShortcutCatalog`, `ShortcutProvider` and key handling; the last of the migration sessions). The user's
   choices: the prefix `!` with the chip "Keys" (not "Shortcuts", the shortcut-folder section), `cheatSheetHotkey` empty

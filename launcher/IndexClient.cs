@@ -90,6 +90,7 @@ internal sealed partial class IndexClient
         {
             _retryAfter = DateTime.UtcNow + Backoff;
             if (!_loggedDown) { Log.Info($"GlazeIndex not reachable ({e.GetType().Name}: {e.Message}); file search is off for now"); _loggedDown = true; }
+            IndexStarter.OnUnreachable();
             return null;
         }
     }

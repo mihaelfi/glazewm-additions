@@ -44,8 +44,11 @@ Limits of the per-user mode:
 - Junctions, symbolic links and mount points are listed but not followed (the MFT read doesn't follow them either). Cloud
   placeholder folders (OneDrive) are walked; listing one may make the sync client fetch its file list.
 - A file with several hard links is indexed under the first name the walk meets (the MFT read prefers the Win32 name).
-- Something has to start it at logon. GlazeSupervisor or GlazeWM's `startup_commands` (`GlazeIndex.exe --user`) are the
-  candidates; not wired yet.
+- Something has to start it at logon: GlazeLauncher does (2026-11-30, `fileIndex.autoStart`, on by default). When the
+  launcher starts or a request finds the pipe unreachable, it runs `GlazeIndex.exe --user` (from `fileIndex.exePath`,
+  next to the launcher, or `%LOCALAPPDATA%\Programs\GlazeIndex\`), at most once a minute, and never when the GlazeIndex
+  service is installed. Keep the exe in a stable place, not `target\release`, so a rebuild can't lock it. Starting it
+  from an agent's shell instead ties it to that process tree, which can end it silently.
 
 ## Current state
 

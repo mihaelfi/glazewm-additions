@@ -139,6 +139,9 @@ public partial class App : Application
         var identity = new WindowIdentity();
         var actions = new Actions(_glaze, _usage, identity);
         var index = new IndexClient();
+        var settingsStore = _settings;
+        IndexStarter.Configure(() => settingsStore.Current.FileIndex);
+        IndexStarter.EnsureRunningSoon();
         var files = new FileSearchProvider(index, shellIndex, _settings);
         var openWith = OpenWith.Shared = new OpenWith(_settings, shellIndex, index);
         // Explorer's tabs are read and switched on the shell worker, as icons are: COM and UI Automation, never the UI thread.
