@@ -344,9 +344,22 @@ public partial class MainWindow : Window
             if (_icons.TryGet(source, out var badge)) item.SourceIcon = badge;
             else _icons.Request(source, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => item.SourceIcon = img));
         }
+        bool preferredShown = false;
+        if (item.PreferredIcon is { } preferred)
+        {
+            if (preferred.Cached() is { } known) { item.Icon = known; return; }
+            preferred.Request(img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                preferredShown = true;
+                item.Icon = img;
+            }));
+        }
         if (item.IconPath is not { } path) return;
         if (_icons.TryGet(path, out var cached, item.IconFolderId)) { item.Icon = cached; return; }
-        _icons.Request(path, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => item.Icon = img), item.IconFolderId);
+        _icons.Request(path, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (!preferredShown) item.Icon = img;
+        }), item.IconFolderId);
     }
 
     /// <summary>The selected result's actions, built for the current query's "@N" target.</summary>

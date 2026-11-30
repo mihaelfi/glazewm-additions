@@ -343,6 +343,18 @@ public partial class SettingsWindow : Window
         foreach (var (key, box) in _providerBoxes) box.IsChecked = search.Providers.IsOn(key);
         foreach (var (key, box) in _sizeBoxes) box.Text = Numbers[key].Get(_settings.Current).ToString();
         MatchTabUrls.IsChecked = _settings.Current.BrowserTabs.MatchUrls;
+        TabSiteIcons.IsChecked = _settings.Current.BrowserTabs.SiteIcons;
+    }
+
+    private void TabSiteIcons_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = TabSiteIcons.IsChecked == true;
+        if (!_settings.Update(s => s.BrowserTabs.SiteIcons = on))
+        {
+            TabSiteIcons.IsChecked = !on;
+            SearchStatus.Text = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+        }
+        else SearchStatus.Text = "";
     }
 
     private void MatchTabUrls_Click(object sender, RoutedEventArgs e)

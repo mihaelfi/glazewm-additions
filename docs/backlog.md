@@ -220,10 +220,13 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
   A browser table (`BrowserProfile.cs`, Edge and Chrome; Brave or Vivaldi is one entry), titles without Chromium's status
   suffixes, and the active tab's URL from each window's address bar, matched scheme-insensitively and shown in its
   subtitle (`browserTabs.matchUrls`, on; Settings › Search › Browser tabs). Still open:
-  - **Site icons (favicons) for tab rows** · `in progress` 2026-11-30 (next commit of this migration).
+  - **Site icons (favicons) for tab rows** · `done` 2026-11-30, `verify` live (moved from the older launcher).
+    `browserTabs.siteIcons` (on): the page's icon from the browser's own `Favicons` database (by the active tab's URL, or
+    the title through `History`), the browser on the corner chip. Private copies in the launcher's `cache\`, deleted on
+    exit. Favicons for other results (favorites next) can use `ResultItem.PreferredIcon` and `SiteIcons`.
   - **Browser favorites (bookmarks)** · `ready` · M (next migration session, from the older launcher): favorites from a
     named bookmarks folder, "open?" badges through `History` titles, opening in a new tab. Seams: `BrowserProfile`
-    (`UserDataDirectory`, `ExecutableName`), `UrlMatch.SamePage`.
+    (`UserDataDirectory`, `ExecutableName`), `UrlMatch.SamePage`, `BrowserData` (profiles, `DatabaseCopies`), `SiteIcons`.
   - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
     browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.

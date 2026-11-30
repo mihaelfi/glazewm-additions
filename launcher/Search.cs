@@ -70,6 +70,11 @@ internal static class Scopes
     };
 }
 
+/// <summary>A result's own icon source (<see cref="ResultItem.PreferredIcon"/>).</summary>
+/// <param name="Cached">The icon if it's already known (called on the UI thread; must not block).</param>
+/// <param name="Request">Looks it up in the background; calls back on any thread, only when one is found.</param>
+internal sealed record ResultIcon(Func<ImageSource?> Cached, Action<Action<ImageSource>> Request);
+
 internal sealed class ResultItem : INotifyPropertyChanged
 {
     public required string Id { get; init; }
@@ -87,6 +92,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// <summary>The app this result lives in (the browser of a tab), drawn as a small badge on the icon's bottom-right
     /// corner. Any result kind can set it; null for no badge.</summary>
     public string? SourceIconPath { get; init; }
+    /// <summary>An icon the provider looks up itself (a browser tab's site icon). It replaces the glyph (or
+    /// <see cref="IconPath"/>'s icon) once found; until then the row shows those as before.</summary>
+    public ResultIcon? PreferredIcon { get; init; }
     public int? SubtitleMatchStart { get; init; }
     /// <summary>The user's alias that found this result; shown as a tag after the title, which isn't highlighted then.</summary>
     public string? MatchedAlias { get; init; }

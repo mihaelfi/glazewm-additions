@@ -9,7 +9,8 @@ namespace GlazeLauncher;
 /// (" - Sleeping"); with <c>browserTabs.matchUrls</c> the window's address bar gives its active tab's URL, which is
 /// matched and shown too. Enter selects the tab by its runtime ID within its original window.
 /// </summary>
-internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null)
+internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null,
+    SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null)
     : IRefreshableSearchProvider
 {
     /// <param name="IsActive">The window's selected tab.</param>
@@ -35,6 +36,9 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
 
     private BrowserTabSettings Options => settings?.Current.BrowserTabs ?? new();
 
+    /// <summary>The browsers whose tabs are read (<see cref="BrowserProfile.All"/>; tests use their own data folders).</summary>
+    private IReadOnlyList<BrowserProfile> Browsers => browsers ?? BrowserProfile.All;
+
     public Task RefreshAsync(WmSnapshot snapshot)
     {
         _requestedSnapshot = snapshot;
@@ -46,8 +50,13 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         while (_requestedSnapshot is { } snapshot)
         {
             _requestedSnapshot = null;
-            bool readAddress = Options.MatchUrls;
-            _tabs = await Task.Run(() => ReadTabs(snapshot, readAddress));
+            var options = Options;
+            bool readAddress = options.MatchUrls || options.SiteIcons && siteIcons is not null;
+            var tabs = _tabs = await Task.Run(() => ReadTabs(snapshot, readAddress, Browsers));
+            // Look the site icons up now (on their own thread), so most are ready by the time something is typed.
+            if (options.SiteIcons && siteIcons is not null)
+                foreach (var tab in tabs)
+                    if (BrowserProfile.For(tab.Host.ProcessName, Browsers) is { } browser) siteIcons.Request(browser, tab.Url, tab.Title);
         }
     }
 
@@ -56,6 +65,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         if ((context.IsHome && !context.ListAll) || context.Query.WorkspaceToken is not null || _tabs.Count == 0) yield break;
 
         bool matchUrls = Options.MatchUrls;
+        var icons = Options.SiteIcons ? siteIcons : null;
         var urlQuery = context.Query.Text.Contains("://", StringComparison.Ordinal)
             ? UrlMatch.WithoutScheme(context.Query.Text)
             : context.Query.Text;
@@ -81,7 +91,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
             if (!context.IsHome && !match.Found || !windows.TryGetValue(tab.Host.Id, out var host) || host.Handle != tab.Host.Handle) continue;
 
-            var browser = BrowserProfile.For(host.ProcessName)?.Name ?? host.ProcessName;
+            var browserProfile = BrowserProfile.For(host.ProcessName, Browsers);
+            var browser = browserProfile?.Name ?? host.ProcessName;
             var prefix = url is null ? $"{browser} tab" : $"{browser} tab (active) · ";
             yield return new ProviderResult(new ResultItem
             {
@@ -94,6 +105,11 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 // The tab glyph says "tab" at a glance (the row's own icon); the browser is the badge on its corner.
                 SourceIconPath = identity.ExePath(host),
                 Glyph = "\uE774",
+                // With site icons, the page's own icon replaces the glyph once found; the browser stays the badge.
+                PreferredIcon = icons is not null && browserProfile is not null
+                    ? new ResultIcon(() => icons.Cached(browserProfile, tab.Url, tab.Title),
+                        loaded => icons.Request(browserProfile, tab.Url, tab.Title, loaded))
+                    : null,
                 Actions = ctx => [new ResultAction("Switch to tab", "\uE774", () => ActivateTabAsync(tab),
                     Glance: ctx.Wm.FocusedWorkspace is { } here && host.WorkspaceName is { } ws && ws != here.Name
                         ? $"Switch to tab · ws {ctx.Wm.LabelFor(ws)}" : null)],
@@ -102,12 +118,12 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         }
     }
 
-    private static List<BrowserTab> ReadTabs(WmSnapshot snapshot, bool readAddress)
+    private static List<BrowserTab> ReadTabs(WmSnapshot snapshot, bool readAddress, IReadOnlyList<BrowserProfile> browsers)
     {
         var tabs = new List<BrowserTab>();
         foreach (var host in snapshot.Windows)
         {
-            if (BrowserProfile.For(host.ProcessName) is not { } browser || host.Handle == 0) continue;
+            if (BrowserProfile.For(host.ProcessName, browsers) is not { } browser || host.Handle == 0) continue;
 
             try
             {
@@ -135,14 +151,14 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         if (host is null) return;
 
         await actions.FocusWindow(host);
-        if (!await Task.Run(() => SelectTab(tab))) Log.Info("browser tab is no longer available");
+        if (!await Task.Run(() => SelectTab(tab, Browsers))) Log.Info("browser tab is no longer available");
     }
 
-    private static bool SelectTab(BrowserTab target)
+    private static bool SelectTab(BrowserTab target, IReadOnlyList<BrowserProfile> browsers)
     {
         try
         {
-            if (BrowserProfile.For(target.Host.ProcessName) is not { } browser) return false;
+            if (BrowserProfile.For(target.Host.ProcessName, browsers) is not { } browser) return false;
             var hwnd = new IntPtr(target.Host.Handle);
             Native.GetWindowThreadProcessId(hwnd, out uint currentPid);
             if (currentPid != target.ProcessId) return false;

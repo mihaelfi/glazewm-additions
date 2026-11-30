@@ -47,8 +47,8 @@ internal sealed record BrowserProfile(
     public static readonly IReadOnlyList<BrowserProfile> All = [Edge, Chrome];
 
     /// <summary>The profile of a window's process ("msedge", any case), or null for anything that isn't a known browser.</summary>
-    public static BrowserProfile? For(string? processName) =>
-        All.FirstOrDefault(browser => string.Equals(browser.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+    public static BrowserProfile? For(string? processName, IReadOnlyList<BrowserProfile>? among = null) =>
+        (among ?? All).FirstOrDefault(browser => string.Equals(browser.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
 
     public bool IsTabStrip(string className) =>
         TabStripClassNames.Contains(className, StringComparer.Ordinal)

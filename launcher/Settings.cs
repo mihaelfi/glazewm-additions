@@ -185,6 +185,10 @@ internal sealed class BrowserTabSettings
     /// subtitle shows the URL. Off: tab rows are as before (titles only).</summary>
     public bool MatchUrls { get; set; } = true;
 
+    /// <summary>Show each tab's site icon (favicon) from the browser's own Favicons database, in place of the tab glyph
+    /// once found. The databases are copied to the launcher's <c>cache</c> folder and deleted when it exits.</summary>
+    public bool SiteIcons { get; set; } = true;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 

@@ -95,12 +95,15 @@ public partial class App : Application
         }
 
         Log.Init();
+        _isResident = true;
         Log.Info($"starting (pid {Environment.ProcessId}{(restart ? ", after a crash" : "")}{(Supervised ? ", supervised" : "")})");
 
         // A small list window doesn't need the GPU. Software rendering keeps the GPU driver
         // (tens of MB on NVIDIA) out of the process; drawing stays well under a frame.
         System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         InstallCrashHandling();
+        // Copies of browser databases a previous run left behind (it was killed or crashed); they hold browsing history.
+        DeleteBrowserCopies();
 
         var sta = new StaWorker("shell");
         var icons = new IconCache(sta);
@@ -121,6 +124,11 @@ public partial class App : Application
             _ = _workspaces?.SyncNow();
         };
         var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, target));
+        var siteIcons = new SiteIcons();
+        _settings.Changed += s =>
+        {
+            if (!s.BrowserTabs.SiteIcons) siteIcons.Clear();
+        };
         _glaze = new GlazeClient();
         var identity = new WindowIdentity();
         var actions = new Actions(_glaze, _usage, identity);
@@ -134,7 +142,7 @@ public partial class App : Application
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
                 new WindowSearchProvider(identity, actions),
-                new BrowserTabSearchProvider(_glaze, identity, actions, _settings),
+                new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons),
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex, aliases),
                 new CommandSearchProvider(actions, aliases),
@@ -221,6 +229,7 @@ public partial class App : Application
 
             Log.Error($"{UiErrorLimit} UI errors within {UiErrorWindow.TotalSeconds:0} s, replacing this instance");
             _usage?.Save();
+            DeleteBrowserCopies();
             StartReplacement();
             Environment.Exit(1);
         };
@@ -229,7 +238,11 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             Log.Error($"unhandled (background, terminating={args.IsTerminating})", args.ExceptionObject as Exception);
-            if (args.IsTerminating) StartReplacement();
+            if (args.IsTerminating)
+            {
+                DeleteBrowserCopies();
+                StartReplacement();
+            }
         };
 
         // A fire-and-forget task that failed; it doesn't end the process, but shouldn't go unnoticed.
@@ -425,8 +438,19 @@ public partial class App : Application
     {
         _usage?.Save();
         _settings?.Dispose();
+        DeleteBrowserCopies();
         _mutex?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>This process is the running launcher (it owns the mutex), not a start that forwarded its command and quit.</summary>
+    private static bool _isResident;
+
+    /// <summary>Removes the site icons' copies of browser databases (<see cref="DatabaseCopies"/>): they hold browsing
+    /// history, so they never outlive the launcher. Only the running launcher does this, never a forwarding start.</summary>
+    private static void DeleteBrowserCopies()
+    {
+        if (_isResident) DatabaseCopies.Delete(DatabaseCopies.DefaultRoot);
     }
 
     // ---- single-instance pipe --------------------------------------------------
