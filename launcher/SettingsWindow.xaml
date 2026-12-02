@@ -395,6 +395,28 @@
                        Text="Detect open favorites. The badge says where a favorite is already open (from the active tabs' addresses, and page titles in a private copy of the browser history, deleted when the launcher exits), and Enter goes to that tab, briefly trying tabs with a matching title. Off: Enter always opens a new tab."/>
           </CheckBox>
 
+          <ContentControl Style="{StaticResource Section}" Content="CLIPBOARD HISTORY"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
+                     Text="Type &quot; for the text you copied: Enter pastes it into the window you were in, Shift+Enter only copies it, Ctrl+Delete forgets it. Text that password managers and other apps mark as private is never kept. Images aren't kept yet."/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBox x:Name="ClipboardEntriesBox" Width="80" Margin="0,0,0,6" Tag="clipboard.maxEntries" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="10,0,0,6" VerticalAlignment="Center" Text="entries kept (1–1000), newest first"/>
+            <TextBox Grid.Row="1" x:Name="ClipboardDaysBox" Width="80" Tag="clipboard.maxAgeDays" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" Text="days an entry is kept (0 = until it's pushed out)"/>
+          </Grid>
+          <CheckBox x:Name="ClipboardPersist" Click="ClipboardPersist_Click" Margin="0,10,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Keep the history after the launcher or the PC restarts, encrypted for your Windows account (clipboard.dat in the launcher's data folder). Off: memory only, and the file is deleted."/>
+          </CheckBox>
+
           <ContentControl Style="{StaticResource Section}" Content="SHORTCUT FOLDERS"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="Everything in these folders becomes a result (type ? for files and shortcuts): shortcuts to folders, network shares, files and apps, web links, and plain files. Subfolders show as groups. Network targets are never contacted until you open one. Changes in the folders show up by themselves."/>

@@ -127,13 +127,17 @@ public partial class SettingsWindow
         ["size.commands"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Commands, (s, v) => s.Search.SectionSizes.Commands = v),
         ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
         ["size.keys"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Keys, (s, v) => s.Search.SectionSizes.Keys = v),
+        ["size.clipboard"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Clipboard, (s, v) => s.Search.SectionSizes.Clipboard = v),
+        ["clipboard.maxEntries"] = (1, ClipboardSettings.MaxEntriesLimit, s => s.Clipboard.MaxEntries, (s, v) => s.Clipboard.MaxEntries = v),
+        ["clipboard.maxAgeDays"] = (0, ClipboardSettings.MaxAgeDaysLimit, s => s.Clipboard.MaxAgeDays, (s, v) => s.Clipboard.MaxAgeDays = v),
     };
 
     /// <summary>Saves a number field when it loses focus (or on Enter): clamped to its range, refused if not a number.</summary>
     private void Number_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (sender is not TextBox { Tag: string key } box || !Numbers.TryGetValue(key, out var field)) return;
-        var status = key.StartsWith("size.", StringComparison.Ordinal) ? SearchStatus : GeneralStatus;
+        var status = key.StartsWith("size.", StringComparison.Ordinal) || key.StartsWith("clipboard.", StringComparison.Ordinal)
+            ? SearchStatus : GeneralStatus;
         int current = field.Get(_settings.Current);
         if (!int.TryParse(box.Text.Trim(), out int value))
         {

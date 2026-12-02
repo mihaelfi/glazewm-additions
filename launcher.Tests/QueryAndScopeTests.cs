@@ -26,6 +26,7 @@ public class QueryAndScopeTests
     [InlineData('?', SearchScope.Files)]
     [InlineData('>', SearchScope.Commands)]
     [InlineData('!', SearchScope.Keys)]
+    [InlineData('"', SearchScope.Clipboard)]
     public void Each_scope_has_its_prefix(char prefix, object scope)
     {
         Assert.Equal((SearchScope)scope, Scopes.ForPrefix(prefix));
@@ -48,19 +49,20 @@ public class QueryAndScopeTests
     public void Chips_are_in_order_with_All_first()
     {
         Assert.Equal(
-            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Commands, SearchScope.Keys],
+            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Commands, SearchScope.Keys, SearchScope.Clipboard],
             Scopes.List.Select(s => s.Scope));
         Assert.Null(Scopes.List[0].Prefix);
     }
 
     [Theory]
-    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Key })]
+    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Key, ResultKind.Clipboard })]
     [InlineData(SearchScope.Apps, new[] { ResultKind.App })]
     [InlineData(SearchScope.Windows, new[] { ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab })]
     [InlineData(SearchScope.Tabs, new[] { ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite })]
     [InlineData(SearchScope.Files, new[] { ResultKind.File, ResultKind.Shortcut })]
     [InlineData(SearchScope.Commands, new[] { ResultKind.Command })]
     [InlineData(SearchScope.Keys, new[] { ResultKind.Key })]
+    [InlineData(SearchScope.Clipboard, new[] { ResultKind.Clipboard })]
     public void A_scope_shows_its_kinds_only(object scope, object kinds)
     {
         Assert.Equal((ResultKind[])kinds, Enum.GetValues<ResultKind>().Where(kind => Scopes.Includes((SearchScope)scope, kind)));

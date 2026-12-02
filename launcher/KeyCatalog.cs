@@ -253,6 +253,7 @@ internal static class KeyCatalog
         yield return ("Actions for the selected result", ["Ctrl+K", "→"]);
         yield return ("Send to workspace N (Shift: stay here); in the actions, run row N", ["Ctrl+0–9"]);
         yield return ("Close the selected window", ["Ctrl+W"]);
+        yield return ("Forget the selected clipboard entry", ["Ctrl+Del"]);
         yield return ("Move the selection", ["↑", "↓", "Tab", "Shift+Tab"]);
         if (emacsKeys)
         {

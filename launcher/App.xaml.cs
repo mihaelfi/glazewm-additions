@@ -36,6 +36,7 @@ public partial class App : Application
     private WorkspaceManager? _workspaces;
     private GlazeClient? _glaze;
     private UsageStore? _usage;
+    private ClipboardHistory? _clipboard;
     private SettingsStore? _settings;
     private ShellIndex? _shellIndex;
     private AliasBook? _aliases;
@@ -178,6 +179,7 @@ public partial class App : Application
 
             Log.Error($"{UiErrorLimit} UI errors within {UiErrorWindow.TotalSeconds:0} s, replacing this instance");
             _usage?.Save();
+            _clipboard?.SaveNow();
             DeleteBrowserCopies();
             StartReplacement();
             Environment.Exit(1);
@@ -376,7 +378,8 @@ public partial class App : Application
         if (target.StartsWith("folder:", StringComparison.Ordinal))
             return index.Folders.FirstOrDefault(folder => $"folder:{folder.Id:D}" == target)?.Name;
         return CommandSearchProvider.Commands.FirstOrDefault(command => command.UsageKey == target)?.Title
-            ?? WindowsActionSearchProvider.Describe(target);
+            ?? WindowsActionSearchProvider.Describe(target)
+            ?? ClipboardCommandProvider.Describe(target);
     }
 
     private void Quit()
@@ -385,6 +388,7 @@ public partial class App : Application
         _cts.Cancel();
         _glaze?.Stop();
         _usage?.Save();
+        _clipboard?.SaveNow();
         _hotkey?.Release();
         _keysHotkey?.Release();
         Shutdown();
@@ -393,6 +397,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _usage?.Save();
+        _clipboard?.SaveNow();
         _settings?.Dispose();
         DeleteBrowserCopies();
         _mutex?.Dispose();

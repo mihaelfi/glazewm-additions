@@ -65,6 +65,11 @@ public partial class App
         // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
         var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
         shortcuts = new ShortcutSearchProvider(shortcutIndex, aliases);
+        // Clipboard history: in memory, or DPAPI-encrypted on disk with clipboard.persist; the listener starts below.
+        var clipboard = _clipboard = new ClipboardHistory(() => settingsStore.Current.Clipboard,
+            new DpapiClipboardVault(Paths.File("clipboard.dat")));
+        clipboard.Configure(_settings.Current.Search.Providers.Clipboard, _settings.Current.Clipboard.Persist);
+        var paster = new ClipboardPaster(new WpfClipboardWriter(), new Win32PasteInput());
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
@@ -77,10 +82,13 @@ public partial class App
                 new CommandSearchProvider(actions, aliases),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), aliases, _usage.Save),
+                new ClipboardCommandProvider(clipboard, aliases),
                 new WorkspaceSearchProvider(actions),
                 files,
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
                 new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
+                // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
+                new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
             ],
             _usage, aliases, _settings);
 
@@ -96,6 +104,15 @@ public partial class App
         _window.SettingsRequested += () => OpenSettings(null);
         var hwnd = _window.Prepare();
         HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
+        // WM_CLIPBOARDUPDATE on the launcher's own window (no polling); the switch starts and stops it.
+        var clipboardListener = new ClipboardListener(hwnd, capture => clipboard.Add(capture));
+        clipboardListener.SetListening(_settings.Current.Search.Providers.Clipboard);
+        _settings.Changed += s => Dispatcher.BeginInvoke(() =>
+        {
+            clipboardListener.SetListening(s.Search.Providers.Clipboard);
+            clipboard.Configure(s.Search.Providers.Clipboard, s.Clipboard.Persist);
+        });
+        clipboard.Changed += _window.RefreshResults;
         StartHotkeys(hwnd, _settings);
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));

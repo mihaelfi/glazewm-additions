@@ -153,6 +153,7 @@ public partial class MainWindow
             {
                 (SearchScope.All, 0) => Scopes.HomeFooter(_available),
                 (SearchScope.All, _) => "No matches   Esc close",
+                (SearchScope.Clipboard, 0) => "Nothing copied yet: text you copy shows here   Ctrl+Tab scope   Esc close",
                 (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",
                 _ => $"No {scopeName} match   Ctrl+Tab scope   Esc close",
             };

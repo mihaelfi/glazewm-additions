@@ -12,16 +12,16 @@ internal sealed record LauncherCommand(string Title, string Subtitle, string Gly
 }
 
 /// <summary>What a provider returns; decides its section and which scopes show it.</summary>
-internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key }
+internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard }
 
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
-internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys }
+internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard }
 
 internal static class Scopes
 {
     /// <summary>The chips in order, with the prefix that selects each (PowerToys Run's keywords where they fit:
     /// <c>.</c> programs, <c>&lt;</c> Window Walker, <c>?</c> file search; <c>&gt;</c> commands as in VS Code; <c>^</c> tabs,
-    /// which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet).</summary>
+    /// which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard history, "quoted" text).</summary>
     public static readonly (SearchScope Scope, string Name, char? Prefix, string Placeholder)[] List =
     [
         (SearchScope.All, "All", null, "Apps, windows, files, commands…   @3 → workspace 3"),
@@ -31,6 +31,7 @@ internal static class Scopes
         (SearchScope.Files, "Files", '?', "Search files and folders…"),
         (SearchScope.Commands, "Commands", '>', "Search commands…"),
         (SearchScope.Keys, "Keys", '!', "Search GlazeWM and launcher keys…"),
+        (SearchScope.Clipboard, "Clipboard", '"', "Search clipboard history…"),
     ];
 
     public static SearchScope? ForPrefix(char c) =>
@@ -46,6 +47,7 @@ internal static class Scopes
         [SearchScope.Files] = "files",
         [SearchScope.Commands] = "commands",
         [SearchScope.Keys] = "keys",
+        [SearchScope.Clipboard] = "clipboard",
     };
 
     /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available.</summary>
@@ -71,6 +73,7 @@ internal static class Scopes
         SearchScope.Files => kind is ResultKind.File or ResultKind.Shortcut,
         SearchScope.Commands => kind == ResultKind.Command,
         SearchScope.Keys => kind == ResultKind.Key,
+        SearchScope.Clipboard => kind == ResultKind.Clipboard,
         _ => false,
     };
 }
@@ -384,6 +387,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         (ResultKind.Command, "Commands", SearchScope.Commands),
         (ResultKind.File, "Files and folders", SearchScope.Files),
         (ResultKind.Key, "Keys", SearchScope.Keys),
+        (ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard),
     ];
 
     /// <summary>

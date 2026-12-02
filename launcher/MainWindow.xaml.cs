@@ -63,6 +63,9 @@ public partial class MainWindow : Window
 
     public IntPtr Handle => _hwnd;
 
+    /// <summary>The window that was in front when the launcher last opened (where a clipboard entry is pasted).</summary>
+    public IntPtr PreviousForeground => _previousForeground;
+
     /// <summary>Ctrl+, : the app opens the settings window (which hides the launcher).</summary>
     public event Action? SettingsRequested;
 

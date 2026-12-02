@@ -273,12 +273,20 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
     browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.
   - Only windows GlazeWM manages; fullscreen and collapsed tab groups are unchecked.
-- **Clipboard history** · `idea` · M–L. Search past clipboard entries and paste one into the window that was in front.
-  The launcher is already resident, so it can listen for clipboard changes (`AddClipboardFormatListener`) instead of polling.
-  Alternative to weigh first: read Windows' own clipboard history (Win+V, WinRT `Clipboard.GetHistoryItemsAsync`), which
-  needs that history turned on but nothing stored by us. Either way: skip entries that password managers mark as excluded
-  from clipboard history, start with text (images later), and either keep history in memory only or encrypt it on disk.
-  Pasting means setting the clipboard, restoring the previous window and sending Ctrl+V.
+- **Clipboard history** · `done` 2026-12-02, `verify` by hand (user request; feature 2 of the series below). The launcher's
+  own listener (`AddClipboardFormatListener`; not Win+V's history), the Clipboard scope `"` (not in All unless
+  `search.sectionSizes.clipboard` > 0), its switch `search.providers.clipboard` (on by default), 100 entries for 7 days,
+  memory only unless `clipboard.persist` (DPAPI-encrypted `clipboard.dat`), private entries skipped. Enter pastes into
+  the previous window, Shift+Enter copies, Ctrl+Delete forgets, "Clear clipboard history" (↵ twice). See
+  `docs/launcher.md` (Using it, Known issues). Follow-ups:
+  - **Images in the history** · `idea` · M. `CF_DIB` / PNG entries with a thumbnail as the row's icon; they need a size
+    cap of their own and, with `persist`, a larger file (or images kept in memory only).
+  - **Pin entries** · `idea` · S. Pinned entries never age out or count against the limit (Ditto and Win+V have this).
+  - **Paste as plain text / with another key** · `idea` · S. Some terminals paste with Ctrl+Shift+V; a per-app paste key
+    (by process name) or a "Type it" action (`SendInput` with Unicode characters) would cover them. An elevated window
+    can't be typed into by a normal program at all; the text stays on the clipboard for a manual paste there.
+  - **Skip copies from chosen apps** · `idea` · S. A list of programs (by exe name) whose copies are never kept, for apps
+    that don't mark their private copies.
 - **Windows actions** · `done` 2026-12-02, `verify` by hand (user request; feature 1 of the series below). Lock, Sleep,
   Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin as commands (`>`, subtitle `Windows`), with
   their own switch (`search.providers.windowsActions`, on by default; no per-action hiding) and a second Enter, the row
@@ -293,11 +301,17 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
   - **Windows Settings pages** · `idea` · M. `ms-settings:` pages (Display, Bluetooth, Sound…), PowerToys' `$`.
   - **Calculator** · `idea` · M. PowerToys' `=`; also as a top hit for a typed expression.
   - **Web search** · `idea` · S–M. PowerToys' `??`, in the default browser.
-  - **Clipboard history** · see above.
+  - **Clipboard history** · `done` 2026-12-02, see above.
 - **Older ideas:** user-defined script commands (JSON), per-workspace "default apps", a setting for the hotkey. All `idea`.
 
 ### Launcher bugs
 
+- **The launcher closes right after opening over some windows** · `bug` · S–M, found 2026-12-02. With a small WinForms
+  test window (started from PowerShell 7) in front, Alt+Space (the real GlazeWM path) or the pipe's `show` opened the
+  launcher (`shown …, foreground=True`) and it was hidden again within 100 ms, while still the foreground window. The
+  build before clipboard history does the same, so it's older. Over the GitHub Copilot app it stays open. Unknown
+  whether real apps are affected; first check `Deactivated` and `KeyboardLayoutSwitcher.Apply` (per-thread input language)
+  with such a window in front.
 - **Minimized window isn't restored** · `done` 2026-11-27. The focus path now restores it after switching workspace and waits for
   GlazeWM to see the restore. Not yet checked with a minimized floating window.
 - **Minimized apps sometimes missing from results** · `bug` · S–M, needs a repro. First check which apps: apps that "minimize"

@@ -78,8 +78,8 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General).
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
-  `>` · Keys `!` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
-  lacks; `!` for the keyboard-shortcut cheat sheet). Typing a prefix first in the All scope
+  `>` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. Windows (`<`) covers
   windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab and browser favorites; Files (`?`) covers
@@ -109,6 +109,30 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
     it's already empty. Windows doesn't ask again (the second Enter was the confirmation); its progress window stays.
   - **Turn off screen** waits half a second (so the Enter key's release doesn't wake it) and sends `SC_MONITORPOWER` to
     the launcher's own window.
+- **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text you copy while the
+  launcher runs. An empty `"` lists it newest first; typing searches the whole text (a word or substring anywhere; no loose
+  subsequence matches, since long text matches almost anything), newer entries winning a tie. Each row shows the text on
+  one line (line breaks as `⏎`, at most 240 characters; when the match is further in, the text from a little before it,
+  starting with `…`) and `Clipboard · 12 lines · 3.4 KB · 5 min ago · Notepad` (lines and size only for multi-line or
+  long text; the program that copied it when Windows says). Not on the home screen, and not in All unless
+  `search.sectionSizes.clipboard` is above 0 (a "Clipboard" section last).
+  - **Enter pastes** into the window that was in front when the launcher opened: the launcher puts the text on the
+    clipboard, closes and gives that window the focus back, waits until it really is in front (up to 600 ms), then sends
+    Ctrl+V (`SendInput`; a held Shift or Win is released first). If that window is gone or doesn't come back, nothing is
+    typed and the text is just on the clipboard. **Shift+Enter** only copies it. **Ctrl+Delete** forgets the entry (the
+    launcher stays open). Ctrl+K also has **Clear clipboard history** (↵ twice), which is a command under `>` too
+    (`Clipboard · 12 entries`; inert when empty; aliases work). Pasting moves the entry to the top again.
+  - **What's kept:** Unicode text only (no images or files yet), at most `clipboard.maxEntries` entries (100) for
+    `clipboard.maxAgeDays` days (7; 0 = until pushed out), each at most 1,000,000 characters, 16,000,000 in all (the
+    oldest go first). The same text again moves to the top instead of repeating. **Never kept:** anything a program marks
+    as private, as password managers do (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0,
+    `Clipboard Viewer Ignore`), whitespace-only text. Nothing is ever recorded in `usage.json` for an entry.
+  - **Memory only by default.** `clipboard.persist` keeps it across restarts in `%LOCALAPPDATA%\GlazeLauncher\clipboard.dat`,
+    encrypted with DPAPI for the current Windows user (written 2 s after a change and at quit); turning it off deletes
+    the file. Turning the switch off stops listening at once and forgets everything, file included.
+  - **How:** the launcher's own window is a clipboard format listener (`AddClipboardFormatListener`, `WM_CLIPBOARDUPDATE`):
+    no polling, and it doesn't depend on Windows' own history (Win+V), which a user or policy may turn off and which a
+    background program can't read reliably.
 - **Keyboard shortcuts (the Keys scope, `!`;** from the older launcher's cheat sheet, `search.providers.keys`, on by
   default): every key, searchable. An empty `!` lists, in this order: the launcher's global keys (its hotkey, the Keys
   hotkey when set, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), GlazeWM's `keybindings` and then each binding mode's keys in
@@ -280,6 +304,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Shortcut (shortcut folders) | Folder target: Open (↵, `folders.openIn`, Shift+↵ new window in `tab` mode) · Open shell here › (local only, Ctrl+↵) · Open file location · Copy path · Open shortcut location. File or app target: Open (↵, the `.lnk`) · for a local target the indexed file's other actions on the target (Open file location Ctrl+↵, Open with ›, Run as administrator Ctrl+Shift+↵ for programs, Open shell in its folder ›, Copy path); for a network target Open file location (Ctrl+↵) and Copy path · Open shortcut location. Web link: Open (↵) · Copy URL · Open file location (Ctrl+↵, the `.url`). Plain file: as an indexed file. All: aliases |
 | Go to workspace, browser tab | One default action each |
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
+| Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history (↵ twice) |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
@@ -435,6 +460,8 @@ is the launcher's behaviour from before the key existed.
   folders again), `keys` the keyboard-shortcut cheat sheet (default on; behind `!`; off hides the Keys chip, and a typed
   `!` is then plain text). Turning `keys` off also stops the config.yaml check on open. `windowsActions` the Windows
   actions (default on; behind `>`, sharing the Commands section and its size; off also stops the Recycle Bin check on open).
+  `clipboard` clipboard history (default on; behind `"`, plus the "Clear clipboard history" command under `>`; off stops
+  listening and forgets the history, memory and `clipboard.dat`).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
   the Search page.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
@@ -442,7 +469,10 @@ is the launcher's behaviour from before the key existed.
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
   is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged); `favorites` the
   "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4); `keys` the "Keys" section,
-  last, **0 by default** (keyword-only: keys show only after `!`).
+  **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
+  (copied text shows only after `"`).
+- `clipboard`: `maxEntries` (100, 1–1000), `maxAgeDays` (7, 0–365; 0 = no age limit), `persist` (`false`: memory only;
+  `true`: DPAPI-encrypted `clipboard.dat`, deleted again when set back to `false`). See Using it, Clipboard history.
 - Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
@@ -479,7 +509,9 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
+  Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
+  Clipboard history: entries kept and days kept (saved on leaving the field or Enter, clamped), and "Keep the history
+  after the launcher or the PC restarts" (`clipboard.persist`).
   Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
   "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
@@ -555,6 +587,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
 | `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
+| `ClipboardHistory.cs` | `ClipboardHistory` (the store: newest first, the same text to the top, count / age / size limits, `Configure` for the switch and `persist`, a debounced save), `DpapiClipboardVault` (`clipboard.dat`, DPAPI for the current user through `Dpapi`: `CryptProtectData` without a package, temp file then replace), `ClipboardListener` (`AddClipboardFormatListener` on the launcher window; on `WM_CLIPBOARDUPDATE` opens the clipboard, retrying while another program holds it, skips the private formats, reads `CF_UNICODETEXT` and the owner's program name), `ClipboardPaster` (set the clipboard, wait for the previous window, Ctrl+V) with the test seams `IClipboardWriter` and `IPasteInput` (`Win32PasteInput`: `SendInput`) |
+| `ClipboardSearchProvider.cs` | Clipboard entries as results (the `"` scope): matching anywhere (no subsequence), the one-line title and snippet, the subtitle, newest first for an empty `"`, actions (Paste, Copy only, Delete entry, Clear). `ClipboardCommandProvider`: "Clear clipboard history" under `>` (Commands), on the same switch |
 | `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`; the switches and sizes each read one table, `ByKey` / `ByKind`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` (the move retried 3×; a save that still fails changes nothing and `Update` returns false). `Changed` always carries `Current`, one event at a time and in order |
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text), `HotkeySpec` (which setting a service owns and its texts: `Launcher` for `hotkey`, always set, Alt+Space as the fallback; `Keys` for `cheatSheetHotkey`, optional) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys; `TryChange(null)` turns an optional key off; `Conflict` refuses the other service's key) |
 | `KeyCatalog.cs` | The cheat sheet's data (from the older launcher's `ShortcutCatalog`): `KeyEntry` (combinations, title, group, source, commands), `KeyCatalog.LoadGlazeConfig` (YamlDotNet over `config.yaml`: `keybindings` then each `binding_modes` entry, groups from the comment above, `Describe` titles, `KeyLabel` keycaps, skips what drives the launcher), `LauncherKeys` (the launcher's keys from its settings; `InLauncher` is the in-launcher key list, kept in step with `MainWindow.HandleKey` by hand) and `KeyCatalogCache` (time + size + signal-mode stamp; parses only when it changed; `Error` for a missing or invalid file) |
@@ -722,12 +756,23 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
 | `HousekeepingTests.cs` | Faded frecency scores left out of `usage.json`; the log rolling over past its size limit |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
+| `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text): the same text to the top keeping its source, private / empty / blank / too-long text never kept, count and age limits (0 = no age limit), settings defaults and clamping, switch off forgets and ignores; the DPAPI file (not plain text, read back, deleted when `persist` turns off, on Clear and switch off, a broken file starts empty); matching (start, deep with a `…` snippet, no subsequence, `@N`), the one-line title, subtitle and age; the engine (an empty `"` newest first, not in All at size 0, not on the home screen, a section at size 1, the chip; switch off hides the chip and the clear command); Paste sets then waits then sends Ctrl+V, Copy only sends no keys, nothing typed when the window is gone or stays behind, Ctrl+Delete, Clear needs a second Enter (inert when empty, no usage from an entry's list) |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
 
+- **Clipboard history (2026-12-02): pasting into real apps is unchecked.** Checked live with synthetic text: the listener
+  starts with the launcher; `"glz` lists the entries newest first with the right subtitles; a copy marked
+  `ExcludeClipboardContentFromMonitorProcessing` isn't kept; copying the same text again moves it up; a match deep in
+  multi-line text (`"needle`) shows and highlights; Shift+Enter copies; Ctrl+Delete forgets the entry; `>clear clip`
+  arms in red and the second Enter empties it ("Nothing copied yet"); no `clipboard.dat` is written while `persist` is off.
+  Real Alt+Space, typed `"needle` and Enter ran Paste, and Ctrl+V reached the window that had been in front. Not checked:
+  pasting into Notepad, a browser field and a terminal, a mouse click on a row, a real password manager, and
+  `clipboard.persist` across a restart. Known limits: an elevated window (an admin terminal) ignores the Ctrl+V (Windows blocks typed input from a
+  normal program into it), so the text is only on the clipboard; text only, no images or files; apps that paste with
+  another key (some terminals use Ctrl+Shift+V) get Ctrl+V.
 - **Windows actions (2026-12-02) were checked live only up to the confirmation step** (through the pipe). Lock, Sleep,
   Hibernate, Shut down, Restart, Sign out, Turn off screen and Empty Recycle Bin have not been run by an agent, on
   purpose. Unverified: Sleep on a Modern Standby PC (it turns the screen off; whether Windows then enters standby as
@@ -883,6 +928,20 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-02
+- **Clipboard history** (user request; feature 2 of 5, after Windows actions). New `ClipboardHistory.cs` and
+  `ClipboardSearchProvider.cs`: the launcher listens for clipboard changes on its own window and keeps the text; the
+  Clipboard scope (`"`, last chip) searches it, Enter pastes into the window that was in front, Shift+Enter copies, Ctrl+Delete
+  forgets an entry, "Clear clipboard history" (↵ twice) in Ctrl+K and under `>`. User decisions: its own listener, not Windows'
+  Win+V history (on this PC that history was on and not blocked by policy, but read from a background process it came back empty);
+  prefix `"`; only in its own scope (`search.sectionSizes.clipboard` 0, changeable); 100 entries, 7 days; memory by
+  default with `clipboard.persist` for a DPAPI-encrypted file; the switch `search.providers.clipboard` on by default;
+  private entries always skipped; text only for now. New settings `clipboard.maxEntries`, `maxAgeDays`, `persist`
+  (`Settings.cs`, clamped); `ResultKind.Clipboard`, `SearchScope.Clipboard` (`Search.cs`); the Search page's row and a
+  "Clipboard history" section (`SettingsWindow.*`); `App.Composition.cs` (history, listener, paster, both providers,
+  the switch starting and stopping the listener), `App.xaml.cs` (saves at quit, the clear command's alias name),
+  `MainWindow` (`PreviousForeground`; an empty Clipboard scope says "Nothing copied yet"), `KeyCatalog.cs` (Ctrl+Del).
+  Tests: `ClipboardHistoryTests.cs`, and the scope, prefix, footer and section-size tables updated on purpose. Deployed
+  and checked live with synthetic text (see Known issues); pasting into real apps is left for the user.
 - **Windows actions** (user request; feature 1 of 5: Settings pages, calculator, web search and clipboard history come
   later, each its own provider with its own switch). New `WindowsActionSearchProvider.cs` and `WindowsSession.cs`: Lock,
   Sleep, Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin in `>` and All's Commands section,
@@ -893,7 +952,8 @@ Newest first.
   `MainWindow.xaml` triggers; the action list's armed row is red now too). `MainWindow`: Enter arms or runs, other keys,
   a new query or scope and hiding cancel, `Refresh` keeps it through late results. `Settings.cs` (switch and table
   row), `SettingsWindow.Search.cs` (the row; "with Commands"), `App.Composition.cs`, `App.xaml.cs` (alias names). Tests:
-  `WindowsActionTests.cs`. Not run live (see Known issues).- **GlazeIndex review fixes, launcher side** (2 commits). `IndexStarter` no longer checks for an installed GlazeIndex
+  `WindowsActionTests.cs`. Not run live (see Known issues).
+- **GlazeIndex review fixes, launcher side** (2 commits). `IndexStarter` no longer checks for an installed GlazeIndex
   service (the service mode was removed; see indexer.md); the File index page and folder browsing no longer mention
   `--install` or a service. A supervised start that finds another launcher running forwards nothing and exits with 3
   (`App.AlreadyRunning`); GlazeSupervisor then replaces that launcher instead of ending (supervisor/main.rs). Tests in

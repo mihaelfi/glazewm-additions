@@ -70,7 +70,29 @@ internal sealed class LauncherSettings
     /// <summary>Starting the GlazeIndex file index when it isn't running.</summary>
     public FileIndexSettings FileIndex { get; set; } = new();
 
+    /// <summary>Clipboard history: how much is kept and whether it survives a restart.</summary>
+    public ClipboardSettings Clipboard { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Clipboard history (<see cref="ClipboardHistory"/>). Its on/off switch and section size stay in
+/// <see cref="SearchSettings"/>.</summary>
+internal sealed class ClipboardSettings
+{
+    public const int MaxEntriesLimit = 1000, MaxAgeDaysLimit = 365;
+
+    /// <summary>Entries kept, newest first (1–1000).</summary>
+    public int MaxEntries { get; set; } = 100;
+
+    /// <summary>Entries older than this many days are dropped; 0 keeps them until <see cref="MaxEntries"/> pushes them out.</summary>
+    public int MaxAgeDays { get; set; } = 7;
+
+    /// <summary>Keep the history across restarts, encrypted for this Windows user (DPAPI) in
+    /// <c>%LOCALAPPDATA%\GlazeLauncher\clipboard.dat</c>. Off (the default): memory only; turning it off deletes the file.</summary>
+    public bool Persist { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
@@ -128,7 +150,7 @@ internal sealed class ProviderSwitches
 {
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
-        ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions";
+        ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -152,6 +174,9 @@ internal sealed class ProviderSwitches
     /// <summary>Windows' power and session actions as commands (<see cref="WindowsActionSearchProvider"/>): lock, sleep,
     /// shut down, restart, sign out, hibernate, screen off, empty the Recycle Bin.</summary>
     public bool WindowsActions { get; set; } = true;
+    /// <summary>Clipboard history (<see cref="ClipboardSearchProvider"/>): text copied while the launcher runs, in the
+    /// Clipboard scope (<c>"</c>). Off: the launcher stops listening and forgets the history (memory and file).</summary>
+    public bool Clipboard { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -171,6 +196,7 @@ internal sealed class ProviderSwitches
             [CommandsKey] = (s => s.Commands, (s, on) => s.Commands = on),
             [KeysKey] = (s => s.Keys, (s, on) => s.Keys = on),
             [WindowsActionsKey] = (s => s.WindowsActions, (s, on) => s.WindowsActions = on),
+            [ClipboardKey] = (s => s.Clipboard, (s, on) => s.Clipboard = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
@@ -203,6 +229,9 @@ internal sealed class SectionSizes
     /// <summary>The "Keys" section (the cheat sheet), last. 0 by default: the keys show only after <c>!</c>, so
     /// ordinary searches don't get dozens of keybinding rows.</summary>
     public int Keys { get; set; } = 0;
+    /// <summary>The "Clipboard" section (clipboard history), after "Keys". 0 by default: entries show only after
+    /// <c>"</c>, so copied text never turns up in ordinary searches.</summary>
+    public int Clipboard { get; set; } = 0;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -220,6 +249,7 @@ internal sealed class SectionSizes
             [ResultKind.Command] = (s => s.Commands, (s, n) => s.Commands = n),
             [ResultKind.File] = (s => s.Files, (s, n) => s.Files = n),
             [ResultKind.Key] = (s => s.Keys, (s, n) => s.Keys = n),
+            [ResultKind.Clipboard] = (s => s.Clipboard, (s, n) => s.Clipboard = n),
         };
 
     /// <summary>Rows in that kind's section; unlimited for kinds without a section (the go-to-workspace row).</summary>
@@ -556,6 +586,9 @@ internal sealed class SettingsStore : IDisposable
         var favorites = s.Favorites ??= new();
         favorites.Folders = FavoriteSettings.CleanFolders(favorites.Folders);
         s.Navigation ??= new();
+        var clipboard = s.Clipboard ??= new();
+        clipboard.MaxEntries = Math.Clamp(clipboard.MaxEntries, 1, ClipboardSettings.MaxEntriesLimit);
+        clipboard.MaxAgeDays = Math.Clamp(clipboard.MaxAgeDays, 0, ClipboardSettings.MaxAgeDaysLimit);
         var fileIndex = s.FileIndex ??= new();
         fileIndex.ExePath = string.IsNullOrWhiteSpace(fileIndex.ExePath) ? null : fileIndex.ExePath.Trim().Trim('"');
         return s;
