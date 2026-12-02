@@ -343,6 +343,17 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **Review fixes (2026-12-02)** were deployed and checked live on the one-screen laptop. The new collector loaded the
+  existing `settings.json` without repair (only the active profile's `lastUsed` changed, as on every start). Live
+  endpoints: the bar view, the preflight with `Content-Type`, 403 for a foreign Origin, process lists, the timer. By the
+  user, after a full Zebar restart: the bar showed the saved layout at once, every popup opened and closed with one
+  click, the Network adapter graphs show their scale, and Settings saved and applied a change. Not checked by hand: a
+  damaged `settings.json` (covered by tests), a popup that crashed (the one-click reopen), a GPU driver reset, and
+  hiding a drive while another is unplugged.
+- During the hand check two bar settings changed without the user meaning to (RAM Compact → Graph, Network hidden,
+  later shown again). Only a change in Settings saves, so this was most likely a stray click while testing; the
+  backup above has the earlier values. Worth watching for.
+
 - **Screen profiles** were checked by Rust tests, headless Edge mockups of Settings (one, three and no profiles, a
   stale save, 420 px) and live on the one-screen laptop only. Docking to three screens and back, the switch timing and
   Delete in the live popup still need a check by hand. Popups already open when the screens change keep their old
@@ -379,6 +390,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-review-fixes-20261202-145702`,
+  `zebar-cpu-collector.exe.before-review-fixes-20261202-145702`, `settings.before-review-fixes-20261202-145702.json`
+  and `timer.before-review-fixes-20261202-145702.json`: installed pack, settings and timer before the review fixes.
 - `.glzr\zebar\cpu-activity\dist.before-tiling-toggle-20261202-131646`,
   `zebar-cpu-collector.exe.before-tiling-toggle-20261202-131646` and
   `settings.before-tiling-toggle-20261202-131646.json`: installed pack and settings before the tiling direction checkbox.
