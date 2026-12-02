@@ -280,7 +280,7 @@ function Bar() {
       </Show>
     ),
     tilingDirection: () => (
-      <Show when={wm()}>
+      <Show when={shows('tilingDirection') && wm()}>
         {state => (
           <button
             class="bar-control layout-control"

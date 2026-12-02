@@ -110,6 +110,8 @@ pub struct BarItems {
     pub weather: bool,
     pub language: bool,
     pub battery: bool,
+    #[serde(rename = "tilingDirection")]
+    pub tiling_direction: bool,
 }
 
 impl Default for Settings {
@@ -129,7 +131,10 @@ impl Default for Settings {
 
 impl Default for BarItems {
     fn default() -> Self {
-        Self { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true }
+        Self {
+            storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true,
+            tiling_direction: true,
+        }
     }
 }
 
@@ -192,7 +197,10 @@ impl Settings {
         let bar = &self.bar;
         // Keep access to the metric popups independently of weather, language and battery.
         if !(bar.storage || bar.ram || bar.cpu || bar.gpu || bar.network) {
-            self.bar = BarItems { weather: bar.weather, language: bar.language, battery: bar.battery, ..BarItems::default() };
+            self.bar = BarItems {
+                weather: bar.weather, language: bar.language, battery: bar.battery, tiling_direction: bar.tiling_direction,
+                ..BarItems::default()
+            };
         }
         // Layouts saved before the battery was movable keep it where it always was, at the left.
         if !self.bar_order.is_empty() && !self.bar_order.iter().any(|item| item == "battery") {
@@ -513,6 +521,31 @@ mod tests {
         .sanitized();
         assert!(settings.bar.storage && settings.bar.ram && settings.bar.cpu && settings.bar.gpu && settings.bar.network);
         assert!(!settings.bar.weather && !settings.bar.language);
+        let hidden = serde_json::from_str::<Settings>(
+            r#"{"bar":{"storage":false,"ram":false,"cpu":false,"gpu":false,"network":false,"tilingDirection":false}}"#,
+        )
+        .unwrap()
+        .sanitized();
+        assert!(hidden.bar.cpu && !hidden.bar.tiling_direction);
+    }
+
+    #[test]
+    fn tiling_direction_is_shown_unless_hidden_in_old_files_and_profiles() {
+        let mut stored = old_file();
+        stored["profiles"] = serde_json::json!({
+            LAPTOP: { "bar": { "battery": false } },
+            DOCKED: { "bar": { "tilingDirection": false } },
+        });
+        let (mut store, path) = store_with(Some(stored));
+        assert!(store.settings.bar.tiling_direction, "an old file shows it");
+        store.use_screens(LAPTOP, 10).unwrap();
+        assert!(store.settings.bar.tiling_direction && !store.settings.bar.battery, "a profile without the key shows it");
+        store.use_screens(DOCKED, 20).unwrap();
+        assert!(!store.settings.bar.tiling_direction);
+        let saved = file(&path);
+        assert_eq!(saved["bar"]["tilingDirection"], false);
+        assert_eq!(saved["profiles"][LAPTOP]["bar"]["tilingDirection"], true);
+        let _ = std::fs::remove_file(path);
     }
 
     const LAPTOP: &str = "1920x1200@150";

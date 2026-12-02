@@ -7,7 +7,7 @@ export type DriveActivityMode = 'none' | 'marks' | 'rates';
 export const DEFAULT_BAR_ORDER = ['battery', 'storage', 'ram', 'cpu', 'gpu', 'tilingDirection', 'weather', 'language', 'network'] as const;
 export type BarLayoutItem = typeof DEFAULT_BAR_ORDER[number];
 export const PANEL_BAR_ITEMS = ['storage', 'ram', 'cpu', 'gpu', 'network'] as const;
-export type BarItem = typeof PANEL_BAR_ITEMS[number] | 'weather' | 'language' | 'battery';
+export type BarItem = typeof PANEL_BAR_ITEMS[number] | 'weather' | 'language' | 'battery' | 'tilingDirection';
 export const LANGUAGE_DISPLAY_MODES = ['code', 'codeAndFlag', 'flag'] as const;
 export type LanguageDisplay = typeof LANGUAGE_DISPLAY_MODES[number];
 export const BATTERY_DISPLAY_MODES = ['both', 'number', 'icon'] as const;
@@ -50,7 +50,7 @@ export const DEFAULT_BAR_HEIGHT = 38;
 export const DEFAULT_SETTINGS: Settings = {
   historyMinutes: 1,
   barHeight: DEFAULT_BAR_HEIGHT,
-  bar: { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true },
+  bar: { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true, tilingDirection: true },
   barOrder: DEFAULT_BAR_ORDER,
   languageDisplay: 'codeAndFlag',
   batteryDisplay: 'both',

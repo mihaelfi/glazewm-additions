@@ -86,8 +86,8 @@ paused indicator and binding-mode buttons (shown only when active) → battery �
 weather (°C) → input language → **network** (connection icon and live rates) → clock (default `yyyy-MM-dd HH:mm`).
 
 - **Settings → Bar layout** lists items in their left-to-right order. Move Storage, RAM, CPU, GPU,
-  tiling direction, Weather, Input language, or Network with the arrows. Visibility checkboxes keep
-  each hidden item's place in the order. The clock stays at the far right.
+  tiling direction, Weather, Input language, or Network with the arrows. Every item, tiling direction included, has a
+  visibility checkbox; a hidden item keeps its place in the order. The clock stays at the far right.
 - **Graph or Compact per metric card** (`metricDisplay`): the Storage, RAM, CPU, GPU and Network rows in
   Bar layout each have a Graph / Compact choice. Graph (the default) is the look described below. Compact shows only
   the icon and the value and draws no canvas: RAM, CPU and GPU %, the network download rate, and for Storage each
@@ -268,7 +268,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   | `repeatTimerChime` | boolean | `true` | Repeat the expiry chime until dismissal. Off plays it once |
   | `historyMinutes` | 1, 5, 10, 15 | 1 | Window for every graph, heatmap, "N ago" label and the CPU process Avg/Peak |
   | `barHeight` | 34–52 logical pixels | 38 | Height of the Zebar bar on every monitor |
-  | `bar.storage/ram/cpu/gpu/network/weather/language` | booleans | all `true` | Which cards and indicators the bar shows. At least one of the five activity cards stays enabled for access to its popup |
+  | `bar.storage/ram/cpu/gpu/network/weather/language/battery/tilingDirection` | booleans | all `true` | Which cards and indicators the bar shows. A missing key (older files and profiles) means shown. At least one of the five activity cards stays enabled for access to its popup |
   | `barOrder` | ordered item IDs | Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
   | `languageDisplay` | `code`, `codeAndFlag`, `flag` | `codeAndFlag` | How the Input language card displays the active keyboard layout |
   | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. Selecting every drive saves `null`, so drives added later show up |
@@ -364,6 +364,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-tiling-toggle-20261202-131646`,
+  `zebar-cpu-collector.exe.before-tiling-toggle-20261202-131646` and
+  `settings.before-tiling-toggle-20261202-131646.json`: installed pack and settings before the tiling direction checkbox.
 - `.glzr\zebar\cpu-activity\dist.before-screen-profiles-20261202-130135`,
   `zebar-cpu-collector.exe.before-screen-profiles-20261202-130135` and
   `settings.before-screen-profiles-20261202-130135.json`: installed pack and settings before screen profiles.
@@ -426,6 +429,15 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02 (tiling direction can be hidden)
+- **Tiling direction gets a visibility checkbox** (user question: it could be moved but not hidden). New
+  `bar.tilingDirection` (default `true`, so older settings files and profiles keep showing it) in `settings.ts` and
+  `native/settings.rs` (serde name `tilingDirection`; kept as is by the "one activity card stays on" rule; new test).
+  `settings-panel.tsx` uses the same checkbox as the other rows (the label-only special case and its CSS are gone);
+  `bar.tsx` renders the button only when it's on. Being part of `bar`, it is saved per screen profile.
+  Deployed `dist\` and the collector. Live: shown by default after the update, gone from the bar when hidden through
+  the save endpoint (the Settings call), back when shown again; the user's settings were then the same as before.
 
 ### 2026-12-02 (screen profiles)
 - **Screen profiles** (user request: remember widget configuration per screen setup, for example no battery when

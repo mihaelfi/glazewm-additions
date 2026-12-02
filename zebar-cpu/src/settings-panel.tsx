@@ -220,9 +220,7 @@ function SettingsPanel() {
             <For each={settings().barOrder}>
               {(item, index) => (
                 <li class="settings-bar-row">
-                  {item === 'tilingDirection'
-                    ? <span class="check-row settings-bar-control-label">{barLabels[item]}</span>
-                    : visibilityToggle(item)}
+                  {visibilityToggle(item)}
                   <Show when={item === 'language'}>
                     <select
                       aria-label="Input language display"
