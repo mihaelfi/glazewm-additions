@@ -244,3 +244,63 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
         });
     merge(results.into_iter().map(|(b, m, _, _)| (b, m)).collect(), limit)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::fixture::{entry, sample, A_ZIP, B_TXT, MODS, X_JS};
+
+    #[test]
+    fn parse_reads_filters_out_of_the_text() {
+        let r = parse(r#"Dragon *.ZIP ext:.rar,7z folder: in:"D:\My Mods" sort:size tooltips"#, true);
+        assert_eq!(r.terms, ["tooltips", "dragon"], "lower-cased, longest first");
+        assert_eq!(r.exts, ["zip", "rar", "7z"]);
+        assert_eq!(r.kind, Kind::Folder);
+        assert_eq!(r.scope.as_deref(), Some(r"D:\My Mods"));
+        assert_eq!(r.sort, Sort::Size);
+        assert!(r.hidden);
+
+        let r = parse("file: sort:date *. *.t?t", false);
+        assert_eq!((r.kind, r.sort), (Kind::File, Sort::Modified));
+        assert!(r.exts.is_empty() && r.terms.is_empty() && !r.hidden);
+        assert_eq!(parse("a b c d e f g h i j", true).terms.len(), MAX_TERMS);
+    }
+
+    #[test]
+    fn short_queries_need_a_filter() {
+        let index = sample();
+        assert!(search(&[&index], &parse("zi", true), None, 10).hits.is_empty());
+        let outcome = search(&[&index], &parse("*.zip", true), None, 10);
+        assert_eq!(outcome.hits.iter().map(|h| h.entry as usize).collect::<Vec<_>>(), [entry(&index, A_ZIP)]);
+    }
+
+    #[test]
+    fn ranks_exact_names_and_folders_first_and_finds_words_in_folders() {
+        let index = sample();
+        let hits = search(&[&index], &parse("mods", true), None, 10).hits;
+        assert_eq!(hits[0].entry as usize, entry(&index, MODS), "an exact folder name comes first");
+        assert_eq!(hits[0].highlight, (0, 4));
+
+        // "games txt": "txt" in the name, "games" in a folder above it.
+        let hits = search(&[&index], &parse("games txt", true), None, 10).hits;
+        assert_eq!(hits.iter().map(|h| h.entry as usize).collect::<Vec<_>>(), [entry(&index, B_TXT)]);
+
+        // A noisy place is pushed down.
+        let hits = search(&[&index], &parse(".js", true), None, 10).hits;
+        assert_eq!(hits[0].entry as usize, entry(&index, X_JS));
+        assert!(hits[0].score <= 400 - 350, "the noisy penalty applies");
+    }
+
+    #[test]
+    fn scope_and_kind_filters_apply() {
+        let index = sample();
+        let games = index.resolve(r"C:\Games").unwrap();
+        let mut request = parse("*.zip", true);
+        request.kind = Kind::File;
+        assert_eq!(search(&[&index], &request, Some((0, games)), 10).hits.len(), 1);
+        let node = index.resolve(r"C:\node_modules").unwrap();
+        assert!(search(&[&index], &request, Some((0, node)), 10).hits.is_empty());
+        request.kind = Kind::Folder;
+        assert!(search(&[&index], &request, None, 10).hits.is_empty(), "extensions only match files");
+    }
+}

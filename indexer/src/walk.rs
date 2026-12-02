@@ -63,8 +63,14 @@ pub fn scan(letter: char, rules: &Rules, stop: &(dyn Fn() -> bool + Sync)) -> Re
         workers.into_iter().map(|w| w.join().unwrap_or_default()).collect()
     });
     if stop() { return Err("stopped".into()); }
+    let (index, skipped) = assemble(letter, root_record, results, rules);
+    let entries = index.len();
+    Ok((index, ScanStats { entries, time: started.elapsed(), skipped }))
+}
 
-    // Entry 0 is the root; every other record gets the next entry number the first time the walk met it.
+/// Builds the index from every worker's findings. Entry 0 is the root; every other record gets the next entry number
+/// the first time it's met.
+fn assemble(letter: char, root_record: u32, results: Vec<Found>, rules: &Rules) -> (Index, usize) {
     let max = results.iter().flat_map(|f| f.items.iter().map(|i| i.record)).max().unwrap_or(0).max(root_record) as usize;
     let mut by_record = vec![NONE; max + 1];
     by_record[root_record as usize] = 0;
@@ -93,8 +99,7 @@ pub fn scan(letter: char, rules: &Rules, stop: &(dyn Fn() -> bool + Sync)) -> Re
     drop(results);
     index.set_record_map(by_record);
     index.refresh(rules);
-    let entries = index.len();
-    Ok((index, ScanStats { entries, time: started.elapsed(), skipped }))
+    (index, skipped)
 }
 
 fn root_record(path: &str) -> Option<u32> {
@@ -153,41 +158,146 @@ fn list(path: &str, folder: u32, found: &mut Found, children: &mut Vec<(String, 
     loop {
         let ok = unsafe { win::GetFileInformationByHandleEx(handle.0, win::FILE_ID_BOTH_DIRECTORY_INFO, bytes.as_mut_ptr() as *mut c_void, bytes.len() as u32) };
         if ok == 0 { break; } // ERROR_NO_MORE_FILES, or a folder that went away
-        let mut offset = 0usize;
-        loop {
-            // FILE_ID_BOTH_DIR_INFO: next 0, last write 24, end of file 40, attributes 56, name bytes 60,
-            // EA size (the reparse tag for reparse points) 64, file ID 96, name 104.
-            let e = &bytes[offset..];
-            let next = u32_at(e, 0) as usize;
-            let attributes = u32_at(e, 56);
-            let name_units = u32_at(e, 60) as usize / 2;
-            let id = u64_at(e, 96) & RECORD_MASK;
-            let dot = name_units <= 2 && (0..name_units).all(|k| u16_at(e, 104 + 2 * k) == b'.' as u16);
-            if !dot && id < NONE as u64 && 104 + 2 * name_units <= e.len() {
-                let units: Vec<u16> = (0..name_units).map(|k| u16_at(e, 104 + 2 * k)).collect();
-                let name = String::from_utf16_lossy(&units);
-                let is_dir = attributes & ATTRIBUTE_DIRECTORY != 0;
-                let mut flags = if is_dir { DIR } else { 0 };
-                if attributes & 2 != 0 { flags |= HIDDEN; }
-                if attributes & 4 != 0 { flags |= SYSTEM; }
-                found.items.push(Item {
-                    parent: folder,
-                    record: id as u32,
-                    name_off: found.names.len() as u32,
-                    name_len: name.len() as u16,
-                    size: if is_dir { 0 } else { u64_at(e, 40) },
-                    modified: u64_at(e, 24),
-                    flags,
-                });
-                found.names.extend_from_slice(name.as_bytes());
-                let link = attributes & ATTRIBUTE_REPARSE_POINT != 0 && u32_at(e, 64) & NAME_SURROGATE != 0;
-                if is_dir && !link {
-                    let child = if path.ends_with('\\') { format!("{path}{name}") } else { format!("{path}\\{name}") };
-                    children.push((child, id as u32));
-                }
+        parse_entries(bytes, path, folder, found, children);
+    }
+}
+
+/// One batch of FILE_ID_BOTH_DIR_INFO records into `found`, queueing subfolders (not links) in `children`. `.` and `..`
+/// are skipped; a record that doesn't fit in `bytes` ends the batch.
+fn parse_entries(bytes: &[u8], path: &str, folder: u32, found: &mut Found, children: &mut Vec<(String, u32)>) {
+    // FILE_ID_BOTH_DIR_INFO: next 0, last write 24, end of file 40, attributes 56, name bytes 60,
+    // EA size (the reparse tag for reparse points) 64, file ID 96, name 104.
+    const NAME: usize = 104;
+    let mut offset = 0usize;
+    while offset + NAME <= bytes.len() {
+        let e = &bytes[offset..];
+        let next = u32_at(e, 0) as usize;
+        let attributes = u32_at(e, 56);
+        let name_units = u32_at(e, 60) as usize / 2;
+        if NAME + 2 * name_units > e.len() { break; }
+        let units: Vec<u16> = (0..name_units).map(|k| u16_at(e, NAME + 2 * k)).collect();
+        let dot = name_units <= 2 && units.iter().all(|&c| c == b'.' as u16);
+        let id = u64_at(e, 96) & RECORD_MASK;
+        if !dot && name_units > 0 && id < NONE as u64 {
+            let name = String::from_utf16_lossy(&units);
+            let is_dir = attributes & ATTRIBUTE_DIRECTORY != 0;
+            let mut flags = if is_dir { DIR } else { 0 };
+            if attributes & 2 != 0 { flags |= HIDDEN; }
+            if attributes & 4 != 0 { flags |= SYSTEM; }
+            found.items.push(Item {
+                parent: folder,
+                record: id as u32,
+                name_off: found.names.len() as u32,
+                name_len: name.len() as u16,
+                size: if is_dir { 0 } else { u64_at(e, 40) },
+                modified: u64_at(e, 24),
+                flags,
+            });
+            found.names.extend_from_slice(name.as_bytes());
+            let link = attributes & ATTRIBUTE_REPARSE_POINT != 0 && u32_at(e, 64) & NAME_SURROGATE != 0;
+            if is_dir && !link {
+                let child = if path.ends_with('\\') { format!("{path}{name}") } else { format!("{path}\\{name}") };
+                children.push((child, id as u32));
             }
-            if next == 0 { break; }
-            offset += next;
         }
+        if next == 0 { break; }
+        offset += next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::NOISY;
+
+    /// A FILE_ID_BOTH_DIR_INFO record; `next` is filled in by `batch`.
+    fn entry(name: &str, id: u64, attributes: u32, tag: u32, size: u64, modified: u64) -> Vec<u8> {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let mut e = vec![0u8; (104 + units.len() * 2).next_multiple_of(8)];
+        e[24..32].copy_from_slice(&modified.to_le_bytes());
+        e[40..48].copy_from_slice(&size.to_le_bytes());
+        e[56..60].copy_from_slice(&attributes.to_le_bytes());
+        e[60..64].copy_from_slice(&((units.len() * 2) as u32).to_le_bytes());
+        e[64..68].copy_from_slice(&tag.to_le_bytes());
+        e[96..104].copy_from_slice(&id.to_le_bytes());
+        for (k, u) in units.iter().enumerate() { e[104 + 2 * k..106 + 2 * k].copy_from_slice(&u.to_le_bytes()); }
+        e
+    }
+
+    fn batch(entries: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (k, e) in entries.iter().enumerate() {
+            let mut e = e.clone();
+            let next = if k + 1 < entries.len() { e.len() as u32 } else { 0 };
+            e[0..4].copy_from_slice(&next.to_le_bytes());
+            out.extend_from_slice(&e);
+        }
+        out
+    }
+
+    fn names(found: &Found) -> Vec<&str> {
+        found.items.iter().map(|i| std::str::from_utf8(&found.names[i.name_off as usize..(i.name_off + i.name_len as u32) as usize]).unwrap()).collect()
+    }
+
+    #[test]
+    fn lists_entries_and_queues_real_subfolders() {
+        let bytes = batch(&[
+            entry(".", 5, ATTRIBUTE_DIRECTORY, 0, 0, 0),
+            entry("..", 5, ATTRIBUTE_DIRECTORY, 0, 0, 0),
+            entry("Games", 0x0003_0000_0000_0064, ATTRIBUTE_DIRECTORY, 0, 0, 7),
+            entry("notes.txt", 0x65, 0x20 | 2, 0, 1234, 8),
+            entry("Junction", 0x66, ATTRIBUTE_DIRECTORY | ATTRIBUTE_REPARSE_POINT, 0xA000_0003, 0, 0),
+            entry("OneDrive", 0x67, ATTRIBUTE_DIRECTORY | ATTRIBUTE_REPARSE_POINT, 0x9000_601A, 0, 0),
+            entry("pagefile.sys", 0x68, 2 | 4, 0, 99, 0),
+        ]);
+        let (mut found, mut children) = (Found::default(), Vec::new());
+        parse_entries(&bytes, r"\\?\C:\", 5, &mut found, &mut children);
+
+        assert_eq!(names(&found), ["Games", "notes.txt", "Junction", "OneDrive", "pagefile.sys"]);
+        assert_eq!(found.items[0].record, 0x64, "the sequence number is masked off");
+        assert_eq!(found.items[0].flags, DIR);
+        assert_eq!((found.items[1].size, found.items[1].modified, found.items[1].flags), (1234, 8, HIDDEN));
+        assert_eq!(found.items[4].flags, HIDDEN | SYSTEM);
+        assert!(found.items.iter().all(|i| i.parent == 5));
+        // The junction (a name surrogate) is listed but not followed; the cloud placeholder folder is walked.
+        assert_eq!(children, [(r"\\?\C:\Games".to_owned(), 0x64), (r"\\?\C:\OneDrive".to_owned(), 0x67)]);
+    }
+
+    #[test]
+    fn a_record_that_doesnt_fit_ends_the_batch() {
+        let mut bytes = batch(&[entry("first", 0x70, 0, 0, 1, 0), entry("second-name", 0x71, 0, 0, 1, 0)]);
+        bytes.truncate(bytes.len() - 6);
+        let (mut found, mut children) = (Found::default(), Vec::new());
+        parse_entries(&bytes, r"\\?\C:\Data", 9, &mut found, &mut children);
+        assert_eq!(names(&found), ["first"]);
+        parse_entries(&bytes[..50], r"\\?\C:\Data", 9, &mut found, &mut children);
+        assert_eq!(found.items.len(), 1, "too short for a record at all");
+    }
+
+    #[test]
+    fn assembly_maps_records_keeps_one_hard_link_and_adds_up() {
+        let mut first = Found::default();
+        let mut children = Vec::new();
+        parse_entries(&batch(&[
+            entry("Games", 100, ATTRIBUTE_DIRECTORY, 0, 0, 0),
+            entry("node_modules", 102, ATTRIBUTE_DIRECTORY, 0, 0, 0),
+        ]), r"\\?\C:\", 5, &mut first, &mut children);
+        let mut second = Found::default();
+        parse_entries(&batch(&[
+            entry("game.exe", 200, 0, 0, 1000, 0),
+            entry("hardlink.exe", 200, 0, 0, 1000, 0),
+        ]), r"\\?\C:\Games", 100, &mut second, &mut children);
+        parse_entries(&batch(&[entry("x.js", 201, 0, 0, 10, 0)]), r"\\?\C:\node_modules", 102, &mut second, &mut children);
+        second.skipped = 3;
+
+        let rules = crate::settings::Rules::from(&crate::settings::Settings::default());
+        let (index, skipped) = assemble('C', 5, vec![first, second], &rules);
+        assert_eq!(skipped, 3);
+        assert_eq!(index.len(), 5, "root, two folders, one name per file");
+        let exe = index.entry_for_record(200).unwrap() as usize;
+        assert_eq!(index.path(exe), r"C:\Games\game.exe");
+        assert_eq!(index.size[index.root as usize], 1010, "a hard link isn't counted twice");
+        let js = index.entry_for_record(201).unwrap() as usize;
+        assert_ne!(index.flags[js] & NOISY, 0);
     }
 }

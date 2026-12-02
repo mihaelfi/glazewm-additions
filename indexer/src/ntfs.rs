@@ -195,3 +195,82 @@ pub struct ScanStats {
     /// Folders that couldn't be listed (access denied).
     pub skipped: usize,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A USN_RECORD_V2 with `name` at offset 60.
+    fn record(version: u16, reference: u64, parent: u64, reason: u32, attributes: u32, name: &str) -> Vec<u8> {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        let length = (60 + units.len() * 2).next_multiple_of(8);
+        let mut r = vec![0u8; length];
+        r[0..4].copy_from_slice(&(length as u32).to_le_bytes());
+        r[4..6].copy_from_slice(&version.to_le_bytes());
+        r[8..16].copy_from_slice(&reference.to_le_bytes());
+        r[16..24].copy_from_slice(&parent.to_le_bytes());
+        r[40..44].copy_from_slice(&reason.to_le_bytes());
+        r[52..56].copy_from_slice(&attributes.to_le_bytes());
+        r[56..58].copy_from_slice(&((units.len() * 2) as u16).to_le_bytes());
+        r[58..60].copy_from_slice(&60u16.to_le_bytes());
+        for (k, u) in units.iter().enumerate() { r[60 + 2 * k..62 + 2 * k].copy_from_slice(&u.to_le_bytes()); }
+        r
+    }
+
+    fn output(next: i64, records: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = next.to_le_bytes().to_vec();
+        for r in records { out.extend_from_slice(r); }
+        out
+    }
+
+    #[test]
+    fn parses_records_and_masks_the_sequence_number() {
+        let out = output(4242, &[
+            record(2, 0x0005_0000_0000_1234, 0x0001_0000_0000_0005, REASON_CREATE | REASON_CLOSE, 0x20, "Report.pdf"),
+            record(2, 0x99, 0x5, REASON_DELETE, 0x10, "Mods"),
+        ]);
+        let (changes, next) = parse_usn_records(&out);
+        assert_eq!(next, Some(4242));
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].file_reference, 0x0005_0000_0000_1234);
+        assert_eq!(changes[0].record, 0x1234);
+        assert_eq!(changes[0].parent, 5);
+        assert_eq!(changes[0].reason, REASON_CREATE | REASON_CLOSE);
+        assert_eq!(changes[0].name, "Report.pdf");
+        assert_eq!((changes[1].record, changes[1].attributes, changes[1].name.as_str()), (0x99, 0x10, "Mods"));
+    }
+
+    #[test]
+    fn the_unprivileged_journal_has_no_names() {
+        let (changes, _) = parse_usn_records(&output(1, &[record(2, 7, 5, REASON_RENAME_NEW, 0, "")]));
+        assert_eq!(changes[0].name, "");
+    }
+
+    #[test]
+    fn bad_records_are_skipped_or_end_the_batch() {
+        assert_eq!(parse_usn_records(&[1, 2, 3]).1, None, "too short for the next USN");
+        let (changes, next) = parse_usn_records(&output(9, &[]));
+        assert!(changes.is_empty());
+        assert_eq!(next, Some(9), "no records, only the next USN");
+
+        // Version 3 records are skipped, the next one is still read.
+        let (changes, _) = parse_usn_records(&output(1, &[record(3, 1, 5, 0, 0, "v3"), record(2, 2, 5, 0, 0, "v2")]));
+        assert_eq!(changes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["v2"]);
+
+        // A name that points outside its record is skipped.
+        let mut outside = record(2, 3, 5, 0, 0, "abc");
+        outside[58..60].copy_from_slice(&200u16.to_le_bytes());
+        let (changes, _) = parse_usn_records(&output(1, &[outside, record(2, 4, 5, 0, 0, "ok")]));
+        assert_eq!(changes.iter().map(|c| c.record).collect::<Vec<_>>(), [4]);
+
+        // A length that is too small or runs past the end stops parsing without a panic.
+        let mut tiny = record(2, 5, 5, 0, 0, "x");
+        tiny[0..4].copy_from_slice(&10u32.to_le_bytes());
+        assert!(parse_usn_records(&output(1, &[tiny, record(2, 6, 5, 0, 0, "y")])).0.is_empty());
+        let mut long = record(2, 5, 5, 0, 0, "x");
+        long[0..4].copy_from_slice(&10_000u32.to_le_bytes());
+        assert!(parse_usn_records(&output(1, &[long])).0.is_empty());
+        let cut = output(1, &[record(2, 5, 5, 0, 0, "truncated")]);
+        assert!(parse_usn_records(&cut[..cut.len() - 4]).0.is_empty());
+    }
+}

@@ -154,3 +154,65 @@ impl Rules {
         self.excluded.iter().filter(move |p| p.starts_with(&prefix)).map(String::as_str)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_path_accepts_folders_below_a_root_only() {
+        assert_eq!(normalize_path(" d:/Games/Mods/ ").as_deref(), Some(r"D:\Games\Mods"));
+        assert_eq!(normalize_path(r"C:\Users\me").as_deref(), Some(r"C:\Users\me"));
+        for bad in ["", "D:", r"D:\", "Games", r"\\server\share", r"D:\a\..\b", r"D:\a\\b", r"1:\x"] {
+            assert_eq!(normalize_path(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn normalize_tidies_and_rejects() {
+        let mut s = Settings::default();
+        s.drives = vec![
+            DriveSetting { serial: " 3c9474d9 ".into(), label: "C:".into(), enabled: true },
+            DriveSetting { serial: "3C9474D9".into(), label: "C:".into(), enabled: false },
+        ];
+        s.excluded = vec![r"c:\private\".into(), r"C:\Private".into()];
+        s.demoted = vec![" build ".into(), "Build".into()];
+        s.normalize().unwrap();
+        assert_eq!(s.drives.len(), 1);
+        assert_eq!(s.drives[0].serial, "3C9474D9");
+        assert!(s.drive_enabled(0x3C94_74D9));
+        assert_eq!(s.excluded, [r"C:\private"]);
+        assert_eq!(s.demoted, ["build"]);
+
+        let mut bad = Settings::default();
+        bad.drives = vec![DriveSetting { serial: "XYZ".into(), label: String::new(), enabled: true }];
+        assert!(bad.normalize().is_err());
+        let mut bad = Settings::default();
+        bad.excluded = vec!["D:".into()];
+        assert!(bad.normalize().is_err());
+        let mut bad = Settings::default();
+        bad.demoted = vec![r"a\b".into()];
+        assert!(bad.normalize().is_err());
+    }
+
+    #[test]
+    fn set_drive_adds_or_updates_by_serial() {
+        let mut s = Settings::default();
+        s.set_drive(0xAB, 'E', true);
+        s.set_drive(0xAB, 'F', false);
+        assert_eq!(s.drives.len(), 1);
+        assert_eq!((s.drives[0].serial.as_str(), s.drives[0].label.as_str(), s.drives[0].enabled), ("000000AB", "F:", false));
+    }
+
+    #[test]
+    fn rules_match_names_in_any_case() {
+        let mut s = Settings::default();
+        s.excluded = vec![r"D:\Private".into()];
+        let rules = Rules::from(&s);
+        assert!(rules.demotes("Node_Modules", false));
+        assert!(rules.demotes("Windows", true));
+        assert!(!rules.demotes("Windows", false));
+        assert_eq!(rules.excluded_on('d').collect::<Vec<_>>(), [r"d:\private"]);
+        assert_eq!(rules.excluded_on('C').count(), 0);
+    }
+}

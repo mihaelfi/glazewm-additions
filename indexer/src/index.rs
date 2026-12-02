@@ -375,3 +375,167 @@ impl Index {
         *self = next;
     }
 }
+
+/// A small drive for tests: `C:\Games\Mods\a.zip` (1000 bytes), `C:\Games\b.txt` (24) and `C:\node_modules\x.js` (10).
+#[cfg(test)]
+pub(crate) mod fixture {
+    use super::*;
+    use crate::settings::{Rules, Settings};
+
+    pub const GAMES: u64 = 100;
+    pub const MODS: u64 = 101;
+    pub const NODE_MODULES: u64 = 102;
+    pub const A_ZIP: u64 = 200;
+    pub const B_TXT: u64 = 201;
+    pub const X_JS: u64 = 202;
+
+    pub fn rules() -> Rules { Rules::from(&Settings::default()) }
+
+    pub fn sample() -> Index {
+        let mut index = Index::with_capacity('C', 8, 64, 0);
+        index.push(b"", 0, 0, 0, DIR, ROOT_RECORD as u32);
+        let games = index.push(b"Games", 0, 0, 0, DIR, GAMES as u32);
+        let mods = index.push(b"Mods", games, 0, 0, DIR, MODS as u32);
+        let node = index.push(b"node_modules", 0, 0, 0, DIR, NODE_MODULES as u32);
+        index.push(b"a.zip", mods, 1000, 20, 0, A_ZIP as u32);
+        index.push(b"b.txt", games, 24, 30, 0, B_TXT as u32);
+        index.push(b"x.js", node, 10, 10, 0, X_JS as u32);
+        index.rebuild_record_map();
+        index.refresh(&rules());
+        index
+    }
+
+    pub fn entry(index: &Index, record: u64) -> usize { index.entry_for_record(record).unwrap() as usize }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::*;
+    use super::*;
+    use crate::ntfs::Change;
+
+    fn change(record: u64, parent: u64, reason: u32, name: &str, size: u64) -> Change {
+        Change { file_reference: record, record, parent, reason, attributes: 0, name: name.into(), info: Some((size, 99, 0)) }
+    }
+
+    fn folder_change(record: u64, parent: u64, reason: u32, name: &str) -> Change {
+        Change { attributes: 0x10, info: Some((0, 99, 0x10)), ..change(record, parent, reason, name, 0) }
+    }
+
+    #[test]
+    fn refresh_adds_up_folders_and_marks_noisy_places() {
+        let index = sample();
+        assert_eq!(index.size[index.root as usize], 1034);
+        assert_eq!(index.files[index.root as usize], 3);
+        assert_eq!(index.size[entry(&index, GAMES)], 1024);
+        assert_eq!(index.files[entry(&index, GAMES)], 2);
+        assert_ne!(index.flags[entry(&index, X_JS)] & NOISY, 0, "inherited from node_modules");
+        assert_eq!(index.flags[entry(&index, A_ZIP)] & NOISY, 0);
+        assert_eq!(index.path(entry(&index, A_ZIP)), r"C:\Games\Mods\a.zip");
+    }
+
+    #[test]
+    fn excluded_folder_is_flagged_but_still_counts() {
+        let mut index = sample();
+        let mut settings = crate::settings::Settings::default();
+        settings.excluded = vec![r"C:\Games\Mods".into()];
+        index.refresh(&crate::settings::Rules::from(&settings));
+        assert_ne!(index.flags[entry(&index, A_ZIP)] & EXCLUDED, 0);
+        assert_eq!(index.flags[entry(&index, B_TXT)] & EXCLUDED, 0);
+        assert_eq!(index.size[index.root as usize], 1034);
+    }
+
+    #[test]
+    fn create_grow_move_and_delete_keep_totals() {
+        let mut index = sample();
+        let rules = rules();
+        let root = index.root as usize;
+
+        assert!(index.apply(&change(300, MODS, REASON_CREATE | REASON_CLOSE, "c.zip", 500), &rules));
+        assert_eq!(index.size[entry(&index, MODS)], 1500);
+        assert_eq!(index.files[entry(&index, MODS)], 2);
+        assert_eq!((index.size[root], index.files[root]), (1534, 4));
+
+        assert!(index.apply(&change(300, MODS, 0x2 | REASON_CLOSE, "c.zip", 800), &rules));
+        assert_eq!(index.size[entry(&index, MODS)], 1800);
+        assert_eq!(index.size[root], 1834);
+
+        assert!(index.apply(&change(300, GAMES, REASON_RENAME_NEW, "d.zip", 800), &rules));
+        assert_eq!(index.size[entry(&index, MODS)], 1000);
+        assert_eq!(index.size[entry(&index, GAMES)], 1824);
+        assert_eq!(index.path(entry(&index, 300)), r"C:\Games\d.zip");
+        assert_eq!(index.size[root], 1834, "a move inside the drive doesn't change its total");
+
+        assert!(index.apply(&change(300, GAMES, REASON_DELETE, "", 0), &rules));
+        assert_eq!(index.entry_for_record(300), None);
+        assert_eq!((index.size[root], index.files[root]), (1034, 3));
+        assert_eq!(index.live(), index.len() - 1);
+    }
+
+    #[test]
+    fn moving_a_folder_moves_its_totals() {
+        let mut index = sample();
+        let rules = rules();
+        assert!(index.apply(&folder_change(MODS, NODE_MODULES, REASON_RENAME_NEW, "Mods"), &rules));
+        assert_eq!(index.size[entry(&index, GAMES)], 24);
+        assert_eq!(index.files[entry(&index, GAMES)], 1);
+        assert_eq!(index.size[entry(&index, NODE_MODULES)], 1010);
+        assert_eq!(index.files[entry(&index, NODE_MODULES)], 2);
+        assert_ne!(index.flags[entry(&index, MODS)] & NOISY, 0, "the folder itself takes its new place's flag");
+    }
+
+    #[test]
+    fn changes_outside_the_index_are_ignored_or_dropped() {
+        let mut index = sample();
+        let rules = rules();
+        // A create in a folder that isn't indexed (one this user can't list) is ignored.
+        assert!(!index.apply(&change(301, 9_999, REASON_CREATE, "secret", 5), &rules));
+        // NTFS metafiles and \$Extend are never indexed.
+        assert!(!index.apply(&change(7, ROOT_RECORD as u64, REASON_CREATE, "$Boot", 5), &rules));
+        assert!(!index.apply(&change(302, EXTEND_RECORD as u64, REASON_CREATE, "x", 5), &rules));
+        // A known file moved somewhere that isn't indexed (\$Extend\$Deleted for a file deleted while open) is removed.
+        assert!(index.apply(&change(A_ZIP, 9_999, REASON_RENAME_NEW, "0005000000276C86", 1000), &rules));
+        assert_eq!(index.entry_for_record(A_ZIP), None);
+        assert_eq!(index.size[index.root as usize], 34);
+        // A change to a file the index doesn't know, without a create or rename, is ignored.
+        assert!(!index.apply(&change(303, GAMES, 0x2, "y", 5), &rules));
+    }
+
+    #[test]
+    fn records_past_the_record_map_grow_it() {
+        let mut index = sample();
+        assert!(index.apply(&change(50_000, GAMES, REASON_CREATE | REASON_CLOSE, "far.bin", 1), &rules()));
+        assert_eq!(index.path(entry(&index, 50_000)), r"C:\Games\far.bin");
+    }
+
+    #[test]
+    fn compaction_drops_tombstones_and_keeps_totals_and_paths() {
+        let mut index = sample();
+        let rules = rules();
+        index.apply(&change(B_TXT, GAMES, REASON_DELETE, "", 0), &rules);
+        index.apply(&change(A_ZIP, MODS, REASON_RENAME_NEW, "renamed-to-a-longer-name.zip", 1000), &rules);
+        let (size, files) = (index.size[index.root as usize], index.files[index.root as usize]);
+        index.compact();
+        assert_eq!(index.deleted, 0);
+        assert_eq!(index.garbage, 0);
+        assert_eq!(index.len(), 6);
+        assert_eq!((index.size[index.root as usize], index.files[index.root as usize]), (size, files));
+        assert_eq!(index.path(entry(&index, A_ZIP)), r"C:\Games\Mods\renamed-to-a-longer-name.zip");
+        assert_eq!(index.entry_for_record(B_TXT), None);
+    }
+
+    #[test]
+    fn resolve_finds_paths_in_any_case() {
+        let index = sample();
+        assert_eq!(index.resolve("c:"), Some(index.root));
+        assert_eq!(index.resolve(r"C:\"), Some(index.root));
+        assert_eq!(index.resolve(r"c:/games/MODS/A.ZIP").map(|e| e as usize), Some(entry(&index, A_ZIP)));
+        assert_eq!(index.resolve(r"C:\Games\nope"), None);
+        assert_eq!(index.resolve(r"D:\Games"), None);
+        assert!(index.is_under(entry(&index, A_ZIP), entry(&index, GAMES) as u32));
+        assert!(!index.is_under(entry(&index, X_JS), entry(&index, GAMES) as u32));
+        let mut kids: Vec<_> = index.children(entry(&index, GAMES) as u32).into_iter().map(|k| index.name(k as usize).to_owned()).collect();
+        kids.sort();
+        assert_eq!(kids, ["Mods", "b.txt"]);
+    }
+}

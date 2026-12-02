@@ -97,3 +97,61 @@ pub fn load(folder: &Path, serial: u32, letter: char) -> Option<Saved> {
     index.rebuild_record_map();
     Some(Saved { index, journal_id, next_usn })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::fixture::{sample, A_ZIP};
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("glazeindex-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn round_trip_keeps_the_index_and_journal_position() {
+        let dir = folder("snapshot-round-trip");
+        let index = sample();
+        save(&dir, 0xABCD_1234, &index, 77, 123_456).unwrap();
+        let saved = load(&dir, 0xABCD_1234, 'C').unwrap();
+        assert_eq!((saved.journal_id, saved.next_usn), (77, 123_456));
+        assert_eq!(saved.index.len(), index.len());
+        assert_eq!(saved.index.names, index.names);
+        assert_eq!(saved.index.parent, index.parent);
+        assert_eq!(saved.index.size, index.size);
+        assert_eq!(saved.index.record, index.record);
+        let e = saved.index.entry_for_record(A_ZIP).unwrap() as usize;
+        assert_eq!(saved.index.path(e), r"C:\Games\Mods\a.zip");
+        assert!(!path_for(&dir, 0xABCD_1234).with_extension("tmp").exists(), "the temp file is renamed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_or_foreign_files_are_refused() {
+        let dir = folder("snapshot-damaged");
+        save(&dir, 1, &sample(), 1, 1).unwrap();
+        let path = path_for(&dir, 1);
+        let good = std::fs::read(&path).unwrap();
+        assert!(load(&dir, 2, 'C').is_none(), "no file for that serial");
+        std::fs::copy(&path, path_for(&dir, 2)).unwrap();
+        assert!(load(&dir, 2, 'C').is_none(), "saved for another volume");
+
+        for cut in [0, 3, 20, good.len() / 2, good.len() - 1] {
+            std::fs::write(&path, &good[..cut]).unwrap();
+            assert!(load(&dir, 1, 'C').is_none(), "truncated at {cut}");
+        }
+        let mut bad = good.clone();
+        bad[0] = b'X';
+        std::fs::write(&path, &bad).unwrap();
+        assert!(load(&dir, 1, 'C').is_none(), "wrong magic");
+        let mut bad = good.clone();
+        bad[4] = 9;
+        std::fs::write(&path, &bad).unwrap();
+        assert!(load(&dir, 1, 'C').is_none(), "unknown version");
+        std::fs::write(&path, &good).unwrap();
+        assert!(load(&dir, 1, 'C').is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

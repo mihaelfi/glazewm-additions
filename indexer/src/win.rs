@@ -293,3 +293,9 @@ pub fn start_detached(args: &str) -> Result<u32, String> {
     }
     Ok(info.pid)
 }
+// The structs above are passed to Windows by pointer: their sizes must match the 64-bit SDK's.
+const _: () = assert!(size_of::<FileIdDescriptor>() == 24);
+const _: () = assert!(size_of::<SecurityAttributes>() == 24);
+const _: () = assert!(size_of::<SystemTime>() == 16);
+const _: () = assert!(size_of::<MemoryCounters>() == 72); // PROCESS_MEMORY_COUNTERS
+const _: () = assert!(size_of::<ProcessInformation>() == 24);
