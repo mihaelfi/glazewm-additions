@@ -203,14 +203,26 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
     path apps use).
 - **Recent files** · `done` 2026-11-28 as "Recently opened" on the home screen and in the Files scope. Start from Windows' own recent items (`%APPDATA%\Microsoft\Windows\Recent`), which needs
   no indexing service. Later perhaps per-app jump lists.
-- **File and folder index, Everything-style (shared helper)** · `done` 2026-11-28. The GlazeIndex service
-  ([`indexer.md`](indexer.md)) reads the MFT, follows the USN journal (it created the missing ones on D and E), and serves
-  searches over a pipe; the launcher shows its files and folders. Follow-ups:
-  - **Clean stop** · `verify`. The installed build cancels blocked journal reads on stop; not yet seen in a real stop
-    (the next `--install` or `Restart-Service GlazeIndex` should finish in a few seconds without "ending the process").
-  - **exFAT and ReFS drives** · `idea` · M. Today only NTFS; a folder walk plus `ReadDirectoryChangesW` would cover the rest.
+- **File and folder index, Everything-style (shared helper)** · `done` 2026-11-28. GlazeIndex
+  ([`indexer.md`](indexer.md)) walks the drives, follows the USN journal and serves searches over a pipe; the launcher
+  shows its files and folders. Since 2026-12-02 it runs only as the user (the Windows service mode that read the MFT was
+  removed, the user's decision). Follow-ups:
+  - **Review fixes (2026-12-02)** · `done`. Per-user only; one owner for the pipe; snapshots at stop and log-off instead
+    of every 10 minutes; settings changes in order, durable, repaired field by field; 32 unit tests. See indexer.md.
+  - **Move the home PC off the service** · `ready` · S, needs admin once. Steps in indexer.md, "Moving from the service";
+    then check the imported drives and the first walk times of C, D and E.
+  - **Two users on one PC** · `idea` · S. The pipe name is machine-wide, so only one user's GlazeIndex runs; a name per
+    session (and the launcher asking for it) would fix it.
+  - **Path lookups without a full scan** · `idea` · M. `Index::resolve` and `children` scan every entry (a few ms on C);
+    a child index would help the space map.
+  - **Snapshot checksum** · `idea` · S. Structural checks catch truncation, not bit flips; a checksum changes the format
+    (one walk after the upgrade).
+  - **Verify the pipe's server** · `idea` · S. The launcher trusts whoever serves the pipe; checking the server process's
+    path (`GetNamedPipeServerProcessId`) would close squatting while GlazeIndex isn't running.
+  - **exFAT and ReFS drives** · `idea` · M. Today only NTFS; the folder walk already works there, changes would need
+    `ReadDirectoryChangesW`.
   - **Drives added while running** · `idea` · S. Watch for new volumes (`WM_DEVICECHANGE` / volume notifications).
-  - **Ranking from use** · `idea` · S. Frecency already lifts opened results in the launcher; the service could also learn
+  - **Ranking from use** · `idea` · S. Frecency already lifts opened results in the launcher; GlazeIndex could also learn
     which folders are opened and boost their contents.
   - **Search syntax** · `done` 2026-11-28. `*.zip` / `ext:`, `file:` / `folder:`, `in:D:\Mods`, `sort:size`, typed into the
     query (the launcher gets them as is) or as request fields.
@@ -300,6 +312,10 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
     `IndexStarter` as instances passed in, so tests could run in parallel.
   - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M (also under the cheat sheet item).
   - **Lower-cased search keys** · S. `Fuzzy.Match` lower-cases every candidate on every keystroke.
+- **Supervisor: launcher started by `--ensure` during a restart wait** · `done` 2026-12-02, `verify` (no supervisor runs on
+  the work PC). The supervised start exits with 3 instead of toggling it and ending the supervisor; the supervisor
+  replaces it. Follow-ups (each `idea` · S): match launchers by full path instead of by name when replacing them (a dev
+  build elsewhere is ended too), and stop with one notice after many quick crashes instead of retrying every 60 s.
 
 ## GlazeWM
 

@@ -193,15 +193,15 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
     your Open with Enter rule; all through ShellExecute (no inherited handles).
   - **Kept current without polling:** a `FileSystemWatcher` per folder rescans 500 ms after a change (only changed
     links are read again); a folder that didn't exist is picked up the next time the launcher opens.
-- **Files and folders anywhere** (from the GlazeIndex service, [`indexer.md`](indexer.md)): from 3 letters, the index's
+- **Files and folders anywhere** (from GlazeIndex, [`indexer.md`](indexer.md)): from 3 letters, the index's
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
   substring matches, above loose subsequence matches). The subtitle has the size (a folder's total) and the containing
   folder. Several words may match across the path: `dragon tooltips` finds `D:\Dragon Age Mods\Detailed Tooltips-248`.
   Folders come first; `node_modules`, `.git`, `AppData`, `Windows` and package caches are pushed down. Results arrive a
   few ms after the keystroke without blocking typing; the previous query's still-matching results stay meanwhile. Known
   folders (Downloads, …) are left to the folder provider. Recently opened files and folders show on the home screen.
-  Without the service the launcher works as before (one log line, then it retries every 15 s), and it starts GlazeIndex's
-  per-user mode itself unless the GlazeIndex service is installed (`fileIndex.autoStart`, see Settings file).
+  Without GlazeIndex the launcher works as before (one log line, then it retries every 15 s), and it starts GlazeIndex
+  itself (`fileIndex.autoStart`, see Settings file).
 - **Folder browsing:** → (caret at the end of the query) on any folder result (indexed folders, recents, Downloads and the
   other known folders) opens the folder inside the launcher; Ctrl+K still lists its actions. The search box shows the path
   as a chip (`…\Mods\Detailed Tooltips-248`), the chip at the right shows the sort, and the rows show size, file count and
@@ -212,7 +212,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   its order turned around (a second request with an offset when a folder has more than 2,000 items). → on a subfolder goes in; ← or Backspace with an empty filter goes up, selecting the folder
   you came from, up to the drive root; Esc returns to the search and result you started from. Enter and every action work
   as on search results. Hidden and system items are left out; a folder lists at most 2,000 items (a last row says how many
-  more, type to filter) and the deeper matches are capped at 40. Needs the GlazeIndex service; without it the list says so.
+  more, type to filter) and the deeper matches are capped at 40. Needs GlazeIndex; without it the list says so.
 - **Send to a workspace:** add `@N` to the query, or press **Ctrl+1…9** on a result. One digit means slot N in the group of
   the monitor you were on when you opened the launcher (`@3` → `13` on the primary monitor, `23` on the next one), the same
   rule as Alt+N; two digits (`@23`) are taken literally. The launcher also opens on that monitor. By default your view follows the window; hold **Shift** to stay where you are
@@ -358,9 +358,9 @@ is the launcher's behaviour from before the key existed.
   like `hotkey`; an unusable value registers nothing (logged, and shown on the General page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
 - `fileIndex.autoStart` (default `true`): when GlazeIndex can't be reached (at launcher start, or a search or browse
-  request), start `GlazeIndex.exe --user` (its per-user mode, no admin), at most once a minute (`IndexStarter.cs`).
-  Never when the GlazeIndex Windows service is installed (`HKLM\SYSTEM\CurrentControlSet\Services\GlazeIndex`); a
-  stopped service is left alone. `fileIndex.exePath` (default empty) names the exe; empty tries `GlazeIndex.exe` next to
+  request), start `GlazeIndex.exe --user` (no admin), at most once a minute (`IndexStarter.cs`). Where an older GlazeIndex
+  service still serves the pipe, GlazeIndex refuses to start and logs why (see indexer.md, "Moving from the service").
+  `fileIndex.exePath` (default empty) names the exe; empty tries `GlazeIndex.exe` next to
   the launcher, then `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe`. A missing exe is logged once.
   `false`: those chords do nothing, as before. Read on each key press.
 - `glazeSignalMode`: the GlazeWM binding mode whose activation toggles the launcher (see "Opening it through GlazeWM"
@@ -468,8 +468,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
 - **File index:** GlazeIndex's settings through its pipe (`IndexClient.Settings.cs`: `status`, `settings`,
   `settings.set`, `drive`, `exclude`): drives as check boxes with file system, free space, state and entries (unsupported
   ones greyed with the reason), excluded folders (Add folder… / Remove), demoted names anywhere and at the drive root
-  (comma separated, Save names), and "Show hidden and system files in search". Without the service it says so; Refresh
-  retries at once (a fresh client, no back-off). Changes apply for every user of the PC (the service's rule). At the top,
+  (comma separated, Save names), and "Show hidden and system files in search". Without GlazeIndex it says so and how to
+  start it; Refresh retries at once (a fresh client, no back-off). At the top,
   "Start GlazeIndex for this user (no admin) when it isn't running" (`fileIndex.autoStart`), shown even when the index
   is down.
 
@@ -587,6 +587,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   `Local\GlazeLauncher.Supervisor`), and starts `GlazeLauncher.exe --detached --supervised` from its own folder, then waits
   on the process handle:
   - exit code 0 (Quit, or `--quit` before a deploy): the supervisor exits too;
+  - exit code 3 (`App.ExitAnotherInstance`): its start found a launcher it didn't start running (GlazeWM's `--ensure`
+    during a restart wait). The supervised start forwards nothing (no toggle); the supervisor asks that launcher to quit
+    (ends it after 5 s) and starts a supervised one; three in a row and it waits 60 s;
   - any other exit (crash, killed): restart at once; repeats within 2 min wait 2 s, 10 s, then 60 s;
   - every 2 s, `IsHungAppWindow` on the launcher's top-level windows (Windows' "not responding": no message processing
     for 5 s); three hung checks in a row end the process (exit code `0xDEAD`) and it restarts. A hang is caught about
@@ -683,7 +686,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
-| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards |
+| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3 |
 | `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
 | `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
 | `BackgroundWorkTests.cs` | Nothing waits on a disk or server on the UI thread: `PathExistence` (unknown until checked in the background, a hanging server holds back neither the caller nor other paths, stale answers checked again), the home screen's recent files and Windows' recent items on the network, the icon cache (network paths never loaded, least recently used evicted at 1500, a miss retried after a minute), urgent shell-worker work ahead of queued icons |
@@ -764,8 +767,8 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   unit tests on recorded GlazeWM messages. Not yet checked: that the window takes focus when opened from the IPC event
   (no key press reached the launcher, so it relies on `ForceForeground`'s thread-input attach, as the older launcher
   did), the cold start through `--ensure`, and Esc ending a mode left on. `--ensure` while the launcher is down starts
-  an unsupervised copy (as `--show` does); a supervisor restarting the launcher at the same moment would then find it
-  running, and its copy exits with code 0, which ends the supervisor too.
+  an unsupervised copy (as `--show` does); a supervisor restarting the launcher at the same moment replaces that copy
+  (exit code 3, 2026-12-02; before, its copy exited with 0 and ended the supervisor). Checked by unit tests only.
 - **The English keyboard switch (`switchToEnglish`, 2026-11-30) is not deployed or checked live.** It is the older
   launcher's code, which the user used daily; checked here by unit tests only. To check: Hebrew → open (English) →
   close with Esc and by clicking another window (Hebrew back in both), changing the language while open (left as set),
@@ -847,6 +850,11 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-02
+- **GlazeIndex review fixes, launcher side** (2 commits). `IndexStarter` no longer checks for an installed GlazeIndex
+  service (the service mode was removed; see indexer.md); the File index page and folder browsing no longer mention
+  `--install` or a service. A supervised start that finds another launcher running forwards nothing and exits with 3
+  (`App.AlreadyRunning`); GlazeSupervisor then replaces that launcher instead of ending (supervisor/main.rs). Tests in
+  `IndexStarterTests` and `GlazeSignalTests`.
 - **Review fixes: no freezes, robustness, smaller files** (user request, from a code review of all launcher code; 10
   commits). Deployed and checked live through the pipe (home screen with recent files, file search, `!`, `^` with
   favorites and site icons, a pipe client that sends nothing dropped after 2 s and the next command served).

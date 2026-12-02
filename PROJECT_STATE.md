@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-11-27
+Last updated: 2026-12-02
 
 ## Goal
 
@@ -21,7 +21,7 @@ and GPU graphs, a clock with a timer, and system status, and a custom workspace-
 | The Zebar bar or any popup (CPU, RAM, GPU, storage, clock, settings), build and deploy | [`docs/zebar.md`](docs/zebar.md) |
 | The Rust collector: sampling, endpoints, settings and timer storage | [`docs/zebar-collector.md`](docs/zebar-collector.md) (plus `zebar.md`) |
 | GlazeLauncher | [`docs/launcher.md`](docs/launcher.md) |
-| The file index service (`indexer/`, GlazeIndex): file search and folder sizes | [`docs/indexer.md`](docs/indexer.md) |
+| The file index (`indexer/`, GlazeIndex): file search and folder sizes | [`docs/indexer.md`](docs/indexer.md) |
 | Picking new work, or an idea or bug report from the user | [`docs/backlog.md`](docs/backlog.md) |
 
 Each area doc has its current state, known issues, backups and its own change log.
@@ -56,9 +56,10 @@ Each area doc has its current state, known issues, backups and its own change lo
 | Widget pack source | `C:\codex\glazewm\zebar-cpu\` | Solid + TypeScript + Vite with a Rust collector in `native/` |
 | GlazeWM installer | `C:\codex\glazewm\glazewm-v3.10.1.exe` | Version in use: GlazeWM 3.10.1 (not in Git) |
 | Launcher source | `C:\codex\glazewm\launcher\` | WPF, .NET 10 (`GlazeLauncher.csproj`) |
-| Index source | `C:\codex\glazewm\indexer\` | Rust: the `GlazeIndex` service and the measuring probe |
-| Installed index service | `C:\Program Files\GlazeIndex\GlazeIndex.exe` | Windows service `GlazeIndex` (LocalSystem); install/update with `--install` from an admin terminal (agents can't) |
-| Index data | `%ProgramData%\GlazeIndex\` | `index.log` (readable), `data\` snapshots (admin only); pipe `\\.\pipe\GlazeIndex` |
+| Index source | `C:\codex\glazewm\indexer\` | Rust: `GlazeIndex.exe` (runs as the user) and the measuring probe |
+| Installed index | `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe` | Runs as the user (`--user`, no admin); the launcher starts it. Update: `--stop`, copy, start with `glazewm command shell-exec` |
+| Index data | `%LOCALAPPDATA%\GlazeIndex\` | `settings.json`, `index.log`, `data\` snapshots; pipe `\\.\pipe\GlazeIndex` |
+| Launcher tests | `C:\codex\glazewm\launcher.Tests\` | xUnit, `dotnet test launcher.Tests`; the indexer and collector have `cargo test` |
 | Supervisor source | `C:\codex\glazewm\supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |
 | Installed launcher | `%USERPROFILE%\.glzr\launcher\` | Published output plus `GlazeSupervisor.exe`; GlazeWM starts the supervisor from here |
 | Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit) |
@@ -66,10 +67,12 @@ Each area doc has its current state, known issues, backups and its own change lo
 Versions: GlazeWM 3.10.1, Zebar 3.3.1 (npm `zebar@3.3.1`), `glazewm@1.7.0` JS client, Solid 1.9, Vite 7, .NET SDK 10.0.115 (desktop runtime 10.0.15).
 
 Startup order (from GlazeWM's `startup_commands`): Zebar, then GlazeSupervisor, which starts GlazeLauncher and restarts it
-after a crash or hang. Zebar's bar starts the collector itself when its feed fails.
+after a crash or hang. Zebar's bar starts the collector itself when its feed fails. GlazeLauncher starts GlazeIndex
+(`fileIndex.autoStart`). GlazeWM's `alt+space` binding turns the `glazelauncher-open` binding mode on and off (the launcher
+opens on that signal) and runs `GlazeLauncher.exe --ensure`; see `docs/glazewm.md`.
 
-**Workspaces follow the monitors.** Each monitor owns nine workspaces (primary `11`–`19`, then `21`–`29` … left to right,
-up to six monitors). GlazeLauncher owns Alt+1…9, Alt+Shift+1…9 and Ctrl+Alt+R and keeps GlazeWM's config in step when
+**Workspaces follow the monitors.** Each monitor owns ten workspaces (primary `11`–`19` and `10`, then `21`–`29` and `20` …
+left to right, up to six monitors). GlazeLauncher owns Alt+0…9, Alt+Shift+0…9 and Ctrl+Alt+R and keeps GlazeWM's config in step when
 monitors change, so those keys stop working while the launcher is down. Details: `docs/launcher.md` (Workspace manager).
 
 ## Repository
@@ -91,6 +94,11 @@ It is public, so keep personal paths and data out of new commits where possible.
 ## Cross-cutting change log
 
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
+
+### 2026-12-02
+- **GlazeIndex runs only as the user; its Windows service mode is removed** (the user's decision). The launcher starts it;
+  a PC that ran the service moves once (`docs/indexer.md`, "Moving from the service"). Snapshots are written at stop and
+  log-off only. GlazeSupervisor replaces a launcher that `--ensure` started during a restart wait (launcher exit code 3).
 
 ### 2026-11-28
 - **Added the file index service GlazeIndex** (`indexer/`, new area doc `docs/indexer.md`): an Everything-style index of the

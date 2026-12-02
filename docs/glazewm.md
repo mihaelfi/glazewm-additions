@@ -19,9 +19,11 @@ from Zebar's height setting. Border colours and `hide_method: cloak` follow the 
 
 ### Workspace groups, one per monitor (up to six)
 
-- Each monitor owns nine workspaces: the Windows primary monitor has `11`–`19`, the others follow left to right
-  (then top to bottom) with `21`–`29`, `31`–`39`, … up to `61`–`69`. All 54 are declared in the config, because
-  GlazeWM refuses to focus a workspace that isn't configured.
+- Each monitor owns ten workspaces: the Windows primary monitor has `11`–`19` and `10` (Alt+0, since 2026-11-30), the
+  others follow left to right (then top to bottom) with `21`–`29` and `20`, `31`–`39` and `30`, … up to `61`–`69` and `60`
+  (GlazeLauncher's `workspaceOrder: leftToRight` puts the primary in position order too). Every one of them must be
+  declared in the config, because GlazeWM refuses to focus a workspace that isn't configured; a config without the `N0`
+  workspaces just ignores Alt+0.
 - Each group's `bind_to_monitor` uses a YAML anchor (`&group1_monitor` … `&group6_monitor`), and GlazeLauncher's
   workspace manager rewrites the anchor values to GlazeWM's monitor indexes (sorted left to right) and reloads the
   config whenever the monitors change. Groups without a monitor point at the primary. Details and the merge rule for a
@@ -35,16 +37,39 @@ from Zebar's height setting. Border colours and `hide_method: cloak` follow the 
 
 | Keys | Action |
 |---|---|
-| `alt+1`…`alt+9` | **Not bound in GlazeWM.** GlazeLauncher registers them: focus workspace N of the group of the monitor you're on |
-| `alt+shift+1`…`9` | **Not bound in GlazeWM.** GlazeLauncher: move the foreground window to workspace N of its monitor's group and follow it |
+| `alt+1`…`alt+9`, `alt+0` | **Not bound in GlazeWM.** GlazeLauncher registers them: focus workspace N of the group of the monitor you're on |
+| `alt+shift+1`…`9`, `alt+shift+0` | **Not bound in GlazeWM.** GlazeLauncher: move the foreground window to workspace N of its monitor's group and follow it |
 | `ctrl+alt+r` | **Not bound in GlazeWM.** GlazeLauncher: re-sync workspaces to monitors (normally automatic) |
 | `alt+s` / `alt+a` | Changed to `focus --next/prev-active-workspace-on-monitor` (cycles only on the current display) |
-| `alt+space` | **Not bound in GlazeWM.** GlazeLauncher registers it itself (a GlazeWM binding would swallow it) |
+| `alt+space` | **Either** not bound in GlazeWM (GlazeLauncher registers it itself, its `hotkey` setting; a GlazeWM binding would swallow it) **or**, optionally since 2026-11-30, bound to open the launcher through GlazeWM: turn the `glazelauncher-open` binding mode on and straight off, then `shell-exec <launcher folder>\GlazeLauncher.exe --ensure`. The running launcher opens on the mode signal; `--ensure` starts it when it isn't running and does nothing otherwise |
 | `alt+c` | `wm-cycle-focus` (tiling → floating → fullscreen), moved here from `alt+space` |
 
 The default `focus --workspace N` and `move --workspace N` bindings were removed. `ctrl+alt+1`…`9` (direct `2N`) were removed
 on 2026-11-27: with the merge rule, `21`–`29` don't exist without a second monitor. The workspace keys only work while
 GlazeLauncher runs; the launcher releases them while GlazeWM isn't running.
+
+### What GlazeLauncher needs from `config.yaml`
+
+The launcher reads and rewrites parts of the live config; without these pieces the matching feature quietly does nothing:
+
+- `workspaces`: `11`–`19` and `10` for every group up to `61`–`69` and `60`, each with `bind_to_monitor: *groupN_monitor`.
+- The anchors `&group1_monitor` … `&group6_monitor` on those `bind_to_monitor` values; the launcher's workspace manager writes
+  the monitor indexes there and reloads the config.
+- Optional, to open the launcher through GlazeWM: `binding_modes` with one named `glazelauncher-open` (the launcher's
+  `glazeSignalMode` setting) whose only binding turns it off, and the `alt+space` keybinding above:
+  ```yaml
+  binding_modes:
+    - name: 'glazelauncher-open'
+      keybindings:
+        - commands: ['wm-disable-binding-mode --name glazelauncher-open']
+          bindings: ['escape']
+  ```
+  (`wm-enable-binding-mode`, `wm-disable-binding-mode`, `shell-exec … --ensure` on `alt+space`; the full snippet is in
+  `docs/launcher.md`, "Opening it through GlazeWM").
+- An `ignore` window rule for the `GlazeLauncher` process, and a startup command for GlazeSupervisor (or the launcher).
+- No GlazeWM bindings on Alt+0…9, Alt+Shift+0…9 or Ctrl+Alt+R (the launcher registers those).
+
+The cheat sheet (`!`) reads `keybindings` and `binding_modes` and never writes the file. Details: `docs/launcher.md`.
 
 ### Startup and window rules
 
@@ -83,6 +108,11 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-02
+- **Docs caught up with the launcher** (no config change): ten workspaces per monitor (`N0` on Alt+0), the optional
+  `alt+space` binding and `glazelauncher-open` mode that open GlazeLauncher through GlazeWM, and a list of what the
+  launcher needs from `config.yaml` (from `docs/launcher.md`, 2026-11-30).
 
 ### 2026-11-28
 - **Reduced the top gap to 54px** in the live `config.yaml` for the slimmer Zebar bar. GlazeWM

@@ -1,99 +1,85 @@
 # File index (GlazeIndex): Everything-style search and folder sizes
 
-Status: **running as a Windows service** (2026-11-28). GlazeIndex knows every file and folder on the NTFS drives you turn
-on, kept current from the NTFS change journal, with every folder's size and file count, and serves:
+Status: **runs as the logged-on user, no admin** (since 2026-12-02; until then it could also run as a Windows service).
+GlazeIndex knows every file and folder this user can list on the NTFS drives you turn on, kept current from the NTFS
+change journal, with every folder's size and file count, and serves:
 
 - **GlazeLauncher:** file and folder results (`tooltips`, `dragon tooltips` → `D:\Dragon Age Mods\Detailed Tooltips-248`,
   filters such as `*.zip` or `in:D:\Mods`), then Open, Terminal / PowerShell / cmd here, Open file location, Copy path.
-  See `docs/launcher.md`.
+  See `docs/launcher.md`. The launcher also starts GlazeIndex (`fileIndex.autoStart`).
 - **Zebar storage popup (backend ready, view not built):** the space map (`children`), largest files, space by file type.
-- **Settings UIs to come** (widget or launcher): drives on/off, excluded folders, demoted names, all through the pipe.
+- **Settings:** the launcher's File index page (drives on/off, excluded folders, demoted names) through the pipe.
 
 Backlog items: "File and folder index, Everything-style" (Launcher) and "Space map, TreeSize-style" (Zebar: storage).
 
-## Per-user mode (no admin)
-
-For PCs where an admin terminal isn't available (a managed work PC), the same exe runs as an ordinary background
-process for the logged-on user. Everything above the index (pipe, requests, launcher, settings) works the same.
+## Running it
 
 ```powershell
-GlazeIndex.exe --user            # start in the background (no window, no inherited handles); does nothing if it runs
-GlazeIndex.exe --enable C:       # first time only: drives are opt-in here too
-GlazeIndex.exe --stop            # save and stop (the pipe's "quit"; refused by the service)
+GlazeIndex.exe --user            # start in the background (no window, no inherited handles); says what happened
+GlazeIndex.exe --enable C:       # first time only: drives are opt-in
+GlazeIndex.exe --stop            # save and stop (the pipe's "quit")
 GlazeIndex.exe --user-console    # run in this terminal instead (Enter stops it)
+# requests to the running index (prints JSON):
+GlazeIndex.exe --status | --settings | --enable D: | --disable D: | --exclude D:\Private | --unexclude D:\Private | --rescan D:
+GlazeIndex.exe --search dragon tooltips | --children D:\ | --largest C:\ | --types E:\ | --recent
+GlazeIndex.exe --request '{"op":"children","path":"D:\\","sort":"name"}'
 ```
 
-| | Service | Per-user mode |
-|---|---|---|
-| Runs as | LocalSystem, Windows service | The user, a detached process (`engine::Mode::User`) |
-| First index | MFT read (`ntfs::scan`) | Parallel folder walk (`walk.rs`): `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` per folder, which returns each entry's NTFS file ID, so the index is the same and the journal applies unchanged |
-| Journal | `FSCTL_READ_USN_JOURNAL` on `\\.\C:` | `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` on a handle to `C:\`. Its records have **no names**, so each changed file is opened by ID once per batch for its name, size and time (`resolve_unprivileged`); deletes need only the ID |
-| Missing journal | Created | Not possible without admin: the drive reports the `fsutil usn createjournal` line to run once as admin. C: always has one |
-| Data, log | `%ProgramData%\GlazeIndex\` | `%LOCALAPPDATA%\GlazeIndex\` |
-| Pipe `\\.\pipe\GlazeIndex` | SYSTEM, administrators, interactive users | SYSTEM and this user only (`pipe::user_sddl`) |
-| Single instance | Service manager | Mutex `Local\GlazeIndex.User`; it doesn't start when the pipe is already served (the service) |
+`--user` reports one of: started (pid), already running for this user, or not started because another process serves the
+pipe (an older GlazeIndex service, another user's GlazeIndex). The old service flags (`--install`, `--uninstall`,
+`--service`, `--console`) now only say the mode was removed.
 
-Measured 2026-11-29 on a work PC (C: 349 GB used, NVMe, 8 walk threads): **walk 11.4 s for 1.28 M entries**, 85 MB index,
-90 MB private memory, snapshot 72 MB saved in 80 ms; a restart loads it in under 0.1 s and catches up from the journal
-(a file created while it was stopped was found). Create, write, rename and delete showed up within the 3 s checks.
+Something has to start it at logon: GlazeLauncher does (`fileIndex.autoStart`, on by default). When the launcher starts or a
+request finds the pipe unreachable, it runs `GlazeIndex.exe --user` (from `fileIndex.exePath`, next to the launcher, or
+`%LOCALAPPDATA%\Programs\GlazeIndex\`), at most once a minute. Keep the exe in a stable place, not `target\release`, so a
+rebuild can't lock it. Starting it from an agent's shell instead ties it to that process tree, which can end it silently;
+start it with `glazewm command shell-exec …\GlazeIndex.exe --user` instead.
 
-Limits of the per-user mode:
-- **Folders this user can't list are skipped** (592 on that PC: other users' profiles, `System Volume Information`,
-  protected Windows folders), so folder totals under-count: C:\ added up to 283 GB of 349 GB used. The space map should
-  show the difference as "not readable".
-- Junctions, symbolic links and mount points are listed but not followed (the MFT read doesn't follow them either). Cloud
-  placeholder folders (OneDrive) are walked; listing one may make the sync client fetch its file list.
-- A file with several hard links is indexed under the first name the walk meets (the MFT read prefers the Win32 name).
-- Something has to start it at logon: GlazeLauncher does (2026-11-30, `fileIndex.autoStart`, on by default). When the
-  launcher starts or a request finds the pipe unreachable, it runs `GlazeIndex.exe --user` (from `fileIndex.exePath`,
-  next to the launcher, or `%LOCALAPPDATA%\Programs\GlazeIndex\`), at most once a minute, and never when the GlazeIndex
-  service is installed. Keep the exe in a stable place, not `target\release`, so a rebuild can't lock it. Starting it
-  from an agent's shell instead ties it to that process tree, which can end it silently.
+To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then start it as above (or wait for the launcher).
 
 ## Current state
 
 | What | Where |
 |---|---|
-| Source | `indexer/` (Rust; plain Win32 calls, `serde`/`serde_json` for settings and requests). `src/main.rs` → `GlazeIndex.exe`; `src/probe.rs` → `index-probe.exe` (the measuring prototype, standalone) |
-| Settings | `%ProgramData%\GlazeIndex\settings.json` (owned by the service; change it through the pipe, see Settings) |
-| Installed service | `C:\Program Files\GlazeIndex\GlazeIndex.exe --service`, service `GlazeIndex`, LocalSystem, automatic (delayed) start |
-| Log | `%ProgramData%\GlazeIndex\index.log` (users can read it; rotated at 1 MB to `index.log.old`) |
-| Snapshots | `%ProgramData%\GlazeIndex\data\vol-<serial>.glix` (administrators and SYSTEM only: they list every file name) |
-| Pipe | `\\.\pipe\GlazeIndex` (SYSTEM, administrators, interactive users; remote clients refused) |
+| Source | `indexer/` (Rust; plain Win32 calls, `serde`/`serde_json` for settings and requests). `src/main.rs` → `GlazeIndex.exe`; `src/probe.rs` → `index-probe.exe` (the measuring prototype that reads the MFT, admin, standalone) |
+| Exe | `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe` (or next to the launcher) |
+| Settings | `%LOCALAPPDATA%\GlazeIndex\settings.json` (owned by GlazeIndex; change it through the pipe, see Settings) |
+| Log | `%LOCALAPPDATA%\GlazeIndex\index.log` (rotated at 1 MB to `index.log.old`, also while running) |
+| Snapshots | `%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix` (only this user can read them: they list file names) |
+| Pipe | `\\.\pipe\GlazeIndex` (SYSTEM and this user; remote clients refused) |
+| Single instance | Mutex `Local\GlazeIndex.User`, and the pipe itself (claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE`) |
+| Tests | `cargo test` in `indexer/` (32, all on in-memory data or temp files; see Tests) |
 
 ```powershell
-cd C:\codex\glazewm\indexer
+cd indexer
+cargo test --offline
 cargo build --release --offline
-# admin terminal: install or update (stops the old service, which saves its snapshots, copies, starts)
-.\target\release\GlazeIndex.exe --install
-# any terminal (asks the running service; prints JSON):
-GlazeIndex.exe --status | --settings | --enable D: | --disable D: | --exclude D:\Private | --unexclude D:\Private | --rescan D:
-GlazeIndex.exe --search dragon tooltips | --children D:\ | --largest C:\ | --types E:\ | --recent
-GlazeIndex.exe --request '{"op":"children","path":"D:\\","sort":"name"}'
-# admin: --console runs it in the terminal instead (Enter stops); --uninstall removes service, program and data
 ```
 
-An agent can't install or update it (no admin); ask the user to run `--install` **from the build folder**
-(`C:\codex\glazewm\indexer\target\release\GlazeIndex.exe --install`). Run from the installed copy it refuses, because it
-would only restart the old version. If the old service doesn't stop within 20 s, `--install` ends its process (the next
-start loads the last snapshot and catches up from the journal). `--install` prints timestamped lines naming the build it
-installs and the one it replaces (by file time), and the log's start line names the running build
-(`starting GlazeIndex 0.1.0, build of 2026-11-28 11:28`). `indexer/out/` and `indexer/target/` are
-git-ignored; probe reports list real file paths and must stay out of Git.
+**How it runs** (`run.rs`, `engine.rs`):
 
-**How it runs** (`engine.rs`): at start it reads the settings and finds the drives (`volumes.rs`: fixed and removable,
-keyed by volume serial), then runs one worker per drive that is turned on, present and NTFS. Changing the drive settings
-starts or stops workers on the fly (stopping cancels the blocked journal read; turning a drive off drops its index and
-snapshot). Each worker:
-
-1. Opens the volume and gets its journal, creating one if missing (`ntfs::ensure_journal`, logged).
-2. Loads the snapshot if it was saved against the same journal ID and its position is still in the journal; otherwise scans
-   the MFT (`ntfs::scan`, in background I/O mode), saves a snapshot, and replays the changes made during the scan.
-3. Follows the journal: blocking reads of up to 2 s, a batch at a time. Closed files whose content or name changed get their
-   size and time from `OpenFileById` (with SeBackupPrivilege), once per file per batch. Changes apply under the volume's
-   write lock (`Index::apply`: create, rename/move with size moved between folders, delete, size delta up the parent chain).
-4. Every 10 minutes with changes, and on stop, compacts when a tenth is dead and saves the snapshot (written to `.tmp`, then
-   renamed). A lost position (journal wrapped or deleted) logs and rescans; other failures retry after 5 s, 30 s, then 5 min.
+1. `--user` starts itself again detached. The background process takes the per-user mutex, then **claims the pipe** before
+   it loads or walks anything (`pipe::claim`); if another process serves it, it logs that once and exits (code 4; 3 when it
+   already runs for this user).
+2. It reads the settings and finds the drives (`volumes.rs`: fixed and removable, keyed by volume serial), then runs one
+   worker per drive that is turned on, present and NTFS. Changing the drive settings starts or stops workers on the fly
+   (stopping cancels the blocked journal read; turning a drive off drops its index and snapshot).
+3. Each worker opens the drive's root folder (any user can) and queries its USN journal. A drive without a journal says how
+   to turn one on once from an admin terminal (`fsutil usn createjournal m=33554432 a=8388608 D:`); C: always has one.
+4. It loads the snapshot if it was saved against the same journal ID and its position is still in the journal. Otherwise it
+   **walks the drive** (`walk.rs`): a parallel walk (up to 8 threads, background I/O priority) with
+   `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` per folder, which returns each entry's NTFS file ID, size, time
+   and attributes; then it saves a snapshot and replays the changes made during the walk. When a snapshot isn't used, the log
+   says why (unreadable, journal recreated, journal no longer reaching back to it, ahead of it).
+5. It follows the journal with `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` on the root-folder handle: blocking reads, a batch at a
+   time. These records have **no names**, so each changed file is opened by ID once per batch for its name, size, time and
+   attributes (`resolve_changes`); deletes need only the ID. Changes apply under the volume's write lock (`Index::apply`:
+   create, rename/move with size moved between folders, delete, size delta up the parent chain).
+6. **Snapshots are written only when the index stops** (`--stop`/`quit`, a drive going away, log-off or shutdown) and right
+   after a walk. A hidden top-level window (`GlazeIndex.Session`) gets `WM_ENDSESSION` and returns only after every drive has
+   saved (in parallel). Dead entries are compacted in memory every 10 minutes. Writes go to `.tmp`, are flushed, then renamed.
+   A crash or kill costs a walk at the next start. A lost journal position logs and walks again; other failures retry after
+   5 s, 30 s, then 5 min.
 
 **Search** (`search.rs`): needs 3 letters unless a filter narrows it (`*.iso` alone lists every ISO, biggest first). Filters,
 as request fields or inside the query text: `*.zip` / `ext:zip,rar`, `file:` / `folder:`, `in:D:\Mods` (`in:"D:\My Mods"`),
@@ -104,11 +90,40 @@ noisy places −350 (`node_modules`, `.git`, `AppData`, `__pycache__`, `site-pac
 name length and 4 per folder level. Parallel over all CPU threads. Returns the top N with path, name, folder flag, size
 (folder total), modified time (Unix ms) and the matched word's position for highlighting.
 
+Measured 2026-11-29 on a work PC (C: 349 GB used, NVMe, 8 walk threads): **walk 11.4 s for 1.28 M entries** (21–24 s on
+later mornings), 85 MB index, 90 MB private memory, snapshot 72 MB saved in 80 ms; a restart loads it in under 0.1 s and
+catches up from the journal. Create, write, rename and delete showed up within the 3 s checks.
+
+Limits of running as the user:
+- **Folders this user can't list are skipped** (592 on that PC: other users' profiles, `System Volume Information`,
+  protected Windows folders), so folder totals under-count: C:\ added up to 283 GB of 349 GB used. The space map should
+  show the difference as "not readable". Changes inside such folders aren't seen either.
+- Junctions, symbolic links and mount points are listed but not followed. Cloud placeholder folders (OneDrive) are walked;
+  listing one may make the sync client fetch its file list.
+- A file with several hard links is indexed under the first name the walk meets; a later change may show it under the name
+  `OpenFileById` returns.
+- It can't turn on a missing USN journal (needs admin once, see above).
+
+## Moving from the service (once, on a PC that ran the GlazeIndex service)
+
+Before 2026-12-02 GlazeIndex could run as a LocalSystem Windows service that read the MFT. The service mode was removed (one
+mode to build and keep working; it couldn't run on a PC without admin). On a PC that has the service:
+
+1. From an admin PowerShell: `Stop-Service GlazeIndex; sc.exe delete GlazeIndex; Remove-Item -Recurse "$env:ProgramFiles\GlazeIndex"`.
+   While the old service runs, the new GlazeIndex refuses to start (it doesn't own the pipe) and logs why.
+2. Put the new `GlazeIndex.exe` in `%LOCALAPPDATA%\Programs\GlazeIndex\` (or next to the launcher). The launcher starts it,
+   or run `GlazeIndex.exe --user`.
+3. Its first start **imports the service's settings** from `%ProgramData%\GlazeIndex\settings.json` (drives, excluded
+   folders, demoted names, hidden files), then walks each turned-on drive once. After that, delete
+   `%ProgramData%\GlazeIndex` from an admin terminal (its snapshots list every file name on the drives).
+4. Expect: the first index is a walk, slower than the MFT read (seconds per drive instead of about 1 s); folders the user
+   can't read aren't counted; journals the service created (D, E) stay and keep working.
+
 ## Settings
 
-`settings.json` (`settings.rs`), written by the service. Any logged-in user may change it through the pipe (the user's
-choice, 2026-11-28: the launcher and widget run without admin); each change is logged with the Windows user and program
-(`settings changed by PC\user via GlazeIndex.exe (pid N): excluded + D:\Private`).
+`settings.json` (`settings.rs`), written by GlazeIndex. Clients change it through the pipe; each change is logged with the
+Windows user and program (`settings changed by PC\user via GlazeLauncher.exe (pid N): excluded + D:\Private`). Changes run
+one at a time (`Engine::change_settings`) and the file is flushed to disk before it replaces the old one.
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -117,10 +132,12 @@ choice, 2026-11-28: the launcher and widget run without admin); each change is l
 | `demoted` | Folder names that push everything under them down in search, anywhere | `node_modules`, `.git`, `AppData`, `__pycache__`, `site-packages`, `.cargo`, `.nuget`, `.npm`, … |
 | `demoted_at_root` | The same, only directly under a drive root | `Windows`, `ProgramData`, `Recovery`, `$WINDOWS.~BT`, … |
 | `search_hidden` | Hidden and system entries show in search (pushed down) | `true` |
-| `create_journals` | Turn on a missing USN journal (32 MB) | `true` |
 
 Changing exclusions or demoted names re-applies them to every index (about 90 ms for C); changing drives starts or stops
-them. A broken file is logged and left alone (defaults are used until it's fixed).
+them. The file is read field by field: a wrong-typed value, a bad drive serial or a relative excluded path resets or drops
+only that entry, the original is kept as `settings.json.bad-<unix ms>`, and the repaired file is saved. A file that isn't
+JSON is left alone; until a setting is changed, defaults are used with the drives that have snapshots turned on, and the
+first change keeps it as a `.bad-` copy before replacing it. The service era's `create_journals` key is ignored.
 
 ## Requests
 
@@ -132,7 +149,8 @@ closes the connection (`api.rs`, `pipe.rs`). Items (files and folders) look like
 | `op` | Fields | Reply |
 |---|---|---|
 | `ping` | | `version` |
-| `status` | | `version`, `build`, `private_memory`, `min_query`, `settings_file`, `drives`: every fixed or removable drive with `drive`, `label`, `serial`, `file_system`, `usb`, `removable`, `total`, `free`, `enabled`, `supported`, `reason`, `state` (`ready`, `scanning`, `off`, `error: …`, `not connected`), `entries`, `memory` |
+| `quit` | | Saves and stops (`--stop`) |
+| `status` | | `version`, `build`, `private_memory`, `min_query`, `settings_file`, `drives`: every fixed or removable drive with `drive`, `label`, `serial`, `file_system`, `removable`, `total`, `free`, `enabled`, `supported`, `reason`, `state` (`ready`, `scanning`, `off`, `error: …`, `not connected`), `entries`, `memory` |
 | `settings` | | `settings` |
 | `settings.set` | `settings`: the keys to replace (lists replaced whole) | the new `settings` |
 | `drive` | `drive` (`"D:"`) or `serial`, `enabled` | the new `settings` |
@@ -149,15 +167,26 @@ The older text lines `search<TAB>limit<TAB>text` (GlazeLauncher's) and `status` 
 reply as `search`, so typed filters work in the launcher too. Timings on this PC: `children D:\`, `largest C:\`, `types E:\`
 and `recent` 12–18 ms including starting the CLI; searches 1–16 ms.
 
-**Security**: the service binary lives in Program Files because a SYSTEM service in a user-writable folder could be replaced
-by any program the user runs. `--install` creates `%ProgramData%\GlazeIndex` fresh with a protected ACL (SYSTEM and
-administrators full, users read; `data\` without users) so nobody can plant links there first.
+**Security**: GlazeIndex runs with the user's own rights, so it can't read anything the user couldn't; its data folder is in
+the user's profile. The pipe admits SYSTEM and this user only, and one process owns the name (see How it runs).
 
-**First run on this PC (2026-11-28):** created journals on D and E; scanned D in 0.6 s, E in 0.9 s, C (2.52 M entries) in
-3.5 s; snapshots 31, 37 and 131 MB. Live tracking checked through the pipe: a new folder appeared, a 5 MB file raised the
-folder's total, a rename kept the size, a delete removed both, each within a second.
+**First run of the service on the home PC (2026-11-28, history):** created journals on D and E; read the MFT of D in 0.6 s,
+E in 0.9 s, C (2.52 M entries) in 3.5 s; snapshots 31, 37 and 131 MB.
+
+## Tests
+
+`cargo test` in `indexer/` (32 tests, about 0.4 s; no admin, no real drive): `Index::apply` (create, grow, rename, move of
+files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
+resolution; snapshot round trip and damaged files; USN record parsing (nameless, other versions, bad lengths); folder
+listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
+search parsing, ranking and filters; settings normalization, field-by-field repair and unreadable files; 16 concurrent
+settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
+connections, under a test name); log rotation; the sizes of the structs passed to Windows.
 
 ## How Everything-style indexing works
+
+Background from the measuring probe (`index-probe.exe`, admin). GlazeIndex itself now walks folders instead of reading
+the MFT; the journal and the in-memory design are the same.
 
 1. **First index: read the MFT.** Opening `\\.\C:` (admin) and reading the `$MFT` file sequentially gives every file's name,
    parent, size, times and attributes in one pass, without walking folders. Records need the update-sequence fix-up;
@@ -169,7 +198,7 @@ folder's total, a rename kept the size, a delete removed both, each within a sec
 3. **The index lives in memory** in flat arrays (packed names buffer, parent numbers, sizes, flags); a search is a parallel
    scan over all names. A snapshot file makes startup fast.
 
-## Measurements (2026-11-28, this PC: 24 threads, NVMe drives)
+## Measurements (2026-11-28, home PC, MFT read with admin: 24 threads, NVMe drives)
 
 | | C: | D: | E: |
 |---|---|---|---|
@@ -202,7 +231,15 @@ folder's total, a rename kept the size, a delete removed both, each within a sec
   that is cheap enough that the journal size can stay as Windows set it.
 - **D and E had no journal** (journals are switched on by programs, not by file activity); the service now creates them.
 
-## Decisions (2026-11-28, with the user)
+## Decisions (with the user)
+
+- **2026-12-02: GlazeIndex runs only as the user; the Windows service mode is removed.** One mode to build, test and keep
+  working, and it runs where there's no admin. Accepted costs at home: a walk instead of the MFT read for the first index,
+  folders the user can't read aren't counted, missing journals aren't created. The service's settings are imported once.
+- **2026-12-02: snapshots only at stop and at log-off or shutdown**, no periodic saves (a crash costs a walk).
+
+The decisions below are from 2026-11-28, when it was a service; the ones about the service no longer apply.
+
 
 - **A Windows service** (LocalSystem, installed once from an admin terminal), not an elevated logon task. Separate from the
   Zebar collector, which must stay small.
@@ -225,25 +262,32 @@ folder's total, a rename kept the size, a delete removed both, each within a sec
 
 ## Known issues
 
-- **Only NTFS.** exFAT/FAT drives (no MFT, no journal) and ReFS, including Windows 11 Dev Drives (journal but no MFT), are
-  skipped. Fallbacks to sketch: a folder walk plus `ReadDirectoryChangesW`; for ReFS `FSCTL_ENUM_USN_DATA` if it works there.
-- **Drives added while it runs** (a new disk, a USB drive plugged in) are picked up at the next settings change or service
-  start, not when they appear.
+- **Only NTFS.** exFAT/FAT drives (no journal) and ReFS, including Windows 11 Dev Drives, are skipped. The folder walk would
+  work there; changes would need `ReadDirectoryChangesW`.
+- **Folders the user can't list are missing** and their sizes aren't counted (see "Limits of running as the user").
+- **A crash or kill costs a walk** at the next start (snapshots are only written at stop, log-off and shutdown; the user's
+  choice). A log-off the session window doesn't hear in time (Windows gives it about 5 s before it may end the process)
+  would do the same.
+- **Drives added while it runs** (a new disk, a USB drive plugged in) are picked up at the next settings change or start,
+  not when they appear.
 - **A drive letter that changes while it runs** keeps the old letter in paths until the drive's worker restarts.
-- **`status` and drive changes touch every drive** (volume information, free space, bus type), which can wake a sleeping USB
-  disk.
-- **Shared PCs:** search and the space map show every user's file names (the service reads the whole drive), and any local
-  user can change the settings. Fine for a personal PC; a shared one would want per-user filtering.
+- **`status` and drive changes touch every drive** (volume information, free space), which can wake a sleeping USB disk.
+  `status` no longer tells USB drives apart (the bus query needs admin).
+- **Two users on one PC:** the pipe name is machine-wide, so only the first user's GlazeIndex runs; the second one's refuses
+  and logs why. A per-session pipe name would fix it.
 - **Excluding a folder that doesn't exist yet** works once it's created (checked on create), but a folder renamed *to* an
   excluded path's name is only caught at the next rescan or settings change.
-- **Without a journal** (creation failed) the drive errors and retries every 5 minutes instead of falling back to rescans.
+- **Without a journal** the drive errors (naming the `fsutil` command) and retries every 5 minutes instead of falling back
+  to walks.
 - **Moving a folder into or out of a noisy place** doesn't update its descendants' noisy flag until the next rescan.
 - **Hard links:** one name per file (C has 234 k extra hard-link names, mostly the Windows component store).
 - Alternate data streams are not counted in sizes.
 - **Pipe squatting:** the launcher trusts whoever serves `\\.\pipe\GlazeIndex`; a program running as the user could create it
-  first while the service is down and feed fake results (no privilege gain). Checking the server's process path would close it.
-- The MFT is read through the file cache in 8 MB synchronous chunks (1.0–1.2 GB/s); unbuffered overlapped reads would be
-  faster if first-scan time ever matters. Three drives scan at once, so memory peaks above the steady state while scanning.
+  first while GlazeIndex isn't running and feed fake results (no privilege gain). Checking the server's process path would
+  close it.
+- **Path lookups scan the whole index** (`Index::resolve` and `children`, a few ms each on C); fine for the launcher, the
+  space map may want a child index.
+- Several drives walk at once, so memory peaks above the steady state while walking.
 - **First build: Vec doubling.** Right after a scan every array was exactly full, so the first journal change doubled them
   (C: 160 → 245 MB, later 286 MB). Fixed (growth by about 3%): after the reinstall C is 153 MB, the process 234 MB.
 - **First build: stop hung.** The journal read waits for a change no matter what timeout is passed, so on a quiet drive the
@@ -257,6 +301,29 @@ folder's total, a rename kept the size, a delete removed both, each within a sec
 ## Change log
 
 Newest first.
+
+### 2026-12-02
+- **Review fixes; the Windows service mode is removed** (the user's decision). Commits:
+  - *Per-user only*: `--service`, `--install`, `--uninstall`, `--console`, the service and install code, the MFT read, the
+    privileged journal read, journal creation (`create_journals`), SeBackupPrivilege and the bus query (`status.usb`) are
+    gone; `service.rs` became `run.rs`. The first start imports the old service's settings (see "Moving from the service").
+  - *Tests*: 32 unit tests (see Tests); the folder-listing parser and the walk's assembly were split out for them, and the
+    parser checks a record's bounds before reading its name.
+  - *One owner for the pipe*: claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE` before loading or walking; the next instance is
+    created before a connected one is handed off. Before, a second GlazeIndex just added instances, so requests alternated
+    between two indexes. `--user` says what happened (exit codes 3 and 4 of the background process). The log rotates
+    while running.
+  - *Snapshots at stop and log-off*: no more 10-minute rewrites (about 80 MB each, 4 GB a day on the work PC); a hidden
+    window saves on `WM_ENDSESSION` (before, log-off killed the process without a save, and twice the next start walked
+    C: again). Drives stop in parallel; an unplugged drive saves; the log says why a snapshot isn't used.
+  - *Settings*: one change at a time, flushed before the rename, repaired field by field with a `.bad-` copy.
+  The launcher no longer checks for an installed service (`IndexStarter`).
+  Deployed on the work PC (per-user install) and checked live: the old build saved on `--stop`; the new one, started
+  through GlazeWM's `shell-exec`, loaded the snapshot (1.33 M entries) in 0.1 s; a new file, its rename and its delete
+  showed up in `--search` within 3 s; a second `--user` said it was already running; `WM_QUERYENDSESSION` answered yes and
+  `WM_ENDSESSION` returned after the save (236 ms, then the process exited); restarted, it loaded that snapshot; the
+  launcher's file search showed `docs\indexer.md` at its new size. The home PC still runs the service: see the backlog
+  item "Move the home PC off the service".
 
 ### 2026-11-29
 - **Added the per-user mode (no admin)**: `--user`, `--user-console`, `--stop`; see "Per-user mode (no admin)". New
