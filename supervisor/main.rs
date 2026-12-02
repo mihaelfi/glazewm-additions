@@ -3,6 +3,8 @@
 //!
 //! It starts `GlazeLauncher.exe --detached --supervised` from its own folder and waits on the process:
 //! - exit code 0 (Quit, or `--quit` before a deploy): the supervisor exits too;
+//! - exit code 3: the launcher found another launcher running that the supervisor didn't start (GlazeWM's `--ensure`
+//!   during a restart wait); it's asked to quit (ended after 5 s) and a supervised one is started;
 //! - any other exit (a crash, or killed): it starts the launcher again at once, with a growing delay
 //!   if crashes repeat (2 s, 10 s, then 60 s within two minutes);
 //! - every 2 s it asks Windows whether the launcher's windows are hung (`IsHungAppWindow`, which means
@@ -44,6 +46,9 @@ const LAUNCHER_PIPE: &str = r"\\.\pipe\GlazeLauncher";
 const CHECK_INTERVAL_MS: u32 = 2000;
 const HUNG_CHECKS_BEFORE_KILL: u32 = 3;
 const KILLED_HUNG_EXIT_CODE: u32 = 0xDEAD;
+/// The launcher's exit code when it found another launcher running (`App.ExitAnotherInstance`): one started outside the
+/// supervisor, e.g. by GlazeWM's `--ensure` while the supervisor waited to restart a crashed one.
+const ANOTHER_INSTANCE_EXIT_CODE: u32 = 3;
 
 fn main() {
     // GlazeWM's shell-exec starts children with handle inheritance on. Like the launcher and the Zebar
@@ -71,6 +76,7 @@ fn main() {
     replace_unsupervised();
 
     let mut crashes: Vec<Instant> = Vec::new();
+    let mut replaced_in_a_row = 0u32;
     loop {
         let process = match start_detached(&launcher, "--detached --supervised", false) {
             Ok(process) => process,
@@ -91,6 +97,18 @@ fn main() {
             log("launcher quit normally; supervisor exits");
             return;
         }
+        if code == ANOTHER_INSTANCE_EXIT_CODE {
+            // Not a crash: take over from the unsupervised launcher, then start a supervised one.
+            replaced_in_a_row += 1;
+            log("another launcher is running (started outside the supervisor); replacing it");
+            replace_unsupervised();
+            if replaced_in_a_row >= 3 {
+                log("it keeps coming back; trying again in 60 s");
+                sleep(Duration::from_secs(60));
+            }
+            continue;
+        }
+        replaced_in_a_row = 0;
 
         let now = Instant::now();
         crashes.retain(|at| now.duration_since(*at) < Duration::from_secs(120));

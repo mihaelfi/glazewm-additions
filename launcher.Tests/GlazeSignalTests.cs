@@ -117,5 +117,18 @@ public sealed class GlazeSignalTests : IDisposable
     public void A_second_start_with_ensure_leaves_the_running_launcher_alone(string? command, string? forwarded)
     {
         Assert.Equal(forwarded, App.ForwardedCommand(command));
+        Assert.Equal((forwarded, 0), App.AlreadyRunning(command, supervised: false));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("show")]
+    [InlineData("ensure")]
+    public void A_supervised_start_that_finds_another_launcher_forwards_nothing_and_says_so(string? command)
+    {
+        // The supervisor's start must not toggle a launcher that --ensure started meanwhile, and its exit must not
+        // look like a Quit (0), or the supervisor would end.
+        Assert.Equal((null, App.ExitAnotherInstance), App.AlreadyRunning(command, supervised: true));
+        Assert.NotEqual(0, App.ExitAnotherInstance);
     }
 }

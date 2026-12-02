@@ -54,8 +54,7 @@ public partial class App : Application
         if (!restart && Mutex.TryOpenExisting(MutexName, out var existing))
         {
             existing.Dispose();
-            if (ForwardedCommand(command) is { } forward) SendToRunningInstance(forward);
-            Shutdown();
+            ExitBecauseAlreadyRunning(command);
             return;
         }
 
@@ -91,8 +90,7 @@ public partial class App : Application
             _mutex = new Mutex(true, MutexName, out owner);
             if (!owner)
             {
-                if (ForwardedCommand(command) is { } forward) SendToRunningInstance(forward);
-                Shutdown();
+                ExitBecauseAlreadyRunning(command);
                 return;
             }
         }
@@ -139,6 +137,23 @@ public partial class App : Application
         null => "toggle",
         _ => command,
     };
+
+    /// <summary>Exit code of a supervised start that finds another launcher running (one started outside the supervisor,
+    /// e.g. by GlazeWM's <c>--ensure</c> while the supervisor waited to restart a crashed one). GlazeSupervisor then
+    /// replaces that launcher with a supervised one instead of taking the exit for a Quit (code 0) and ending.</summary>
+    internal const int ExitAnotherInstance = 3;
+
+    /// <summary>What a start that finds the launcher already running does: forward its command (none when supervised:
+    /// that start is the supervisor's own and must not toggle the running one) and exit with this code.</summary>
+    internal static (string? Forward, int ExitCode) AlreadyRunning(string? command, bool supervised) =>
+        supervised ? (null, ExitAnotherInstance) : (ForwardedCommand(command), 0);
+
+    private void ExitBecauseAlreadyRunning(string? command)
+    {
+        var (forward, code) = AlreadyRunning(command, Supervised);
+        if (forward is not null) SendToRunningInstance(forward);
+        Shutdown(code);
+    }
 
     /// <summary>
     /// Keeps the launcher up. Errors on the UI thread are logged and skipped. If they repeat quickly,
