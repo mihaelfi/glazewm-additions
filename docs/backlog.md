@@ -322,8 +322,9 @@ Items:
   - The storage popup's `C:\Windows\explorer.exe` could become a bare `explorer.exe` if Zebar's spawn searches the Windows
     folder (test first).
   - Already portable: the GlazeWM config uses `%USERPROFILE%`, and the launcher has no hard-coded paths.
-- **Small and narrow screens** · `verify` · M. Not tested below this PC's monitors. Check: whether the bar's right side overflows
-  on a narrow laptop screen (many cards plus workspace icons), and what should drop out first; whether popup content scrolls or
+- **Small and narrow screens** · `verify` · M. 2026-12-02: on a 1920 × 1200 laptop screen at 150 % the graph cards
+  left room for only two workspaces; the new Compact mode per card (Zebar: theme and layout) fixes that. Still unchecked:
+  what should drop out first on an even narrower screen; whether popup content scrolls or
   gets cut off when a popup is clamped shorter than its design height (the CPU popup wants 780px); whether the CPU heatmap stays
   readable with many more logical CPUs (it draws one row per CPU in a short card).
 - **Any number of monitors, adjusted automatically** · `done` 2026-11-27 for one and two monitors. The launcher's workspace
@@ -365,6 +366,14 @@ Items:
   bound to a monitor that isn't there), and whether a monitor should keep its group by `hardwareId` across docking.
 
 ## Zebar: theme and layout
+
+- **Graph or Compact per metric card** · `done` 2026-12-02 (user request after moving to a laptop screen). Storage, RAM,
+  CPU, GPU and Network each have a Graph / Compact choice in Settings → Bar layout; compact shows the icon and value only.
+  See `docs/zebar.md`. Still to check by hand: the Settings selects in the live popup, mixed modes, a second monitor.
+- **Screen profiles for the bar** · `idea` · M (user request, next). Per screen setup, remember the bar layout (shown
+  widgets, order, Graph / Compact, battery and language display) and the bar height, saved automatically. This also
+  covers "inactive" widgets per setup (for example no battery when docked). The settings fields are flat maps ready to
+  copy into a profile.
 
 - **Refined Steel style everywhere** · `done` 2026-11-29 (user's choice of three mocked-up directions). One steel palette
   and one heat ramp (`src/heat.ts`) for the bar and every popup; mirrored two-tone throughput graphs; storage and network

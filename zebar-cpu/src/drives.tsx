@@ -116,6 +116,23 @@ function DriveRateRow(props: { direction: 'R' | 'W'; bytes: number | null | unde
   );
 }
 
+/** Compact storage: each drive's letter and used %, heat-coloured by fullness. */
+export function DriveUsage(props: { drives: Drive[]; rates?: DriveRates }) {
+  return (
+    <span class="drive-usage" aria-hidden="true">
+      <For each={props.drives}>
+        {drive => (
+          <span class="drive-usage-item" classList={{ stress: isStressed(drive, props.rates?.[drive.letter]) }}
+            style={{ '--full': heatColor(drive.used) }}>
+            <b class="drive-usage-letter">{drive.letter}</b>
+            <span class="drive-usage-value">{Math.round(drive.used)}<small>%</small></span>
+          </span>
+        )}
+      </For>
+    </span>
+  );
+}
+
 /**
  * Per drive: a heat-coloured capacity ring, then the drive's bar display: a mirrored read/write
  * mini graph (Activity marks), live rates, or nothing.

@@ -88,6 +88,12 @@ weather (°C) → input language → **network** (connection icon and live rates
 - **Settings → Bar layout** lists items in their left-to-right order. Move Storage, RAM, CPU, GPU,
   tiling direction, Weather, Input language, or Network with the arrows. Visibility checkboxes keep
   each hidden item's place in the order. The clock stays at the far right.
+- **Graph or Compact per metric card** (`metricDisplay`): the Storage, RAM, CPU, GPU and Network rows in
+  Bar layout each have a Graph / Compact choice. Graph (the default) is the look described below. Compact shows only
+  the icon and the value and draws no canvas: RAM, CPU and GPU %, the network download rate, and for Storage each
+  shown drive's letter and used % in its heat colour (letter warm when the drive is stressed). Compact Storage ignores the
+  per-drive activity modes, which stay saved and are greyed out in Settings → Drives. Tooltips and popups are the same
+  in both modes. On the laptop screen (1920 px at 150 %) all five compact take about 540 px instead of 1,210.
 - **Weather and Input language** use the bar's chamfered frame. Weather shows a thermometer and the
   temperature in °C. The Input language row in **Settings → Bar layout** offers **Code only**,
   **Code and flag** (the default), or **Flag only**. Flag only uses a slightly larger flag.
@@ -308,6 +314,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **Graph / Compact** was checked on the live bar by switching all five cards through the collector's save endpoint
+  (the same call the Settings window makes) and back. The Settings window's new selects were checked only in headless
+  Edge mockups. Mixed modes and a second monitor weren't checked live.
 - **The Refined Steel front end needs the 2026-11-29 collector.** With an older collector the bar's Storage and
   Network mini graphs stay flat (no `view=bar` rates), drive Busy is hidden and adapter link speed and link use are
   hidden. Everything else works. Deploy the new `dist\` and collector together.
@@ -336,6 +345,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-compact-widgets-20261202-123244`,
+  `zebar-cpu-collector.exe.before-compact-widgets-20261202-123244` and
+  `settings.before-compact-widgets-20261202-123244.json`: installed pack and settings before Graph / Compact.
 - `.glzr\zebar\cpu-activity\dist.before-clock-popup-20261128-173118` holds the installed
   web assets before the Clock redesign.
 - `.glzr\zebar\cpu-activity\dist.before-network-actions-20261128-172430` and
@@ -391,6 +403,16 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02
+- **Graph or Compact per metric card** (user request: on the laptop screen the graph cards left room for only two
+  workspaces). New setting `metricDisplay` (`settings.ts`, `native/settings.rs`): `graph` (default, unchanged look) or
+  `compact` for Storage, RAM, CPU, GPU and Network, chosen in Settings → Bar layout (`settings-panel.tsx`). Compact
+  (`bar.tsx`, `drives.tsx` `DriveUsage`, `bar.css`) shows only the icon and value; compact Storage shows each drive's
+  letter and heat-coloured used %. Old settings files load as all Graph. Measured live at 1920 px / 150 %: Storage
+  199 → 110 px, RAM 262 → 98, CPU 260 → 99, GPU 261 → 99, Network 228 → 134; the workspace area grew from about
+  246 px to 880 px. The user's settings were restored afterwards (all Graph). Deployed `dist\` and the collector.
+  Next: screen profiles that remember the bar layout per screen setup (backlog).
 
 ### 2026-11-29
 - **Battery in Bar layout, battery display, arrows back, thinner capacity line** (user request). The battery is a

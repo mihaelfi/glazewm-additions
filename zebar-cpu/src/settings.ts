@@ -12,6 +12,10 @@ export const LANGUAGE_DISPLAY_MODES = ['code', 'codeAndFlag', 'flag'] as const;
 export type LanguageDisplay = typeof LANGUAGE_DISPLAY_MODES[number];
 export const BATTERY_DISPLAY_MODES = ['both', 'number', 'icon'] as const;
 export type BatteryDisplay = typeof BATTERY_DISPLAY_MODES[number];
+/** `graph` shows the card's history graph; `compact` shows only its icon and value. */
+export const METRIC_DISPLAY_MODES = ['graph', 'compact'] as const;
+export type MetricDisplay = typeof METRIC_DISPLAY_MODES[number];
+export type MetricItem = typeof PANEL_BAR_ITEMS[number];
 
 /**
  * Widget settings. The collector keeps them in `settings.json` in the widget
@@ -26,6 +30,8 @@ export interface Settings {
   languageDisplay: LanguageDisplay;
   /** What the bar's battery card shows. */
   batteryDisplay: BatteryDisplay;
+  /** Graph or compact, per metric card on the bar. */
+  metricDisplay: Record<MetricItem, MetricDisplay>;
   /** Drive letters to show. `null` shows every drive, including ones added later. */
   drives: string[] | null;
   /** Activity shown on the bar. Missing letters show capacity only. */
@@ -48,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   barOrder: DEFAULT_BAR_ORDER,
   languageDisplay: 'codeAndFlag',
   batteryDisplay: 'both',
+  metricDisplay: { storage: 'graph', ram: 'graph', cpu: 'graph', gpu: 'graph', network: 'graph' },
   drives: null,
   driveActivity: {},
   gpuAdapter: null,
@@ -69,6 +76,17 @@ export const showsDrive = (settings: Settings, letter: string) =>
 
 export const driveActivityMode = (settings: Settings, letter: string): DriveActivityMode =>
   settings.driveActivity[letter] ?? 'none';
+
+export const isCompact = (settings: Settings, item: MetricItem) => settings.metricDisplay[item] === 'compact';
+
+function normalizeMetricDisplay(saved: Partial<Record<MetricItem, MetricDisplay>> | undefined) {
+  const display = { ...DEFAULT_SETTINGS.metricDisplay };
+  for (const item of PANEL_BAR_ITEMS) {
+    const mode = saved?.[item];
+    if (mode && METRIC_DISPLAY_MODES.includes(mode)) display[item] = mode;
+  }
+  return display;
+}
 
 function normalizeBarOrder(order: readonly BarLayoutItem[] | undefined) {
   const known = Array.isArray(order)
@@ -108,6 +126,7 @@ export function useSettings() {
         ? snapshot.settings.languageDisplay : DEFAULT_SETTINGS.languageDisplay,
       batteryDisplay: BATTERY_DISPLAY_MODES.includes(snapshot.settings.batteryDisplay)
         ? snapshot.settings.batteryDisplay : DEFAULT_SETTINGS.batteryDisplay,
+      metricDisplay: normalizeMetricDisplay(snapshot.settings.metricDisplay),
       clockFormat: validClockFormat(format) ? format : DEFAULT_CLOCK_FORMAT,
     });
   }

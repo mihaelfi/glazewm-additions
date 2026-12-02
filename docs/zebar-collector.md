@@ -105,6 +105,9 @@ Uses the same sources as Task Manager, so it works for any vendor:
   Visibility stays independent of order.
 - `languageDisplay` accepts `code`, `codeAndFlag`, and `flag`. Older settings and unknown mode
   names default to `codeAndFlag`. The `bar.language` visibility toggle is independent.
+- `metricDisplay` holds `graph` (default) or `compact` for each of `storage`, `ram`, `cpu`, `gpu` and `network`.
+  A missing field, key or unknown value becomes `graph`, so older files load as before; unknown keys are dropped.
+  Saves always write all five keys. It is a flat map so the later screen profiles can copy it as is.
 
 ## Timer (`timer.rs`)
 
@@ -126,6 +129,12 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-02
+- **`metricDisplay` setting** (graph or compact per bar metric card; see [Zebar](zebar.md#change-log)). `settings.rs`
+  adds the `MetricDisplay` enum (`#[serde(other)]` falls back to `graph`) and `MetricDisplays`, plus a test that an old
+  file loads as all `graph`, values round-trip and unknown values fall back. No new crates; `Cargo.lock` unchanged.
+  Deployed with the web assets.
 
 ### 2026-11-29
 - **Added drive busy time, adapter link speeds and a bar history view** for the Refined Steel bar and popups.

@@ -5,7 +5,7 @@ import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
 import { requestMetrics, type GpuAdapter } from './metrics-feed';
-import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, type Settings, useSettings } from './settings';
+import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, type Settings, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';
 import './clock.css';
@@ -33,6 +33,13 @@ const batteryDisplayLabels: Record<BatteryDisplay, string> = {
   number: 'Number only',
   icon: 'Icon only',
 };
+
+const metricDisplayLabels: Record<MetricDisplay, string> = {
+  graph: 'Graph',
+  compact: 'Compact',
+};
+
+const isMetricItem = (item: BarLayoutItem): item is MetricItem => PANEL_BAR_ITEMS.some(metric => metric === item);
 
 function SettingsPanel() {
   const close = useCloseActivityPanel();
@@ -188,6 +195,22 @@ function SettingsPanel() {
                       </For>
                     </select>
                   </Show>
+                  <Show when={isMetricItem(item) && item}>
+                    {metric => (
+                      <select
+                        aria-label={`${barLabels[metric()]} display`}
+                        value={settings().metricDisplay[metric()]}
+                        disabled={!settings().bar[metric()]}
+                        onChange={event => void update({
+                          metricDisplay: { ...settings().metricDisplay, [metric()]: event.currentTarget.value as MetricDisplay },
+                        })}
+                      >
+                        <For each={METRIC_DISPLAY_MODES}>
+                          {mode => <option value={mode}>{metricDisplayLabels[mode]}</option>}
+                        </For>
+                      </select>
+                    )}
+                  </Show>
                   <div class="settings-bar-actions">
                     <button type="button" disabled={index() === 0}
                       aria-label={`Move ${barLabels[item]} up`}
@@ -205,6 +228,9 @@ function SettingsPanel() {
         <section class="settings-section popup-frame" aria-labelledby="drives-setting">
           <h2 id="drives-setting">Drives</h2>
           <p>Choose which drives to show and what each shows beside its capacity ring on the bar: Activity marks draws a small graph of reads (above) and writes (below), Live rates shows both speeds. The popup shows every selected drive.</p>
+          <Show when={isCompact(settings(), 'storage')}>
+            <p class="settings-note">Storage is compact on the bar, so it shows each drive’s used space only. The activity choices apply again in Graph.</p>
+          </Show>
           <Show when={drives().length} fallback={<p>Looking for drives…</p>}>
             <div class="check-list">
               <For each={drives()}>
@@ -226,7 +252,7 @@ function SettingsPanel() {
                       <select
                         aria-label={`${drive.letter}: activity on the bar`}
                         value={driveActivityMode(settings(), drive.letter)}
-                        disabled={!driveShown(drive.letter)}
+                        disabled={!driveShown(drive.letter) || isCompact(settings(), 'storage')}
                         onChange={event => changeDriveActivity(drive.letter, event.currentTarget.value as DriveActivityMode)}
                       >
                         <option value="none">None</option>

@@ -5,13 +5,13 @@ import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelName 
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
 import { formatClock, useClockTime } from './clock';
-import { describeDrive, describeDriveActivity, DriveBars, useDrives } from './drives';
+import { describeDrive, describeDriveActivity, DriveBars, DriveUsage, useDrives } from './drives';
 import { ThermalHeatmap } from './heatmap';
 import { HistoryGraph } from './history-graph';
 import { keyboardFlag } from './keyboard-flag';
 import { memoryPercent, useBarFeed, type BarSample } from './metrics-feed';
 import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRate, NetworkIcon, networkKindLabel, useNetworkDetails } from './network';
-import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, showsDrive, useSettings } from './settings';
+import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
 import { throughputCeiling } from './throughput';
 import { MirrorGraph } from './throughput-graph';
 import { clearTimer, elapsedPercent, isOverdue, timerChanged, timerLabel } from './timer';
@@ -73,7 +73,8 @@ function Bar() {
   const allDrives = useDrives();
   const drives = createMemo(() => allDrives().filter(drive => showsDrive(settings(), drive.letter)));
   const activityMode = (letter: string) => driveActivityMode(settings(), letter);
-  const storageLabel = () => drives().map(drive => activityMode(drive.letter) === 'none'
+  const compact = (item: MetricItem) => isCompact(settings(), item);
+  const storageLabel = () => drives().map(drive => compact('storage') || activityMode(drive.letter) === 'none'
     ? describeDrive(drive)
     : `${describeDrive(drive)}. ${describeDriveActivity(driveRates()?.[drive.letter])}`).join('. ');
   const shows = (item: BarItem) => settings().bar[item];
@@ -199,16 +200,19 @@ function Bar() {
       <Show when={shows('storage') && drives().length}>
         <button
           class="metric-button storage-button tone-storage"
+          classList={{ compact: compact('storage') }}
           aria-label={`Storage. ${storageLabel()}. Open Storage Activity`}
           aria-haspopup="dialog"
           title={panelError() === 'storage-activity' ? 'Storage Activity could not open. Click to retry.'
-            : `${drives().map(describeDrive).join('\n')}${drives().some(drive => activityMode(drive.letter) === 'marks')
+            : `${drives().map(describeDrive).join('\n')}${!compact('storage') && drives().some(drive => activityMode(drive.letter) === 'marks')
               ? '\nActivity marks: reads above the line, writes below.' : ''}\nClick for details.`}
           onPointerDown={() => panels.press('storage-activity')}
           onClick={() => void togglePanel('storage-activity', storagePanelHeight(drives().length))}
         >
           <BarIcon name="storage" />
-          <DriveBars drives={drives()} rates={driveRates()} samples={liveSamples()} length={historySeconds()} mode={activityMode} />
+          <Show when={!compact('storage')} fallback={<DriveUsage drives={drives()} rates={driveRates()} />}>
+            <DriveBars drives={drives()} rates={driveRates()} samples={liveSamples()} length={historySeconds()} mode={activityMode} />
+          </Show>
         </button>
       </Show>
     ),
@@ -216,16 +220,20 @@ function Bar() {
       <Show when={shows('ram')}>
         <button
           class="metric-button ram-button"
+          classList={{ compact: compact('ram') }}
           aria-label={ramUsage() === undefined ? 'Open RAM Activity' : `RAM ${ramLabel()}. Open RAM Activity`}
           aria-haspopup="dialog"
           title={panelError() === 'ram-activity' ? 'RAM Activity could not open. Click to retry.'
             : status() === 'unavailable' ? 'RAM data unavailable. Click for details.'
+            : compact('ram') ? `RAM usage ${ramLabel()}. Click for details.`
             : `RAM usage, ${windowLabel()}. Click for details.`}
           onPointerDown={() => panels.press('ram-activity')}
           onClick={() => void togglePanel('ram-activity')}
         >
           <BarIcon name="ram" />
-          <HistoryGraph values={ramValues()} length={historySeconds()} compact />
+          <Show when={!compact('ram')}>
+            <HistoryGraph values={ramValues()} length={historySeconds()} compact />
+          </Show>
           <MetricValue value={ramUsage()} />
         </button>
       </Show>
@@ -234,16 +242,20 @@ function Bar() {
       <Show when={shows('cpu')}>
         <button
           class="metric-button cpu-button"
+          classList={{ compact: compact('cpu') }}
           aria-label={status() === 'live' ? `CPU ${cpuLabel()}. Open CPU Activity` : 'Open CPU Activity'}
           aria-haspopup="dialog"
           title={panelError() === 'cpu-activity' ? 'CPU Activity could not open. Click to retry.'
             : status() === 'unavailable' ? 'CPU data unavailable. Click for details.'
+            : compact('cpu') ? `CPU load ${cpuLabel()}. Click for details.`
             : `CPU load, ${windowLabel()}. Heatmap rows group logical processors by peak load when needed. Click for details.`}
           onPointerDown={() => panels.press('cpu-activity')}
           onClick={() => void togglePanel('cpu-activity')}
         >
           <BarIcon name="cpu" />
-          <ThermalHeatmap samples={liveSamples()} length={historySeconds()} />
+          <Show when={!compact('cpu')}>
+            <ThermalHeatmap samples={liveSamples()} length={historySeconds()} />
+          </Show>
           <MetricValue value={status() === 'live' ? latest()?.total : undefined} />
         </button>
       </Show>
@@ -252,6 +264,7 @@ function Bar() {
       <Show when={shows('gpu') && (status() !== 'live' || gpus().length)}>
         <button
           class="metric-button gpu-button"
+          classList={{ compact: compact('gpu') }}
           aria-label={gpuUsage() === undefined ? 'Open GPU Activity' : `GPU ${gpuLabel()}. Open GPU Activity`}
           aria-haspopup="dialog"
           title={gpuTitle()}
@@ -259,7 +272,9 @@ function Bar() {
           onClick={() => void togglePanel('gpu-activity')}
         >
           <BarIcon name="gpu" />
-          <HistoryGraph values={gpuValues()} length={historySeconds()} compact />
+          <Show when={!compact('gpu')}>
+            <HistoryGraph values={gpuValues()} length={historySeconds()} compact />
+          </Show>
           <MetricValue value={gpuUsage()} />
         </button>
       </Show>
@@ -309,16 +324,19 @@ function Bar() {
       <Show when={shows('network')}>
         <button
           class="metric-button network-button tone-network"
+          classList={{ compact: compact('network') }}
           aria-haspopup="dialog"
           aria-label={`${networkTitle()}. Download ${formatNetworkRate(network()?.total.download)}. Upload ${formatNetworkRate(network()?.total.upload)}. Open Network Activity.`}
           title={panelError() === 'network-activity' ? 'Network Activity could not open. Click to retry.'
-            : `${networkTitle()}\nDownload ${formatNetworkRate(network()?.total.download)} · Upload ${formatNetworkRate(network()?.total.upload)}\nGraph: download above the line, upload below. Click for details.`}
+            : `${networkTitle()}\nDownload ${formatNetworkRate(network()?.total.download)} · Upload ${formatNetworkRate(network()?.total.upload)}\n${compact('network') ? '' : 'Graph: download above the line, upload below. '}Click for details.`}
           onPointerDown={() => panels.press('network-activity')}
           onClick={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1))}
         >
           <NetworkIcon kind={networkAdapter()?.kind} />
-          <MirrorGraph class="network-bar-graph" compact samples={liveSamples()} length={historySeconds()} ceiling={networkCeiling()}
-            up={sample => networkTotal(sample, 'download')} down={sample => networkTotal(sample, 'upload')} />
+          <Show when={!compact('network')}>
+            <MirrorGraph class="network-bar-graph" compact samples={liveSamples()} length={historySeconds()} ceiling={networkCeiling()}
+              up={sample => networkTotal(sample, 'download')} down={sample => networkTotal(sample, 'upload')} />
+          </Show>
           <NetworkBarRate bytes={network()?.total.download} />
         </button>
       </Show>

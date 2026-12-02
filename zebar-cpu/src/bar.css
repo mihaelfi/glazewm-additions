@@ -184,6 +184,16 @@
 .bar .network-bar-graph { width: clamp(40px, 4.2vw, 60px); }
 .network-bar-rate { min-width: 6.8ch; font-size: 13px; font-weight: 650; text-align: end; white-space: nowrap; }
 
+/* Compact cards: the icon and the value, no graph. */
+.bar .metric-button.compact { gap: 5px; padding-inline: 6px; }
+.bar .metric-button.compact .metric-value { min-width: 3.6ch; }
+.drive-usage { display: flex; align-items: baseline; gap: 7px; }
+.drive-usage-item { display: flex; align-items: baseline; gap: 3px; white-space: nowrap; }
+.drive-usage-letter { color: var(--text-dim); font-size: 11px; font-weight: 650; }
+.drive-usage-item.stress .drive-usage-letter { color: #ffb3a6; }
+.drive-usage-value { min-width: 3.3ch; color: var(--full); font-size: 13px; font-weight: 650; text-align: end; }
+.drive-usage-value small { margin-inline-start: .15em; color: var(--text-dim); font-size: .7em; font-weight: 500; }
+
 .clock-button time { display: grid; min-width: 0; gap: 1px; text-align: center; }
 .clock-date { color: #adc1d5; font-size: 10px; line-height: 1; }
 .clock-time { overflow: hidden; text-overflow: ellipsis; font-size: clamp(12px, 37dvh, 16px); font-weight: 650; line-height: 1.05; }

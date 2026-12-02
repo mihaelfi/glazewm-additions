@@ -29,6 +29,8 @@ pub struct Settings {
     pub bar_order: Vec<String>,
     pub language_display: LanguageDisplay,
     pub battery_display: BatteryDisplay,
+    /// Graph or compact, per metric card on the bar.
+    pub metric_display: MetricDisplays,
     /// Drive letters shown in storage. `None` shows every drive, including new ones.
     pub drives: Option<Vec<String>>,
     /// Bar activity modes by drive letter. Missing letters show capacity only.
@@ -69,6 +71,26 @@ pub enum BatteryDisplay {
     Both,
 }
 
+/// A metric card on the bar: its history graph, or only its icon and value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MetricDisplay {
+    Compact,
+    #[default]
+    #[serde(other)]
+    Graph,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MetricDisplays {
+    pub storage: MetricDisplay,
+    pub ram: MetricDisplay,
+    pub cpu: MetricDisplay,
+    pub gpu: MetricDisplay,
+    pub network: MetricDisplay,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BarItems {
@@ -89,6 +111,7 @@ impl Default for Settings {
             bar_order: DEFAULT_BAR_ORDER.map(str::to_owned).into(),
             language_display: LanguageDisplay::default(),
             battery_display: BatteryDisplay::default(),
+            metric_display: MetricDisplays::default(),
             drive_activity: BTreeMap::new(),
             clock_format: DEFAULT_CLOCK_FORMAT.into(),
             repeat_timer_chime: true,
@@ -258,6 +281,28 @@ mod tests {
         let unknown = serde_json::from_str::<Settings>(r#"{"batteryDisplay":"sparkles"}"#).unwrap().sanitized();
         assert_eq!(unknown.battery_display, BatteryDisplay::Both);
         assert!(unknown.bar.battery);
+    }
+
+    #[test]
+    fn metric_display_defaults_to_graph_round_trips_and_falls_back() {
+        let old = serde_json::from_str::<Settings>(r#"{"batteryDisplay":"icon"}"#).unwrap().sanitized();
+        for mode in [old.metric_display.storage, old.metric_display.ram, old.metric_display.cpu,
+            old.metric_display.gpu, old.metric_display.network] {
+            assert_eq!(mode, MetricDisplay::Graph);
+        }
+        let settings = serde_json::from_str::<Settings>(
+            r#"{"metricDisplay":{"ram":"compact","cpu":"sparkles","network":"compact","unknown":"compact"}}"#,
+        )
+        .unwrap()
+        .sanitized();
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(
+            saved["metricDisplay"],
+            serde_json::json!({ "storage": "graph", "ram": "compact", "cpu": "graph", "gpu": "graph", "network": "compact" })
+        );
+        let restored = serde_json::from_value::<Settings>(saved).unwrap();
+        assert_eq!(restored.metric_display.ram, MetricDisplay::Compact);
+        assert_eq!(restored.metric_display.cpu, MetricDisplay::Graph);
     }
 
     #[test]
