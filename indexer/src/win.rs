@@ -297,9 +297,62 @@ pub fn start_detached(args: &str) -> Result<(u32, OwnedHandle), String> {
     Ok((info.pid, OwnedHandle(info.process)))
 }
 
+pub const WM_QUERYENDSESSION: u32 = 0x0011;
+pub const WM_ENDSESSION: u32 = 0x0016;
+
+pub type WndProc = unsafe extern "system" fn(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize;
+
+/// WNDCLASSEXW.
+#[repr(C)]
+pub struct WndClassEx {
+    pub size: u32,
+    pub style: u32,
+    pub window_proc: WndProc,
+    pub class_extra: i32,
+    pub window_extra: i32,
+    pub instance: Handle,
+    pub icon: Handle,
+    pub cursor: Handle,
+    pub background: Handle,
+    pub menu_name: *const u16,
+    pub class_name: *const u16,
+    pub icon_small: Handle,
+}
+
+/// MSG.
+#[repr(C)]
+#[derive(Default)]
+pub struct Msg {
+    pub hwnd: isize,
+    pub message: u32,
+    pub wparam: usize,
+    pub lparam: isize,
+    pub time: u32,
+    pub x: i32,
+    pub y: i32,
+    pub private: u32,
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    pub fn RegisterClassExW(class: *const WndClassEx) -> u16;
+    pub fn CreateWindowExW(ex_style: u32, class: *const u16, name: *const u16, style: u32, x: i32, y: i32, width: i32, height: i32,
+        parent: isize, menu: isize, instance: Handle, param: *mut c_void) -> isize;
+    pub fn GetMessageW(message: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
+    pub fn DispatchMessageW(message: *const Msg) -> isize;
+    pub fn DefWindowProcW(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn GetModuleHandleW(name: *const u16) -> Handle;
+}
+
 // The structs above are passed to Windows by pointer: their sizes must match the 64-bit SDK's.
 const _: () = assert!(size_of::<FileIdDescriptor>() == 24);
 const _: () = assert!(size_of::<SecurityAttributes>() == 24);
 const _: () = assert!(size_of::<SystemTime>() == 16);
 const _: () = assert!(size_of::<MemoryCounters>() == 72); // PROCESS_MEMORY_COUNTERS
 const _: () = assert!(size_of::<ProcessInformation>() == 24);
+const _: () = assert!(size_of::<WndClassEx>() == 80);
+const _: () = assert!(size_of::<Msg>() == 48);

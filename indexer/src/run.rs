@@ -2,8 +2,8 @@
 //! are in `%LOCALAPPDATA%\GlazeIndex` (only this user can read them).
 
 use std::path::PathBuf;
-use std::ptr::null;
-use std::sync::{mpsc, Mutex};
+use std::ptr::{null, null_mut};
+use std::sync::{mpsc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::engine::Engine;
@@ -13,6 +13,9 @@ use crate::{api, log, win};
 /// Exit codes of the background process, so `--user` can say what happened.
 const EXIT_ALREADY_RUNNING: u32 = 3;
 const EXIT_PIPE_TAKEN: u32 = 4;
+
+/// The hidden window that hears about log-off and shutdown (WM_ENDSESSION).
+pub const SESSION_WINDOW_CLASS: &str = "GlazeIndex.Session";
 
 /// `%LOCALAPPDATA%\GlazeIndex`.
 pub fn base_folder() -> PathBuf {
@@ -109,8 +112,52 @@ pub fn run(console: bool) -> Result<(), String> {
             let _ = tx.send(());
         });
     }
+    watch_session_end();
     let _ = rx.recv();
     log!("stop requested");
     engine.shutdown();
+    *STOPPED.lock().unwrap() = true;
+    STOPPED_CHANGED.notify_all();
     Ok(())
+}
+
+static STOPPED: Mutex<bool> = Mutex::new(false);
+static STOPPED_CHANGED: Condvar = Condvar::new();
+
+/// At log-off or shutdown Windows ends a background process without asking, so the snapshots would be lost and the next
+/// start would walk every drive. A hidden top-level window hears WM_ENDSESSION first; its handler stops the index (which
+/// saves) and returns only then, since the process may be ended as soon as it returns.
+fn watch_session_end() {
+    let spawned = std::thread::Builder::new().name("session".into()).spawn(|| unsafe {
+        let class_name = win::wide(SESSION_WINDOW_CLASS);
+        let instance = win::GetModuleHandleW(null());
+        let class = win::WndClassEx {
+            size: size_of::<win::WndClassEx>() as u32, style: 0, window_proc: session_proc, class_extra: 0, window_extra: 0,
+            instance, icon: 0, cursor: 0, background: 0, menu_name: null(), class_name: class_name.as_ptr(), icon_small: 0,
+        };
+        if win::RegisterClassExW(&class) == 0 { log!("session window: RegisterClass failed (error {})", win::last_error()); return; }
+        // Top-level and never shown: message-only windows don't get the session broadcasts.
+        let hwnd = win::CreateWindowExW(0, class_name.as_ptr(), class_name.as_ptr(), 0, 0, 0, 0, 0, 0, 0, instance, null_mut());
+        if hwnd == 0 { log!("session window: CreateWindow failed (error {})", win::last_error()); return; }
+        let mut message = win::Msg::default();
+        while win::GetMessageW(&mut message, 0, 0, 0) > 0 { win::DispatchMessageW(&message); }
+    });
+    if let Err(e) = spawned { log!("session window: {e}"); }
+}
+
+unsafe extern "system" fn session_proc(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize {
+    match message {
+        win::WM_QUERYENDSESSION => 1,
+        win::WM_ENDSESSION => {
+            if wparam != 0 {
+                log!("Windows is ending the session; saving and stopping");
+                if request_quit() {
+                    let stopped = STOPPED.lock().unwrap();
+                    let _ = STOPPED_CHANGED.wait_timeout_while(stopped, Duration::from_secs(25), |done| !*done);
+                }
+            }
+            0
+        }
+        _ => unsafe { win::DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
 }

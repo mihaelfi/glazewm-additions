@@ -15,7 +15,10 @@ use crate::ntfs::{self, Change, ReadResult, Volume, REASON_DELETE};
 use crate::settings::{serial_text, Rules, Settings};
 use crate::{log, search, snapshot, volumes, walk, win};
 
-const SAVE_EVERY: Duration = Duration::from_secs(10 * 60);
+/// The snapshot is written only when the index stops (`--stop`, the session ending, the drive going away) and right
+/// after a walk: rewriting tens of MB every few minutes cost gigabytes of disk writes a day. A crash costs a walk.
+/// Dead entries are reclaimed in memory this often instead.
+const COMPACT_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Passed as the journal read's timeout, but Windows waits for a change regardless; stopping cancels the read instead.
 const JOURNAL_WAIT_S: u64 = 2;
 
@@ -25,6 +28,8 @@ pub struct VolumeState {
     pub index: RwLock<Option<Index>>,
     pub state: Mutex<String>,
     stop: AtomicBool,
+    /// Set with `stop` when the drive was turned off: its snapshot is deleted, so the worker doesn't save.
+    forget: AtomicBool,
     rescan: AtomicBool,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
@@ -76,7 +81,7 @@ impl Engine {
             if self.volumes.read().unwrap().iter().any(|v| v.serial == d.serial) { continue; }
             let v = Arc::new(VolumeState {
                 letter: d.letter, serial: d.serial, index: RwLock::new(None), state: Mutex::new("starting".into()),
-                stop: AtomicBool::new(false), rescan: AtomicBool::new(false), worker: Mutex::new(None),
+                stop: AtomicBool::new(false), forget: AtomicBool::new(false), rescan: AtomicBool::new(false), worker: Mutex::new(None),
             });
             self.volumes.write().unwrap().push(v.clone());
             let (engine, v2) = (self.clone(), v.clone());
@@ -87,10 +92,12 @@ impl Engine {
         }
     }
 
-    /// Stops a drive's worker (cancelling a blocked journal read) and drops its index; `forget` also deletes its snapshot.
+    /// Stops a drive's worker (cancelling a blocked journal read) and drops its index. A drive that went away saves its
+    /// snapshot first; `forget` (turned off) deletes it instead.
     fn stop_volume(&self, v: &Arc<VolumeState>, forget: bool) {
+        v.forget.store(forget, Ordering::SeqCst);
         v.stop.store(true, Ordering::SeqCst);
-        Self::join_worker(v, Duration::from_secs(25));
+        Self::join_workers(std::slice::from_ref(v), Duration::from_secs(25));
         self.volumes.write().unwrap().retain(|x| !Arc::ptr_eq(x, v));
         *v.index.write().unwrap() = None;
         if forget {
@@ -99,23 +106,27 @@ impl Engine {
         }
     }
 
-    /// Cancels the worker's blocked read until it exits (a journal read on a quiet drive waits for a change regardless of
-    /// its timeout), repeatedly, in case it was between reads.
-    fn join_worker(v: &VolumeState, limit: Duration) {
+    /// Stops every drive's worker together: each one's blocked journal read is cancelled (a read on a quiet drive waits
+    /// for a change regardless of its timeout), repeatedly in case it was between reads, so they save in parallel.
+    fn join_workers(volumes: &[Arc<VolumeState>], limit: Duration) {
         use std::os::windows::io::AsRawHandle;
-        let Some(worker) = v.worker.lock().unwrap().take() else { return };
+        let workers: Vec<_> = volumes.iter().filter_map(|v| v.worker.lock().unwrap().take()).collect();
         let deadline = Instant::now() + limit;
-        while !worker.is_finished() && Instant::now() < deadline {
-            unsafe { win::CancelSynchronousIo(worker.as_raw_handle() as win::Handle) };
-            std::thread::sleep(Duration::from_millis(100));
+        while workers.iter().any(|w| !w.is_finished()) && Instant::now() < deadline {
+            for w in workers.iter().filter(|w| !w.is_finished()) {
+                unsafe { win::CancelSynchronousIo(w.as_raw_handle() as win::Handle) };
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
-        if worker.is_finished() { let _ = worker.join(); }
+        for w in workers {
+            if w.is_finished() { let _ = w.join(); }
+        }
     }
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
         let running: Vec<Arc<VolumeState>> = self.volumes.read().unwrap().clone();
-        for v in &running { Self::join_worker(v, Duration::from_secs(25)); }
+        Self::join_workers(&running, Duration::from_secs(25));
         log!("stopped");
     }
 
@@ -154,8 +165,14 @@ impl Engine {
         let fresh = v.rescan.swap(false, Ordering::SeqCst);
 
         let loaded = if fresh { None } else {
-            snapshot::load(&self.data, v.serial, v.letter)
-                .filter(|s| s.journal_id == journal.id && s.next_usn >= journal.first_usn && s.next_usn <= journal.next_usn)
+            let saved = snapshot::load(&self.data, v.serial, v.letter);
+            if saved.is_none() && snapshot::path_for(&self.data, v.serial).exists() {
+                log!("{}: the snapshot can't be read (damaged, or from another version); walking the drive", v.letter);
+            }
+            saved.filter(|s| match snapshot_usable(s.journal_id, s.next_usn, &journal) {
+                Ok(()) => true,
+                Err(why) => { log!("{}: {why}; walking the drive", v.letter); false }
+            })
         };
         let mut next = match loaded {
             Some(mut saved) => {
@@ -186,7 +203,7 @@ impl Engine {
 
         let mut buffer = vec![0u8; 256 * 1024];
         let mut dirty = false;
-        let mut last_save = Instant::now();
+        let mut last_compaction = Instant::now();
         let mut applied = 0u64;
         while !self.stopping(v) {
             let started = Instant::now();
@@ -196,7 +213,6 @@ impl Engine {
                     // A read cancelled to stop or rescan (error 995) isn't a lost journal.
                     if self.stopping(v) { break; }
                     if v.rescan.load(Ordering::SeqCst) { return Ok(Exit::Restart); }
-                    if dirty { self.save(v, journal.id, next); }
                     return Err(format!("{e}; rescanning"));
                 }
             };
@@ -214,16 +230,17 @@ impl Engine {
                 }
             }
             next = after;
-            if dirty && last_save.elapsed() >= SAVE_EVERY {
-                log!("{}: {applied} changes applied since the last save", v.letter);
-                self.save(v, journal.id, next);
-                dirty = false;
-                applied = 0;
-                last_save = Instant::now();
+            // The snapshot is only written at stop (see `save`); dead entries are reclaimed in memory meanwhile.
+            if last_compaction.elapsed() >= COMPACT_EVERY {
+                last_compaction = Instant::now();
+                if let Some(index) = v.index.write().unwrap().as_mut().filter(|i| i.needs_compaction()) { index.compact(); }
             }
         }
         // Stopped: save, unless the drive was turned off (its snapshot is being deleted).
-        if dirty && !v.stop.load(Ordering::SeqCst) { self.save(v, journal.id, next); }
+        if dirty && !v.forget.load(Ordering::SeqCst) {
+            log!("{}: {applied} changes applied since the snapshot was loaded or written", v.letter);
+            self.save(v, journal.id, next);
+        }
         Ok(Exit::Stopped)
     }
 
@@ -402,4 +419,34 @@ fn resolve_changes(volume: &Volume, changes: &mut Vec<Change>) {
             _ => false,
         }
     });
+}
+
+/// Whether a snapshot saved at `next_usn` of journal `journal_id` can be brought up to date from `journal`, or why not.
+fn snapshot_usable(journal_id: u64, next_usn: i64, journal: &ntfs::Journal) -> Result<(), String> {
+    if journal_id != journal.id {
+        return Err("the change journal was recreated since the snapshot was written".into());
+    }
+    if next_usn < journal.first_usn {
+        return Err(format!("the snapshot is older than the change journal reaches back ({} MB of changes were dropped since)",
+            (journal.first_usn - next_usn) / 1_048_576));
+    }
+    if next_usn > journal.next_usn {
+        return Err("the snapshot is ahead of the change journal".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_is_usable_only_inside_the_same_journal() {
+        let journal = ntfs::Journal { id: 7, first_usn: 1_000, next_usn: 5_000 };
+        assert!(snapshot_usable(7, 1_000, &journal).is_ok());
+        assert!(snapshot_usable(7, 5_000, &journal).is_ok(), "nothing changed since");
+        assert!(snapshot_usable(8, 2_000, &journal).unwrap_err().contains("recreated"));
+        assert!(snapshot_usable(7, 999, &journal).unwrap_err().contains("older"));
+        assert!(snapshot_usable(7, 5_001, &journal).unwrap_err().contains("ahead"));
+    }
 }
