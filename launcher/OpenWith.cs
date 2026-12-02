@@ -232,7 +232,9 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
             {
                 string q;
                 lock (_gate) q = _exeWanted!;
-                var reply = await index.SearchAsync($"{q} *.exe", 12);
+                IndexReply? reply = null;
+                try { reply = await index.SearchAsync($"{q} *.exe", 12); }
+                catch (Exception e) { Log.Error("open with: indexed apps", e); }
                 bool latest;
                 lock (_gate)
                 {

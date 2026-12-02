@@ -84,7 +84,10 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         {
             (string Text, int Limit) query;
             lock (_gate) query = _wanted!.Value;
-            var reply = await client.SearchAsync(query.Text, query.Limit);
+            IndexReply? reply = null;
+            // Never leave the pump marked running: a failure would stop file search until a restart.
+            try { reply = await client.SearchAsync(query.Text, query.Limit); }
+            catch (Exception e) { Log.Error("file search", e); }
             bool latest;
             lock (_gate)
             {

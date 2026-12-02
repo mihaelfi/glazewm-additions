@@ -64,7 +64,7 @@ public class BackgroundWorkTests
         now += PathExistence.Fresh + TimeSpan.FromSeconds(1);
         Assert.Equal(PathState.Missing, existence.Get(@"C:\gone.txt")); // the old answer, while it's checked again
         Assert.True(SpinWait.SpinUntil(() => existence.Get(@"C:\gone.txt") == PathState.File, Wait));
-        Assert.Equal(1, raised);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref raised) == 1, Wait));
     }
 
     // ---- the home screen's recent files -----------------------------------------------------------

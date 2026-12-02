@@ -5,11 +5,13 @@ namespace GlazeLauncher;
 /// <summary>GlazeIndex's settings requests (docs/indexer.md, Requests), for the File index page of the settings window.</summary>
 internal sealed partial class IndexClient
 {
+    /// <summary>Settings requests may change what's indexed; they get longer than a search.</summary>
+    private static readonly TimeSpan SettingsTimeout = TimeSpan.FromSeconds(10);
     /// <summary>One JSON request. The reply, or an object with <c>ok: false</c> and an error when the service can't be
     /// reached or answered with something unreadable; never null.</summary>
     public async Task<JsonObject> RequestAsync(JsonObject request, CancellationToken cancel = default)
     {
-        var reply = await SendAsync(request.ToJsonString(), cancel);
+        var reply = await SendAsync(request.ToJsonString(), cancel, SettingsTimeout);
         if (reply is null) return Failed("GlazeIndex isn't running (or didn't answer)");
         try { return JsonNode.Parse(reply) as JsonObject ?? Failed("empty reply"); }
         catch (System.Text.Json.JsonException e) { return Failed($"unreadable reply: {e.Message}"); }

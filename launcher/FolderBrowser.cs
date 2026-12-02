@@ -164,6 +164,26 @@ internal sealed class FolderBrowser(IndexClient client)
 
     private async Task LoadListingAsync(ListingKey key)
     {
+        IndexListing? listing;
+        try { listing = await ReadListingAsync(key).ConfigureAwait(false); }
+        catch (Exception e)
+        {
+            // Without this, the folder would stay "being loaded" (never asked again) until the launcher restarts.
+            Log.Error("folder listing", e);
+            listing = null;
+        }
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            if (_listingWanted != key) return; // the user moved on
+            if (listing is null) _downFor = key;
+            else { _listing = listing; _listingFor = key; }
+            _listingWanted = null;
+        });
+        Changed?.Invoke();
+    }
+
+    private async Task<IndexListing?> ReadListingAsync(ListingKey key)
+    {
         var sort = key.Sort switch { BrowseSort.Size => "size", BrowseSort.Modified => "modified", _ => "name" };
         var listing = await client.ChildrenAsync(key.Path, sort, ListLimit).ConfigureAwait(false);
         if (key.Reversed && listing is { Error: null })
@@ -181,14 +201,7 @@ internal sealed class FolderBrowser(IndexClient client)
                         : listing.Items.Reverse().ToList(),
                 };
         }
-        Application.Current.Dispatcher.Invoke(() =>
-        {
-            if (_listingWanted != key) return; // the user moved on
-            if (listing is null) _downFor = key;
-            else { _listing = listing; _listingFor = key; }
-            _listingWanted = null;
-        });
-        Changed?.Invoke();
+        return listing;
     }
 
     private void RequestDeep((string Path, string Text) key)
@@ -200,7 +213,9 @@ internal sealed class FolderBrowser(IndexClient client)
 
     private async Task LoadDeepAsync((string Path, string Text) key)
     {
-        var reply = await client.SearchInAsync(key.Path, key.Text, DeepLimit).ConfigureAwait(false);
+        IndexReply? reply = null;
+        try { reply = await client.SearchInAsync(key.Path, key.Text, DeepLimit).ConfigureAwait(false); }
+        catch (Exception e) { Log.Error("folder search", e); }
         Application.Current.Dispatcher.Invoke(() =>
         {
             if (_deepWanted != key) return;

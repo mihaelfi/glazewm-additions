@@ -25,10 +25,19 @@ internal sealed partial class IndexClient
     /// <summary>For actions that aren't tied to a provider (Exclude from the index). It keeps its own back-off.</summary>
     public static IndexClient Shared { get; } = new();
 
-    private const string PipeName = "GlazeIndex";
+    private const string DefaultPipeName = "GlazeIndex";
     private static readonly TimeSpan Backoff = TimeSpan.FromSeconds(15);
+    /// <summary>Longest a search or listing may take, start to finish. A service that accepts the connection but doesn't
+    /// answer (busy or hung) would otherwise hold that request, and every later one queued behind it, forever.</summary>
+    public static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(3);
+    private readonly string _pipeName;
     private DateTime _retryAfter = DateTime.UtcNow.AddYears(-1);
     private bool _loggedDown;
+
+    public IndexClient(string? pipeName = null) => _pipeName = pipeName ?? DefaultPipeName;
+
+    /// <summary>See <see cref="DefaultRequestTimeout"/> (tests shorten it).</summary>
+    internal TimeSpan RequestTimeout { get; init; } = DefaultRequestTimeout;
 
     /// <summary>The launcher's search: the service reads filters (<c>*.zip</c>, <c>in:</c>, …) from the text.</summary>
     public async Task<IndexReply?> SearchAsync(string query, int limit, CancellationToken cancel = default)
@@ -71,20 +80,32 @@ internal sealed partial class IndexClient
         else Log.Info($"couldn't {(excluded ? "exclude" : "include")} {folder}: {error}");
     }
 
-    /// <summary>Sends one request line; null when the service is down (then it backs off) or the reply is unreadable.</summary>
-    private async Task<byte[]?> SendAsync(string line, CancellationToken cancel)
+    /// <summary>Sends one request line; null when the service is down (then it backs off), doesn't answer within
+    /// <paramref name="timeout"/> (<see cref="RequestTimeout"/> by default; it backs off too) or the reply is unreadable.
+    /// Throws only when <paramref name="cancel"/> is cancelled.</summary>
+    private async Task<byte[]?> SendAsync(string line, CancellationToken cancel, TimeSpan? timeout = null)
     {
         if (DateTime.UtcNow < _retryAfter) return null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(timeout ?? RequestTimeout);
         try
         {
-            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            await pipe.ConnectAsync(150, cancel);
-            await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), cancel);
-            await pipe.FlushAsync(cancel);
+            using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(150, limit.Token);
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), limit.Token);
+            await pipe.FlushAsync(limit.Token);
             using var reply = new MemoryStream();
-            await pipe.CopyToAsync(reply, cancel);
+            await pipe.CopyToAsync(reply, limit.Token);
             if (_loggedDown) { Log.Info("GlazeIndex is reachable again"); _loggedDown = false; }
             return reply.ToArray();
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            // Connected, but no answer in time: the service is busy or hung. Back off like when it's down, but don't
+            // start another copy (IndexStarter): it is running.
+            _retryAfter = DateTime.UtcNow + Backoff;
+            if (!_loggedDown) { Log.Info($"GlazeIndex didn't answer within {(timeout ?? RequestTimeout).TotalSeconds:0.#} s; file search is off for now"); _loggedDown = true; }
+            return null;
         }
         catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
         {
@@ -93,8 +114,14 @@ internal sealed partial class IndexClient
             IndexStarter.OnUnreachable();
             return null;
         }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Log.Error("GlazeIndex request", e);
+            return null;
+        }
     }
 
+    /// <summary>A reply read with <paramref name="read"/>; null (logged) for anything unexpected in it.</summary>
     private static T? Parse<T>(byte[] json, Func<JsonElement, T> read) where T : class
     {
         try
@@ -102,7 +129,7 @@ internal sealed partial class IndexClient
             using var doc = JsonDocument.Parse(json);
             return read(doc.RootElement);
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception e)
         {
             Log.Error("GlazeIndex reply", e);
             return null;
