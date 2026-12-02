@@ -48,7 +48,7 @@ internal sealed class ExplorerFolders(SettingsStore settings, ExplorerTabs explo
         // Read live: the user may have navigated or closed a tab since the launcher opened. No COM call without Explorer.
         if (wm.Windows.Any(ExplorerTabs.IsExplorer))
         {
-            try { tabs = await explorer.ReadAsync(); }
+            try { tabs = await explorer.ReadAsync(urgent: true); }
             catch (Exception e) { Log.Error("reading Explorer tabs", e); }
         }
 

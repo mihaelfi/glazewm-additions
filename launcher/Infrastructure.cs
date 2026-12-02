@@ -50,10 +50,16 @@ internal static class Log
     }
 }
 
-/// <summary>A single STA thread for shell COM work (AppsFolder enumeration, icon extraction).</summary>
+/// <summary>
+/// A single STA thread for shell COM work (AppsFolder enumeration, icon extraction, Explorer tabs). Work the user is
+/// waiting for (an Enter on an Explorer tab or folder) is posted as <c>urgent</c> and runs before the queued background
+/// work (icon loads, scans), so it never waits behind hundreds of icons.
+/// </summary>
 internal sealed class StaWorker
 {
-    private readonly BlockingCollection<Action> _queue = new();
+    private readonly Lock _gate = new();
+    private readonly Queue<Action> _urgent = new(), _normal = new();
+    private readonly SemaphoreSlim _ready = new(0);
 
     public StaWorker(string name)
     {
@@ -64,23 +70,30 @@ internal sealed class StaWorker
 
     private void Run()
     {
-        foreach (var work in _queue.GetConsumingEnumerable())
+        while (true)
         {
+            _ready.Wait();
+            Action work;
+            lock (_gate) work = _urgent.Count > 0 ? _urgent.Dequeue() : _normal.Dequeue();
             try { work(); }
             catch (Exception e) { Log.Error("sta worker", e); }
         }
     }
 
-    public void Post(Action work) => _queue.Add(work);
+    public void Post(Action work, bool urgent = false)
+    {
+        lock (_gate) (urgent ? _urgent : _normal).Enqueue(work);
+        _ready.Release();
+    }
 
-    public Task<T> Invoke<T>(Func<T> work)
+    public Task<T> Invoke<T>(Func<T> work, bool urgent = false)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _queue.Add(() =>
+        Post(() =>
         {
             try { tcs.SetResult(work()); }
             catch (Exception e) { tcs.SetException(e); }
-        });
+        }, urgent);
         return tcs.Task;
     }
 }

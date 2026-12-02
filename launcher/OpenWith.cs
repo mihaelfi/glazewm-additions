@@ -110,7 +110,7 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
             // Windows' entry for an app the user already has a rule for would only repeat it.
             if (ruleExes.Contains(handler.Name)) continue;
             var h = handler;
-            rows.Add(new ResultAction(handler.UiName, AppGlyph, () => { Invoke(h, path); return Task.CompletedTask; }, Detail: "Windows"));
+            rows.Add(new ResultAction(handler.UiName, AppGlyph, () => InvokeAsync(h.Name, h.UiName, path), Detail: "Windows"));
         }
         rows.Add(new ResultAction("Choose an app…", "\uE721", null, Flags: ActionFlags.NoUsage,
             Input: text => ChooseRows(path, text),
@@ -288,6 +288,14 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
     {
         if (ext.Length == 0) return [];
         if (_handlers.TryGetValue(ext, out var cached) && DateTime.UtcNow - cached.At < HandlerCacheTime) return cached.List;
+        var list = EnumerateHandlers(ext);
+        _handlers[ext] = (DateTime.UtcNow, list);
+        return list;
+    }
+
+    /// <summary>The recommended handlers for an extension, as COM objects of the calling thread.</summary>
+    private static List<WindowsHandler> EnumerateHandlers(string ext)
+    {
         var list = new List<WindowsHandler>();
         try
         {
@@ -308,8 +316,35 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
             }
         }
         catch (Exception e) { Log.Error($"open with: Windows' apps for {ext}", e); }
-        _handlers[ext] = (DateTime.UtcNow, list);
         return list;
+    }
+
+    /// <summary>
+    /// Opens the file with the Windows handler of that name, on a short-lived STA thread of its own: a handler can take
+    /// seconds to start its app (DDE, a slow or network path), which on the UI thread would hang the launcher. The handler
+    /// is looked up again on that thread, because the UI thread's COM objects would run their calls back on the UI thread.
+    /// </summary>
+    public static Task InvokeAsync(string name, string uiName, string path)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var handlers = EnumerateHandlers(ExtensionOf(path));
+                var handler = handlers.FirstOrDefault(h => h.Name == name && h.UiName == uiName)
+                    ?? handlers.FirstOrDefault(h => h.UiName == uiName)
+                    ?? throw new InvalidOperationException($"Windows no longer offers {uiName} for {ExtensionOf(path)} files");
+                Invoke(handler, path);
+                foreach (var h in handlers) Marshal.ReleaseComObject(h.Handler);
+                done.SetResult();
+            }
+            catch (Exception e) { done.SetException(e); }
+        })
+        { IsBackground = true, Name = "open with" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
     }
 
     /// <summary>Opens the file with a Windows handler, the way Windows' Open with does (packaged apps included).</summary>

@@ -33,15 +33,16 @@ internal sealed class ExplorerTabs(StaWorker worker)
     private static readonly TimeSpan SwitchTimeout = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan NewTabTimeout = TimeSpan.FromSeconds(3);
 
-    /// <summary>Every open Explorer tab.</summary>
-    public Task<List<ExplorerTab>> ReadAsync() => worker.Invoke(Read);
+    /// <summary>Every open Explorer tab. <paramref name="urgent"/>: the user is waiting (Enter), so it runs ahead of
+    /// queued icon loads.</summary>
+    public Task<List<ExplorerTab>> ReadAsync(bool urgent = false) => worker.Invoke(Read, urgent);
 
     /// <summary>Makes the tab the active one in its window; false when it's gone.</summary>
-    public Task<bool> SelectAsync(ExplorerTab tab) => worker.Invoke(() => Select(tab));
+    public Task<bool> SelectAsync(ExplorerTab tab) => worker.Invoke(() => Select(tab), urgent: true);
 
     /// <summary>Opens a folder in a new tab of an Explorer window; false when that isn't possible (no tabs, or it didn't
     /// work in time).</summary>
-    public Task<bool> OpenInNewTabAsync(long windowHandle, string path) => worker.Invoke(() => OpenInNewTab(windowHandle, path));
+    public Task<bool> OpenInNewTabAsync(long windowHandle, string path) => worker.Invoke(() => OpenInNewTab(windowHandle, path), urgent: true);
 
     /// <summary>A GlazeWM-managed Explorer window (the ones whose tabs are listed and reused).</summary>
     public static bool IsExplorer(WmWindow window) =>

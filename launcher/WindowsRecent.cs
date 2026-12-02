@@ -5,7 +5,9 @@ using System.Text;
 namespace GlazeLauncher;
 
 /// <summary>One file or folder the user opened recently (from Windows' Recent items).</summary>
-internal sealed record RecentItem(string Path, bool Folder, DateTime Opened);
+/// <param name="Unchecked">On a network share or mapped drive: not checked on disk here (a server that's gone would hold
+/// the read for its timeout), so <paramref name="Folder"/> is unknown; the caller checks it in the background.</param>
+internal sealed record RecentItem(string Path, bool Folder, DateTime Opened, bool Unchecked = false);
 
 /// <summary>
 /// Windows' own list of recently opened files and folders: the shortcuts in <c>%APPDATA%\Microsoft\Windows\Recent</c>,
@@ -13,11 +15,12 @@ internal sealed record RecentItem(string Path, bool Folder, DateTime Opened);
 /// changed files, which are mostly app data. Read in the background, at most every few seconds; <see cref="Changed"/>
 /// fires when a read finds something different.
 /// </summary>
-internal sealed class WindowsRecent
+internal sealed class WindowsRecent(string? folder = null, Func<string, bool>? isNetwork = null)
 {
     private const int MaxItems = 40;
     private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
-    private static readonly string Folder = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+    private readonly string _folder = folder ?? Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+    private readonly Func<string, bool> _isNetwork = isNetwork ?? NetworkPath.Is;
 
     private readonly Lock _gate = new();
     private IReadOnlyList<RecentItem> _items = [];
@@ -48,13 +51,19 @@ internal sealed class WindowsRecent
         var items = new List<RecentItem>(MaxItems);
         try
         {
-            var links = new DirectoryInfo(Folder).EnumerateFiles("*.lnk")
+            var links = new DirectoryInfo(_folder).EnumerateFiles("*.lnk")
                 .OrderByDescending(f => f.LastWriteTimeUtc).Take(MaxItems * 2);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var link in links)
             {
                 // Shell items without a file system path (Control Panel, libraries) have no target path.
                 if (Target(link.FullName) is not { Length: > 0 } path || !seen.Add(path)) continue;
+                if (_isNetwork(path))
+                {
+                    items.Add(new RecentItem(path, false, link.LastWriteTime, Unchecked: true));
+                    if (items.Count == MaxItems) break;
+                    continue;
+                }
                 bool folder = Directory.Exists(path);
                 if (!folder && !File.Exists(path)) continue;
                 items.Add(new RecentItem(path, folder, link.LastWriteTime));
@@ -73,7 +82,7 @@ internal sealed class WindowsRecent
         }
         if (changed)
         {
-            Log.Info($"recent items: {items.Count} from {Folder}");
+            Log.Info($"recent items: {items.Count} from {_folder}");
             Changed?.Invoke();
         }
     }

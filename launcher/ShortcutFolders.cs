@@ -55,6 +55,36 @@ internal sealed class RealPathProbe : IPathProbe
 }
 
 /// <summary>
+/// Whether a path is on the network (UNC, or a mapped network drive), cheap enough for the UI thread: decided from the
+/// text and the drive letter's type, which is cached for half a minute per letter. Nothing on disk is touched.
+/// </summary>
+internal static class NetworkPath
+{
+    private static readonly TimeSpan DriveTypeLife = TimeSpan.FromSeconds(30);
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<char, (bool Remote, DateTime At)> Drives = [];
+
+    public static bool Is(string path) => ShortcutFolders.IsNetwork(path, CachedProbe.Instance);
+
+    private sealed class CachedProbe : IPathProbe
+    {
+        public static readonly CachedProbe Instance = new();
+
+        public bool DirectoryExists(string path) => RealPathProbe.Instance.DirectoryExists(path);
+
+        public bool IsRemoteDrive(char letter)
+        {
+            var now = DateTime.UtcNow;
+            lock (Gate)
+                if (Drives.TryGetValue(letter, out var known) && now - known.At < DriveTypeLife) return known.Remote;
+            bool remote = RealPathProbe.Instance.IsRemoteDrive(letter);
+            lock (Gate) Drives[letter] = (remote, now);
+            return remote;
+        }
+    }
+}
+
+/// <summary>
 /// Reads shortcut folders (from the older launcher's <c>ShortcutFolders</c>): <c>.lnk</c> shortcuts to folders, network
 /// shares, files and programs, <c>.url</c> web links, and plain files; subfolders become groups. A shortcut's target is
 /// never resolved or opened, and nothing on a network path (a <c>\\server\share</c> or a mapped network drive) is ever

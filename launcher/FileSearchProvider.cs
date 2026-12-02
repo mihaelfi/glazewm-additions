@@ -130,25 +130,39 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         };
     }
 
-    /// <summary>Recently opened files and folders that still exist, for the home screen.</summary>
+    /// <summary>Recently opened files and folders that still exist, for the home screen. Whether they exist comes from
+    /// <see cref="Existence"/> (checked in the background): this runs on the UI thread, where a path on a server that's
+    /// gone would freeze the launcher for the network timeout.</summary>
     private IEnumerable<ProviderResult> Recents(SearchContext context)
     {
+        if (!_hooked)
+        {
+            _hooked = true;
+            Opened.Changed += () => Changed?.Invoke();
+            Existence.Changed += () => Changed?.Invoke();
+        }
         var list = new List<ProviderResult>();
         foreach (var (key, _) in context.Recents.Where(r => r.Key.StartsWith(KeyPrefix, StringComparison.Ordinal))
                      .OrderByDescending(r => r.Value).Take(MaxRecents))
         {
             var path = key[KeyPrefix.Length..];
-            bool folder = Directory.Exists(path);
-            if (!folder && !File.Exists(path)) continue;
+            var state = Existence.Get(path);
+            if (state is not (PathState.File or PathState.Folder)) continue;
+            bool folder = state == PathState.Folder;
             list.Add(new ProviderResult(Item(path, Path.GetFileName(path.TrimEnd('\\')), folder, null, null), default));
         }
 
         // What the user opened anywhere (Windows' Recent items), under its own header; newest first.
-        if (!_hooked) { _hooked = true; _opened.Changed += () => Changed?.Invoke(); }
-        var items = _opened.Items;
+        var items = Opened.Items;
         for (int i = 0; i < items.Count; i++)
         {
-            var (path, folder, opened) = items[i];
+            var (path, folder, opened, isUnchecked) = items[i];
+            if (isUnchecked)
+            {
+                var state = Existence.Get(path);
+                if (state is not (PathState.File or PathState.Folder)) continue;
+                folder = state == PathState.Folder;
+            }
             if (list.Any(r => r.Item.Id == KeyPrefix + path)) continue; // already a launcher recent
             var parent = Path.GetDirectoryName(path) ?? path;
             var subtitle = $"{(folder ? "Folder" : "File")} · opened {When(opened)} · {parent}";
@@ -158,7 +172,12 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         return list;
     }
 
-    private readonly WindowsRecent _opened = new();
+    /// <summary>Windows' Recent items (tests use their own folder).</summary>
+    internal WindowsRecent Opened { get; init; } = new();
+
+    /// <summary>Whether recent paths still exist (tests give it their own check).</summary>
+    internal PathExistence Existence { get; init; } = new();
+
     private bool _hooked;
 
     private static string When(DateTime time)
