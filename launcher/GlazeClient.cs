@@ -89,7 +89,10 @@ public sealed class GlazeClient
     public GlazeClient() => _refreshTimer = new Timer(_ => _ = RefreshSafe(), null, Timeout.Infinite, Timeout.Infinite);
 
     public WmSnapshot Snapshot { get; private set; } = WmSnapshot.Empty;
-    public bool IsConnected => _ws?.State == WebSocketState.Open;
+    public bool IsConnected => SendOverride is not null || _ws?.State == WebSocketState.Open;
+
+    /// <summary>Test seam: answers every message instead of GlazeWM (and the client counts as connected).</summary>
+    internal Func<string, Task<JsonElement>>? SendOverride { get; init; }
 
     /// <summary>Raised on a thread-pool thread for every newly managed window.</summary>
     public event Action<WmWindow>? WindowManaged;
@@ -207,6 +210,7 @@ public sealed class GlazeClient
     /// <summary>Sends a raw IPC message and awaits GlazeWM's reply.</summary>
     public async Task<JsonElement> SendAsync(string message, int timeoutMs = 2000)
     {
+        if (SendOverride is { } fake) return await fake(message);
         var ws = _ws ?? throw new GlazeException("GlazeWM is not connected");
         var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending.GetOrAdd(message, _ => new()).Enqueue(tcs);

@@ -84,15 +84,18 @@ internal static class WorkspaceGroups
 /// </summary>
 internal sealed class WorkspaceManager
 {
-    private static readonly string ConfigPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".glzr", "glazewm", "config.yaml");
     private static readonly TimeSpan MonitorSettleDelay = TimeSpan.FromMilliseconds(1200);
     private const int SettleAttempts = 10;
+    /// <summary>Ctrl+Alt+R waits less for Windows and GlazeWM to agree on the monitors, then syncs anyway.</summary>
+    private const int ManualSettleAttempts = 3;
 
     private readonly GlazeClient _glaze;
+    private readonly Func<string> _configPath;
+    /// <summary>A reload GlazeWM didn't answer in time: the next sync reloads again even if the file is already right.</summary>
+    private bool _reloadPending;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Timer _syncTimer;
-    private readonly string _memoryPath = Paths.File("workspace-merges.json");
+    private readonly string _memoryPath;
     private Dictionary<string, MergedWindow> _merged = [];
     private string? _lastLayout;
     private bool _forceNext;
@@ -103,9 +106,18 @@ internal sealed class WorkspaceManager
     /// <summary>A window moved off a workspace whose monitor went away.</summary>
     private sealed record MergedWindow(string Origin, string Target);
 
-    public WorkspaceManager(GlazeClient glaze)
+    /// <summary>Test seams: the number of monitors Windows reports, and the wait between checks while it differs.</summary>
+    internal Func<int> WindowsMonitorCount { get; init; } = () => Native.GetSystemMetrics(Native.SM_CMONITORS);
+    internal TimeSpan SettleRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <param name="configPath">GlazeWM's config.yaml (<see cref="KeyCatalog.ConfigPath"/>, which honours
+    /// <c>GLAZEWM_CONFIG_PATH</c>, by default).</param>
+    /// <param name="memoryPath">Where merged windows are remembered (tests use their own).</param>
+    public WorkspaceManager(GlazeClient glaze, Func<string>? configPath = null, string? memoryPath = null)
     {
         _glaze = glaze;
+        _configPath = configPath ?? (() => KeyCatalog.ConfigPath);
+        _memoryPath = memoryPath ?? Paths.File("workspace-merges.json");
         _syncTimer = new Timer(_ => _ = SyncSafe(), null, Timeout.Infinite, Timeout.Infinite);
         LoadMemory();
         glaze.ConnectionChanged += connected =>
@@ -155,7 +167,8 @@ internal sealed class WorkspaceManager
         if (window is not null) await TryCommand($"focus --container-id {window.Id}");
     }
 
-    public Task SyncNow() => SyncSafe(force: true);
+    /// <summary>Ctrl+Alt+R (and the settings): sync now, even when Windows and GlazeWM still disagree on the monitors.</summary>
+    public Task SyncNow() => SyncSafe(force: true, manual: true);
 
     // ---- sync ------------------------------------------------------------------
 
@@ -165,13 +178,13 @@ internal sealed class WorkspaceManager
         _syncTimer.Change(delay, Timeout.InfiniteTimeSpan);
     }
 
-    private async Task SyncSafe(bool force = false)
+    private async Task SyncSafe(bool force = false, bool manual = false)
     {
         force |= _forceNext;
         _forceNext = false;
         if (!_glaze.IsConnected) return;
         await _syncLock.WaitAsync();
-        try { await Sync(force); }
+        try { await Sync(force, manual); }
         catch (TimeoutException)
         {
             // GlazeWM can stop answering for a few seconds while Windows rearranges the displays.
@@ -238,18 +251,24 @@ internal sealed class WorkspaceManager
         return stray;
     }
 
-    private async Task Sync(bool force)
+    private async Task Sync(bool force, bool manual = false)
     {
-        // Docking changes arrive as a burst; wait until Windows and GlazeWM report the same monitors.
+        // Docking changes arrive as a burst; wait until Windows and GlazeWM report the same monitors. Some setups never
+        // agree (virtual or mirrored displays): an automatic sync then skips, Ctrl+Alt+R goes ahead with GlazeWM's.
         WmSnapshot snapshot = await _glaze.RefreshAsync();
-        for (int attempt = 1; snapshot.Monitors.Count != Native.GetSystemMetrics(Native.SM_CMONITORS); attempt++)
+        for (int attempt = 1; snapshot.Monitors.Count != WindowsMonitorCount(); attempt++)
         {
-            if (attempt >= SettleAttempts)
+            if (attempt >= (manual ? ManualSettleAttempts : SettleAttempts))
             {
-                Log.Info($"workspace sync skipped: Windows reports {Native.GetSystemMetrics(Native.SM_CMONITORS)} monitors, GlazeWM {snapshot.Monitors.Count}");
-                return;
+                if (!manual)
+                {
+                    Log.Info($"workspace sync skipped: Windows reports {WindowsMonitorCount()} monitors, GlazeWM {snapshot.Monitors.Count}");
+                    return;
+                }
+                Log.Info($"workspace sync: Windows reports {WindowsMonitorCount()} monitors, GlazeWM {snapshot.Monitors.Count}; going ahead with GlazeWM's");
+                break;
             }
-            await Task.Delay(1000);
+            await Task.Delay(SettleRetryDelay);
             snapshot = await _glaze.RefreshAsync();
         }
 
@@ -311,11 +330,14 @@ internal sealed class WorkspaceManager
     }
 
     /// <summary>Sets each <c>&amp;groupN_monitor</c> anchor to its monitor's index; groups without a
-    /// monitor point at the primary. Reloads GlazeWM's config if anything changed.</summary>
-    private async Task<bool> WriteBindings(List<int> groups, int primary)
+    /// monitor point at the primary. Reloads GlazeWM's config if anything changed. Only a reload GlazeWM refuses puts
+    /// the previous file back; one it doesn't answer in time (it can be busy for seconds while the displays change)
+    /// keeps the new file and throws <see cref="TimeoutException"/>, so the sync is tried again and reloads then.</summary>
+    internal async Task<bool> WriteBindings(List<int> groups, int primary)
     {
+        var configPath = _configPath();
         string text;
-        try { text = await File.ReadAllTextAsync(ConfigPath); }
+        try { text = await File.ReadAllTextAsync(configPath); }
         catch (Exception e) { Log.Error("read GlazeWM config", e); return false; }
 
         var updated = text;
@@ -330,22 +352,57 @@ internal sealed class WorkspaceManager
             }
             updated = pattern.Replace(updated, m => m.Groups[1].Value + index);
         }
-        if (updated == text) return false;
+        if (updated == text && !_reloadPending) return false;
 
-        var temp = ConfigPath + ".launcher-tmp";
-        await File.WriteAllTextAsync(temp, updated, new System.Text.UTF8Encoding(false));
-        File.Replace(temp, ConfigPath, null);
-        if (await TryCommand("wm-reload-config"))
+        var temp = configPath + ".launcher-tmp";
+        if (updated != text)
         {
+            await File.WriteAllTextAsync(temp, updated, new System.Text.UTF8Encoding(false));
+            ReplaceFile(temp, configPath);
+        }
+        try
+        {
+            await _glaze.RunCommand("wm-reload-config");
+            _reloadPending = false;
             Log.Info($"workspace bindings: {string.Join(" ", groups.Select((m, i) => $"{i + 1}x→monitor {m}"))}");
             return true;
         }
+        catch (TimeoutException)
+        {
+            // No answer is not a refusal: GlazeWM may well have loaded the file. Keep it and reload on the retry.
+            _reloadPending = true;
+            Log.Info("workspace bindings: GlazeWM didn't answer the config reload; keeping the new config.yaml");
+            throw;
+        }
+        catch (Exception e)
+        {
+            Log.Info($"command 'wm-reload-config' failed: {e.Message}");
+        }
 
         // GlazeWM rejected the file: put the previous one back.
+        _reloadPending = false;
+        if (updated == text) return false;
         await File.WriteAllTextAsync(temp, text, new System.Text.UTF8Encoding(false));
-        File.Replace(temp, ConfigPath, null);
+        ReplaceFile(temp, configPath);
         await TryCommand("wm-reload-config");
         return false;
+    }
+
+    /// <summary>Puts <paramref name="temp"/> in place of <paramref name="target"/>. A file just written or being read (an
+    /// antivirus scan, GlazeWM, an editor) can refuse to be replaced for a moment: tried a few times, then moved over it.</summary>
+    private static void ReplaceFile(string temp, string target)
+    {
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                File.Replace(temp, target, null);
+                return;
+            }
+            catch (IOException) when (attempt < 3) { Thread.Sleep(100); }
+            catch (IOException) { break; }
+        }
+        File.Move(temp, target, overwrite: true);
     }
 
     /// <summary>Workspaces of groups that have no monitor go to the same slot of group 1. Returns whether
@@ -483,7 +540,13 @@ internal sealed class WorkspaceManager
 
     private void SaveMemory()
     {
-        try { File.WriteAllText(_memoryPath, JsonSerializer.Serialize(_merged)); }
+        try
+        {
+            // Through a temp file, so a crash mid-write never leaves half a file (and the merges forgotten).
+            var tmp = _memoryPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_merged));
+            File.Move(tmp, _memoryPath, overwrite: true);
+        }
         catch (Exception e) { Log.Error("save workspace merges", e); }
     }
 
