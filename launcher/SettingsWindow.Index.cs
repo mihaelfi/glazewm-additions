@@ -28,15 +28,15 @@ public partial class SettingsWindow
         if (!Ok(status))
         {
             IndexBody.Visibility = Visibility.Collapsed;
-            IndexStatus.Text = $"{Error(status)}. The index service GlazeIndex runs as a Windows service; install or start it " +
-                               "from an administrator terminal (GlazeIndex.exe --install), then press Refresh.";
+            IndexStatus.Text = $"{Error(status)}. GlazeIndex runs in the background for this user: turn on \"Start GlazeIndex\" " +
+                               "above, or run GlazeIndex.exe --user, then press Refresh.";
             return;
         }
         var settings = await _index.SettingsAsync();
         IndexBody.Visibility = Visibility.Visible;
         long memory = status["private_memory"]?.GetValue<long>() ?? 0;
         IndexStatus.Text = $"GlazeIndex {status["version"]} · {Format.Size(memory)} in memory · settings in {status["settings_file"]}. " +
-                           "Changes apply at once, for every user of this PC.";
+                           "Changes apply at once.";
 
         DriveList.Children.Clear();
         foreach (var node in status["drives"]?.AsArray() ?? [])

@@ -74,11 +74,10 @@ internal sealed class LauncherSettings
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
-/// <summary>GlazeIndex in its per-user mode (no admin), started by the launcher. See <see cref="IndexStarter"/>.</summary>
+/// <summary>GlazeIndex (no admin), started by the launcher. See <see cref="IndexStarter"/>.</summary>
 internal sealed class FileIndexSettings
 {
-    /// <summary>When GlazeIndex can't be reached, start <c>GlazeIndex.exe --user</c> (at most once a minute). Never
-    /// when the GlazeIndex Windows service is installed: then the service is the index.</summary>
+    /// <summary>When GlazeIndex can't be reached, start <c>GlazeIndex.exe --user</c> (at most once a minute).</summary>
     public bool AutoStart { get; set; } = true;
 
     /// <summary>GlazeIndex.exe to start. Empty: next to the launcher, then <c>%LOCALAPPDATA%\Programs\GlazeIndex</c>.</summary>

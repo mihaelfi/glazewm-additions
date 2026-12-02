@@ -475,10 +475,10 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="File index"/>
           </DockPanel>
           <TextBlock x:Name="IndexStatus" Style="{StaticResource Muted}"
-                     Text="Settings of the GlazeIndex service, which finds files and folders on your drives."/>
+                     Text="Settings of GlazeIndex, which finds files and folders on your drives."/>
           <CheckBox x:Name="IndexAutoStart" Click="IndexAutoStart_Click" Margin="0,10,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="Start GlazeIndex for this user (no admin) when it isn't running. Not used when the GlazeIndex service is installed."/>
+                       Text="Start GlazeIndex for this user (no admin) when it isn't running."/>
           </CheckBox>
           <StackPanel x:Name="IndexBody">
             <ContentControl Style="{StaticResource Section}" Content="DRIVES"/>

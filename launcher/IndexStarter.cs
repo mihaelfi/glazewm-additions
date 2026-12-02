@@ -4,16 +4,14 @@ using System.IO.Pipes;
 namespace GlazeLauncher;
 
 /// <summary>
-/// Starts GlazeIndex in its per-user mode (<c>GlazeIndex.exe --user</c>, no admin) when it can't be reached, so file
-/// search survives a log-off or a killed process without a Windows service or a logon task. Off with
-/// <c>fileIndex.autoStart</c>, and never when the GlazeIndex service is installed (then the service is the index; a
-/// stopped service is left alone). At most one attempt a minute; the start itself is a ShellExecute (no inherited handles),
-/// and GlazeIndex relaunches itself detached and refuses to run twice.
+/// Starts GlazeIndex (<c>GlazeIndex.exe --user</c>, no admin) when it can't be reached, so file search survives a log-off
+/// or a killed process without a logon task. Off with <c>fileIndex.autoStart</c>. At most one attempt a minute; the start
+/// itself is a ShellExecute (no inherited handles), and GlazeIndex relaunches itself detached and refuses to run twice
+/// (or when something else already serves its pipe).
 /// </summary>
 internal static class IndexStarter
 {
     public const string ExeName = "GlazeIndex.exe";
-    private const string ServiceKey = @"SYSTEM\CurrentControlSet\Services\GlazeIndex";
     private static readonly TimeSpan MinInterval = TimeSpan.FromMinutes(1);
 
     private static readonly object Gate = new();
@@ -22,11 +20,6 @@ internal static class IndexStarter
     private static string? _loggedProblem;
 
     /// <summary>Test seams.</summary>
-    internal static Func<bool> ServiceInstalled { get; set; } = () =>
-    {
-        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(ServiceKey);
-        return key is not null;
-    };
     internal static Func<string, bool> FileExists { get; set; } = File.Exists;
     internal static Action<string> Start { get; set; } = exe =>
         Process.Start(new ProcessStartInfo(exe, "--user")
@@ -60,7 +53,6 @@ internal static class IndexStarter
         }
         try
         {
-            if (ServiceInstalled()) { LogOnce("the GlazeIndex service is installed; not starting the per-user index"); return false; }
             var exe = Candidates(settings).FirstOrDefault(FileExists);
             if (exe is null)
             {

@@ -6,7 +6,6 @@ public sealed class IndexStarterTests : IDisposable
 {
     private readonly List<string> _started = [];
     private DateTime _now = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-    private bool _service;
     private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly FileIndexSettings _settings = new();
 
@@ -14,7 +13,6 @@ public sealed class IndexStarterTests : IDisposable
     {
         IndexStarter.Reset();
         IndexStarter.Configure(() => _settings);
-        IndexStarter.ServiceInstalled = () => _service;
         IndexStarter.FileExists = _files.Contains;
         IndexStarter.Start = _started.Add;
         IndexStarter.Now = () => _now;
@@ -23,7 +21,6 @@ public sealed class IndexStarterTests : IDisposable
     public void Dispose()
     {
         IndexStarter.Reset();
-        IndexStarter.ServiceInstalled = () => false;
         IndexStarter.FileExists = File.Exists;
         IndexStarter.Start = _ => { };
         IndexStarter.Now = () => DateTime.UtcNow;
@@ -78,15 +75,6 @@ public sealed class IndexStarterTests : IDisposable
         _now += TimeSpan.FromSeconds(31);
         Assert.True(IndexStarter.OnUnreachable());
         Assert.Equal(2, _started.Count);
-    }
-
-    [Fact]
-    public void Never_starts_when_the_service_is_installed()
-    {
-        _service = true;
-        _files.Add(NextToLauncher);
-        Assert.False(IndexStarter.OnUnreachable());
-        Assert.Empty(_started);
     }
 
     [Fact]
