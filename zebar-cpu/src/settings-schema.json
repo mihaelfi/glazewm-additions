@@ -1,0 +1,35 @@
+{
+  "$comment": "Shared by the collector (native/settings.rs tests) and the widgets (src/settings.ts). Change both sides with it.",
+  "defaults": {
+    "historyMinutes": 1,
+    "barHeight": 38,
+    "bar": {
+      "storage": true,
+      "ram": true,
+      "cpu": true,
+      "gpu": true,
+      "network": true,
+      "weather": true,
+      "language": true,
+      "battery": true,
+      "tilingDirection": true
+    },
+    "barOrder": ["battery", "storage", "ram", "cpu", "gpu", "tilingDirection", "weather", "language", "network"],
+    "languageDisplay": "codeAndFlag",
+    "batteryDisplay": "both",
+    "metricDisplay": { "storage": "graph", "ram": "graph", "cpu": "graph", "gpu": "graph", "network": "graph" },
+    "drives": null,
+    "driveActivity": {},
+    "gpuAdapter": null,
+    "clockFormat": "yyyy-MM-dd HH:mm",
+    "repeatTimerChime": true
+  },
+  "historyChoices": [1, 5, 10, 15],
+  "barHeight": { "min": 34, "max": 52 },
+  "modes": {
+    "languageDisplay": ["code", "codeAndFlag", "flag"],
+    "batteryDisplay": ["both", "number", "icon"],
+    "metricDisplay": ["graph", "compact"],
+    "driveActivity": ["none", "marks", "rates"]
+  }
+}

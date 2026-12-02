@@ -4,8 +4,13 @@ Read this when you change sampling, endpoints, settings storage or the timer bac
 Front-end widgets are described in [`zebar.md`](zebar.md); changes to the collector are logged there too.
 
 A windowless Rust HTTP server, built as `zebar-cpu-collector.exe`, shared by every bar. All sampling
-happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endpoints), `processes.rs`,
-`gpu.rs`, `drive_io.rs`, `network.rs`, `pdh.rs`, `screens.rs`, `settings.rs`, `timer.rs`, `state_file.rs`.
+happens here, not in the webviews. Files: `main.rs` (start-up and the sampling loop), `server.rs` (requests: checks,
+routing and responses; `route` is unit tested apart from the socket), `processes.rs`,
+`gpu.rs`, `drive_io.rs`, `network.rs`, `pdh.rs`, `screens.rs`, `settings.rs`, `timer.rs`, `state_file.rs`, `log.rs`.
+
+Tests: `cargo test` covers settings (loading, repair, profiles, the shared schema), screen keys, the timer (with a
+fake clock), the HTTP routing (Origin and Host checks, methods, body limit, status codes, history views) and process
+name upkeep.
 
 ## Server
 
@@ -117,6 +122,10 @@ Uses the same sources as Task Manager, so it works for any vendor:
   are logged and reported in the snapshot's `notice`, which Settings shows. A UTF-8 byte order mark is accepted.
 - `settingsVersion` starts at the collector's start time in Unix ms and goes up on every change, so a bar that saw an
   earlier collector's version always refetches after a restart.
+- **One schema for both sides:** `src/settings-schema.json` holds the defaults, the history choices, the bar height
+  limits and the display modes. The widgets import it (`settings.ts`), and a collector test checks it against
+  `Settings::default()`, `HISTORY_CHOICES`, the height limits and each enum, so the two can't drift apart unnoticed.
+  The per-setup fields are one struct, `Layout`, flattened into `Settings` and `Profile` (the file format is unchanged).
 - Every `/history` response carries `settingsVersion` so bars refetch after a change.
 - `driveActivity` maps drive letters to their bar mode. The default is empty. Saving removes invalid
   letters and capacity-only entries. A hidden drive keeps its saved mode.
@@ -180,6 +189,14 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-02 (review fixes: tests and structure)
+- **`server.rs`** takes the request handling out of `main.rs`: `route` decides everything and `serve` only talks to
+  tiny_http, so the Origin and Host checks, methods, body limit, status codes and history views have tests (4).
+- **Timer tests** (4) with a fake clock and counted chimes instead of sounds: one timer, stale clears, the first expiry
+  saved once, repeats every 4 s, repeat turned off mid-alarm, a restored alarm.
+- **`Layout`** struct for the per-setup fields (was listed three times); **`src/settings-schema.json`** shared with the
+  widgets and checked by a test. Behaviour and file format unchanged.
 
 ### 2026-12-02 (review fixes: samplers recover)
 - **GPU and disk samplers start again** when they failed at start (retried every 30 s) or when the GPU's LUID changed

@@ -26,6 +26,8 @@ const FILE_NAME: &str = "settings.json";
 const MAX_ADAPTER_NAME: usize = 128;
 const DEFAULT_CLOCK_FORMAT: &str = "yyyy-MM-dd HH:mm";
 const DEFAULT_BAR_HEIGHT: u32 = 38;
+const MIN_BAR_HEIGHT: u32 = 34;
+const MAX_BAR_HEIGHT: u32 = 52;
 /// Screen setups remembered at most; the one unused longest goes first.
 const MAX_PROFILES: usize = 16;
 const DEFAULT_BAR_ORDER: [&str; 9] = [
@@ -37,13 +39,9 @@ const DEFAULT_BAR_ORDER: [&str; 9] = [
 pub struct Settings {
     /// How far back graphs, heatmaps and process averages look.
     pub history_minutes: u32,
-    pub bar_height: u32,
-    pub bar: BarItems,
-    pub bar_order: Vec<String>,
-    pub language_display: LanguageDisplay,
-    pub battery_display: BatteryDisplay,
-    /// Graph or compact, per metric card on the bar.
-    pub metric_display: MetricDisplays,
+    /// The bar layout and height, kept per screen setup.
+    #[serde(flatten)]
+    pub layout: Layout,
     /// Drive letters shown in storage. `None` shows every drive, including new ones.
     pub drives: Option<Vec<String>>,
     /// Bar activity modes by drive letter. Missing letters show capacity only.
@@ -52,6 +50,20 @@ pub struct Settings {
     pub gpu_adapter: Option<String>,
     pub clock_format: String,
     pub repeat_timer_chime: bool,
+}
+
+/// What a screen profile keeps for its screen setup; everything else in `Settings` is shared.
+/// The fields sit at the top level of `settings.json` and of each profile entry.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub bar_height: u32,
+    pub bar: BarItems,
+    pub bar_order: Vec<String>,
+    pub language_display: LanguageDisplay,
+    pub battery_display: BatteryDisplay,
+    /// Graph or compact, per metric card on the bar.
+    pub metric_display: MetricDisplays,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,14 +134,26 @@ pub struct BarItems {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            history_minutes: 1, bar_height: DEFAULT_BAR_HEIGHT, bar: BarItems::default(), drives: None, gpu_adapter: None,
+            history_minutes: 1,
+            layout: Layout::default(),
+            drives: None,
+            gpu_adapter: None,
+            drive_activity: BTreeMap::new(),
+            clock_format: DEFAULT_CLOCK_FORMAT.into(),
+            repeat_timer_chime: true,
+        }
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            bar_height: DEFAULT_BAR_HEIGHT,
+            bar: BarItems::default(),
             bar_order: DEFAULT_BAR_ORDER.map(str::to_owned).into(),
             language_display: LanguageDisplay::default(),
             battery_display: BatteryDisplay::default(),
             metric_display: MetricDisplays::default(),
-            drive_activity: BTreeMap::new(),
-            clock_format: DEFAULT_CLOCK_FORMAT.into(),
-            repeat_timer_chime: true,
         }
     }
 }
@@ -143,81 +167,57 @@ impl Default for BarItems {
     }
 }
 
-/// The settings a screen profile keeps for its screen setup. Everything else is shared.
-#[derive(Clone, Serialize, Deserialize)]
+/// A screen setup's layout and when it was last used.
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Profile {
-    pub bar_height: u32,
-    pub bar: BarItems,
-    pub bar_order: Vec<String>,
-    pub language_display: LanguageDisplay,
-    pub battery_display: BatteryDisplay,
-    pub metric_display: MetricDisplays,
+    #[serde(flatten)]
+    pub layout: Layout,
     /// Unix milliseconds when this setup was last active.
     pub last_used: u64,
 }
 
-impl Default for Profile {
-    fn default() -> Self {
-        Settings::default().profile(0)
-    }
-}
-
 impl Profile {
     fn sanitized(self) -> Self {
-        let mut settings = Settings::default();
-        settings.apply_profile(&self);
+        let settings = Settings { layout: self.layout, ..Settings::default() };
         settings.sanitized().profile(self.last_used)
     }
 }
 
 impl Settings {
     fn profile(&self, last_used: u64) -> Profile {
-        Profile {
-            bar_height: self.bar_height,
-            bar: self.bar.clone(),
-            bar_order: self.bar_order.clone(),
-            language_display: self.language_display,
-            battery_display: self.battery_display,
-            metric_display: self.metric_display.clone(),
-            last_used,
-        }
+        Profile { layout: self.layout.clone(), last_used }
     }
 
     fn apply_profile(&mut self, profile: &Profile) {
-        self.bar_height = profile.bar_height;
-        self.bar = profile.bar.clone();
-        self.bar_order = profile.bar_order.clone();
-        self.language_display = profile.language_display;
-        self.battery_display = profile.battery_display;
-        self.metric_display = profile.metric_display.clone();
+        self.layout = profile.layout.clone();
     }
 
     /// Fixes values a hand edit or an old file could get wrong.
     fn sanitized(mut self) -> Self {
-        self.bar_height = self.bar_height.clamp(34, 52);
+        self.layout.bar_height = self.layout.bar_height.clamp(MIN_BAR_HEIGHT, MAX_BAR_HEIGHT);
         if !HISTORY_CHOICES.contains(&self.history_minutes) {
             self.history_minutes = Settings::default().history_minutes;
         }
-        let bar = &self.bar;
+        let bar = &self.layout.bar;
         // Keep access to the metric popups independently of weather, language and battery.
         if !(bar.storage || bar.ram || bar.cpu || bar.gpu || bar.network) {
-            self.bar = BarItems {
+            self.layout.bar = BarItems {
                 weather: bar.weather, language: bar.language, battery: bar.battery, tiling_direction: bar.tiling_direction,
                 ..BarItems::default()
             };
         }
         // Layouts saved before the battery was movable keep it where it always was, at the left.
-        if !self.bar_order.is_empty() && !self.bar_order.iter().any(|item| item == "battery") {
-            self.bar_order.insert(0, "battery".into());
+        if !self.layout.bar_order.is_empty() && !self.layout.bar_order.iter().any(|item| item == "battery") {
+            self.layout.bar_order.insert(0, "battery".into());
         }
         let mut order = Vec::with_capacity(DEFAULT_BAR_ORDER.len());
-        for item in self.bar_order.into_iter().chain(DEFAULT_BAR_ORDER.map(str::to_owned)) {
+        for item in self.layout.bar_order.into_iter().chain(DEFAULT_BAR_ORDER.map(str::to_owned)) {
             if DEFAULT_BAR_ORDER.contains(&item.as_str()) && !order.contains(&item) {
                 order.push(item);
             }
         }
-        self.bar_order = order;
+        self.layout.bar_order = order;
         if let Some(drives) = &mut self.drives {
             drives.retain(|letter| valid_drive_letter(letter));
             drives.sort();
@@ -297,6 +297,11 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn load() -> Self {
         Self::open(state_file::beside_executable(FILE_NAME))
+    }
+
+    #[cfg(test)]
+    pub fn at(path: PathBuf) -> Self {
+        Self::open(Some(path))
     }
 
     fn open(path: Option<PathBuf>) -> Self {
@@ -551,10 +556,10 @@ mod tests {
         let settings = serde_json::from_str::<Settings>(r#"{"bar":{"gpu":false,"network":false}}"#)
             .unwrap()
             .sanitized();
-        assert_eq!(settings.bar_order, DEFAULT_BAR_ORDER);
-        assert!(!settings.bar.gpu && !settings.bar.network);
-        assert!(settings.bar.weather && settings.bar.language);
-        assert_eq!(settings.language_display, LanguageDisplay::CodeAndFlag);
+        assert_eq!(settings.layout.bar_order, DEFAULT_BAR_ORDER);
+        assert!(!settings.layout.bar.gpu && !settings.layout.bar.network);
+        assert!(settings.layout.bar.weather && settings.layout.bar.language);
+        assert_eq!(settings.layout.language_display, LanguageDisplay::CodeAndFlag);
     }
 
     #[test]
@@ -567,11 +572,11 @@ mod tests {
         ] {
             let input = serde_json::json!({ "languageDisplay": stored, "bar": { "language": false } });
             let settings = serde_json::from_value::<Settings>(input).unwrap().sanitized();
-            assert_eq!(settings.language_display, mode);
-            assert!(!settings.bar.language);
+            assert_eq!(settings.layout.language_display, mode);
+            assert!(!settings.layout.bar.language);
             let saved = serde_json::to_value(&settings).unwrap();
             let restored = serde_json::from_value::<Settings>(saved).unwrap();
-            assert_eq!(restored.language_display, mode);
+            assert_eq!(restored.layout.language_display, mode);
         }
     }
 
@@ -583,10 +588,10 @@ mod tests {
         .unwrap()
         .sanitized();
         assert_eq!(
-            settings.bar_order,
+            settings.layout.bar_order,
             ["battery", "language", "gpu", "network", "storage", "ram", "cpu", "tilingDirection", "weather"]
         );
-        assert!(!settings.bar.language);
+        assert!(!settings.layout.bar.language);
     }
 
     #[test]
@@ -597,7 +602,7 @@ mod tests {
         .unwrap()
         .sanitized();
         assert_eq!(
-            settings.bar_order,
+            settings.layout.bar_order,
             ["battery", "language", "gpu", "storage", "ram", "cpu", "tilingDirection", "weather", "network"]
         );
     }
@@ -609,19 +614,19 @@ mod tests {
         )
         .unwrap()
         .sanitized();
-        assert_eq!(settings.bar_order[..3], ["storage", "battery", "ram"]);
-        assert_eq!(settings.battery_display, BatteryDisplay::Icon);
-        assert!(!settings.bar.battery);
+        assert_eq!(settings.layout.bar_order[..3], ["storage", "battery", "ram"]);
+        assert_eq!(settings.layout.battery_display, BatteryDisplay::Icon);
+        assert!(!settings.layout.bar.battery);
         let unknown = serde_json::from_str::<Settings>(r#"{"batteryDisplay":"sparkles"}"#).unwrap().sanitized();
-        assert_eq!(unknown.battery_display, BatteryDisplay::Both);
-        assert!(unknown.bar.battery);
+        assert_eq!(unknown.layout.battery_display, BatteryDisplay::Both);
+        assert!(unknown.layout.bar.battery);
     }
 
     #[test]
     fn metric_display_defaults_to_graph_round_trips_and_falls_back() {
         let old = serde_json::from_str::<Settings>(r#"{"batteryDisplay":"icon"}"#).unwrap().sanitized();
-        for mode in [old.metric_display.storage, old.metric_display.ram, old.metric_display.cpu,
-            old.metric_display.gpu, old.metric_display.network] {
+        for mode in [old.layout.metric_display.storage, old.layout.metric_display.ram, old.layout.metric_display.cpu,
+            old.layout.metric_display.gpu, old.layout.metric_display.network] {
             assert_eq!(mode, MetricDisplay::Graph);
         }
         let settings = serde_json::from_str::<Settings>(
@@ -635,8 +640,8 @@ mod tests {
             serde_json::json!({ "storage": "graph", "ram": "compact", "cpu": "graph", "gpu": "graph", "network": "compact" })
         );
         let restored = serde_json::from_value::<Settings>(saved).unwrap();
-        assert_eq!(restored.metric_display.ram, MetricDisplay::Compact);
-        assert_eq!(restored.metric_display.cpu, MetricDisplay::Graph);
+        assert_eq!(restored.layout.metric_display.ram, MetricDisplay::Compact);
+        assert_eq!(restored.layout.metric_display.cpu, MetricDisplay::Graph);
     }
 
     #[test]
@@ -646,14 +651,14 @@ mod tests {
         )
         .unwrap()
         .sanitized();
-        assert!(settings.bar.storage && settings.bar.ram && settings.bar.cpu && settings.bar.gpu && settings.bar.network);
-        assert!(!settings.bar.weather && !settings.bar.language);
+        assert!(settings.layout.bar.storage && settings.layout.bar.ram && settings.layout.bar.cpu && settings.layout.bar.gpu && settings.layout.bar.network);
+        assert!(!settings.layout.bar.weather && !settings.layout.bar.language);
         let hidden = serde_json::from_str::<Settings>(
             r#"{"bar":{"storage":false,"ram":false,"cpu":false,"gpu":false,"network":false,"tilingDirection":false}}"#,
         )
         .unwrap()
         .sanitized();
-        assert!(hidden.bar.cpu && !hidden.bar.tiling_direction);
+        assert!(hidden.layout.bar.cpu && !hidden.layout.bar.tiling_direction);
     }
 
     #[test]
@@ -664,11 +669,11 @@ mod tests {
             DOCKED: { "bar": { "tilingDirection": false } },
         });
         let (mut store, path) = store_with(Some(stored));
-        assert!(store.settings.bar.tiling_direction, "an old file shows it");
+        assert!(store.settings.layout.bar.tiling_direction, "an old file shows it");
         store.use_screens(LAPTOP, 10).unwrap();
-        assert!(store.settings.bar.tiling_direction && !store.settings.bar.battery, "a profile without the key shows it");
+        assert!(store.settings.layout.bar.tiling_direction && !store.settings.layout.bar.battery, "a profile without the key shows it");
         store.use_screens(DOCKED, 20).unwrap();
-        assert!(!store.settings.bar.tiling_direction);
+        assert!(!store.settings.layout.bar.tiling_direction);
         let saved = file(&path);
         assert_eq!(saved["bar"]["tilingDirection"], false);
         assert_eq!(saved["profiles"][LAPTOP]["bar"]["tilingDirection"], true);
@@ -696,6 +701,27 @@ mod tests {
 
     fn reload(path: &PathBuf) -> SettingsStore {
         SettingsStore::open(Some(path.clone()))
+    }
+
+    /// The widgets read their defaults and choices from this file; it must say what the collector does.
+    #[test]
+    fn the_shared_schema_matches_the_collector() {
+        let schema: Value = serde_json::from_str(include_str!("../src/settings-schema.json")).unwrap();
+        assert_eq!(schema["defaults"], serde_json::to_value(Settings::default()).unwrap());
+        assert_eq!(schema["historyChoices"], serde_json::json!(HISTORY_CHOICES));
+        assert_eq!(schema["barHeight"], serde_json::json!({ "min": MIN_BAR_HEIGHT, "max": MAX_BAR_HEIGHT }));
+        fn round_trips<T: DeserializeOwned + Serialize>(modes: &Value) -> usize {
+            let modes = modes.as_array().unwrap();
+            for mode in modes {
+                let parsed: T = serde_json::from_value(mode.clone()).unwrap();
+                assert_eq!(&serde_json::to_value(parsed).unwrap(), mode, "a mode the collector doesn't know");
+            }
+            modes.len()
+        }
+        assert_eq!(round_trips::<LanguageDisplay>(&schema["modes"]["languageDisplay"]), 3);
+        assert_eq!(round_trips::<BatteryDisplay>(&schema["modes"]["batteryDisplay"]), 3);
+        assert_eq!(round_trips::<MetricDisplay>(&schema["modes"]["metricDisplay"]), 2);
+        assert_eq!(round_trips::<DriveActivity>(&schema["modes"]["driveActivity"]), 3);
     }
 
     /// Removes a test file and any `.bad-…` copies of it.
@@ -731,8 +757,8 @@ mod tests {
         assert_eq!(store.settings.history_minutes, 5);
         assert_eq!(store.settings.clock_format, "HH:mm");
         assert_eq!(store.settings.drives.as_deref(), Some(&["C".to_owned()][..]));
-        assert!(!store.settings.bar.weather && store.settings.bar.gpu, "the other bar items keep their values");
-        assert_eq!(store.settings.bar_height, DEFAULT_BAR_HEIGHT);
+        assert!(!store.settings.layout.bar.weather && store.settings.layout.bar.gpu, "the other bar items keep their values");
+        assert_eq!(store.settings.layout.bar_height, DEFAULT_BAR_HEIGHT);
         assert!(store.settings.drive_activity.contains_key("C"));
         assert_eq!(bad_copies(&path).len(), 1);
         assert!(serde_json::to_value(store.snapshot()).unwrap()["notice"].as_str().unwrap().contains("barHeight"));
@@ -789,9 +815,9 @@ mod tests {
 
     fn compact_ram(store: &SettingsStore) -> Settings {
         let mut settings = store.settings.clone();
-        settings.metric_display.ram = MetricDisplay::Compact;
-        settings.bar.battery = false;
-        settings.bar_height = 44;
+        settings.layout.metric_display.ram = MetricDisplay::Compact;
+        settings.layout.bar.battery = false;
+        settings.layout.bar_height = 44;
         settings
     }
 
@@ -847,16 +873,16 @@ mod tests {
         assert!(store.version > version);
 
         store.use_screens(LAPTOP, 40).unwrap();
-        assert_eq!(store.settings.metric_display.ram, MetricDisplay::Graph);
-        assert!(store.settings.bar.battery);
-        assert_eq!(store.settings.bar_height, 40);
+        assert_eq!(store.settings.layout.metric_display.ram, MetricDisplay::Graph);
+        assert!(store.settings.layout.bar.battery);
+        assert_eq!(store.settings.layout.bar_height, 40);
         assert_eq!(store.settings.history_minutes, 10, "shared settings follow every setup");
         assert_eq!(store.settings.clock_format, "HH:mm:ss");
 
         store.use_screens(DOCKED, 50).unwrap();
-        assert_eq!(store.settings.metric_display.ram, MetricDisplay::Compact);
-        assert!(!store.settings.bar.battery);
-        assert_eq!(store.settings.bar_height, 44);
+        assert_eq!(store.settings.layout.metric_display.ram, MetricDisplay::Compact);
+        assert!(!store.settings.layout.bar.battery);
+        assert_eq!(store.settings.layout.bar_height, 44);
 
         let names: Vec<_> = store.snapshot().profiles.into_iter().map(|profile| (profile.name, profile.last_used)).collect();
         assert_eq!(names, [("3 screens: 1920×1080 ×3".into(), 50), ("1 screen: 1920×1200 @150%".into(), 50)],
@@ -873,9 +899,9 @@ mod tests {
 
         // Restarting on the laptop applies the laptop profile, not the docked top level.
         let mut restarted = reload(&path);
-        assert_eq!(restarted.settings.bar_height, 44);
+        assert_eq!(restarted.settings.layout.bar_height, 44);
         restarted.use_screens(LAPTOP, 40).unwrap();
-        assert_eq!(restarted.settings.bar_height, 40);
+        assert_eq!(restarted.settings.layout.bar_height, 40);
         assert_eq!(file(&path)["barHeight"], 40, "the top level mirrors the active profile");
 
         // A hand edit to the top level of the setup that is still connected survives a restart.
@@ -884,7 +910,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
         let mut restarted = reload(&path);
         restarted.use_screens(LAPTOP, 50).unwrap();
-        assert_eq!(restarted.settings.bar_height, 50);
+        assert_eq!(restarted.settings.layout.bar_height, 50);
         assert_eq!(file(&path)["profiles"][LAPTOP]["barHeight"], 50);
         remove(&path);
     }
@@ -901,10 +927,10 @@ mod tests {
         store.use_screens(DOCKED, 20).unwrap();
         let version = store.version;
         let mut stale = store.settings.clone();
-        stale.bar_height = 34;
+        stale.layout.bar_height = 34;
         assert_eq!(store.save(stale.clone(), Some(LAPTOP), 30), Err(409));
         assert_eq!(store.version, version);
-        assert_eq!(store.settings.bar_height, 44);
+        assert_eq!(store.settings.layout.bar_height, 44);
         store.save(stale, None, 30).unwrap();
         assert_eq!(file(&path)["profiles"][DOCKED]["barHeight"], 34, "a client without profiles saves to the active one");
         assert_eq!(file(&path)["profiles"][LAPTOP]["barHeight"], 44);
@@ -945,10 +971,10 @@ mod tests {
         assert!(!store.profiles.contains_key("not a key") && !store.profiles.contains_key("1280x720@100"));
 
         store.use_screens("1024x768@100", 200).unwrap();
-        assert_eq!(store.settings.bar_height, 52);
-        assert!(store.settings.bar.cpu, "a metric card stays on");
-        assert_eq!(store.settings.bar_order[..2], ["battery", "gpu"]);
-        assert_eq!(store.settings.battery_display, BatteryDisplay::Both);
+        assert_eq!(store.settings.layout.bar_height, 52);
+        assert!(store.settings.layout.bar.cpu, "a metric card stays on");
+        assert_eq!(store.settings.layout.bar_order[..2], ["battery", "gpu"]);
+        assert_eq!(store.settings.layout.battery_display, BatteryDisplay::Both);
         assert_eq!(store.settings.history_minutes, 5, "shared settings are untouched");
 
         store.use_screens("3840x2160@150", 300).unwrap();

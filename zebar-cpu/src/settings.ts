@@ -1,6 +1,7 @@
 import { createSignal, onMount } from 'solid-js';
 import { DEFAULT_CLOCK_FORMAT, validClockFormat } from './clock';
 import { requestMetrics } from './metrics-feed';
+import schema from './settings-schema.json';
 
 export type DriveActivityMode = 'none' | 'marks' | 'rates';
 
@@ -42,25 +43,16 @@ export interface Settings {
   repeatTimerChime: boolean;
 }
 
-export const HISTORY_CHOICES = [1, 5, 10, 15];
-export const MIN_BAR_HEIGHT = 34;
-export const MAX_BAR_HEIGHT = 52;
-export const DEFAULT_BAR_HEIGHT = 38;
+// The defaults and limits come from `settings-schema.json`, which a collector test checks against
+// `native/settings.rs`. The lists above stay here for their types; `settings.test.ts` checks them
+// against the schema.
+export const HISTORY_CHOICES: readonly number[] = schema.historyChoices;
+export const MIN_BAR_HEIGHT = schema.barHeight.min;
+export const MAX_BAR_HEIGHT = schema.barHeight.max;
+export const DEFAULT_BAR_HEIGHT = schema.defaults.barHeight;
 
-export const DEFAULT_SETTINGS: Settings = {
-  historyMinutes: 1,
-  barHeight: DEFAULT_BAR_HEIGHT,
-  bar: { storage: true, ram: true, cpu: true, gpu: true, network: true, weather: true, language: true, battery: true, tilingDirection: true },
-  barOrder: DEFAULT_BAR_ORDER,
-  languageDisplay: 'codeAndFlag',
-  batteryDisplay: 'both',
-  metricDisplay: { storage: 'graph', ram: 'graph', cpu: 'graph', gpu: 'graph', network: 'graph' },
-  drives: null,
-  driveActivity: {},
-  gpuAdapter: null,
-  clockFormat: DEFAULT_CLOCK_FORMAT,
-  repeatTimerChime: true,
-};
+export const DEFAULT_SETTINGS = schema.defaults as Settings;
+export { schema as SETTINGS_SCHEMA };
 
 interface SettingsSnapshot {
   version: number;

@@ -1,0 +1,415 @@
+//! The HTTP side: who may ask, which paths exist and what each returns. `route` holds
+//! every decision and is tested; `serve` only moves bytes between it and tiny_http.
+
+use std::io::Read;
+
+use serde::Serialize;
+use serde_json::Value;
+use tiny_http::{Header, Request, Response};
+
+use crate::{ADDRESS, HISTORY_LENGTH, PROCESS_LIMIT, Sample, State, drive_io, gpu, network, now_millis, settings, timer};
+
+/// Zebar serves its widgets from this origin; nothing else may use the collector.
+const ZEBAR_ORIGIN: &str = "http://127.0.0.1:6124";
+/// Seconds of history sent when a widget doesn't say.
+const DEFAULT_LIMIT: usize = 60;
+const MAX_BODY: u64 = 8 * 1024;
+
+#[derive(Serialize)]
+struct History<'a> {
+    session: u64,
+    #[serde(rename = "settingsVersion")]
+    settings_version: u64,
+    timer: Option<timer::Timer>,
+    gpus: &'a [gpu::AdapterInfo],
+    #[serde(rename = "driveRates")]
+    drive_rates: &'a drive_io::Rates,
+    network: &'a Option<network::Snapshot>,
+    samples: HistorySamples<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum HistorySamples<'a> {
+    Metrics(Vec<&'a Sample>),
+    Drives(Vec<DriveSample<'a>>),
+    Network(Vec<NetworkSample<'a>>),
+    Bar(Vec<BarSample<'a>>),
+}
+
+/// The regular sample plus disk and network rates, for the bar's mini graphs.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BarSample<'a> {
+    #[serde(flatten)]
+    metrics: &'a Sample,
+    drive_rates: &'a drive_io::Rates,
+    network_rates: &'a network::Rates,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DriveSample<'a> {
+    sequence: u64,
+    drive_rates: &'a drive_io::Rates,
+}
+
+#[derive(Serialize)]
+struct NetworkSample<'a> {
+    sequence: u64,
+    rates: &'a network::Rates,
+}
+
+/// What to send back.
+#[derive(Debug, PartialEq)]
+pub struct Reply {
+    status: u16,
+    /// JSON, for a 200.
+    body: Option<Vec<u8>>,
+    /// Zebar may read it (every answer past the Origin and method checks).
+    cors: bool,
+    preflight: bool,
+}
+
+impl Reply {
+    const fn bare(status: u16) -> Self {
+        Self { status, body: None, cors: false, preflight: false }
+    }
+
+    const fn error(status: u16) -> Self {
+        Self { status, body: None, cors: true, preflight: false }
+    }
+
+    fn json(body: Vec<u8>) -> Self {
+        Self { status: 200, body: Some(body), cors: true, preflight: false }
+    }
+}
+
+/// Answers one request. Returns whether it came from a widget, which keeps the collector running.
+pub fn serve(mut request: Request, state: &mut State) -> Result<bool, serde_json::Error> {
+    let headers: Vec<(String, String)> = request
+        .headers()
+        .iter()
+        .map(|header| (header.field.as_str().as_str().to_owned(), header.value.as_str().to_owned()))
+        .collect();
+    let method = request.method().as_str().to_owned();
+    let url = request.url().to_owned();
+    let reply = route(&method, &url, &headers, request.as_reader(), state)?;
+
+    let client = reply.cors && !reply.preflight;
+    let mut response = Response::from_data(reply.body.unwrap_or_default()).with_status_code(reply.status);
+    if reply.cors {
+        response.add_header(http_header("Access-Control-Allow-Origin", ZEBAR_ORIGIN));
+    }
+    if reply.preflight {
+        response.add_header(http_header("Access-Control-Allow-Methods", "POST"));
+        // Lets a widget send `Content-Type: application/json` without failing the preflight.
+        response.add_header(http_header("Access-Control-Allow-Headers", "Content-Type"));
+        response.add_header(http_header("Access-Control-Max-Age", "600"));
+    }
+    if reply.status == 200 {
+        response.add_header(http_header("Content-Type", "application/json"));
+        response.add_header(http_header("Cache-Control", "no-store"));
+    }
+    let sent = request.respond(response);
+    Ok(client && (reply.status != 200 || sent.is_ok()))
+}
+
+fn http_header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name, value).expect("valid HTTP header")
+}
+
+pub fn route(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: &mut dyn Read,
+    state: &mut State,
+) -> Result<Reply, serde_json::Error> {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    if !matches!(
+        path,
+        "/history" | "/memory/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save"
+            | "/settings/profile/delete" | "/timer" | "/timer/start" | "/timer/clear"
+    ) {
+        return Ok(Reply::bare(404));
+    }
+    let header = |name: &str, value: &str| {
+        headers.iter().any(|(field, content)| field.eq_ignore_ascii_case(name) && content == value)
+    };
+    if !header("Origin", ZEBAR_ORIGIN) || !header("Host", ADDRESS) {
+        return Ok(Reply::bare(403));
+    }
+    if method == "OPTIONS" {
+        return Ok(Reply { status: 204, body: None, cors: true, preflight: true });
+    }
+    // POST only: Zebar's service worker caches cross-origin GETs.
+    if method != "POST" {
+        return Ok(Reply::bare(405));
+    }
+
+    let parameter = |name| {
+        query
+            .split('&')
+            .filter_map(|parameter| parameter.split_once('='))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value)
+    };
+    let read_parameter = |name| parameter(name).and_then(|value| value.parse::<u64>().ok());
+    // Seconds of history a widget asked for, capped at what the collector keeps.
+    let seconds = |name| read_parameter(name).map_or(DEFAULT_LIMIT, |seconds| seconds as usize).min(HISTORY_LENGTH);
+
+    let json = match path {
+        "/memory/processes" => serde_json::to_vec(&state.processes.top_memory(PROCESS_LIMIT))?,
+        "/cpu/processes" => serde_json::to_vec(&state.processes.cpu_summary(seconds("window")))?,
+        "/gpu/processes" => serde_json::to_vec(state.gpu.as_mut().map_or(&[][..], gpu::GpuSampler::processes))?,
+        "/settings" => serde_json::to_vec(&state.settings.snapshot())?,
+        "/settings/save" | "/settings/profile/delete" => {
+            if let Err(status) = change_settings(path, body, state) {
+                return Ok(Reply::error(status));
+            }
+            serde_json::to_vec(&state.settings.snapshot())?
+        }
+        "/timer" | "/timer/start" | "/timer/clear" => {
+            let result = match path {
+                "/timer/start" => state.timer.start(read_parameter("seconds")),
+                "/timer/clear" => state.timer.clear(read_parameter("deadline")),
+                _ => Ok(()),
+            };
+            if let Err(status) = result {
+                return Ok(Reply::error(status));
+            }
+            serde_json::to_vec(&state.timer.active)?
+        }
+        _ => history(state, read_parameter("session"), read_parameter("after"), seconds("limit"), parameter("view"))?,
+    };
+    Ok(Reply::json(json))
+}
+
+/// `/settings/save` (the settings, plus the screen profile the caller was showing) and
+/// `/settings/profile/delete` (`{ "key": … }`).
+fn change_settings(path: &str, body: &mut dyn Read, state: &mut State) -> Result<(), u16> {
+    let mut text = String::new();
+    let body = body
+        .take(MAX_BODY)
+        .read_to_string(&mut text)
+        .ok()
+        .and_then(|_| serde_json::from_str::<Value>(&text).ok());
+    let Some(Value::Object(mut body)) = body else { return Err(400) };
+    // The screen profile the caller was showing (save), or the one to delete; neither is a settings field.
+    let field = if path == "/settings/save" { "profile" } else { "key" };
+    let profile = match body.remove(field) {
+        None => None,
+        Some(Value::String(key)) => Some(key),
+        Some(_) => return Err(400),
+    };
+    if path == "/settings/profile/delete" {
+        return state.settings.delete_profile(&profile.ok_or(400u16)?);
+    }
+    let new_settings = serde_json::from_value::<settings::Settings>(Value::Object(body)).map_err(|_| 400u16)?;
+    let was_repeating = state.settings.settings.repeat_timer_chime;
+    let saved = state.settings.save(new_settings, profile.as_deref(), now_millis());
+    let repeat_chime = state.settings.settings.repeat_timer_chime;
+    if was_repeating != repeat_chime {
+        state.timer.tick(repeat_chime);
+    }
+    saved
+}
+
+/// New samples since `after` in the caller's session (all of them for another session), at most `limit`.
+fn history(
+    state: &State,
+    session: Option<u64>,
+    after: Option<u64>,
+    limit: usize,
+    view: Option<&str>,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let after = if session == Some(state.session) { after.unwrap_or(0) } else { 0 };
+    let first = state
+        .history
+        .partition_point(|sample| sample.sequence <= after)
+        .max(state.history.len().saturating_sub(limit));
+    let samples = state.history.range(first..);
+    let samples = match view {
+        Some("drives") => HistorySamples::Drives(
+            samples.map(|sample| DriveSample { sequence: sample.sequence, drive_rates: &sample.drive_rates }).collect(),
+        ),
+        Some("network") => HistorySamples::Network(
+            samples.map(|sample| NetworkSample { sequence: sample.sequence, rates: &sample.network_rates }).collect(),
+        ),
+        Some("bar") => HistorySamples::Bar(
+            samples
+                .map(|sample| BarSample {
+                    metrics: sample,
+                    drive_rates: &sample.drive_rates,
+                    network_rates: &sample.network_rates,
+                })
+                .collect(),
+        ),
+        _ => HistorySamples::Metrics(samples.collect()),
+    };
+    let empty = drive_io::Rates::new();
+    serde_json::to_vec(&History {
+        session: state.session,
+        settings_version: state.settings.version,
+        timer: state.timer.active,
+        gpus: state.gpu.as_ref().map_or(&[], |gpu| &gpu.adapters),
+        drive_rates: state.history.back().map_or(&empty, |sample| &sample.drive_rates),
+        network: &state.network,
+        samples,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::VecDeque, path::PathBuf, time::Instant};
+
+    use sysinfo::System;
+
+    use super::*;
+    use crate::{Memory, processes, screens};
+
+    const LAPTOP: &str = "1920x1200@150";
+
+    struct Fixture {
+        state: State,
+        files: Vec<PathBuf>,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            for file in &self.files {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+
+    fn fixture() -> Fixture {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let file = |name: &str| {
+            std::env::temp_dir().join(format!(
+                "zebar-server-test-{}-{}-{name}.json",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ))
+        };
+        let (settings_file, timer_file) = (file("settings"), file("timer"));
+        let mut history = VecDeque::new();
+        for sequence in 1..=3 {
+            history.push_back(Sample {
+                sequence,
+                total: 10,
+                usage: vec![10, 20],
+                memory: Memory { used: 1, available: 1, total: 2 },
+                gpu: Vec::new(),
+                drive_rates: drive_io::Rates::new(),
+                network_rates: network::Rates::new(),
+            });
+        }
+        let state = State {
+            session: 42,
+            history,
+            system: System::new(),
+            processes: processes::ProcessSampler::new(HISTORY_LENGTH, 1),
+            gpu: None,
+            disk: None,
+            network_sampler: network::Sampler::default(),
+            network: None,
+            network_failures: 0,
+            retry_samplers_at: Instant::now(),
+            settings: settings::SettingsStore::at(settings_file.clone()),
+            screens: screens::Watcher::default(),
+            timer: timer::TimerStore::at(timer_file.clone()),
+        };
+        Fixture { state, files: vec![settings_file, timer_file] }
+    }
+
+    fn zebar() -> Vec<(String, String)> {
+        vec![("origin".into(), ZEBAR_ORIGIN.into()), ("Host".into(), ADDRESS.into())]
+    }
+
+    fn post(fixture: &mut Fixture, url: &str, body: &str) -> Reply {
+        route("POST", url, &zebar(), &mut body.as_bytes(), &mut fixture.state).unwrap()
+    }
+
+    fn json(reply: &Reply) -> Value {
+        serde_json::from_slice(reply.body.as_deref().expect("a JSON body")).unwrap()
+    }
+
+    #[test]
+    fn only_zebar_may_ask_and_only_with_post() {
+        let mut fixture = fixture();
+        let mut ask = |method: &str, url: &str, headers: Vec<(String, String)>| {
+            route(method, url, &headers, &mut &b""[..], &mut fixture.state).unwrap()
+        };
+        assert_eq!(ask("POST", "/nothing", zebar()), Reply::bare(404));
+        assert_eq!(ask("POST", "/history", vec![("Host".into(), ADDRESS.into())]), Reply::bare(403));
+        let other_site = vec![("Origin".into(), "http://example.com".into()), ("Host".into(), ADDRESS.into())];
+        assert_eq!(ask("POST", "/history", other_site), Reply::bare(403));
+        let rebound = vec![("Origin".into(), ZEBAR_ORIGIN.into()), ("Host".into(), "evil.test:6128".into())];
+        assert_eq!(ask("POST", "/history", rebound), Reply::bare(403), "DNS rebinding");
+        assert_eq!(ask("GET", "/history", zebar()), Reply::bare(405));
+        let preflight = ask("OPTIONS", "/settings/save", zebar());
+        assert!(preflight.preflight && preflight.cors && preflight.status == 204);
+    }
+
+    #[test]
+    fn history_sends_new_samples_in_the_requested_view() {
+        let mut fixture = fixture();
+        let all = json(&post(&mut fixture, "/history?session=0&after=0&limit=60", ""));
+        assert_eq!(all["session"], 42);
+        assert_eq!(all["samples"].as_array().unwrap().len(), 3);
+        assert_eq!(all["samples"][0]["usage"], serde_json::json!([10, 20]));
+
+        let newer = json(&post(&mut fixture, "/history?session=42&after=2&limit=60", ""));
+        assert_eq!(newer["samples"].as_array().unwrap().len(), 1, "only what came after");
+        let other_session = json(&post(&mut fixture, "/history?session=7&after=2&limit=60", ""));
+        assert_eq!(other_session["samples"].as_array().unwrap().len(), 3, "a new collector sends everything");
+        let limited = json(&post(&mut fixture, "/history?session=0&after=0&limit=2", ""));
+        assert_eq!(limited["samples"][0]["sequence"], 2);
+
+        let bar = json(&post(&mut fixture, "/history?limit=60&view=bar", ""));
+        let sample = &bar["samples"][0];
+        assert!(sample["usage"].is_array() && sample["driveRates"].is_object() && sample["networkRates"].is_object());
+        let drives = json(&post(&mut fixture, "/history?limit=60&view=drives", ""));
+        assert_eq!(drives["samples"][0], serde_json::json!({ "sequence": 1, "driveRates": {} }));
+        let network = json(&post(&mut fixture, "/history?limit=60&view=network", ""));
+        assert_eq!(network["samples"][0], serde_json::json!({ "sequence": 1, "rates": {} }));
+    }
+
+    #[test]
+    fn settings_changes_check_their_body_and_profile() {
+        let mut fixture = fixture();
+        assert_eq!(post(&mut fixture, "/settings/save", "not json"), Reply::error(400));
+        assert_eq!(post(&mut fixture, "/settings/save", "[]"), Reply::error(400));
+        assert_eq!(post(&mut fixture, r#"/settings/save"#, r#"{"barHeight":"tall"}"#), Reply::error(400));
+        assert_eq!(post(&mut fixture, "/settings/save", r#"{"profile":5}"#), Reply::error(400));
+        let oversized = format!(r#"{{"clockFormat":"{}"}}"#, "x".repeat(MAX_BODY as usize));
+        assert_eq!(post(&mut fixture, "/settings/save", &oversized), Reply::error(400), "cut at the limit");
+
+        fixture.state.settings.use_screens(LAPTOP, 1).unwrap();
+        let stale = post(&mut fixture, "/settings/save", r#"{"historyMinutes":5,"profile":"1920x1080@100"}"#);
+        assert_eq!(stale, Reply::error(409));
+        let saved = post(&mut fixture, "/settings/save", &format!(r#"{{"historyMinutes":5,"profile":"{LAPTOP}"}}"#));
+        assert_eq!(json(&saved)["settings"]["historyMinutes"], 5);
+        assert_eq!(json(&saved)["profile"]["key"], LAPTOP);
+
+        assert_eq!(post(&mut fixture, "/settings/profile/delete", "{}"), Reply::error(400));
+        assert_eq!(post(&mut fixture, "/settings/profile/delete", r#"{"key":"1024x768@100"}"#), Reply::error(404));
+        assert_eq!(post(&mut fixture, "/settings/profile/delete", &format!(r#"{{"key":"{LAPTOP}"}}"#)), Reply::error(409));
+    }
+
+    #[test]
+    fn timer_requests_report_their_status() {
+        let mut fixture = fixture();
+        assert_eq!(json(&post(&mut fixture, "/timer", "")), Value::Null);
+        assert_eq!(post(&mut fixture, "/timer/start", ""), Reply::error(400));
+        let started = json(&post(&mut fixture, "/timer/start?seconds=60", ""));
+        assert_eq!(started["durationSeconds"], 60);
+        assert_eq!(post(&mut fixture, "/timer/start?seconds=60", ""), Reply::error(409));
+        assert_eq!(post(&mut fixture, "/timer/clear?deadline=1", ""), Reply::error(409));
+        let deadline = started["deadlineMs"].as_u64().unwrap();
+        assert_eq!(json(&post(&mut fixture, &format!("/timer/clear?deadline={deadline}"), "")), Value::Null);
+    }
+}

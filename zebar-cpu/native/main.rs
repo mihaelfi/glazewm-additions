@@ -7,6 +7,7 @@ mod network;
 mod pdh;
 mod processes;
 mod screens;
+mod server;
 mod settings;
 mod state_file;
 mod timer;
@@ -14,7 +15,7 @@ mod timer;
 use std::{
     collections::VecDeque,
     error::Error,
-    io::{self, Read},
+    io,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -22,15 +23,12 @@ use serde::Serialize;
 use sysinfo::{
     CpuRefreshKind, MemoryRefreshKind, RefreshKind, System,
 };
-use tiny_http::{Header, Method, Request, Response, Server};
+use tiny_http::Server;
 
 const ADDRESS: &str = "127.0.0.1:6128";
-const ZEBAR_ORIGIN: &str = "http://127.0.0.1:6124";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const HISTORY_LENGTH: usize = settings::MAX_HISTORY_SECONDS;
-const DEFAULT_LIMIT: usize = 60;
-const MAX_BODY: u64 = 8 * 1024;
 const PROCESS_INTERVAL: Duration = Duration::from_secs(3);
 const PROCESS_LIMIT: usize = 10;
 const SAMPLER_RETRY: Duration = Duration::from_secs(30);
@@ -54,51 +52,6 @@ struct Memory {
     used: u64,
     available: u64,
     total: u64,
-}
-
-#[derive(Serialize)]
-struct History<'a> {
-    session: u64,
-    #[serde(rename = "settingsVersion")]
-    settings_version: u64,
-    timer: Option<timer::Timer>,
-    gpus: &'a [gpu::AdapterInfo],
-    #[serde(rename = "driveRates")]
-    drive_rates: &'a drive_io::Rates,
-    network: &'a Option<network::Snapshot>,
-    samples: HistorySamples<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(untagged)]
-enum HistorySamples<'a> {
-    Metrics(Vec<&'a Sample>),
-    Drives(Vec<DriveSample<'a>>),
-    Network(Vec<NetworkSample<'a>>),
-    Bar(Vec<BarSample<'a>>),
-}
-
-/// The regular sample plus disk and network rates, for the bar's mini graphs.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct BarSample<'a> {
-    #[serde(flatten)]
-    metrics: &'a Sample,
-    drive_rates: &'a drive_io::Rates,
-    network_rates: &'a network::Rates,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DriveSample<'a> {
-    sequence: u64,
-    drive_rates: &'a drive_io::Rates,
-}
-
-#[derive(Serialize)]
-struct NetworkSample<'a> {
-    sequence: u64,
-    rates: &'a network::Rates,
 }
 
 struct State {
@@ -217,7 +170,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             .min(IDLE_TIMEOUT.saturating_sub(last_client.elapsed()));
         // One bad request or socket error must not stop the collector every bar shares.
         match server.recv_timeout(timeout) {
-            Ok(Some(request)) => match serve_metrics(request, &mut state) {
+            Ok(Some(request)) => match server::serve(request, &mut state) {
                 Ok(true) => last_client = Instant::now(),
                 Ok(false) => {}
                 Err(error) => log::write(&format!("could not answer a request: {error}")),
@@ -300,171 +253,6 @@ fn watch_screens(state: &mut State) {
             log::write(&format!("settings write failed after the screen change: {error}"));
         }
     }
-}
-
-fn serve_metrics(mut request: Request, state: &mut State) -> Result<bool, serde_json::Error> {
-    let url = request.url().to_owned();
-    let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    if !matches!(
-        path,
-        "/history" | "/memory/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save" | "/settings/profile/delete"
-            | "/timer" | "/timer/start" | "/timer/clear"
-    ) {
-        let _ = request.respond(Response::empty(404));
-        return Ok(false);
-    }
-
-    let header = |name: &str, value: &str| {
-        request.headers().iter().any(|header| {
-            header.field.as_str().as_str().eq_ignore_ascii_case(name)
-                && header.value.as_str() == value
-        })
-    };
-    if !header("Origin", ZEBAR_ORIGIN) || !header("Host", ADDRESS) {
-        let _ = request.respond(Response::empty(403));
-        return Ok(false);
-    }
-
-    let allow_origin = http_header("Access-Control-Allow-Origin", ZEBAR_ORIGIN);
-    if request.method() == &Method::Options {
-        let _ = request.respond(
-            Response::empty(204)
-                .with_header(allow_origin)
-                .with_header(http_header("Access-Control-Allow-Methods", "POST"))
-                .with_header(http_header("Access-Control-Allow-Headers", "Content-Type"))
-                .with_header(http_header("Access-Control-Max-Age", "600")),
-        );
-        return Ok(false);
-    }
-    if request.method() != &Method::Post {
-        let _ = request.respond(Response::empty(405));
-        return Ok(false);
-    }
-
-    let parameter = |name| {
-        query
-            .split('&')
-            .filter_map(|parameter| parameter.split_once('='))
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| value)
-    };
-    let read_parameter = |name| parameter(name).and_then(|value| value.parse::<u64>().ok());
-    // Seconds of history a widget asked for, capped at what the collector keeps.
-    let limit = read_parameter("limit").map_or(DEFAULT_LIMIT, |limit| limit as usize).min(HISTORY_LENGTH);
-
-    let body = if path == "/memory/processes" {
-        serde_json::to_vec(&state.processes.top_memory(PROCESS_LIMIT))?
-    } else if path == "/cpu/processes" {
-        let window = read_parameter("window").map_or(DEFAULT_LIMIT, |window| window as usize).min(HISTORY_LENGTH);
-        serde_json::to_vec(&state.processes.cpu_summary(window))?
-    } else if path == "/gpu/processes" {
-        serde_json::to_vec(state.gpu.as_mut().map_or(&[][..], gpu::GpuSampler::processes))?
-    } else if path == "/settings" {
-        serde_json::to_vec(&state.settings.snapshot())?
-    } else if path == "/settings/save" || path == "/settings/profile/delete" {
-        let mut text = String::new();
-        let body = request
-            .as_reader()
-            .take(MAX_BODY)
-            .read_to_string(&mut text)
-            .ok()
-            .and_then(|_| serde_json::from_str::<serde_json::Value>(&text).ok());
-        let Some(serde_json::Value::Object(mut body)) = body else {
-            let _ = request.respond(Response::empty(400).with_header(allow_origin));
-            return Ok(true);
-        };
-        // The screen profile the caller was showing (save), or the one to delete; neither is a settings field.
-        let field = if path == "/settings/save" { "profile" } else { "key" };
-        let profile = match body.remove(field) {
-            None => None,
-            Some(serde_json::Value::String(key)) => Some(key),
-            Some(_) => {
-                let _ = request.respond(Response::empty(400).with_header(allow_origin));
-                return Ok(true);
-            }
-        };
-        let result = if path == "/settings/profile/delete" {
-            match &profile {
-                Some(key) => state.settings.delete_profile(key),
-                None => Err(400),
-            }
-        } else {
-            match serde_json::from_value::<settings::Settings>(serde_json::Value::Object(body)) {
-                Ok(new_settings) => {
-                    let was_repeating = state.settings.settings.repeat_timer_chime;
-                    let saved = state.settings.save(new_settings, profile.as_deref(), now_millis());
-                    let repeat_chime = state.settings.settings.repeat_timer_chime;
-                    if was_repeating != repeat_chime {
-                        state.timer.tick(repeat_chime);
-                    }
-                    saved
-                }
-                Err(_) => Err(400),
-            }
-        };
-        if let Err(status) = result {
-            let _ = request.respond(Response::empty(status).with_header(allow_origin));
-            return Ok(true);
-        }
-        serde_json::to_vec(&state.settings.snapshot())?
-    } else if matches!(path, "/timer" | "/timer/start" | "/timer/clear") {
-        let result = match path {
-            "/timer/start" => state.timer.start(read_parameter("seconds")),
-            "/timer/clear" => state.timer.clear(read_parameter("deadline")),
-            _ => Ok(()),
-        };
-        if let Err(status) = result {
-            let _ = request.respond(Response::empty(status).with_header(allow_origin));
-            return Ok(true);
-        }
-        serde_json::to_vec(&state.timer.active)?
-    } else {
-        let after = if read_parameter("session") == Some(state.session) {
-            read_parameter("after").unwrap_or(0)
-        } else {
-            0
-        };
-        let first = state.history.partition_point(|sample| sample.sequence <= after)
-            .max(state.history.len().saturating_sub(limit));
-        let samples = state.history.range(first..);
-        let samples = match parameter("view") {
-            Some("drives") => HistorySamples::Drives(samples.map(|sample| DriveSample {
-                sequence: sample.sequence,
-                drive_rates: &sample.drive_rates,
-            }).collect()),
-            Some("network") => HistorySamples::Network(samples.map(|sample| NetworkSample {
-                sequence: sample.sequence,
-                rates: &sample.network_rates,
-            }).collect()),
-            Some("bar") => HistorySamples::Bar(samples.map(|sample| BarSample {
-                metrics: sample,
-                drive_rates: &sample.drive_rates,
-                network_rates: &sample.network_rates,
-            }).collect()),
-            _ => HistorySamples::Metrics(samples.collect()),
-        };
-        let empty = drive_io::Rates::new();
-        serde_json::to_vec(&History {
-            session: state.session,
-            settings_version: state.settings.version,
-            timer: state.timer.active,
-            gpus: state.gpu.as_ref().map_or(&[], |gpu| &gpu.adapters),
-            drive_rates: state.history.back().map_or(&empty, |sample| &sample.drive_rates),
-            network: &state.network,
-            samples,
-        })?
-    };
-    let sent = request.respond(
-        Response::from_data(body)
-            .with_header(allow_origin)
-            .with_header(http_header("Content-Type", "application/json"))
-            .with_header(http_header("Cache-Control", "no-store")),
-    );
-    Ok(sent.is_ok())
-}
-
-fn http_header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name, value).expect("valid HTTP header")
 }
 
 /// `zebar-cpu-collector.exe --probe > probe.json` prints what the GPU sampler
