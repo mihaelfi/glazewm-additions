@@ -18,6 +18,8 @@ happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endp
   starts a copy of itself with `--detached` (via `CreateProcessW`, inheritance off) and exits. Only the `--detached` copy
   serves. `--detached` and `--probe` are the only accepted arguments.
 - **Debugging:** `zebar-cpu-collector.exe --probe > probe.json` prints the adapters, one sample and the process list without needing the bar.
+- **Log:** `collector.log` beside the exe (`log.rs`), capped at 256 KB with the previous part kept as `collector.log.1`.
+  It records settings files that needed repair, failed saves, samplers that had to start again and screen setup switches.
 - **Cost:** the whole collector uses about 0.2% of one core and 18 MB without process sampling, about 0.7% of one core with it.
 
 ## Endpoints (all POST, because Zebar's service worker caches cross-origin GETs)
@@ -98,7 +100,16 @@ Uses the same sources as Task Manager, so it works for any vendor:
 
 - The collector owns `settings.json` next to its exe (the pack folder). Missing = defaults.
 - Saves are cleaned up (unknown history value → 1, invalid letters dropped, all bar items off → all on) and written
-  atomically (temp file + rename, `state_file.rs`). Bad JSON → 400; a wrong Origin → 403, like every endpoint.
+  atomically (temp file + rename, `state_file.rs`; the rename is retried once and the temp file removed on failure).
+  Bad JSON → 400; a wrong Origin → 403, like every endpoint.
+- **Loading a damaged file.** Each field is read on its own (`lenient` in `settings.rs`): a field of the wrong type, or
+  one entry of an object field such as `bar.gpu`, falls back to its default and the rest is kept. The same applies to
+  each profile. Before anything is written the original is copied to `settings.json.bad-<unix ms>`, and the repaired
+  file is then written as usual. A file that isn't JSON at all (or can't be read) is left alone: the collector runs on
+  the defaults in memory and writes nothing, screen switches included, until the user changes a setting. Both cases
+  are logged and reported in the snapshot's `notice`, which Settings shows. A UTF-8 byte order mark is accepted.
+- `settingsVersion` starts at the collector's start time in Unix ms and goes up on every change, so a bar that saw an
+  earlier collector's version always refetches after a restart.
 - Every `/history` response carries `settingsVersion` so bars refetch after a change.
 - `driveActivity` maps drive letters to their bar mode. The default is empty. Saving removes invalid
   letters and capacity-only entries. A hidden drive keeps its saved mode.
@@ -161,6 +172,14 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-02 (review fixes: damaged settings files)
+- **A damaged `settings.json` no longer resets everything or gets overwritten.** Before, one wrong-typed field reset
+  every shared setting, and since screen profiles the collector wrote that reset over the file at startup. Now fields
+  are read one by one, the original is kept as `settings.json.bad-<ms>`, and a file that isn't JSON is never written
+  until the user saves (see Settings storage). `settingsVersion` starts at the start time, so bars refetch after any
+  restart. `state_file.rs` tells a missing file from an unreadable one, accepts a BOM, retries the rename and cleans up
+  its temp file. New `log.rs` (`collector.log`). Settings shows the `notice`. 4 new tests.
 
 ### 2026-12-02 (screen profiles)
 - **Screen profiles** (user request: remember the bar layout per screen setup, for example no battery when docked).

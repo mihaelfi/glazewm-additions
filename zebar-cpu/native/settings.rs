@@ -7,11 +7,16 @@
 //! layout, so an older collector still reads the last layout in use, and
 //! `profiles` holds every remembered setup's layout.
 
-use std::{collections::BTreeMap, io, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
-use crate::{screens, state_file};
+use crate::{log, screens, state_file};
 
 /// History lengths offered in the Settings popup, in minutes.
 pub const HISTORY_CHOICES: [u32; 4] = [1, 5, 10, 15];
@@ -246,6 +251,9 @@ pub struct Snapshot<'a> {
     profile: Option<ProfileInfo>,
     /// Every remembered setup, most recently used first.
     profiles: Vec<ProfileInfo>,
+    /// Set when `settings.json` couldn't be read as it was; Settings shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -278,13 +286,46 @@ pub struct SettingsStore {
     active: Option<String>,
     /// The setup the file says was active when it was written.
     stored_active: Option<String>,
+    /// Fields of the stored file that didn't fit and were reset, as `bar.gpu` or `profiles.<key>`.
+    repaired: Vec<String>,
+    /// The file couldn't be read at all: nothing is written until the user saves in Settings,
+    /// so a file that can still be fixed by hand isn't replaced by defaults.
+    hold_writes: bool,
+    notice: Option<String>,
 }
 
 impl SettingsStore {
     pub fn load() -> Self {
-        let path = state_file::beside_executable(FILE_NAME);
-        let stored = state_file::read::<Value>(path.as_deref()).unwrap_or_default();
-        Self::from_value(path, stored)
+        Self::open(state_file::beside_executable(FILE_NAME))
+    }
+
+    fn open(path: Option<PathBuf>) -> Self {
+        let stored = path.as_deref().map_or(state_file::Stored::Missing, state_file::read_value);
+        let (stored, unreadable) = match stored {
+            state_file::Stored::Missing => (Value::Null, None),
+            state_file::Stored::Value(value @ Value::Object(_)) => (value, None),
+            state_file::Stored::Value(_) => (Value::Null, Some("not a JSON object".to_owned())),
+            state_file::Stored::Unreadable(reason) => (Value::Null, Some(reason)),
+        };
+        let mut store = Self::from_value(path, stored);
+        if unreadable.is_none() && store.repaired.is_empty() {
+            return store;
+        }
+        let copy = store.path.as_deref().and_then(keep_copy);
+        let copy_name = copy.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());
+        let kept = copy_name.as_ref().map_or(String::new(), |name| format!(" The original is kept as {name}."));
+        if let Some(reason) = unreadable {
+            store.hold_writes = true;
+            log::write(&format!("settings.json unreadable ({reason}); using defaults, not writing until a save.{kept}"));
+            store.notice = Some(format!(
+                "settings.json couldn't be read, so the defaults are in use. The file is left as it is until you change a setting.{kept}"
+            ));
+        } else {
+            let fields = store.repaired.join(", ");
+            log::write(&format!("settings.json repaired; reset: {fields}.{kept}"));
+            store.notice = Some(format!("Some values in settings.json were invalid and were reset: {fields}.{kept}"));
+        }
+        store
     }
 
     fn from_value(path: Option<PathBuf>, stored: Value) -> Self {
@@ -292,23 +333,49 @@ impl SettingsStore {
             Value::Object(fields) => fields,
             _ => Map::new(),
         };
+        let mut repaired = Vec::new();
         let stored_profiles = fields.remove("profiles");
-        let stored_active = fields.remove("activeProfile").and_then(|key| key.as_str().map(str::to_owned));
-        let settings = serde_json::from_value::<Settings>(Value::Object(fields))
-            .unwrap_or_default()
-            .sanitized();
+        let stored_active = match fields.remove("activeProfile") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(key)) => Some(key),
+            Some(_) => {
+                repaired.push("activeProfile".to_owned());
+                None
+            }
+        };
+        let settings = lenient::<Settings>(fields, "", &mut repaired).sanitized();
         // A broken profile or key is dropped on its own; the others stay.
         let mut profiles = BTreeMap::new();
-        if let Some(Value::Object(stored_profiles)) = stored_profiles {
-            for (key, profile) in stored_profiles {
-                if screens::parse(&key).is_some()
-                    && let Ok(profile) = serde_json::from_value::<Profile>(profile)
-                {
+        match stored_profiles {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(stored_profiles)) => {
+                for (key, profile) in stored_profiles {
+                    let Value::Object(profile) = profile else {
+                        repaired.push(format!("profiles.{key}"));
+                        continue;
+                    };
+                    if screens::parse(&key).is_none() {
+                        repaired.push(format!("profiles.{key}"));
+                        continue;
+                    }
+                    let profile = lenient::<Profile>(profile, &format!("profiles.{key}."), &mut repaired);
                     profiles.insert(key, profile.sanitized());
                 }
             }
+            Some(_) => repaired.push("profiles".to_owned()),
         }
-        let mut store = Self { path, settings, version: 1, profiles, active: None, stored_active };
+        let mut store = Self {
+            path,
+            settings,
+            // Unique per run, so bars that saw an earlier collector's version still refetch.
+            version: SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |time| time.as_millis() as u64),
+            profiles,
+            active: None,
+            stored_active,
+            repaired,
+            hold_writes: false,
+            notice: None,
+        };
         store.prune();
         store
     }
@@ -330,6 +397,7 @@ impl SettingsStore {
             settings: &self.settings,
             profile: self.active.as_ref().and_then(|key| Some(info(key, self.profiles.get(key)?))),
             profiles,
+            notice: self.notice.as_deref(),
         }
     }
 
@@ -355,6 +423,9 @@ impl SettingsStore {
         self.active = Some(key.to_owned());
         self.prune();
         self.version += 1;
+        if self.hold_writes {
+            return Ok(());
+        }
         self.write()
     }
 
@@ -370,10 +441,13 @@ impl SettingsStore {
         if let Some(active) = &self.active {
             profiles.insert(active.clone(), settings.profile(now));
         }
-        self.write_file(&settings, &profiles).map_err(|_| 500u16)?;
+        self.write_file(&settings, &profiles).map_err(|error| {
+            log::write(&format!("settings save failed: {error}"));
+            500u16
+        })?;
         self.settings = settings;
         self.profiles = profiles;
-        self.version += 1;
+        self.wrote_by_request();
         Ok(())
     }
 
@@ -386,10 +460,20 @@ impl SettingsStore {
         if profiles.remove(key).is_none() {
             return Err(404);
         }
-        self.write_file(&self.settings, &profiles).map_err(|_| 500u16)?;
+        self.write_file(&self.settings, &profiles).map_err(|error| {
+            log::write(&format!("settings save failed: {error}"));
+            500u16
+        })?;
         self.profiles = profiles;
-        self.version += 1;
+        self.wrote_by_request();
         Ok(())
+    }
+
+    /// The user changed something in Settings, so the file now holds what they see.
+    fn wrote_by_request(&mut self) {
+        self.version += 1;
+        self.hold_writes = false;
+        self.notice = None;
     }
 
     fn prune(&mut self) {
@@ -413,6 +497,49 @@ impl SettingsStore {
         let file = StoredFile { settings, active_profile: self.active.as_deref(), profiles };
         state_file::write(self.path.as_deref(), &file)
     }
+}
+
+/// Reads `stored` as a `#[serde(default)]` struct, dropping only the fields that don't fit;
+/// for an object field (such as `bar`), only its entries that don't fit. Their names go to `dropped`.
+fn lenient<T: DeserializeOwned + Default>(stored: Map<String, Value>, prefix: &str, dropped: &mut Vec<String>) -> T {
+    let fits = |fields: &Map<String, Value>| serde_json::from_value::<T>(Value::Object(fields.clone())).is_ok();
+    if fits(&stored) {
+        return serde_json::from_value(Value::Object(stored)).unwrap_or_default();
+    }
+    let mut accepted = Map::new();
+    for (key, value) in stored {
+        accepted.insert(key.clone(), value.clone());
+        if fits(&accepted) {
+            continue;
+        }
+        accepted.insert(key.clone(), Value::Object(Map::new()));
+        if let Value::Object(entries) = value
+            && fits(&accepted)
+        {
+            let mut kept = Map::new();
+            for (entry, entry_value) in entries {
+                kept.insert(entry.clone(), entry_value);
+                accepted.insert(key.clone(), Value::Object(kept.clone()));
+                if !fits(&accepted) {
+                    kept.remove(&entry);
+                    dropped.push(format!("{prefix}{key}.{entry}"));
+                }
+            }
+            accepted.insert(key, Value::Object(kept));
+            continue;
+        }
+        accepted.remove(&key);
+        dropped.push(format!("{prefix}{key}"));
+    }
+    serde_json::from_value(Value::Object(accepted)).unwrap_or_default()
+}
+
+/// Copies a file that needed repair to `settings.json.bad-<unix ms>` beside it.
+fn keep_copy(path: &Path) -> Option<PathBuf> {
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis();
+    let name = format!("{}.bad-{millis}", path.file_name()?.to_string_lossy());
+    let copy = path.with_file_name(name);
+    std::fs::copy(path, &copy).ok().map(|_| copy)
 }
 
 #[cfg(test)]
@@ -545,7 +672,7 @@ mod tests {
         let saved = file(&path);
         assert_eq!(saved["bar"]["tilingDirection"], false);
         assert_eq!(saved["profiles"][LAPTOP]["bar"]["tilingDirection"], true);
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 
     const LAPTOP: &str = "1920x1200@150";
@@ -568,8 +695,92 @@ mod tests {
     }
 
     fn reload(path: &PathBuf) -> SettingsStore {
-        let stored = state_file::read::<Value>(Some(path)).unwrap_or_default();
-        SettingsStore::from_value(Some(path.clone()), stored)
+        SettingsStore::open(Some(path.clone()))
+    }
+
+    /// Removes a test file and any `.bad-…` copies of it.
+    fn remove(path: &PathBuf) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        for entry in std::fs::read_dir(path.parent().unwrap()).unwrap().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&name) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    fn bad_copies(path: &PathBuf) -> Vec<PathBuf> {
+        let prefix = format!("{}.bad-", path.file_name().unwrap().to_string_lossy());
+        std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .map(|entry| entry.path())
+            .collect()
+    }
+
+    #[test]
+    fn a_wrong_typed_field_resets_only_that_field_and_keeps_a_copy() {
+        let mut stored = old_file();
+        stored["barHeight"] = "44".into();
+        stored["bar"]["gpu"] = "no".into();
+        stored["driveActivity"] = serde_json::json!({ "C": "rates", "D": 5 });
+        stored["activeProfile"] = LAPTOP.into();
+        stored["profiles"] = serde_json::json!({ LAPTOP: { "barHeight": 40, "metricDisplay": { "ram": 3 }, "lastUsed": 1 } });
+        let (mut store, path) = store_with(Some(stored));
+        assert_eq!(store.repaired, ["bar.gpu", "barHeight", "driveActivity.D", "profiles.1920x1200@150.metricDisplay.ram"]);
+        assert_eq!(store.settings.history_minutes, 5);
+        assert_eq!(store.settings.clock_format, "HH:mm");
+        assert_eq!(store.settings.drives.as_deref(), Some(&["C".to_owned()][..]));
+        assert!(!store.settings.bar.weather && store.settings.bar.gpu, "the other bar items keep their values");
+        assert_eq!(store.settings.bar_height, DEFAULT_BAR_HEIGHT);
+        assert!(store.settings.drive_activity.contains_key("C"));
+        assert_eq!(bad_copies(&path).len(), 1);
+        assert!(serde_json::to_value(store.snapshot()).unwrap()["notice"].as_str().unwrap().contains("barHeight"));
+
+        // The repaired file is written as usual.
+        store.use_screens(LAPTOP, 10).unwrap();
+        assert_eq!(file(&path)["historyMinutes"], 5);
+        assert_eq!(file(&path)["barHeight"], DEFAULT_BAR_HEIGHT);
+        remove(&path);
+    }
+
+    #[test]
+    fn a_file_that_isnt_json_is_kept_until_the_user_saves() {
+        let (_, path) = store_with(None);
+        let broken = "{ \"historyMinutes\": 15, }";
+        std::fs::write(&path, broken).unwrap();
+        let mut store = reload(&path);
+        assert!(store.hold_writes);
+        assert_eq!(store.settings.history_minutes, 1);
+        store.use_screens(LAPTOP, 10).unwrap();
+        store.use_screens(DOCKED, 20).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "screen switches don't overwrite it");
+        assert_eq!(std::fs::read_to_string(&bad_copies(&path)[0]).unwrap(), broken);
+        assert!(store.snapshot().notice.is_some());
+
+        let mut settings = store.settings.clone();
+        settings.history_minutes = 10;
+        store.save(settings, Some(DOCKED), 30).unwrap();
+        assert_eq!(file(&path)["historyMinutes"], 10, "an explicit save writes the file");
+        assert!(store.snapshot().notice.is_none() && !store.hold_writes);
+        remove(&path);
+    }
+
+    #[test]
+    fn a_file_with_a_byte_order_mark_still_loads() {
+        let (_, path) = store_with(None);
+        std::fs::write(&path, format!("\u{feff}{}", old_file())).unwrap();
+        let store = reload(&path);
+        assert_eq!(store.settings.history_minutes, 5);
+        assert!(store.repaired.is_empty() && !store.hold_writes && bad_copies(&path).is_empty());
+        remove(&path);
+    }
+
+    #[test]
+    fn each_run_starts_from_a_new_version() {
+        let (store, path) = store_with(Some(old_file()));
+        assert!(store.version > 1_600_000_000_000, "milliseconds, so a restart never repeats an earlier version");
+        remove(&path);
     }
 
     fn file(path: &PathBuf) -> Value {
@@ -617,7 +828,7 @@ mod tests {
         // An older collector ignores the profiles and reads the same layout.
         let old_reader = serde_json::from_value::<Settings>(saved).unwrap().sanitized();
         assert_eq!(serde_json::to_value(&old_reader).unwrap(), before);
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 
     #[test]
@@ -650,7 +861,7 @@ mod tests {
         let names: Vec<_> = store.snapshot().profiles.into_iter().map(|profile| (profile.name, profile.last_used)).collect();
         assert_eq!(names, [("3 screens: 1920×1080 ×3".into(), 50), ("1 screen: 1920×1200 @150%".into(), 50)],
             "a setup was last used when it was left");
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 
     #[test]
@@ -675,7 +886,7 @@ mod tests {
         restarted.use_screens(LAPTOP, 50).unwrap();
         assert_eq!(restarted.settings.bar_height, 50);
         assert_eq!(file(&path)["profiles"][LAPTOP]["barHeight"], 50);
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 
     #[test]
@@ -697,7 +908,7 @@ mod tests {
         store.save(stale, None, 30).unwrap();
         assert_eq!(file(&path)["profiles"][DOCKED]["barHeight"], 34, "a client without profiles saves to the active one");
         assert_eq!(file(&path)["profiles"][LAPTOP]["barHeight"], 44);
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 
     #[test]
@@ -711,7 +922,7 @@ mod tests {
         let saved = file(&path);
         assert_eq!(saved["profiles"].as_object().unwrap().len(), 1);
         assert!(saved["profiles"].get(DOCKED).is_some());
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 
     #[test]
@@ -744,6 +955,6 @@ mod tests {
         assert_eq!(store.profiles.len(), MAX_PROFILES);
         assert!(store.profiles.contains_key("3840x2160@150") && store.profiles.contains_key("1024x768@100"));
         assert!(!store.profiles.contains_key("1005x1080@100"));
-        let _ = std::fs::remove_file(path);
+        remove(&path);
     }
 }

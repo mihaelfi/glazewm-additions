@@ -48,7 +48,7 @@ const formatLastUsed = (time: number) =>
 
 function SettingsPanel() {
   const close = useCloseActivityPanel();
-  const { settings, profile, profiles, loaded, save, deleteProfile } = useSettings();
+  const { settings, profile, profiles, notice, loaded, save, deleteProfile } = useSettings();
   const drives = useDrives();
   const [gpus, setGpus] = createSignal<GpuAdapter[]>([]);
   const [error, setError] = createSignal('');
@@ -179,6 +179,7 @@ function SettingsPanel() {
       <div class="settings-scroll">
       <Show when={loaded()} fallback={<p class="process-status" role="status">Loading settings…</p>}>
         <Show when={error()}><p class="settings-note clock-error" role="alert">{error()}</p></Show>
+        <Show when={notice()}>{text => <p class="settings-note clock-error" role="status">{text()}</p>}</Show>
         <fieldset class="settings-fields" disabled={saving()} aria-label="Widget settings">
         <ScreenProfileSection />
         <ClockSettings format={settings().clockFormat} onSave={clockFormat => update({ clockFormat })}

@@ -2,6 +2,7 @@
 
 mod drive_io;
 mod gpu;
+mod log;
 mod network;
 mod pdh;
 mod processes;
@@ -222,8 +223,11 @@ fn now_millis() -> u64 {
 fn watch_screens(state: &mut State) {
     let detected = screens::current_key();
     if let Some(key) = state.screens.observe(state.settings.active_profile(), detected) {
+        log::write(&format!("screen setup: {}", screens::name(&key)));
         // A failed write still switches; the next save or switch writes the file again.
-        let _ = state.settings.use_screens(&key, now_millis());
+        if let Err(error) = state.settings.use_screens(&key, now_millis()) {
+            log::write(&format!("settings write failed after the screen change: {error}"));
+        }
     }
 }
 

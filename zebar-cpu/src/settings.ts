@@ -69,6 +69,8 @@ interface SettingsSnapshot {
   profile?: ScreenProfile | null;
   /** Every remembered setup, most recently used first. */
   profiles?: ScreenProfile[];
+  /** Set when the collector had to repair or couldn't read `settings.json`. */
+  notice?: string;
 }
 
 /**
@@ -135,6 +137,7 @@ export function useSettings() {
   const [settings, setSettings] = createSignal<Settings>(DEFAULT_SETTINGS);
   const [profile, setProfile] = createSignal<ScreenProfile | null>(null);
   const [profiles, setProfiles] = createSignal<ScreenProfile[]>([]);
+  const [notice, setNotice] = createSignal<string>();
   const [loaded, setLoaded] = createSignal(false);
   let version = 0;
   let fetching = false;
@@ -143,6 +146,7 @@ export function useSettings() {
     version = snapshot.version;
     setProfile(snapshot.profile ?? null);
     setProfiles(snapshot.profiles ?? []);
+    setNotice(snapshot.notice);
     const format = snapshot.settings.clockFormat ?? '';
     setSettings({
       ...DEFAULT_SETTINGS,
@@ -215,5 +219,5 @@ export function useSettings() {
 
   onMount(() => void refresh());
 
-  return { settings, profile, profiles, loaded, sync, save, deleteProfile, refresh };
+  return { settings, profile, profiles, notice, loaded, sync, save, deleteProfile, refresh };
 }
