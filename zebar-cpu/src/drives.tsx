@@ -4,6 +4,7 @@ import { createProvider, type Disk } from 'zebar';
 import { heatColor, STRESS_BUSY, STRESS_FULL } from './heat';
 import { CapacityRing } from './meters';
 import type { DriveRate, DriveRates } from './metrics-feed';
+import { RateRow } from './rate-rows';
 import type { DriveActivityMode } from './settings';
 import { throughputCeiling, throughputParts, withUnit } from './throughput';
 import { MirrorGraph } from './throughput-graph';
@@ -109,17 +110,6 @@ export function useDrives() {
   return () => drives;
 }
 
-function DriveRateRow(props: { direction: 'R' | 'W'; bytes: number | null | undefined }) {
-  const parts = createMemo(() => driveRateParts(props.bytes));
-  return (
-    <span class="drive-rate" classList={{ idle: !props.bytes }}>
-      <b class={props.direction === 'R' ? 'drive-rate-read' : 'drive-rate-write'}>{props.direction}</b>
-      <span class="drive-rate-value">{parts().value}</span>
-      <span class="drive-rate-unit">{parts().unit}</span>
-    </span>
-  );
-}
-
 /** Compact storage: each drive's letter and used %, heat-coloured by fullness. */
 export function DriveUsage(props: { drives: Drive[]; rates?: DriveRates }) {
   return (
@@ -171,9 +161,9 @@ export function DriveBars<Sample extends { sequence: number; driveRates?: DriveR
                     down={sample => sample.driveRates?.[drive.letter]?.write} />
                 </Match>
                 <Match when={mode() === 'rates'}>
-                  <span class="drive-bar-rates">
-                    <DriveRateRow direction="R" bytes={read()} />
-                    <DriveRateRow direction="W" bytes={write()} />
+                  <span class="bar-rates">
+                    <RateRow label="R" bytes={read()} parts={driveRateParts} />
+                    <RateRow label="W" bytes={write()} parts={driveRateParts} second />
                   </span>
                 </Match>
               </Switch>

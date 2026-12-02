@@ -93,7 +93,7 @@ weather (°C) → input language → **network** (connection icon and live rates
   visibility checkbox; a hidden item keeps its place in the order. The clock stays at the far right.
 - **Graph or Compact per metric card** (`metricDisplay`): the Storage, RAM, CPU, GPU and Network rows in
   Bar layout each have a Graph / Compact choice. Graph (the default) is the look described below. Compact shows only
-  the icon and the value and draws no canvas: RAM, CPU and GPU %, the network download rate, and for Storage each
+  the icon and the value and draws no canvas: RAM, CPU and GPU %, the network download and upload rates, and for Storage each
   shown drive's letter and used % in its heat colour (letter warm when the drive is stressed). Compact Storage ignores the
   per-drive activity modes, which stay saved and are greyed out in Settings → Drives. Tooltips and popups are the same
   in both modes. On the laptop screen (1920 px at 150 %) all five compact take about 540 px instead of 1,210.
@@ -228,8 +228,10 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 ## Network (`src/network.tsx`, `src/network-panel.tsx`)
 
 - The Network card defaults to the last position before the clock. It shows a Wi-Fi, Ethernet, or
-  disconnected icon, a mirrored mini graph of total download (above) and upload (below), and the current download
-  rate in bits per second. Both rates and the link name are in the tooltip. The default physical
+  disconnected icon, a mirrored mini graph of total download (above) and upload (below), and the current rates in bits
+  per second stacked as `↓` download above `↑` upload, in the same small fixed-width rows as a drive's Live rates
+  (`RateRow` in `src/rate-rows.tsx`, shared by both cards; `↓` takes `--c1`, `↑` `--c2`). Compact shows the same pair
+  without the graph. Both rates and the link name are also in the tooltip. The default physical
   interface sets the icon when known, with Ethernet taking
   precedence when the default route does not match an active physical adapter. The Wi-Fi SSID is in the tooltip.
 - **Network Activity** (`network-activity`): violet stepped header with a callout for the default connection and
@@ -390,6 +392,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-network-rates-20261202-163205`: installed assets before the Network card
+  showed both rates.
 - `.glzr\zebar\cpu-activity\dist.before-review-fixes-20261202-145702`,
   `zebar-cpu-collector.exe.before-review-fixes-20261202-145702`, `settings.before-review-fixes-20261202-145702.json`
   and `timer.before-review-fixes-20261202-145702.json`: installed pack, settings and timer before the review fixes.
@@ -458,6 +462,14 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02 (network card shows both rates)
+- **The bar's Network card shows download and upload** (user request), stacked `↓` above `↑` in Graph and Compact,
+  instead of one larger download number. The storage card's R/W row became the shared `RateRow`
+  (`src/rate-rows.tsx`); the CSS classes `drive-rate*` / `drive-bar-rates` are now `bar-rate*` / `bar-rates`, and
+  `NetworkBarRate` became `NetworkBarRates`. The card is about 4 CSS px wider in both modes (measured in headless Edge:
+  Graph 139 → 143 px, Compact 90 → 94 px at a 760 px window; the graph's own width is unchanged). New test: every
+  network and drive rate fits the fixed four-character value and unit columns. Deployed; the user restarted Zebar.
 
 ### 2026-12-02 (review fixes: tests and file splits)
 - **Front-end tests:** `npm test` runs `tests/*.test.ts` with Node's built-in runner; `scripts/test.mjs` bundles them

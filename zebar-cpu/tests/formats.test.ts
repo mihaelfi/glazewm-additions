@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { networkPanelHeight, panelHeights, storagePanelHeight } from '../src/activity-panel';
 import { validClockFormat } from '../src/clock';
-import { driveCeiling, driveSizeParts, formatDriveSize, mostStressed, type Drive } from '../src/drives';
+import { driveCeiling, driveRateParts, driveSizeParts, formatDriveSize, mostStressed, type Drive } from '../src/drives';
 import { HEAT_RAMP, heatColor, withAlpha } from '../src/heat';
 import { shareText } from '../src/meters';
 import type { NetworkAdapter as NetworkAdapterLike } from '../src/metrics-feed';
-import { formatLinkSpeed, formatNetworkRate, linkUse, networkCeiling } from '../src/network';
+import { formatLinkSpeed, formatNetworkRate, linkUse, networkCeiling, networkParts } from '../src/network';
 import { throughputCeiling, throughputParts, withUnit } from '../src/throughput';
 import { elapsedPercent, isOverdue, timerLabel, type Timer } from '../src/timer';
 import { appForProcess } from '../src/workspace-apps';
@@ -66,6 +66,20 @@ test('network rates are shown in bits and link use takes the busier direction', 
 
 test('shares stay readable at tiny values', () => {
   assert.deepEqual([0, 0.04, 4.24, 37.4, 140].map(shareText), ['0', '<0.1', '4.2', '37', '100']);
+});
+
+// The bar's stacked rate rows give the value 4.5ch and the unit 4.15ch, so neither may grow past four characters.
+test('every bar rate fits the fixed-width rate columns', () => {
+  const samples = [null, 0, 1, 9.99, 99.96, 999.4, 999.6, 12_345, 987_654, 1.5e9, 12.3e9, 999.9e12, 5e15];
+  for (const parts of [networkParts, driveRateParts]) {
+    for (const bytes of samples) {
+      const { value, unit } = parts(bytes);
+      assert.ok(value.length <= 4, `${bytes}: value "${value}"`);
+      assert.ok(unit.length <= 4, `${bytes}: unit "${unit}"`);
+    }
+  }
+  assert.deepEqual(networkParts(1_250_000), { value: '10', unit: 'Mb/s' });
+  assert.deepEqual(networkParts(undefined), { value: '—', unit: '' });
 });
 
 test('timer labels count down, then up once overdue', () => {

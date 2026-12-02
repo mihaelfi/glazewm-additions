@@ -485,9 +485,8 @@ Items:
   available SSID for active physical Wi-Fi and Ethernet. The bar indicator sits immediately left of the clock.
 - **Network adapter options and cumulative totals** · `idea`. Consider a separate virtual/VPN
   breakdown and decide whether traffic totals should survive collector restarts.
-- **Upload rate on the bar's Network card** · `idea` · S (user, 2026-12-02). The card's text shows only the download
-  rate (the graph shows both directions). Show download and upload, stacked like a drive's Live rates, at least in
-  Graph mode; Compact could keep one value.
+- **Upload rate on the bar's Network card** · `done` 2026-12-02 (user request). Download above upload (`↓` / `↑`),
+  stacked like a drive's Live rates, in both Graph and Compact; about 4 px wider. See `docs/zebar.md` (Network).
 
 ## Zebar: settings
 

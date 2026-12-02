@@ -142,7 +142,7 @@
 }
 .network-button .network-icon:is([data-kind="ethernet"], [data-kind="wifi"]) { color: var(--bar-accent); }
 .metric-value { min-width: 4.2ch; text-align: end; font-size: 13px; font-weight: 650; }
-.metric-value small, .network-bar-rate small { margin-inline-start: .15em; color: var(--text-dim); font-size: .7em; font-weight: 500; }
+.metric-value small { margin-inline-start: .15em; color: var(--text-dim); font-size: .7em; font-weight: 500; }
 .bar :is(.heatmap, .sparkline, .drive-bar-graph, .network-bar-graph) {
   display: block;
   width: clamp(48px, 7.4vw, 116px);
@@ -163,8 +163,9 @@
 .drive-bar.stress .capacity-ring small { color: #ffb3a6; }
 .bar .drive-bar-graph { width: 38px; }
 .bar .drive-bar.stress .drive-bar-graph { background: color-mix(in srgb, var(--full) 12%, #08111b); }
-.drive-bar-rates { display: grid; gap: 1px; }
-.drive-rate {
+/* Stacked rate pairs: a drive's Live rates (R above W) and the network card (↓ above ↑). */
+.bar-rates { display: grid; gap: 1px; }
+.bar-rate {
   display: grid;
   grid-template-columns: 1em 4.5ch 4.15ch;
   align-items: baseline;
@@ -174,12 +175,11 @@
   text-align: start;
   white-space: nowrap;
 }
-.drive-rate-read { color: var(--c1); }
-.drive-rate-write { color: var(--c2); }
-.drive-rate-value { text-align: end; }
-.drive-rate-unit, .drive-rate.idle .drive-rate-value { color: #b1c0d1; }
+.bar-rate-first { color: var(--c1); }
+.bar-rate-second { color: var(--c2); }
+.bar-rate-value { text-align: end; }
+.bar-rate-unit, .bar-rate.idle .bar-rate-value { color: #b1c0d1; }
 .bar .network-bar-graph { width: clamp(40px, 4.2vw, 60px); }
-.network-bar-rate { min-width: 6.8ch; font-size: 13px; font-weight: 650; text-align: end; white-space: nowrap; }
 
 /* Compact cards: the icon and the value, no graph. */
 .bar .metric-button.compact { gap: 5px; padding-inline: 6px; }

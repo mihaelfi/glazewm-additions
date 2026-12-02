@@ -10,7 +10,7 @@ import { describeDrive, describeDriveActivity, DriveBars, DriveUsage, useDrives 
 import { ThermalHeatmap } from './heatmap';
 import { HistoryGraph } from './history-graph';
 import { memoryPercent, useBarFeed, type BarSample } from './metrics-feed';
-import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRate, NetworkIcon, networkKindLabel, useNetworkDetails } from './network';
+import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRates, NetworkIcon, networkKindLabel, useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
 import { throughputCeiling } from './throughput';
 import { MirrorGraph } from './throughput-graph';
@@ -259,7 +259,7 @@ function Bar() {
             <MirrorGraph class="network-bar-graph" compact samples={liveSamples()} length={historySeconds()} ceiling={networkCeiling()}
               up={sample => networkTotal(sample, 'download')} down={sample => networkTotal(sample, 'upload')} />
           </Show>
-          <NetworkBarRate bytes={network()?.total.download} />
+          <NetworkBarRates throughput={network()?.total} />
         </button>
       </Show>
     ),

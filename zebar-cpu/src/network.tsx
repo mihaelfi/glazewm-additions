@@ -1,6 +1,7 @@
-import { createMemo, createSignal, Match, onCleanup, Switch } from 'solid-js';
+import { createSignal, Match, onCleanup, Switch } from 'solid-js';
 import { createProvider, type NetworkOutput } from 'zebar';
 import type { NetworkAdapter, NetworkKind, NetworkRates, NetworkThroughput } from './metrics-feed';
+import { RateRow } from './rate-rows';
 import { throughputCeiling, throughputParts, withUnit } from './throughput';
 
 const units = ['b/s', 'kb/s', 'Mb/s', 'Gb/s', 'Tb/s'];
@@ -90,13 +91,12 @@ export function NetworkIcon(props: { kind?: NetworkKind }) {
   );
 }
 
-/** One rate on the bar: a fixed-width value with its unit, so the card doesn't jitter. */
-export function NetworkBarRate(props: { bytes?: number | null }) {
-  const parts = createMemo(() => networkParts(props.bytes));
+/** Download above upload on the bar, laid out like a drive's Live rates. */
+export function NetworkBarRates(props: { throughput?: NetworkThroughput }) {
   return (
-    <span class="network-bar-rate" aria-hidden="true">
-      <span>{parts().value}</span>
-      <small>{parts().unit}</small>
+    <span class="bar-rates" aria-hidden="true">
+      <RateRow label="↓" bytes={props.throughput?.download} parts={networkParts} />
+      <RateRow label="↑" bytes={props.throughput?.upload} parts={networkParts} second />
     </span>
   );
 }
