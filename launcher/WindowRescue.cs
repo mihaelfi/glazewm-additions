@@ -78,10 +78,11 @@ internal sealed class WindowRescue
     {
         int count = 0;
         var names = new List<string>();
+        IApplicationViewCollection? views = null;
+        IVirtualDesktopManager? desktops = null;
         try
         {
-            IApplicationViewCollection? views = null;
-            var desktops = (IVirtualDesktopManager)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_VirtualDesktopManager)!)!;
+            desktops = (IVirtualDesktopManager)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_VirtualDesktopManager)!)!;
             foreach (long handle in handles)
             {
                 var hwnd = new IntPtr(handle);
@@ -98,6 +99,11 @@ internal sealed class WindowRescue
             }
         }
         catch (Exception e) { Log.Error("window rescue", e); }
+        finally
+        {
+            if (views is not null) Marshal.ReleaseComObject(views);
+            if (desktops is not null) Marshal.ReleaseComObject(desktops);
+        }
         if (count > 0) Log.Info($"uncloaked {count} window(s) GlazeWM left hidden ({reason}): {string.Join(", ", names)}");
         return count;
     }

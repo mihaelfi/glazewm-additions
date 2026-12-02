@@ -73,13 +73,38 @@ internal sealed class ExplorerTabs(StaWorker worker)
         var tabs = new List<ExplorerTab>();
         ForEachShellWindow((window, handle, tabHandle) =>
         {
-            string path = window.Document.Folder.Self.Path;
+            string path = FolderPath(window);
             string name = window.LocationName;
             if (!string.IsNullOrEmpty(path))
                 tabs.Add(new ExplorerTab(handle, tabHandle, path, name ?? "", tabHandle != 0 && tabHandle == ActiveTabHandle(handle)));
             return false;
         });
         return tabs;
+    }
+
+    /// <summary><c>window.Document.Folder.Self.Path</c>, releasing each object on the way: they live in Explorer, which
+    /// keeps them until they're released (the finalizer would only do that at some later collection).</summary>
+    private static string FolderPath(dynamic window)
+    {
+        object? document = null, folder = null, self = null;
+        try
+        {
+            document = window.Document;
+            folder = ((dynamic)document!).Folder;
+            self = ((dynamic)folder!).Self;
+            return ((dynamic)self!).Path ?? "";
+        }
+        finally
+        {
+            Release(self);
+            Release(folder);
+            Release(document);
+        }
+    }
+
+    private static void Release(object? com)
+    {
+        if (com is not null && Marshal.IsComObject(com)) Marshal.ReleaseComObject(com);
     }
 
     /// <summary>The window's active tab: its topmost <c>ShellTabWindowClass</c> child; 0 if none.</summary>

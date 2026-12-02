@@ -26,15 +26,33 @@ internal static class Log
 {
     private static readonly object Gate = new();
     private static string LogPath => Paths.File("launcher.log");
+    /// <summary>Past this size the log starts over (the previous one is kept as <c>launcher.log.1</c>).</summary>
+    internal static long MaxBytes { get; set; } = 512 * 1024; // tests make it small
+    private const int CheckEvery = 200;
+    private static int _sinceCheck;
 
     public static void Init()
     {
         try
         {
             var fi = new FileInfo(LogPath);
-            if (fi.Exists && fi.Length > 512 * 1024) fi.Delete();
+            if (fi.Exists && fi.Length > MaxBytes) fi.Delete();
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>The launcher runs for weeks: every <see cref="CheckEvery"/> lines, a log past <see cref="MaxBytes"/>
+    /// becomes <c>launcher.log.1</c> (replacing the older one) and a new log starts. Called under the lock.</summary>
+    private static void RollOverIfLarge()
+    {
+        if (++_sinceCheck < CheckEvery) return;
+        _sinceCheck = 0;
+        var fi = new FileInfo(LogPath);
+        try
+        {
+            if (fi.Exists && fi.Length > MaxBytes) File.Move(fi.FullName, fi.FullName + ".1", overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* next time */ }
     }
 
     public static void Info(string msg) => Write("INFO", msg);
@@ -44,7 +62,11 @@ internal static class Log
     {
         try
         {
-            lock (Gate) System.IO.File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {level} {msg}{Environment.NewLine}");
+            lock (Gate)
+            {
+                RollOverIfLarge();
+                System.IO.File.AppendAllText(LogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {level} {msg}{Environment.NewLine}");
+            }
         }
         catch { /* logging must never throw */ }
     }

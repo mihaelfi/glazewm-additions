@@ -505,20 +505,45 @@ public partial class App : Application
 
     // ---- single-instance pipe --------------------------------------------------
 
+    /// <summary>How long a connected client may take to send its line before the pipe serves the next one.</summary>
+    private static readonly TimeSpan PipeReadTimeout = TimeSpan.FromSeconds(2);
+
     private async Task PipeServer(CancellationToken ct)
     {
+        var retry = TimeSpan.FromMilliseconds(500);
+        bool failing = false;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await using var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                // Only this user's processes may connect (the supervisor, GlazeWM's shell-exec, a second start).
+                await using var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await server.WaitForConnectionAsync(ct);
+                if (failing) { Log.Info("pipe: serving again"); failing = false; }
+                retry = TimeSpan.FromMilliseconds(500);
+                // A client that connects and never writes must not block every later command (the supervisor's quit).
+                using var read = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                read.CancelAfter(PipeReadTimeout);
                 using var reader = new StreamReader(server);
-                var line = (await reader.ReadLineAsync(ct))?.Trim().ToLowerInvariant();
+                string? line;
+                try { line = (await reader.ReadLineAsync(read.Token))?.Trim().ToLowerInvariant(); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    Log.Info("pipe: a client connected but sent nothing; dropped");
+                    continue;
+                }
                 if (!string.IsNullOrEmpty(line)) await Dispatcher.InvokeAsync(() => Execute(line));
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception e) { Log.Error("pipe", e); await Task.Delay(500, CancellationToken.None); }
+            catch (Exception e)
+            {
+                // E.g. the name is taken (another session's launcher): log once, then retry less and less often.
+                if (!failing) Log.Error("pipe", e);
+                failing = true;
+                await Task.Delay(retry, CancellationToken.None);
+                retry = TimeSpan.FromTicks(Math.Min(retry.Ticks * 2, TimeSpan.FromSeconds(30).Ticks));
+            }
         }
     }
 

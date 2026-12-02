@@ -41,6 +41,9 @@ internal sealed class UsageStore(string? path = null)
     public double Global(string key) => Get(key);
     public double ForWorkspace(string? workspace, string key) => workspace is null ? 0 : Get(WsKey(workspace, key));
 
+    /// <summary>How many items have a score (tests).</summary>
+    internal int Count { get { lock (_entries) return _entries.Count; } }
+
     /// <summary>Most-used keys for a workspace (falling back to global), best first.</summary>
     public IEnumerable<(string Key, double Score)> Top(string? workspace, int count)
     {
@@ -74,12 +77,21 @@ internal sealed class UsageStore(string? path = null)
         _saveTimer.Change(1500, Timeout.Infinite);
     }
 
+    /// <summary>A score below this is too small to rank anything (a single use, about 66 days ago): not saved.</summary>
+    internal const double ForgetBelow = 0.01;
+
+    /// <summary>Saves the scores, leaving out the ones that have faded away, so the file doesn't grow with every file
+    /// ever opened.</summary>
     public void Save()
     {
         try
         {
             Dictionary<string, Entry> snapshot;
-            lock (_entries) snapshot = new(_entries);
+            lock (_entries)
+            {
+                foreach (var key in _entries.Keys.Where(key => Get(key) < ForgetBelow).ToList()) _entries.Remove(key);
+                snapshot = new(_entries);
+            }
             var tmp = _filePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot));
             File.Move(tmp, _filePath, overwrite: true);

@@ -291,6 +291,9 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         if (ext.Length == 0) return [];
         if (_handlers.TryGetValue(ext, out var cached) && DateTime.UtcNow - cached.At < HandlerCacheTime) return cached.List;
         var list = EnumerateHandlers(ext);
+        // The previous list's handlers are shell objects; release them rather than leave them to the finalizer.
+        if (_handlers.TryGetValue(ext, out var old))
+            foreach (var handler in old.List) Marshal.ReleaseComObject(handler.Handler);
         _handlers[ext] = (DateTime.UtcNow, list);
         return list;
     }

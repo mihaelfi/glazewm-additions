@@ -88,39 +88,51 @@ internal sealed class ShellIndex(StaWorker worker)
 
         var shellType = Type.GetTypeFromProgID("Shell.Application") ?? throw new InvalidOperationException("Shell.Application missing");
         dynamic shell = Activator.CreateInstance(shellType)!;
+        object? folder = null, items = null;
         try
         {
-            dynamic folder = shell.NameSpace("shell:AppsFolder");
-            foreach (dynamic item in folder.Items())
+            folder = shell.NameSpace("shell:AppsFolder");
+            items = ((dynamic)folder!).Items();
+            foreach (dynamic item in (dynamic)items!)
             {
-                string name = item.Name ?? "";
-                string id = item.Path ?? "";
-                if (name.Length == 0 || id.Length == 0) continue;
-                if (IsNoise(name, id) || IsStoreListing(id)) continue;
-
-                var packaged = PackagedAppId.Match(id);
-                if (packaged.Success && installedFamilies is not null && !installedFamilies.Contains(packaged.Groups[1].Value))
-                    continue;
-
-                string? target = null;
-                try { target = item.ExtendedProperty("System.Link.TargetParsingPath") as string; } catch { }
-                if (string.IsNullOrWhiteSpace(target)) target = null;
-                if ((!packaged.Success && IsStoreListing(target)) || !seen.Add(id)) continue;
-
-                result.Add(new AppEntry
-                {
-                    Name = name, Id = id, TargetPath = target, MatchIds = BuildMatchIds(name, id, target),
-                    IsPackaged = packaged.Success, CanRunAsAdmin = CanElevate((object)item, id, target, packaged.Success),
-                });
+                // Each item is a shell object; release it now rather than at some later garbage collection.
+                try { if (Read((object)item, installedFamilies, seen) is { } app) result.Add(app); }
+                finally { Marshal.ReleaseComObject((object)item); }
             }
         }
         finally
         {
-            System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
+            if (items is not null) Marshal.ReleaseComObject(items);
+            if (folder is not null) Marshal.ReleaseComObject(folder);
+            Marshal.FinalReleaseComObject(shell);
         }
-
         result.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return result;
+    }
+
+    /// <summary>One AppsFolder item as an app, or null when it's noise, a Store listing, uninstalled or seen already.</summary>
+    private static AppEntry? Read(object shellItem, HashSet<string>? installedFamilies, HashSet<string> seen)
+    {
+        dynamic item = shellItem;
+        string name = item.Name ?? "";
+        string id = item.Path ?? "";
+        if (name.Length == 0 || id.Length == 0) return null;
+        if (IsNoise(name, id) || IsStoreListing(id)) return null;
+
+        var packaged = PackagedAppId.Match(id);
+        if (packaged.Success && installedFamilies is not null && !installedFamilies.Contains(packaged.Groups[1].Value))
+            return null;
+
+        string? target = null;
+        try { target = item.ExtendedProperty("System.Link.TargetParsingPath") as string; } catch { }
+        if (string.IsNullOrWhiteSpace(target)) target = null;
+        if ((!packaged.Success && IsStoreListing(target)) || !seen.Add(id)) return null;
+
+        return new AppEntry
+        {
+            Name = name, Id = id, TargetPath = target, MatchIds = BuildMatchIds(name, id, target),
+            IsPackaged = packaged.Success, CanRunAsAdmin = CanElevate((object)item, id, target, packaged.Success),
+        };
     }
 
     private static HashSet<string>? GetInstalledPackageFamilies()
