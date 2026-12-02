@@ -47,14 +47,16 @@ fn dispatch(engine: &Arc<Engine>, r: &Value, client: &dyn Fn() -> String) -> Res
         "settings" => Ok(json!({ "ok": true, "settings": engine.settings() })),
         "settings.set" => {
             // Only the keys present are replaced; lists are replaced whole.
-            let patch = r["settings"].as_object().ok_or("\"settings\" must be an object")?;
-            let mut current = serde_json::to_value(engine.settings()).map_err(|e| e.to_string())?;
-            for (key, value) in patch {
-                if current.get(key).is_none() { return Err(format!("unknown setting \"{key}\"")); }
-                current[key] = value.clone();
-            }
-            let new: Settings = serde_json::from_value(current).map_err(|e| format!("invalid settings: {e}"))?;
-            settings_reply(engine.update_settings(new, &client()))
+            let patch = r["settings"].as_object().ok_or("\"settings\" must be an object")?.clone();
+            settings_reply(engine.change_settings(&client(), |settings| {
+                let mut current = serde_json::to_value(&*settings).map_err(|e| e.to_string())?;
+                for (key, value) in patch {
+                    if current.get(&key).is_none() { return Err(format!("unknown setting \"{key}\"")); }
+                    current[key] = value;
+                }
+                *settings = serde_json::from_value(current).map_err(|e| format!("invalid settings: {e}"))?;
+                Ok(())
+            }))
         }
         "drive" => {
             let enabled = r["enabled"].as_bool().ok_or("\"enabled\" (true or false) is required")?;
@@ -65,9 +67,10 @@ fn dispatch(engine: &Arc<Engine>, r: &Value, client: &dyn Fn() -> String) -> Res
                     || wanted.eq_ignore_ascii_case(&crate::settings::serial_text(d.serial))
             }).ok_or_else(|| format!("no drive \"{wanted}\" (see status)"))?;
             if enabled && let Some(reason) = &drive.unsupported { return Err(format!("{}: {reason}", drive.letter)); }
-            let mut new = engine.settings();
-            new.set_drive(drive.serial, drive.letter, enabled);
-            settings_reply(engine.update_settings(new, &client()))
+            settings_reply(engine.change_settings(&client(), |settings| {
+                settings.set_drive(drive.serial, drive.letter, enabled);
+                Ok(())
+            }))
         }
         "exclude" => {
             let mut path = normalize_path(r["path"].as_str().ok_or("\"path\" is required")?)
@@ -77,10 +80,11 @@ fn dispatch(engine: &Arc<Engine>, r: &Value, client: &dyn Fn() -> String) -> Res
                 path = real;
             }
             let excluded = r["excluded"].as_bool().unwrap_or(true);
-            let mut new = engine.settings();
-            new.excluded.retain(|p| !p.eq_ignore_ascii_case(&path));
-            if excluded { new.excluded.push(path); }
-            settings_reply(engine.update_settings(new, &client()))
+            settings_reply(engine.change_settings(&client(), |settings| {
+                settings.excluded.retain(|p| !p.eq_ignore_ascii_case(&path));
+                if excluded { settings.excluded.push(path); }
+                Ok(())
+            }))
         }
         "rescan" => {
             let drive = r["drive"].as_str().ok_or("\"drive\" is required")?;

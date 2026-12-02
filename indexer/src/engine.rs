@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::index::Index;
 use crate::ntfs::{self, Change, ReadResult, Volume, REASON_DELETE};
-use crate::settings::{serial_text, Rules, Settings};
+use crate::settings::{serial_text, Loaded, Rules, Settings};
 use crate::{log, search, snapshot, volumes, walk, win};
 
 /// The snapshot is written only when the index stops (`--stop`, the session ending, the drive going away) and right
@@ -39,6 +39,10 @@ enum Exit { Stopped, Restart }
 pub struct Engine {
     volumes: RwLock<Vec<Arc<VolumeState>>>,
     settings: Mutex<Settings>,
+    /// Held for the whole of a settings change (see `change_settings`).
+    updating: Mutex<()>,
+    /// The settings file wasn't JSON at start; it's kept as a `.bad-…` copy before the first change overwrites it.
+    unreadable_file: AtomicBool,
     rules: RwLock<Arc<Rules>>,
     stop: AtomicBool,
     data: PathBuf,
@@ -48,15 +52,30 @@ pub struct Engine {
 impl Engine {
     pub fn start(base: PathBuf, data: PathBuf) -> Arc<Engine> {
         let settings_path = base.join("settings.json");
+        let mut unreadable = false;
         let settings = match Settings::load(&settings_path) {
-            Ok(Some(s)) => s,
-            Ok(None) => first_settings(&data, &settings_path),
-            Err(e) => { log!("settings: {e}; using defaults until it's fixed (the file is left alone)"); Settings::default() }
+            Loaded::Read(s) => s,
+            Loaded::Missing => first_settings(&data, &settings_path),
+            Loaded::Repaired(s, fields) => {
+                let kept = keep_bad_copy(&settings_path).map(|p| format!("; the original is kept as {}", p.display())).unwrap_or_default();
+                log!("settings repaired; reset or dropped: {}{kept}", fields.join(", "));
+                if let Err(e) = s.save(&settings_path) { log!("settings: {e}"); }
+                s
+            }
+            Loaded::Unreadable(e) => {
+                // Left alone until a setting is changed: then it's kept as a .bad- copy and replaced.
+                unreadable = true;
+                let s = settings_from_snapshots(&data);
+                log!("settings: {e}; using defaults with the drives that have snapshots until a setting is changed");
+                s
+            }
         };
         let engine = Arc::new(Engine {
             volumes: RwLock::new(Vec::new()),
             rules: RwLock::new(Arc::new(Rules::from(&settings))),
             settings: Mutex::new(settings),
+            updating: Mutex::new(()),
+            unreadable_file: AtomicBool::new(unreadable),
             stop: AtomicBool::new(false),
             data,
             settings_path,
@@ -263,12 +282,21 @@ impl Engine {
 
     pub fn settings(&self) -> Settings { self.settings.lock().unwrap().clone() }
 
-    /// Validates, saves and applies new settings: drives turned on start indexing, drives turned off stop (index and
-    /// snapshot dropped), and changed exclusions or demoted names are re-applied to every index.
-    pub fn update_settings(self: &Arc<Self>, mut new: Settings, who: &str) -> Result<Settings, String> {
-        new.normalize()?;
+    /// Changes the settings: `change` edits a copy of the current ones, then they're validated, saved and applied
+    /// (drives turned on start indexing, drives turned off stop with their index and snapshot dropped, changed
+    /// exclusions or demoted names are re-applied to every index). Changes run one at a time, so two clients changing
+    /// settings together don't drop each other's change or start a drive twice.
+    pub fn change_settings(self: &Arc<Self>, who: &str, change: impl FnOnce(&mut Settings) -> Result<(), String>) -> Result<Settings, String> {
+        let _one_at_a_time = self.updating.lock().unwrap();
         let old = self.settings();
+        let mut new = old.clone();
+        change(&mut new)?;
+        new.normalize()?;
         if new == old { return Ok(new); }
+        if self.unreadable_file.swap(false, Ordering::SeqCst)
+            && let Some(copy) = keep_bad_copy(&self.settings_path) {
+            log!("settings: kept the unreadable file as {}", copy.display());
+        }
         new.save(&self.settings_path)?;
         log!("settings changed by {who}: {}", describe_change(&old, &new));
         *self.settings.lock().unwrap() = new.clone();
@@ -354,7 +382,7 @@ impl Engine {
 /// service keeps the drives and folders), otherwise nothing indexed, except that drives with a snapshot stay on.
 fn first_settings(data: &std::path::Path, path: &std::path::Path) -> Settings {
     let old = crate::run::old_service_settings();
-    if let Ok(Some(imported)) = Settings::load(&old) {
+    if let Loaded::Read(imported) | Loaded::Repaired(imported, _) = Settings::load(&old) {
         match imported.save(path) {
             Ok(()) => log!("settings imported from {} (the GlazeIndex service's): drives {}", old.display(),
                 imported.drives.iter().filter(|d| d.enabled).map(|d| d.label.as_str()).collect::<Vec<_>>().join(" ")),
@@ -362,6 +390,18 @@ fn first_settings(data: &std::path::Path, path: &std::path::Path) -> Settings {
         }
         return imported;
     }
+    let settings = settings_from_snapshots(data);
+    match settings.save(path) {
+        Ok(()) if settings.drives.is_empty() => log!("settings created; no drive is indexed until one is turned on"),
+        Ok(()) => log!("settings created; kept indexing the drives that had snapshots: {}",
+            settings.drives.iter().map(|d| d.label.as_str()).collect::<Vec<_>>().join(" ")),
+        Err(e) => log!("settings: {e}"),
+    }
+    settings
+}
+
+/// Defaults, with the drives that have a snapshot turned on.
+fn settings_from_snapshots(data: &std::path::Path) -> Settings {
     let mut settings = Settings::default();
     let snapshots: Vec<u32> = std::fs::read_dir(data).into_iter().flatten().flatten()
         .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_prefix("vol-")?.strip_suffix(".glix").map(str::to_owned)))
@@ -372,13 +412,14 @@ fn first_settings(data: &std::path::Path, path: &std::path::Path) -> Settings {
         let letter = drives.iter().find(|d| d.serial == *serial).map(|d| d.letter).unwrap_or('?');
         settings.set_drive(*serial, letter, true);
     }
-    match settings.save(path) {
-        Ok(()) if snapshots.is_empty() => log!("settings created; no drive is indexed until one is turned on"),
-        Ok(()) => log!("settings created; kept indexing the drives that had snapshots: {}",
-            settings.drives.iter().map(|d| d.label.as_str()).collect::<Vec<_>>().join(" ")),
-        Err(e) => log!("settings: {e}"),
-    }
     settings
+}
+
+/// Copies a settings file that needed repair to `settings.json.bad-<unix ms>` beside it.
+fn keep_bad_copy(path: &std::path::Path) -> Option<PathBuf> {
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    let copy = path.with_file_name(format!("{}.bad-{millis}", path.file_name()?.to_string_lossy()));
+    std::fs::copy(path, &copy).ok().map(|_| copy)
 }
 
 fn describe_change(old: &Settings, new: &Settings) -> String {
@@ -440,6 +481,28 @@ fn snapshot_usable(journal_id: u64, next_usn: i64, journal: &ntfs::Journal) -> R
 mod tests {
     use super::*;
 
+    #[test]
+    fn concurrent_settings_changes_all_land() {
+        let base = std::env::temp_dir().join(format!("glazeindex-test-{}-engine-settings", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("data")).unwrap();
+        // A settings file with no drive on, so no drive is indexed and nothing is imported.
+        Settings::default().save(&base.join("settings.json")).unwrap();
+        let engine = Engine::start(base.clone(), base.join("data"));
+        let threads: Vec<_> = (0..16).map(|k| {
+            let engine = engine.clone();
+            std::thread::spawn(move || engine.change_settings("test", |s| { s.excluded.push(format!(r"Z:\Folder{k}")); Ok(()) }).unwrap())
+        }).collect();
+        for t in threads { t.join().unwrap(); }
+        assert_eq!(engine.settings().excluded.len(), 16);
+        match Settings::load(&base.join("settings.json")) {
+            Loaded::Read(saved) => assert_eq!(saved.excluded.len(), 16),
+            other => panic!("{other:?}"),
+        }
+        assert!(engine.change_settings("test", |s| { s.excluded.push("relative".into()); Ok(()) }).is_err());
+        assert_eq!(engine.settings().excluded.len(), 16, "a refused change leaves the settings alone");
+        let _ = std::fs::remove_dir_all(&base);
+    }
     #[test]
     fn a_snapshot_is_usable_only_inside_the_same_journal() {
         let journal = ntfs::Journal { id: 7, first_usn: 1_000, next_usn: 5_000 };

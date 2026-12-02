@@ -52,22 +52,97 @@ pub fn serial_text(serial: u32) -> String {
     format!("{serial:08X}")
 }
 
+/// What reading `settings.json` found.
+#[derive(Debug)]
+pub enum Loaded {
+    Missing,
+    Read(Settings),
+    /// Read, but some values were wrong (wrong type, a bad serial or path) and fell back to their defaults or were
+    /// dropped; the names of the fields that changed.
+    Repaired(Settings, Vec<String>),
+    /// Not JSON at all (or unreadable): the file is left alone.
+    Unreadable(String),
+}
+
 impl Settings {
-    pub fn load(path: &Path) -> Result<Option<Settings>, String> {
+    /// Reads the file field by field, so one wrong value doesn't throw away every other choice.
+    pub fn load(path: &Path) -> Loaded {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("can't read {}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
+            Err(e) => return Loaded::Unreadable(format!("can't read {}: {e}", path.display())),
         };
-        let mut settings: Settings = serde_json::from_str(&text).map_err(|e| format!("{} is not valid: {e}", path.display()))?;
-        settings.normalize()?;
-        Ok(Some(settings))
+        let value: serde_json::Value = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
+            Ok(v) => v,
+            Err(e) => return Loaded::Unreadable(format!("{} is not valid JSON: {e}", path.display())),
+        };
+        let Some(fields) = value.as_object() else { return Loaded::Unreadable(format!("{} is not a JSON object", path.display())) };
+        let mut settings = Settings::default();
+        let mut repaired = Vec::new();
+        fn field<T: serde::de::DeserializeOwned>(value: &serde_json::Value, name: &str, slot: &mut T, repaired: &mut Vec<String>) {
+            match serde_json::from_value(value.clone()) {
+                Ok(v) => *slot = v,
+                Err(_) => repaired.push(name.to_owned()),
+            }
+        }
+        for (key, value) in fields {
+            match key.as_str() {
+                "version" => field(value, key, &mut settings.version, &mut repaired),
+                "drives" => match value.as_array() {
+                    Some(items) => settings.drives = items.iter().enumerate().filter_map(|(k, item)| {
+                        serde_json::from_value(item.clone()).map_err(|_| repaired.push(format!("drives[{k}]"))).ok()
+                    }).collect(),
+                    None => repaired.push(key.clone()),
+                },
+                "excluded" => field(value, key, &mut settings.excluded, &mut repaired),
+                "demoted" => field(value, key, &mut settings.demoted, &mut repaired),
+                "demoted_at_root" => field(value, key, &mut settings.demoted_at_root, &mut repaired),
+                "search_hidden" => field(value, key, &mut settings.search_hidden, &mut repaired),
+                _ => {} // keys of older versions (create_journals) and unknown ones
+            }
+        }
+        repaired.extend(settings.drop_invalid());
+        settings.normalize().expect("valid after drop_invalid");
+        if repaired.is_empty() { Loaded::Read(settings) } else { Loaded::Repaired(settings, repaired) }
     }
 
+    /// Drops the entries `normalize` would refuse; returns where they were.
+    fn drop_invalid(&mut self) -> Vec<String> {
+        let mut dropped = Vec::new();
+        self.drives.retain(|d| {
+            let s = d.serial.trim();
+            let ok = s.len() == 8 && u32::from_str_radix(s, 16).is_ok();
+            if !ok { dropped.push(format!("drives ({})", d.serial)); }
+            ok
+        });
+        self.excluded.retain(|p| {
+            let ok = normalize_path(p).is_some();
+            if !ok { dropped.push(format!("excluded ({p})")); }
+            ok
+        });
+        for (name, list) in [("demoted", &mut self.demoted), ("demoted_at_root", &mut self.demoted_at_root)] {
+            list.retain(|n| {
+                let ok = !n.trim().is_empty() && !n.contains(['\\', '/']);
+                if !ok { dropped.push(format!("{name} ({n})")); }
+                ok
+            });
+        }
+        dropped
+    }
+
+    /// Written to a temp file, flushed to disk, then renamed over the old one, so a power cut leaves either file whole.
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        use std::io::Write;
         let temp = path.with_extension("json.tmp");
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&temp, text).map_err(|e| format!("can't write {}: {e}", temp.display()))?;
+        let written = std::fs::File::create(&temp).and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        });
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&temp);
+            return Err(format!("can't write {}: {e}", temp.display()));
+        }
         std::fs::rename(&temp, path).map_err(|e| format!("can't replace {}: {e}", path.display()))
     }
 
@@ -214,5 +289,65 @@ mod tests {
         assert!(!rules.demotes("Windows", false));
         assert_eq!(rules.excluded_on('d').collect::<Vec<_>>(), [r"d:\private"]);
         assert_eq!(rules.excluded_on('C').count(), 0);
+    }
+
+    fn temp_file(name: &str, text: Option<&str>) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("glazeindex-test-{}-settings-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        if let Some(text) = text { std::fs::write(&path, text).unwrap(); }
+        path
+    }
+
+    #[test]
+    fn load_reads_saved_settings_and_ignores_old_keys() {
+        let path = temp_file("read", None);
+        assert!(matches!(Settings::load(&path), Loaded::Missing));
+        let mut s = Settings::default();
+        s.set_drive(0x3C94_74D9, 'C', true);
+        s.excluded = vec![r"C:\Private".into()];
+        s.save(&path).unwrap();
+        assert!(!path.with_extension("json.tmp").exists());
+        match Settings::load(&path) { Loaded::Read(read) => assert_eq!(read, s), other => panic!("{other:?}") }
+
+        // A file from the service era, with a BOM and its create_journals key.
+        std::fs::write(&path, "\u{feff}{\"drives\":[{\"serial\":\"0000ABCD\",\"enabled\":true}],\"create_journals\":false}").unwrap();
+        match Settings::load(&path) {
+            Loaded::Read(read) => { assert!(read.drive_enabled(0xABCD)); assert!(read.search_hidden); }
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn one_wrong_value_doesnt_reset_the_rest() {
+        let path = temp_file("repair", Some(r#"{
+            "drives": [{"serial":"3C9474D9","enabled":true}, {"serial":"nope","enabled":true}, 42],
+            "excluded": ["D:\\Private", "relative"],
+            "demoted": "not a list",
+            "search_hidden": false
+        }"#));
+        match Settings::load(&path) {
+            Loaded::Repaired(s, fields) => {
+                assert!(s.drive_enabled(0x3C94_74D9));
+                assert_eq!(s.drives.len(), 1);
+                assert_eq!(s.excluded, [r"D:\Private"]);
+                assert_eq!(s.demoted, Settings::default().demoted, "back to the default");
+                assert!(!s.search_hidden, "kept");
+                assert_eq!(fields.len(), 4, "{fields:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_file_that_isnt_json_is_unreadable() {
+        for (name, text) in [("garbage", "{ drives: oops"), ("empty", ""), ("array", "[1, 2]")] {
+            let path = temp_file(name, Some(text));
+            assert!(matches!(Settings::load(&path), Loaded::Unreadable(_)), "{name}");
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
     }
 }
