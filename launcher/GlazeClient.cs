@@ -175,11 +175,18 @@ public sealed class GlazeClient
         if (type == "client_response")
         {
             var key = root.GetProperty("clientMessage").GetString() ?? "";
-            if (!_pending.TryGetValue(key, out var queue) || !queue.TryDequeue(out var tcs)) return;
-            if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String)
-                tcs.TrySetException(new GlazeException(err.GetString()!));
-            else
-                tcs.TrySetResult(root.TryGetProperty("data", out var data) ? data.Clone() : default);
+            if (!_pending.TryGetValue(key, out var queue)) return;
+            // Replies are matched to requests by their text, oldest first. A request that already gave up (timed out)
+            // is skipped, so one reply GlazeWM never sent doesn't shift every later reply to the wrong request.
+            while (queue.TryDequeue(out var tcs))
+            {
+                if (tcs.Task.IsCompleted) continue;
+                if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String)
+                    tcs.TrySetException(new GlazeException(err.GetString()!));
+                else
+                    tcs.TrySetResult(root.TryGetProperty("data", out var data) ? data.Clone() : default);
+                return;
+            }
         }
         else if (type == "event_subscription")
         {
@@ -212,14 +219,26 @@ public sealed class GlazeClient
     {
         if (SendOverride is { } fake) return await fake(message);
         var ws = _ws ?? throw new GlazeException("GlazeWM is not connected");
-        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending.GetOrAdd(message, _ => new()).Enqueue(tcs);
+        var tcs = Expect(message);
 
         await _sendLock.WaitAsync();
         try { await ws.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, true, _cts.Token); }
         finally { _sendLock.Release(); }
 
-        return await tcs.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
+        try { return await tcs.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs)); }
+        catch (TimeoutException)
+        {
+            tcs.TrySetCanceled(); // its reply, if it ever comes, goes to no one (see Dispatch)
+            throw;
+        }
+    }
+
+    /// <summary>Queues a request's reply slot (tests use it to play a conversation through <see cref="Dispatch"/>).</summary>
+    internal TaskCompletionSource<JsonElement> Expect(string message)
+    {
+        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending.GetOrAdd(message, _ => new()).Enqueue(tcs);
+        return tcs;
     }
 
     /// <summary>Runs a WM command, optionally with a subject container (window/workspace id).
@@ -278,29 +297,37 @@ public sealed class GlazeClient
         !string.IsNullOrWhiteSpace(modeName)
         && activeModes.Any(mode => string.Equals(mode, modeName.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    private static WmSnapshot ParseSnapshot(JsonElement data)
+    /// <summary>
+    /// The tree of a <c>query monitors</c> reply. Read tolerantly: a field GlazeWM leaves out or renames gets a default,
+    /// and a workspace or window that can't be read is skipped (logged once), so one odd node never leaves the launcher
+    /// without workspaces. Monitors are always kept, because their positions are GlazeWM's monitor indexes.
+    /// </summary>
+    internal static WmSnapshot ParseSnapshot(JsonElement data)
     {
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("monitors", out var list) || list.ValueKind != JsonValueKind.Array)
+            throw new GlazeException("GlazeWM's monitor tree has no 'monitors' list");
         var monitors = new List<WmMonitor>();
         var workspaces = new List<WmWorkspace>();
         var windows = new List<WmWindow>();
 
-        foreach (var m in data.GetProperty("monitors").EnumerateArray())
+        foreach (var m in list.EnumerateArray())
         {
             int index = monitors.Count;
-            monitors.Add(new WmMonitor(
-                m.GetProperty("x").GetInt32(), m.GetProperty("y").GetInt32(),
-                m.GetProperty("width").GetInt32(), m.GetProperty("height").GetInt32(),
-                m.TryGetProperty("scaleFactor", out var sf) ? sf.GetDouble() : 1.0,
-                m.GetProperty("hasFocus").GetBoolean()));
+            monitors.Add(new WmMonitor(Int(m, "x"), Int(m, "y"), Int(m, "width"), Int(m, "height"),
+                m.ValueKind == JsonValueKind.Object && m.TryGetProperty("scaleFactor", out var sf) && sf.ValueKind == JsonValueKind.Number && sf.TryGetDouble(out double scale) ? scale : 1.0,
+                Bool(m, "hasFocus")));
 
-            foreach (var ws in m.GetProperty("children").EnumerateArray())
+            foreach (var ws in Children(m))
             {
-                if (ws.GetProperty("type").GetString() != "workspace") continue;
-                var name = ws.GetProperty("name").GetString() ?? "";
-                var display = ws.TryGetProperty("displayName", out var dn) && dn.ValueKind == JsonValueKind.String ? dn.GetString() : null;
-                workspaces.Add(new WmWorkspace(
-                    ws.GetProperty("id").GetString() ?? "", name, string.IsNullOrEmpty(display) ? name : display!,
-                    ws.GetProperty("isDisplayed").GetBoolean(), ws.GetProperty("hasFocus").GetBoolean(), index));
+                if (Str(ws, "type") != "workspace") continue;
+                if (Str(ws, "name") is not { Length: > 0 } name)
+                {
+                    Odd("a workspace without a name", ws);
+                    continue;
+                }
+                var display = Str(ws, "displayName");
+                workspaces.Add(new WmWorkspace(Str(ws, "id") ?? "", name, string.IsNullOrEmpty(display) ? name : display,
+                    Bool(ws, "isDisplayed"), Bool(ws, "hasFocus"), index));
                 CollectWindows(ws, name, windows);
             }
         }
@@ -309,24 +336,48 @@ public sealed class GlazeClient
 
     private static void CollectWindows(JsonElement node, string workspace, List<WmWindow> into)
     {
-        if (!node.TryGetProperty("children", out var children)) return;
-        foreach (var child in children.EnumerateArray())
+        foreach (var child in Children(node))
         {
-            var type = child.GetProperty("type").GetString();
-            if (type == "window") into.Add(ParseWindow(child, workspace));
-            else CollectWindows(child, workspace, into);
+            if (Str(child, "type") != "window") CollectWindows(child, workspace, into);
+            else if (Str(child, "id") is { Length: > 0 }) into.Add(ParseWindow(child, workspace));
+            else Odd("a window without an id", child);
         }
     }
 
     private static WmWindow ParseWindow(JsonElement w, string? workspace) => new(
-        w.GetProperty("id").GetString() ?? "",
-        w.TryGetProperty("handle", out var h) ? h.GetInt64() : 0,
-        w.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
-        w.TryGetProperty("processName", out var p) ? p.GetString() ?? "" : "",
+        Str(w, "id") ?? "",
+        w.ValueKind == JsonValueKind.Object && w.TryGetProperty("handle", out var h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt64(out long handle) ? handle : 0,
+        Str(w, "title") ?? "",
+        Str(w, "processName") ?? "",
         workspace,
-        w.TryGetProperty("hasFocus", out var f) && f.GetBoolean(),
-        w.TryGetProperty("state", out var s) && s.TryGetProperty("type", out var st) ? st.GetString() ?? "tiling" : "tiling",
-        w.TryGetProperty("x", out var x) && x.TryGetInt32(out int xv) ? xv : 0,
-        w.TryGetProperty("y", out var y) && y.TryGetInt32(out int yv) ? yv : 0,
-        w.TryGetProperty("displayState", out var d) && d.GetString() == "shown");
+        Bool(w, "hasFocus"),
+        w.ValueKind == JsonValueKind.Object && w.TryGetProperty("state", out var s) ? Str(s, "type") ?? "tiling" : "tiling",
+        Int(w, "x"),
+        Int(w, "y"),
+        Str(w, "displayState") == "shown");
+
+    private static IEnumerable<JsonElement> Children(JsonElement node) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array
+            ? children.EnumerateArray()
+            : [];
+
+    private static string? Str(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static int Int(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : 0;
+
+    private static bool Bool(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static int _loggedOdd;
+
+    private static void Odd(string what, JsonElement node)
+    {
+        if (Interlocked.Exchange(ref _loggedOdd, 1) == 1) return;
+        var keys = node.ValueKind == JsonValueKind.Object ? string.Join(", ", node.EnumerateObject().Select(p => p.Name)) : node.ValueKind.ToString();
+        Log.Info($"GlazeWM tree: skipped {what} (keys: {keys}); further odd nodes aren't logged");
+    }
 }

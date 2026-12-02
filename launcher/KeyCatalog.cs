@@ -343,6 +343,13 @@ internal sealed class KeyCatalogCache(Func<string>? configPath = null)
         IReadOnlyList<KeyEntry> entries = [];
         string? error = null;
         try { entries = KeyCatalog.LoadGlazeConfig(path, signalMode); }
+        catch (Exception e) when (e is UnauthorizedAccessException || e is IOException and not FileNotFoundException and not DirectoryNotFoundException)
+        {
+            // Being written right now (an editor, GlazeWM): keep what was read before and read it again on the next open,
+            // instead of showing an error until the file changes once more.
+            Log.Info($"keys: {path} can't be read just now ({e.Message}); trying again on the next open");
+            return false;
+        }
         catch (Exception e)
         {
             error = KeyCatalog.ReadError(e, path);

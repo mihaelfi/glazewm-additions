@@ -206,6 +206,27 @@ public sealed class KeyCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_config_being_written_is_read_again_on_the_next_open()
+    {
+        var cache = new KeyCatalogCache(() => _path);
+        Assert.True(cache.Refresh(null));
+        int count = cache.Glaze.Count;
+
+        File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddMinutes(1)); // "changed"
+        using (new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) // an editor saving it
+        {
+            Assert.False(cache.Refresh(null));
+            Assert.Null(cache.Error);
+            Assert.Equal(count, cache.Glaze.Count); // the keys read before stay
+        }
+
+        File.WriteAllText(_path, File.ReadAllText(_path).Replace("alt+f", "alt+shift+f"));
+        Assert.True(cache.Refresh(null));
+        Assert.Null(cache.Error);
+        Assert.Contains(cache.Glaze, k => k.KeysText == "Alt+Shift+F");
+    }
+
+    [Fact]
     public void A_missing_or_broken_config_is_an_error_not_an_exception()
     {
         var missing = new KeyCatalogCache(() => _path + ".missing");
