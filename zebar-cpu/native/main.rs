@@ -33,6 +33,7 @@ const DEFAULT_LIMIT: usize = 60;
 const MAX_BODY: u64 = 8 * 1024;
 const PROCESS_INTERVAL: Duration = Duration::from_secs(3);
 const PROCESS_LIMIT: usize = 10;
+const SAMPLER_RETRY: Duration = Duration::from_secs(30);
 const DETACHED_FLAG: &str = "--detached";
 
 #[derive(Serialize)]
@@ -109,6 +110,10 @@ struct State {
     disk: Option<drive_io::Sampler>,
     network_sampler: network::Sampler,
     network: Option<network::Snapshot>,
+    /// Network reads that failed in a row; the last adapters are kept for a few.
+    network_failures: u32,
+    /// When to try again to build a GPU or disk sampler that failed to start.
+    retry_samplers_at: Instant,
     settings: settings::SettingsStore,
     screens: screens::Watcher,
     timer: timer::TimerStore,
@@ -150,10 +155,18 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         disk: drive_io::Sampler::new(),
         network_sampler: network::Sampler::default(),
         network: None,
+        network_failures: 0,
+        retry_samplers_at: Instant::now() + SAMPLER_RETRY,
         settings: settings::SettingsStore::load(),
         screens: screens::Watcher::default(),
         timer: timer::TimerStore::load(),
     };
+    if state.gpu.is_none() || state.disk.is_none() {
+        log::write(&format!("started without {}; retrying every {} s", missing_samplers(&state), SAMPLER_RETRY.as_secs()));
+    }
+    if !screens::use_physical_pixels() {
+        log::write("could not make the collector per-monitor DPI aware; screen profile keys may use scaled sizes");
+    }
     watch_screens(&mut state);
     let mut sample_at = Instant::now() + SAMPLE_INTERVAL;
     let mut last_client = Instant::now();
@@ -165,7 +178,8 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         if now >= sample_at {
             state.timer.tick(state.settings.settings.repeat_timer_chime);
             watch_screens(&mut state);
-            state.network = state.network_sampler.sample();
+            restart_samplers(&mut state, now);
+            sample_network(&mut state);
             let State { system, history, gpu, disk, processes, network, .. } = &mut state;
             system.refresh_cpu_usage();
             system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
@@ -201,13 +215,70 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         let timeout = sample_at
             .saturating_duration_since(Instant::now())
             .min(IDLE_TIMEOUT.saturating_sub(last_client.elapsed()));
-        if let Some(request) = server.recv_timeout(timeout)?
-            && serve_metrics(request, &mut state)?
-        {
-            last_client = Instant::now();
+        // One bad request or socket error must not stop the collector every bar shares.
+        match server.recv_timeout(timeout) {
+            Ok(Some(request)) => match serve_metrics(request, &mut state) {
+                Ok(true) => last_client = Instant::now(),
+                Ok(false) => {}
+                Err(error) => log::write(&format!("could not answer a request: {error}")),
+            },
+            Ok(None) => {}
+            Err(error) => {
+                log::write(&format!("could not receive a request: {error}"));
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
     }
     Ok(())
+}
+
+fn missing_samplers(state: &State) -> String {
+    let missing: Vec<_> = [(state.gpu.is_none(), "GPU counters"), (state.disk.is_none(), "disk counters")]
+        .into_iter()
+        .filter_map(|(missing, name)| missing.then_some(name))
+        .collect();
+    missing.join(" and ")
+}
+
+/// Builds again a GPU or disk sampler that couldn't start (counters can be missing right
+/// after sign-in) or whose GPU went away (a driver update or reset gives it a new LUID).
+fn restart_samplers(state: &mut State, now: Instant) {
+    if state.gpu.as_ref().is_some_and(gpu::GpuSampler::is_stale) {
+        log::write("GPU counters no longer match the adapters; reading the adapters again");
+        state.gpu = gpu::GpuSampler::new();
+    }
+    if (state.gpu.is_some() && state.disk.is_some()) || now < state.retry_samplers_at {
+        return;
+    }
+    state.retry_samplers_at = now + SAMPLER_RETRY;
+    if state.gpu.is_none() && let Some(sampler) = gpu::GpuSampler::new() {
+        log::write(&format!("GPU counters available ({} adapters)", sampler.adapters.len()));
+        state.gpu = Some(sampler);
+    }
+    if state.disk.is_none() && let Some(sampler) = drive_io::Sampler::new() {
+        log::write("disk counters available");
+        state.disk = Some(sampler);
+    }
+}
+
+/// A failed read keeps the adapters with unknown rates for a few seconds, so the bar
+/// doesn't flash "unavailable" for one bad second.
+fn sample_network(state: &mut State) {
+    const KEEP_ADAPTERS_FOR: u32 = 3;
+    match state.network_sampler.sample() {
+        Some(snapshot) => {
+            state.network = Some(snapshot);
+            state.network_failures = 0;
+        }
+        None => {
+            state.network_failures += 1;
+            state.network = state
+                .network
+                .take()
+                .filter(|_| state.network_failures <= KEEP_ADAPTERS_FOR)
+                .map(network::Snapshot::without_rates);
+        }
+    }
 }
 
 fn percent(value: f32) -> u8 {
@@ -260,6 +331,7 @@ fn serve_metrics(mut request: Request, state: &mut State) -> Result<bool, serde_
             Response::empty(204)
                 .with_header(allow_origin)
                 .with_header(http_header("Access-Control-Allow-Methods", "POST"))
+                .with_header(http_header("Access-Control-Allow-Headers", "Content-Type"))
                 .with_header(http_header("Access-Control-Max-Age", "600")),
         );
         return Ok(false);

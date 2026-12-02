@@ -79,7 +79,13 @@ pub struct GpuSampler {
     process_load: HashMap<(usize, u32), f64>,
     process_cache: Vec<GpuProcess>,
     buffer: Vec<u64>,
+    /// Samples in a row where engine counters reported instances but none matched an adapter.
+    unmatched_samples: u32,
 }
+
+/// After this many unmatched samples the adapters changed (a driver update or reset gives
+/// the GPU a new LUID), and the sampler should be built again.
+const STALE_AFTER: u32 = 10;
 
 impl GpuSampler {
     pub fn new() -> Option<Self> {
@@ -126,7 +132,13 @@ impl GpuSampler {
             process_load: HashMap::new(),
             process_cache: Vec::new(),
             buffer,
+            unmatched_samples: 0,
         })
+    }
+
+    /// True when the counters no longer describe the adapters this sampler was built for.
+    pub fn is_stale(&self) -> bool {
+        self.unmatched_samples >= STALE_AFTER
     }
 
     pub fn sample(&mut self) -> Vec<GpuSample> {
@@ -151,12 +163,15 @@ impl GpuSampler {
         let mut process_load = HashMap::new();
         let devices = &self.devices;
         let mut buffer = std::mem::take(&mut self.buffer);
+        let (mut instances, mut matched) = (0u32, 0u32);
         for_each_value(self.engine, PDH_FMT_DOUBLE, &mut buffer, |name, value| {
             let value = unsafe { value.Anonymous.doubleValue };
             let Some(instance) = EngineInstance::parse(name) else { return };
+            instances += 1;
             let Some(adapter) = devices.iter().position(|device| device.luid_key == instance.luid) else {
                 return;
             };
+            matched += 1;
             let entry = engines
                 .entry((adapter, instance.phys, instance.engine))
                 .or_insert((engine_group(instance.engine_type), 0.0));
@@ -173,6 +188,7 @@ impl GpuSampler {
             }
         }
         self.process_load = process_load;
+        self.unmatched_samples = if instances > 0 && matched == 0 { self.unmatched_samples + 1 } else { 0 };
 
         for (counter, shared) in [(self.dedicated, false), (self.shared, true)] {
             for_each_value(counter, PDH_FMT_LARGE, &mut buffer, |name, value| {

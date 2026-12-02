@@ -2,11 +2,12 @@
 //! scaling. Settings keep one bar layout per setup (a screen profile), so the
 //! collector, which every bar shares, decides which setup is active.
 
-use std::{cmp::Reverse, sync::Once};
+use std::cmp::Reverse;
 
 /// Seconds a new setup must stay unchanged before its profile is applied, so the
-/// in-between states Windows reports while docking don't become profiles.
-pub const STABLE_TICKS: u32 = 3;
+/// in-between states Windows reports while docking, and a monitor that drops out
+/// for a moment while it wakes, don't become profiles.
+pub const STABLE_TICKS: u32 = 5;
 const MAX_SCREENS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,9 +112,22 @@ impl Watcher {
     }
 }
 
-/// The current setup's key, read from Windows.
+/// The current setup's key, read from Windows. Call `use_physical_pixels` first.
 pub fn current_key() -> Option<String> {
     key(&current())
+}
+
+/// Makes the process per-monitor DPI aware; without it Windows reports scaled sizes
+/// and 96 DPI for every monitor. Returns whether the process is per-monitor aware.
+pub fn use_physical_pixels() -> bool {
+    use windows::Win32::UI::HiDpi::{
+        AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
+        SetProcessDpiAwarenessContext,
+    };
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).as_bool()
+    }
 }
 
 fn current() -> Vec<Screen> {
@@ -121,19 +135,10 @@ fn current() -> Vec<Screen> {
         Win32::{
             Foundation::{LPARAM, RECT},
             Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
-            UI::HiDpi::{
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
-                SetProcessDpiAwarenessContext,
-            },
+            UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         },
         core::BOOL,
     };
-
-    // Without this Windows reports scaled sizes and 96 DPI for every monitor.
-    static DPI_AWARE: Once = Once::new();
-    DPI_AWARE.call_once(|| unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    });
 
     unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         let screens = unsafe { &mut *(data.0 as *mut Vec<Screen>) };
@@ -202,8 +207,9 @@ mod tests {
         assert_eq!(watcher.observe(laptop().as_deref(), laptop()), None);
         assert_eq!(watcher.observe(laptop().as_deref(), docked()), None);
         assert_eq!(watcher.observe(laptop().as_deref(), None), None, "no screens resets the count");
-        assert_eq!(watcher.observe(laptop().as_deref(), docked()), None);
-        assert_eq!(watcher.observe(laptop().as_deref(), docked()), None);
+        for _ in 1..STABLE_TICKS {
+            assert_eq!(watcher.observe(laptop().as_deref(), docked()), None);
+        }
         assert_eq!(watcher.observe(laptop().as_deref(), docked()), docked());
         assert_eq!(watcher.observe(docked().as_deref(), laptop()), None);
         assert_eq!(watcher.observe(docked().as_deref(), docked()), None, "a blip back resets the count");

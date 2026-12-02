@@ -12,6 +12,10 @@ happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endp
 - Listens on `127.0.0.1:6128`. Uses `sysinfo` for total CPU, per-core CPU and RAM, and the `windows` crate for processes and the GPU.
 - Only answers requests with `Origin: http://127.0.0.1:6124` (Zebar) and the matching `Host`; anything else gets 403.
 - Exits after 20 s with no clients. If the port is already in use it exits quietly, so several bars share one collector.
+- A request or socket error is logged and skipped; it never stops the collector.
+- **Samplers recover.** If the GPU or disk counters can't be opened at start (they can be missing right after sign-in),
+  the collector tries again every 30 s. If the GPU counters stop matching the adapters for 10 s (a driver update or
+  reset gives the GPU a new LUID), the GPU sampler is built again. Bars pick up a changed adapter list on the next poll.
 - **Relaunches itself on start.** Zebar's `shellSpawn` creates child processes with handle inheritance on, so the collector
   used to inherit Zebar's own server socket (`127.0.0.1:6124`). That socket outlived Zebar, and a restarted Zebar couldn't
   serve its widgets: the bar showed as a grey strip with a scrollbar. Now, when started with no arguments, the collector
@@ -51,7 +55,8 @@ happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endp
   CPU time, working set and image name for every process. The struct is read at fixed
   x64 offsets (see the constants). The CPU share is the change in CPU time divided by wall time × logical CPUs.
   Each second stores the processes that used at least 0.05%. Processes are keyed by (PID, creation time), so a
-  reused PID isn't merged. Names are kept while a process runs or is still in the window.
+  reused PID isn't merged. Names are kept while a process runs or is still in the window; a count per process of the
+  samples that mention it decides that, instead of rescanning the 15-minute window every second.
 - **Why not sysinfo for processes:** sysinfo opens every process and calls `GetProcessTimes` /
   `GetProcessMemoryInfo` on each (about 360 processes here). That took the collector from 0.2% to
   1.3% of one core. The single call costs 0.7% of one core (about 0.03% of this 24-thread
@@ -95,6 +100,8 @@ Uses the same sources as Task Manager, so it works for any vendor:
 - Each adapter also carries `receiveLinkSpeed` and `transmitLinkSpeed` in bits per second, read from the same
   `MIB_IF_ROW2` rows (`null` when the driver reports 0 or unknown). Wi-Fi speeds change as the link renegotiates.
   Only active adapters are listed; disconnected ones are skipped.
+- A failed read of the interface table keeps the previous counters, and the last adapters stay listed with unknown
+  rates for up to 3 s, so one bad second doesn't show "Network data unavailable".
 
 ## Settings storage (`settings.rs`)
 
@@ -135,10 +142,11 @@ Uses the same sources as Task Manager, so it works for any vendor:
   rotated monitor, is a different setup. The readable name (`1 screen: 1920×1200 @150%`, `3 screens: 2560×1440,
   1920×1080 ×2`) is built from the key.
 - **Detection lives in the collector**, so every bar (one per monitor) follows one active profile and no two bars save
-  over each other. The process is per-monitor DPI aware (`SetProcessDpiAwarenessContext`), then `EnumDisplayMonitors`,
-  `GetMonitorInfoW` and `GetDpiForMonitor` read the screens: once at start, then on the existing 1 s tick (microseconds;
-  no new thread). A change applies after the same new setup has been read 3 times in a row (`STABLE_TICKS`), so the
-  in-between states while docking don't become profiles. A reading with no monitors is ignored.
+  over each other. The process is made per-monitor DPI aware once at start (`use_physical_pixels`; a failure is
+  logged), then `EnumDisplayMonitors`, `GetMonitorInfoW` and `GetDpiForMonitor` read the screens: once at start, then
+  on the existing 1 s tick (microseconds; no new thread). A change applies after the same new setup has been read 5
+  times in a row (`STABLE_TICKS`), so the in-between states while docking, and a monitor that drops out for a moment
+  as it wakes, don't become profiles. A reading with no monitors is ignored.
 - **Switching:** the profile being left is marked last used now, the new setup's profile is applied (a setup seen for
   the first time starts as a copy of the layout in use), the file is written and `settingsVersion` goes up. Bars refetch
   on the version change and apply the height and layout within about a second.
@@ -172,6 +180,14 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-02 (review fixes: samplers recover)
+- **GPU and disk samplers start again** when they failed at start (retried every 30 s) or when the GPU's LUID changed
+  (`GpuSampler::is_stale` after 10 unmatched samples). The bar's feed now takes the adapter list from every poll.
+- **Process names:** a count per process replaces the per-second rebuild of a set from the 900-sample window (1 test).
+- **Network:** a failed table read no longer drops the baseline; the adapters stay for 3 s with unknown rates.
+- **Screens:** `STABLE_TICKS` 3 → 5; DPI awareness set once in `main`, a failure is logged.
+- **Server:** request and socket errors are logged instead of ending the process; the preflight allows `Content-Type`.
 
 ### 2026-12-02 (review fixes: damaged settings files)
 - **A damaged `settings.json` no longer resets everything or gets overwritten.** Before, one wrong-typed field reset

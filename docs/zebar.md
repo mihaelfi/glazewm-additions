@@ -281,7 +281,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - **Screen profiles:** the collector reads the connected monitors (count, resolution and scaling) and keeps one bar
   layout and height per screen setup, so docking to three screens and undocking each bring back their own layout
   (for example the battery hidden when docked). Every change made in Settings saves to the active setup's profile.
-  A setup seen for the first time starts as a copy of the layout in use. The bars switch within about 4 s of the
+  A setup seen for the first time starts as a copy of the layout in use. The bars switch within about 6 s of the
   screens settling. Details: [collector](zebar-collector.md#screen-profiles-screensrs-settingsrs).
   The **Screen profile** section at the top of Settings shows the active setup by name (`1 screen: 1920×1200 @150%`)
   and lists the other remembered setups with their last-used date and a **Delete** button (the active one can't be

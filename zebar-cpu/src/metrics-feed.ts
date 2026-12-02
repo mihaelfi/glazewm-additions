@@ -143,7 +143,11 @@ function useHistoryFeed<Sample extends { sequence: number }>(
 ) {
   const [samples, setSamples] = createSignal<Sample[]>([]);
   const [status, setStatus] = createSignal<FeedStatus>('starting');
-  const [gpus, setGpus] = createSignal<GpuAdapter[]>([]);
+  const [gpus, setGpus] = createSignal<GpuAdapter[]>([], {
+    // The list comes with every poll; only a real change (a GPU added or rebuilt) updates it.
+    equals: (previous, next) => previous.length === next.length && previous.every((gpu, index) =>
+      gpu.name === next[index].name && gpu.dedicatedTotal === next[index].dedicatedTotal),
+  });
   const [driveRates, setDriveRates] = createSignal<DriveRates>();
   const [network, setNetwork] = createSignal<NetworkSnapshot>();
   const [settingsVersion, setSettingsVersion] = createSignal<number>();
@@ -170,11 +174,11 @@ function useHistoryFeed<Sample extends { sequence: number }>(
       if (stopped) return;
       setSettingsVersion(history.settingsVersion);
       setActiveTimer(history.timer ?? null);
+      setGpus(history.gpus ?? []);
 
       cachedLimit = Math.min(limit, historySeconds());
       if (requestSession === 0 || history.session !== session) {
         session = history.session;
-        setGpus(history.gpus ?? []);
         lastSequence = 0;
         lastSampleAt = 0;
         setSamples(history.samples.slice(-cachedLimit));

@@ -7,7 +7,7 @@
 //! spikes that already ended.
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     ptr,
     time::Instant,
 };
@@ -70,6 +70,9 @@ pub struct ProcessSampler {
     memory: Vec<(Key, u64)>,
     /// One entry per sample: processes that used CPU, in hundredths of a percent of total CPU.
     cpu_history: VecDeque<Vec<(Key, u16)>>,
+    /// How many samples in `cpu_history` mention each process, so names can be kept
+    /// without scanning the whole window every second.
+    in_window: HashMap<Key, u32>,
     names: HashMap<Key, String>,
 }
 
@@ -83,6 +86,7 @@ impl ProcessSampler {
             sampled_at: None,
             memory: Vec::new(),
             cpu_history: VecDeque::with_capacity(capacity),
+            in_window: HashMap::new(),
             names: HashMap::new(),
         }
     }
@@ -132,15 +136,35 @@ impl ProcessSampler {
         self.cpu_times = cpu_times;
         self.memory = memory;
         if elapsed.is_some() {
-            if self.cpu_history.len() == self.capacity {
-                self.cpu_history.pop_front();
-            }
-            self.cpu_history.push_back(usage);
+            self.record(usage);
         }
-        // Keep names for running processes and for any still in the CPU window.
-        let in_window: HashSet<Key> = self.cpu_history.iter().flatten().map(|(key, _)| *key).collect();
-        let cpu_times = &self.cpu_times;
-        self.names.retain(|key, _| cpu_times.contains_key(key) || in_window.contains(key));
+        self.forget_names();
+    }
+
+    /// Adds one second of CPU use to the window, dropping the oldest when it's full.
+    fn record(&mut self, usage: Vec<(Key, u16)>) {
+        if self.cpu_history.len() == self.capacity
+            && let Some(oldest) = self.cpu_history.pop_front()
+        {
+            for (key, _) in oldest {
+                if let Some(count) = self.in_window.get_mut(&key) {
+                    *count -= 1;
+                    if *count == 0 {
+                        self.in_window.remove(&key);
+                    }
+                }
+            }
+        }
+        for (key, _) in &usage {
+            *self.in_window.entry(*key).or_default() += 1;
+        }
+        self.cpu_history.push_back(usage);
+    }
+
+    /// Keeps names for running processes and for any still in the CPU window.
+    fn forget_names(&mut self) {
+        let (cpu_times, in_window) = (&self.cpu_times, &self.in_window);
+        self.names.retain(|key, _| cpu_times.contains_key(key) || in_window.contains_key(key));
     }
 
     /// Current, average and peak CPU per process over the last `window` seconds.
@@ -234,4 +258,34 @@ fn image_name(entry: &[u8]) -> String {
 fn hundredths(value: u32) -> f32 {
     // One decimal is enough for display.
     (value as f32 / 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_stay_while_a_process_is_running_or_in_the_window() {
+        let mut sampler = ProcessSampler::new(2, 1);
+        let (gone_early, gone_late, running) = ((1, 0), (2, 0), (3, 0));
+        for key in [gone_early, gone_late, running] {
+            sampler.names.insert(key, format!("{}.exe", key.0));
+        }
+        sampler.cpu_times.insert(running, 0);
+        sampler.record(vec![(gone_early, 100), (gone_late, 100)]);
+        sampler.record(vec![(gone_late, 100)]);
+        sampler.forget_names();
+        assert_eq!(sampler.names.len(), 3, "both exited processes are still in the window");
+
+        sampler.record(vec![]);
+        sampler.forget_names();
+        assert!(!sampler.names.contains_key(&gone_early), "it left the window");
+        assert!(sampler.names.contains_key(&gone_late) && sampler.names.contains_key(&running));
+        assert_eq!(sampler.in_window.get(&gone_late), Some(&1));
+
+        sampler.record(vec![]);
+        sampler.forget_names();
+        assert_eq!(sampler.names.keys().copied().collect::<Vec<_>>(), [running]);
+        assert!(sampler.in_window.is_empty());
+    }
 }

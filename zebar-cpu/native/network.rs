@@ -52,6 +52,16 @@ pub struct Snapshot {
     total: Throughput,
 }
 
+impl Snapshot {
+    /// The same adapters with every rate unknown, for a second whose read failed.
+    pub fn without_rates(mut self) -> Self {
+        let unknown = Throughput { download: None, upload: None };
+        self.rates.values_mut().for_each(|rate| *rate = unknown);
+        self.total = unknown;
+        self
+    }
+}
+
 #[derive(Default)]
 pub struct Sampler {
     counters: BTreeMap<String, (u64, u64)>,
@@ -60,9 +70,10 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn sample(&mut self) -> Option<Snapshot> {
+        // Read first: a failed read keeps the previous counters as the baseline.
+        let table = InterfaceTable::read()?;
         let previous = mem::take(&mut self.counters);
         let sampled_at = self.sampled_at.take();
-        let table = InterfaceTable::read()?;
         let now = Instant::now();
         self.sampled_at = Some(now);
         let seconds = sampled_at.map(|previous| now.duration_since(previous).as_secs_f64());
