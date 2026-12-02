@@ -95,8 +95,8 @@ export function NetworkIcon(props: { kind?: NetworkKind }) {
 export function NetworkBarRates(props: { throughput?: NetworkThroughput }) {
   return (
     <span class="bar-rates" aria-hidden="true">
-      <RateRow label="↓" bytes={props.throughput?.download} parts={networkParts} />
-      <RateRow label="↑" bytes={props.throughput?.upload} parts={networkParts} second />
+      <RateRow label="↓" bytes={props.throughput?.download} parts={networkParts} labelClass="rate-down" />
+      <RateRow label="↑" bytes={props.throughput?.upload} parts={networkParts} second labelClass="rate-up" />
     </span>
   );
 }

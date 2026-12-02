@@ -10,11 +10,13 @@ export function RateRow(props: {
   bytes: number | null | undefined;
   parts: (bytes: number | null | undefined) => { value: string; unit: string };
   second?: boolean;
+  /** Extra class on the label, for a card that colours it differently (the network arrows). */
+  labelClass?: string;
 }) {
   const parts = createMemo(() => props.parts(props.bytes));
   return (
     <span class="bar-rate" classList={{ idle: !props.bytes }}>
-      <b class={props.second ? 'bar-rate-second' : 'bar-rate-first'}>{props.label}</b>
+      <b class={`${props.second ? 'bar-rate-second' : 'bar-rate-first'} ${props.labelClass ?? ''}`}>{props.label}</b>
       <span class="bar-rate-value">{parts().value}</span>
       <span class="bar-rate-unit">{parts().unit}</span>
     </span>

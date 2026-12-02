@@ -177,6 +177,10 @@
 }
 .bar-rate-first { color: var(--c1); }
 .bar-rate-second { color: var(--c2); }
+/* The network card's arrows: download green, upload orange (the GPU green and the heat ramp's orange). */
+.bar { --rate-down: #9bd76f; --rate-up: #f08c4a; }
+.bar-rate .rate-down { color: var(--rate-down); }
+.bar-rate .rate-up { color: var(--rate-up); }
 .bar-rate-value { text-align: end; }
 .bar-rate-unit, .bar-rate.idle .bar-rate-value { color: #b1c0d1; }
 .bar .network-bar-graph { width: clamp(40px, 4.2vw, 60px); }

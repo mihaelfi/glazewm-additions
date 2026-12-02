@@ -230,7 +230,8 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - The Network card defaults to the last position before the clock. It shows a Wi-Fi, Ethernet, or
   disconnected icon, a mirrored mini graph of total download (above) and upload (below), and the current rates in bits
   per second stacked as `↓` download above `↑` upload, in the same small fixed-width rows as a drive's Live rates
-  (`RateRow` in `src/rate-rows.tsx`, shared by both cards; `↓` takes `--c1`, `↑` `--c2`). Compact shows the same pair
+  (`RateRow` in `src/rate-rows.tsx`, shared by both cards; `↓` is green and `↑` orange, `--rate-down` / `--rate-up`
+  in `bar.css`, while a drive's R and W take `--c1` / `--c2`). Compact shows the same pair
   without the graph. Both rates and the link name are also in the tooltip. The default physical
   interface sets the icon when known, with Ethernet taking
   precedence when the default route does not match an active physical adapter. The Wi-Fi SSID is in the tooltip.
@@ -392,6 +393,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-network-arrow-colours-20261202-165501`: installed assets before the network
+  arrows were coloured.
 - `.glzr\zebar\cpu-activity\dist.before-network-rates-20261202-163205`: installed assets before the Network card
   showed both rates.
 - `.glzr\zebar\cpu-activity\dist.before-review-fixes-20261202-145702`,
@@ -462,6 +465,12 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02 (coloured network arrows)
+- **The Network card's arrows have colours** (user request): `↓` download green (`#9bd76f`, the GPU and charging
+  green) and `↑` upload orange (`#f08c4a`, the heat ramp's orange), set once as `--rate-down` / `--rate-up` on `.bar`.
+  Only the arrow glyphs change; the numbers, the network graph and the storage card's R/W keep their colours.
+  `RateRow` takes a `labelClass` for this (`rate-down` / `rate-up`). Deployed; the user restarted Zebar and confirmed.
 
 ### 2026-12-02 (network card shows both rates)
 - **The bar's Network card shows download and upload** (user request), stacked `↓` above `↑` in Graph and Compact,
