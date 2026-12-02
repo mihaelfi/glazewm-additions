@@ -5,7 +5,7 @@ Front-end widgets are described in [`zebar.md`](zebar.md); changes to the collec
 
 A windowless Rust HTTP server, built as `zebar-cpu-collector.exe`, shared by every bar. All sampling
 happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endpoints), `processes.rs`,
-`gpu.rs`, `drive_io.rs`, `network.rs`, `pdh.rs`, `settings.rs`, `timer.rs`, `state_file.rs`.
+`gpu.rs`, `drive_io.rs`, `network.rs`, `pdh.rs`, `screens.rs`, `settings.rs`, `timer.rs`, `state_file.rs`.
 
 ## Server
 
@@ -32,7 +32,12 @@ happens here, not in the webviews. Files: `main.rs` (server, sampling loop, endp
 - `/cpu/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak }] }`: the top 40 by average.
   Values are % of **total** CPU (Task Manager style); `window` is the number of seconds covered.
 - `/gpu/processes` → top 10 GPU processes per adapter, refreshed at most every 3 s.
-- `/settings` → `{ version, settings }`; `/settings/save` (JSON body, ≤ 8 KB) → the same.
+- `/settings` → `{ version, settings, profile, profiles }`; `/settings/save` (JSON body, ≤ 8 KB) → the same.
+  `profile` is the active screen profile `{ key, name, lastUsed }` (`null` before the screens are read) and `profiles`
+  lists every remembered one, most recently used first. A save body may carry `"profile": "<key>"`, the profile the
+  caller was showing: if it isn't the active one (the screens changed meanwhile) the save is refused with **409**.
+  Without it the layout goes to the active profile (older Settings windows).
+- `/settings/profile/delete` (body `{ "key": "<key>" }`) → the same snapshot; 409 for the active profile, 404 for an unknown one.
 - `/timer`, `/timer/start?seconds=`, `/timer/clear?deadline=` (see Timer).
 
 ## Sampling
@@ -107,7 +112,34 @@ Uses the same sources as Task Manager, so it works for any vendor:
   names default to `codeAndFlag`. The `bar.language` visibility toggle is independent.
 - `metricDisplay` holds `graph` (default) or `compact` for each of `storage`, `ram`, `cpu`, `gpu` and `network`.
   A missing field, key or unknown value becomes `graph`, so older files load as before; unknown keys are dropped.
-  Saves always write all five keys. It is a flat map so the later screen profiles can copy it as is.
+  Saves always write all five keys. It is a flat map, so screen profiles copy it as is.
+
+### Screen profiles (`screens.rs`, `settings.rs`)
+
+- **What a profile holds:** the bar layout and height for one screen setup: `bar`, `barOrder`, `metricDisplay`,
+  `batteryDisplay`, `languageDisplay` and `barHeight`. Every other setting is shared by all setups.
+- **Screen setup key:** each monitor as `WxH@scale` (physical pixels, Windows scaling in %), largest first, joined
+  with `+`, for example `1920x1200@150` or `2560x1440@100+1920x1080@100+1920x1080@100`. Monitor order, position and
+  hardware don't count, so two docks with the same monitors share a profile; a different resolution or scaling, or a
+  rotated monitor, is a different setup. The readable name (`1 screen: 1920×1200 @150%`, `3 screens: 2560×1440,
+  1920×1080 ×2`) is built from the key.
+- **Detection lives in the collector**, so every bar (one per monitor) follows one active profile and no two bars save
+  over each other. The process is per-monitor DPI aware (`SetProcessDpiAwarenessContext`), then `EnumDisplayMonitors`,
+  `GetMonitorInfoW` and `GetDpiForMonitor` read the screens: once at start, then on the existing 1 s tick (microseconds;
+  no new thread). A change applies after the same new setup has been read 3 times in a row (`STABLE_TICKS`), so the
+  in-between states while docking don't become profiles. A reading with no monitors is ignored.
+- **Switching:** the profile being left is marked last used now, the new setup's profile is applied (a setup seen for
+  the first time starts as a copy of the layout in use), the file is written and `settingsVersion` goes up. Bars refetch
+  on the version change and apply the height and layout within about a second.
+- **File shape:** `settings.json` keeps the flat fields it always had; their layout fields always mirror the active
+  profile. Two fields are added: `activeProfile` (key) and `profiles` (key → the six layout fields plus `lastUsed` in
+  Unix ms). An older collector ignores both and reads the last layout in use.
+- **Migration:** a file without `profiles` loads unchanged, and when the screens are first read its layout becomes that
+  setup's profile. On start, if the detected setup is the file's `activeProfile`, the top-level fields win over the
+  profile copy, so hand edits to the top level still apply; to edit another setup, edit its entry under `profiles`.
+- **Limits:** at most 16 profiles; the least recently used one (never the active one) is dropped. Profiles with an
+  invalid key or unreadable content are dropped one by one; each is cleaned like the main settings (height clamped,
+  bar order fixed, one metric card kept on).
 
 ## Timer (`timer.rs`)
 
@@ -129,6 +161,16 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-02 (screen profiles)
+- **Screen profiles** (user request: remember the bar layout per screen setup, for example no battery when docked).
+  New `screens.rs` (screen setup key and name, Win32 detection, the 3-tick watcher). `settings.rs` adds `Profile`,
+  the `profiles` / `activeProfile` file fields, `use_screens`, a profile-aware `save` (409 for a stale profile) and
+  `delete_profile`. `main.rs` reads the screens at start and every tick, takes `profile` from the save body and serves
+  `/settings/profile/delete`. `Cargo.toml` enables the `Win32_Graphics_Gdi` and `Win32_UI_HiDpi` features of the
+  existing `windows` crate; `Cargo.lock` unchanged. 9 new tests (key and name, parsing, watcher, old-file migration,
+  per-setup layouts with shared settings, restart and hand edits, stale saves, delete, cap and bad entries).
+  Deployed; detection and migration checked live on one screen (see [Zebar](zebar.md#change-log)).
 
 ### 2026-12-02
 - **`metricDisplay` setting** (graph or compact per bar metric card; see [Zebar](zebar.md#change-log)). `settings.rs`

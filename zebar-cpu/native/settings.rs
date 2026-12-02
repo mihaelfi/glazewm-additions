@@ -1,11 +1,17 @@
 //! Widget settings, kept in `settings.json` next to the collector exe (the
 //! widget pack folder). The collector owns the file so every bar and popup
 //! reads one copy, and the file can also be edited by hand.
+//!
+//! The bar layout and height are kept per screen setup (a screen profile, see
+//! `screens.rs`). The file's top-level fields always hold the active setup's
+//! layout, so an older collector still reads the last layout in use, and
+//! `profiles` holds every remembered setup's layout.
 
 use std::{collections::BTreeMap, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
-use crate::state_file;
+use serde_json::{Map, Value};
+use crate::{screens, state_file};
 
 /// History lengths offered in the Settings popup, in minutes.
 pub const HISTORY_CHOICES: [u32; 4] = [1, 5, 10, 15];
@@ -15,6 +21,8 @@ const FILE_NAME: &str = "settings.json";
 const MAX_ADAPTER_NAME: usize = 128;
 const DEFAULT_CLOCK_FORMAT: &str = "yyyy-MM-dd HH:mm";
 const DEFAULT_BAR_HEIGHT: u32 = 38;
+/// Screen setups remembered at most; the one unused longest goes first.
+const MAX_PROFILES: usize = 16;
 const DEFAULT_BAR_ORDER: [&str; 9] = [
     "battery", "storage", "ram", "cpu", "gpu", "tilingDirection", "weather", "language", "network",
 ];
@@ -125,7 +133,56 @@ impl Default for BarItems {
     }
 }
 
+/// The settings a screen profile keeps for its screen setup. Everything else is shared.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Profile {
+    pub bar_height: u32,
+    pub bar: BarItems,
+    pub bar_order: Vec<String>,
+    pub language_display: LanguageDisplay,
+    pub battery_display: BatteryDisplay,
+    pub metric_display: MetricDisplays,
+    /// Unix milliseconds when this setup was last active.
+    pub last_used: u64,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Settings::default().profile(0)
+    }
+}
+
+impl Profile {
+    fn sanitized(self) -> Self {
+        let mut settings = Settings::default();
+        settings.apply_profile(&self);
+        settings.sanitized().profile(self.last_used)
+    }
+}
+
 impl Settings {
+    fn profile(&self, last_used: u64) -> Profile {
+        Profile {
+            bar_height: self.bar_height,
+            bar: self.bar.clone(),
+            bar_order: self.bar_order.clone(),
+            language_display: self.language_display,
+            battery_display: self.battery_display,
+            metric_display: self.metric_display.clone(),
+            last_used,
+        }
+    }
+
+    fn apply_profile(&mut self, profile: &Profile) {
+        self.bar_height = profile.bar_height;
+        self.bar = profile.bar.clone();
+        self.bar_order = profile.bar_order.clone();
+        self.language_display = profile.language_display;
+        self.battery_display = profile.battery_display;
+        self.metric_display = profile.metric_display.clone();
+    }
+
     /// Fixes values a hand edit or an old file could get wrong.
     fn sanitized(mut self) -> Self {
         self.bar_height = self.bar_height.clamp(34, 52);
@@ -177,6 +234,30 @@ fn valid_drive_letter(letter: &str) -> bool {
 pub struct Snapshot<'a> {
     version: u64,
     settings: &'a Settings,
+    /// The active screen setup; `null` until the screens have been read.
+    profile: Option<ProfileInfo>,
+    /// Every remembered setup, most recently used first.
+    profiles: Vec<ProfileInfo>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileInfo {
+    key: String,
+    name: String,
+    last_used: u64,
+}
+
+/// `settings.json` as written: the settings, then the profiles.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredFile<'a> {
+    #[serde(flatten)]
+    settings: &'a Settings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_profile: Option<&'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    profiles: &'a BTreeMap<String, Profile>,
 }
 
 pub struct SettingsStore {
@@ -184,27 +265,145 @@ pub struct SettingsStore {
     pub settings: Settings,
     /// Changes on every save, so widgets know to fetch the settings again.
     pub version: u64,
+    profiles: BTreeMap<String, Profile>,
+    /// The screen setup in use; its profile always matches the layout in `settings`.
+    active: Option<String>,
+    /// The setup the file says was active when it was written.
+    stored_active: Option<String>,
 }
 
 impl SettingsStore {
     pub fn load() -> Self {
         let path = state_file::beside_executable(FILE_NAME);
-        let settings = state_file::read::<Settings>(path.as_deref())
+        let stored = state_file::read::<Value>(path.as_deref()).unwrap_or_default();
+        Self::from_value(path, stored)
+    }
+
+    fn from_value(path: Option<PathBuf>, stored: Value) -> Self {
+        let mut fields = match stored {
+            Value::Object(fields) => fields,
+            _ => Map::new(),
+        };
+        let stored_profiles = fields.remove("profiles");
+        let stored_active = fields.remove("activeProfile").and_then(|key| key.as_str().map(str::to_owned));
+        let settings = serde_json::from_value::<Settings>(Value::Object(fields))
             .unwrap_or_default()
             .sanitized();
-        Self { path, settings, version: 1 }
+        // A broken profile or key is dropped on its own; the others stay.
+        let mut profiles = BTreeMap::new();
+        if let Some(Value::Object(stored_profiles)) = stored_profiles {
+            for (key, profile) in stored_profiles {
+                if screens::parse(&key).is_some()
+                    && let Ok(profile) = serde_json::from_value::<Profile>(profile)
+                {
+                    profiles.insert(key, profile.sanitized());
+                }
+            }
+        }
+        let mut store = Self { path, settings, version: 1, profiles, active: None, stored_active };
+        store.prune();
+        store
+    }
+
+    pub fn active_profile(&self) -> Option<&str> {
+        self.active.as_deref()
     }
 
     pub fn snapshot(&self) -> Snapshot<'_> {
-        Snapshot { version: self.version, settings: &self.settings }
+        let info = |key: &String, profile: &Profile| ProfileInfo {
+            key: key.clone(),
+            name: screens::name(key),
+            last_used: profile.last_used,
+        };
+        let mut profiles: Vec<_> = self.profiles.iter().map(|(key, profile)| info(key, profile)).collect();
+        profiles.sort_by_key(|profile| std::cmp::Reverse(profile.last_used));
+        Snapshot {
+            version: self.version,
+            settings: &self.settings,
+            profile: self.active.as_ref().and_then(|key| Some(info(key, self.profiles.get(key)?))),
+            profiles,
+        }
     }
 
-    pub fn save(&mut self, settings: Settings) -> io::Result<()> {
+    /// Switches to the profile for a screen setup. A setup seen for the first time
+    /// starts with the layout in use. The switch applies even if writing fails.
+    pub fn use_screens(&mut self, key: &str, now: u64) -> io::Result<()> {
+        if self.active.as_deref() == Some(key) {
+            return Ok(());
+        }
+        let starting = self.active.is_none();
+        if let Some(previous) = self.active.take()
+            && let Some(profile) = self.profiles.get_mut(&previous)
+        {
+            profile.last_used = now;
+        }
+        // On start, the file's top-level layout is the latest one for the setup it was
+        // written on (and may have been edited by hand), so it wins over the profile copy.
+        let resuming = starting && self.stored_active.as_deref() == Some(key);
+        if !resuming && let Some(profile) = self.profiles.get(key) {
+            self.settings.apply_profile(profile);
+        }
+        self.profiles.insert(key.to_owned(), self.settings.profile(now));
+        self.active = Some(key.to_owned());
+        self.prune();
+        self.version += 1;
+        self.write()
+    }
+
+    /// Saves new settings; the layout goes to the active screen profile. `profile`
+    /// is the one the caller was editing: a different one means the screens
+    /// changed meanwhile, and the save is refused with 409.
+    pub fn save(&mut self, settings: Settings, profile: Option<&str>, now: u64) -> Result<(), u16> {
+        if profile.is_some() && profile != self.active.as_deref() {
+            return Err(409);
+        }
         let settings = settings.sanitized();
-        state_file::write(self.path.as_deref(), &settings)?;
+        let mut profiles = self.profiles.clone();
+        if let Some(active) = &self.active {
+            profiles.insert(active.clone(), settings.profile(now));
+        }
+        self.write_file(&settings, &profiles).map_err(|_| 500u16)?;
         self.settings = settings;
+        self.profiles = profiles;
         self.version += 1;
         Ok(())
+    }
+
+    /// Forgets a screen setup other than the active one.
+    pub fn delete_profile(&mut self, key: &str) -> Result<(), u16> {
+        if self.active.as_deref() == Some(key) {
+            return Err(409);
+        }
+        let mut profiles = self.profiles.clone();
+        if profiles.remove(key).is_none() {
+            return Err(404);
+        }
+        self.write_file(&self.settings, &profiles).map_err(|_| 500u16)?;
+        self.profiles = profiles;
+        self.version += 1;
+        Ok(())
+    }
+
+    fn prune(&mut self) {
+        while self.profiles.len() > MAX_PROFILES {
+            let oldest = self
+                .profiles
+                .iter()
+                .filter(|(key, _)| self.active.as_ref() != Some(*key))
+                .min_by_key(|(_, profile)| profile.last_used)
+                .map(|(key, _)| key.clone());
+            let Some(oldest) = oldest else { break };
+            self.profiles.remove(&oldest);
+        }
+    }
+
+    fn write(&mut self) -> io::Result<()> {
+        self.write_file(&self.settings, &self.profiles)
+    }
+
+    fn write_file(&self, settings: &Settings, profiles: &BTreeMap<String, Profile>) -> io::Result<()> {
+        let file = StoredFile { settings, active_profile: self.active.as_deref(), profiles };
+        state_file::write(self.path.as_deref(), &file)
     }
 }
 
@@ -314,5 +513,204 @@ mod tests {
         .sanitized();
         assert!(settings.bar.storage && settings.bar.ram && settings.bar.cpu && settings.bar.gpu && settings.bar.network);
         assert!(!settings.bar.weather && !settings.bar.language);
+    }
+
+    const LAPTOP: &str = "1920x1200@150";
+    const DOCKED: &str = "1920x1080@100+1920x1080@100+1920x1080@100";
+
+    /// A store backed by its own temporary file.
+    fn store_with(file: Option<Value>) -> (SettingsStore, PathBuf) {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "zebar-settings-test-{}-{}.json",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_file(&path);
+        if let Some(file) = file {
+            std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        }
+        (reload(&path), path)
+    }
+
+    fn reload(path: &PathBuf) -> SettingsStore {
+        let stored = state_file::read::<Value>(Some(path)).unwrap_or_default();
+        SettingsStore::from_value(Some(path.clone()), stored)
+    }
+
+    fn file(path: &PathBuf) -> Value {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    fn compact_ram(store: &SettingsStore) -> Settings {
+        let mut settings = store.settings.clone();
+        settings.metric_display.ram = MetricDisplay::Compact;
+        settings.bar.battery = false;
+        settings.bar_height = 44;
+        settings
+    }
+
+    fn old_file() -> Value {
+        serde_json::json!({
+            "historyMinutes": 5, "barHeight": 40,
+            "bar": { "storage": true, "ram": true, "cpu": true, "gpu": true, "network": true,
+                "weather": false, "language": true, "battery": true },
+            "barOrder": ["storage", "ram", "cpu", "gpu", "weather", "tilingDirection", "battery", "language", "network"],
+            "languageDisplay": "flag", "batteryDisplay": "icon",
+            "drives": ["C"], "driveActivity": { "C": "rates" }, "gpuAdapter": null,
+            "clockFormat": "HH:mm", "repeatTimerChime": false
+        })
+    }
+
+    #[test]
+    fn an_old_file_loads_unchanged_and_becomes_the_first_profile() {
+        let (mut store, path) = store_with(Some(old_file()));
+        let before = serde_json::to_value(&store.settings).unwrap();
+        assert!(store.snapshot().profile.is_none());
+        store.use_screens(LAPTOP, 10).unwrap();
+        assert_eq!(serde_json::to_value(&store.settings).unwrap(), before, "same settings after the first detection");
+        let saved = file(&path);
+        assert_eq!(saved["activeProfile"], LAPTOP);
+        assert_eq!(saved["barHeight"], 40);
+        let profile = &saved["profiles"][LAPTOP];
+        for field in ["barHeight", "bar", "barOrder", "languageDisplay", "batteryDisplay", "metricDisplay"] {
+            assert_eq!(profile[field], before[field], "{field}");
+        }
+        assert_eq!(profile["lastUsed"], 10);
+        assert!(profile.get("historyMinutes").is_none() && profile.get("drives").is_none());
+        let snapshot = serde_json::to_value(store.snapshot()).unwrap();
+        assert_eq!(snapshot["profile"], serde_json::json!({ "key": LAPTOP, "name": "1 screen: 1920×1200 @150%", "lastUsed": 10 }));
+        // An older collector ignores the profiles and reads the same layout.
+        let old_reader = serde_json::from_value::<Settings>(saved).unwrap().sanitized();
+        assert_eq!(serde_json::to_value(&old_reader).unwrap(), before);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_new_setup_copies_the_last_layout_and_each_setup_keeps_its_own() {
+        let (mut store, path) = store_with(Some(old_file()));
+        store.use_screens(LAPTOP, 10).unwrap();
+        let laptop = serde_json::to_value(&store.settings).unwrap();
+
+        store.use_screens(DOCKED, 20).unwrap();
+        assert_eq!(serde_json::to_value(&store.settings).unwrap(), laptop, "docked starts as a copy");
+        let version = store.version;
+        let mut docked = compact_ram(&store);
+        docked.history_minutes = 10;
+        docked.clock_format = "HH:mm:ss".into();
+        store.save(docked, Some(DOCKED), 30).unwrap();
+        assert!(store.version > version);
+
+        store.use_screens(LAPTOP, 40).unwrap();
+        assert_eq!(store.settings.metric_display.ram, MetricDisplay::Graph);
+        assert!(store.settings.bar.battery);
+        assert_eq!(store.settings.bar_height, 40);
+        assert_eq!(store.settings.history_minutes, 10, "shared settings follow every setup");
+        assert_eq!(store.settings.clock_format, "HH:mm:ss");
+
+        store.use_screens(DOCKED, 50).unwrap();
+        assert_eq!(store.settings.metric_display.ram, MetricDisplay::Compact);
+        assert!(!store.settings.bar.battery);
+        assert_eq!(store.settings.bar_height, 44);
+
+        let names: Vec<_> = store.snapshot().profiles.into_iter().map(|profile| (profile.name, profile.last_used)).collect();
+        assert_eq!(names, [("3 screens: 1920×1080 ×3".into(), 50), ("1 screen: 1920×1200 @150%".into(), 50)],
+            "a setup was last used when it was left");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn restarting_restores_the_detected_setup_and_keeps_hand_edits_to_the_active_one() {
+        let (mut store, path) = store_with(Some(old_file()));
+        store.use_screens(LAPTOP, 10).unwrap();
+        store.use_screens(DOCKED, 20).unwrap();
+        store.save(compact_ram(&store), Some(DOCKED), 30).unwrap();
+
+        // Restarting on the laptop applies the laptop profile, not the docked top level.
+        let mut restarted = reload(&path);
+        assert_eq!(restarted.settings.bar_height, 44);
+        restarted.use_screens(LAPTOP, 40).unwrap();
+        assert_eq!(restarted.settings.bar_height, 40);
+        assert_eq!(file(&path)["barHeight"], 40, "the top level mirrors the active profile");
+
+        // A hand edit to the top level of the setup that is still connected survives a restart.
+        let mut edited = file(&path);
+        edited["barHeight"] = 50.into();
+        std::fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
+        let mut restarted = reload(&path);
+        restarted.use_screens(LAPTOP, 50).unwrap();
+        assert_eq!(restarted.settings.bar_height, 50);
+        assert_eq!(file(&path)["profiles"][LAPTOP]["barHeight"], 50);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn saves_for_another_setup_are_refused_and_saves_without_a_profile_still_work() {
+        let (mut store, path) = store_with(None);
+        let unchanged = compact_ram(&store);
+        assert_eq!(store.save(unchanged.clone(), Some(LAPTOP), 5), Err(409), "no setup known yet");
+        store.save(unchanged.clone(), None, 5).unwrap();
+        assert!(file(&path).get("profiles").is_none(), "no profiles before the screens are read");
+
+        store.use_screens(LAPTOP, 10).unwrap();
+        store.use_screens(DOCKED, 20).unwrap();
+        let version = store.version;
+        let mut stale = store.settings.clone();
+        stale.bar_height = 34;
+        assert_eq!(store.save(stale.clone(), Some(LAPTOP), 30), Err(409));
+        assert_eq!(store.version, version);
+        assert_eq!(store.settings.bar_height, 44);
+        store.save(stale, None, 30).unwrap();
+        assert_eq!(file(&path)["profiles"][DOCKED]["barHeight"], 34, "a client without profiles saves to the active one");
+        assert_eq!(file(&path)["profiles"][LAPTOP]["barHeight"], 44);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn deleting_keeps_the_active_profile() {
+        let (mut store, path) = store_with(None);
+        store.use_screens(LAPTOP, 10).unwrap();
+        store.use_screens(DOCKED, 20).unwrap();
+        assert_eq!(store.delete_profile(DOCKED), Err(409));
+        assert_eq!(store.delete_profile("2560x1440@100"), Err(404));
+        store.delete_profile(LAPTOP).unwrap();
+        let saved = file(&path);
+        assert_eq!(saved["profiles"].as_object().unwrap().len(), 1);
+        assert!(saved["profiles"].get(DOCKED).is_some());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn stored_profiles_are_cleaned_capped_and_bad_ones_dropped() {
+        let mut stored = old_file();
+        let mut profiles = serde_json::Map::new();
+        for index in 0..20u64 {
+            profiles.insert(format!("{}x1080@100", 1000 + index), serde_json::json!({ "lastUsed": index }));
+        }
+        profiles.insert("not a key".into(), serde_json::json!({}));
+        profiles.insert("1280x720@100".into(), serde_json::json!("not a profile"));
+        profiles.insert("1024x768@100".into(), serde_json::json!({
+            "barHeight": 99, "bar": { "storage": false, "ram": false, "cpu": false, "gpu": false, "network": false },
+            "barOrder": ["gpu"], "batteryDisplay": "sparkles", "lastUsed": 100,
+        }));
+        stored["profiles"] = profiles.into();
+        let (mut store, path) = store_with(Some(stored));
+        assert_eq!(store.profiles.len(), MAX_PROFILES);
+        assert!(!store.profiles.contains_key("1000x1080@100"), "the least recently used go first");
+        assert!(!store.profiles.contains_key("not a key") && !store.profiles.contains_key("1280x720@100"));
+
+        store.use_screens("1024x768@100", 200).unwrap();
+        assert_eq!(store.settings.bar_height, 52);
+        assert!(store.settings.bar.cpu, "a metric card stays on");
+        assert_eq!(store.settings.bar_order[..2], ["battery", "gpu"]);
+        assert_eq!(store.settings.battery_display, BatteryDisplay::Both);
+        assert_eq!(store.settings.history_minutes, 5, "shared settings are untouched");
+
+        store.use_screens("3840x2160@150", 300).unwrap();
+        assert_eq!(store.profiles.len(), MAX_PROFILES);
+        assert!(store.profiles.contains_key("3840x2160@150") && store.profiles.contains_key("1024x768@100"));
+        assert!(!store.profiles.contains_key("1005x1080@100"));
+        let _ = std::fs::remove_file(path);
     }
 }

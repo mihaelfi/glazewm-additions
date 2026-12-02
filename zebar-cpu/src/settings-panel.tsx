@@ -5,7 +5,7 @@ import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
 import { requestMetrics, type GpuAdapter } from './metrics-feed';
-import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, type Settings, useSettings } from './settings';
+import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';
 import './clock.css';
@@ -41,9 +41,14 @@ const metricDisplayLabels: Record<MetricDisplay, string> = {
 
 const isMetricItem = (item: BarLayoutItem): item is MetricItem => PANEL_BAR_ITEMS.some(metric => metric === item);
 
+const screensChanged = 'Your screens changed, so Settings now shows the profile for the new setup. Make the change again if you still want it.';
+
+const formatLastUsed = (time: number) =>
+  new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
 function SettingsPanel() {
   const close = useCloseActivityPanel();
-  const { settings, loaded, save } = useSettings();
+  const { settings, profile, profiles, loaded, save, deleteProfile } = useSettings();
   const drives = useDrives();
   const [gpus, setGpus] = createSignal<GpuAdapter[]>([]);
   const [error, setError] = createSignal('');
@@ -62,8 +67,8 @@ function SettingsPanel() {
     try {
       await save({ ...settings(), ...change });
       return true;
-    } catch {
-      setError("Couldn't save your changes. Try again.");
+    } catch (failure) {
+      setError(failure instanceof ScreensChangedError ? screensChanged : "Couldn't save your changes. Try again.");
       return false;
     } finally {
       setSaving(false);
@@ -116,6 +121,52 @@ function SettingsPanel() {
     }
   }
 
+  async function forgetProfile(key: string) {
+    if (saving()) return;
+    setSaving(true);
+    setError('');
+    try {
+      await deleteProfile(key);
+    } catch (failure) {
+      setError(failure instanceof ScreensChangedError ? screensChanged : "Couldn't delete that screen setup. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const otherProfiles = () => profiles().filter(other => other.key !== profile()?.key);
+
+  const ScreenProfileSection = () => (
+    <section class="settings-section popup-frame" aria-labelledby="profile-setting">
+      <h2 id="profile-setting">Screen profile</h2>
+      <Show when={profile()} fallback={<p>Bar height and Bar layout apply to every screen setup.</p>}>
+        {active => (
+          <>
+            <p class="settings-profile-active" title={active().key}>{active().name}</p>
+            <p>Bar height and Bar layout are saved for each screen setup and switch when the screens change. A new
+              setup starts with the current layout. Other settings are shared.</p>
+          </>
+        )}
+      </Show>
+      <Show when={otherProfiles().length}>
+        <h3 class="settings-subheading" id="other-profiles">Other screen setups</h3>
+        <ul class="check-list settings-profiles" aria-labelledby="other-profiles">
+          <For each={otherProfiles()}>
+            {other => (
+              <li class="settings-profile" title={other.key}>
+                <span class="settings-profile-name">{other.name}</span>
+                <small>Last used {formatLastUsed(other.lastUsed)}</small>
+                <button type="button" aria-label={`Delete ${other.name}`} onClick={() => void forgetProfile(other.key)}>
+                  Delete
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </section>
+  );
+
   return (
     <main class="panel popup-frame activity-popup settings-panel" aria-labelledby="settings-title">
       <PanelHeader id="settings-title" title="Settings" onClose={close} settings={false} icon={
@@ -129,6 +180,7 @@ function SettingsPanel() {
       <Show when={loaded()} fallback={<p class="process-status" role="status">Loading settings…</p>}>
         <Show when={error()}><p class="settings-note clock-error" role="alert">{error()}</p></Show>
         <fieldset class="settings-fields" disabled={saving()} aria-label="Widget settings">
+        <ScreenProfileSection />
         <ClockSettings format={settings().clockFormat} onSave={clockFormat => update({ clockFormat })}
           repeatTimerChime={settings().repeatTimerChime} onRepeatTimerChimeChange={repeatTimerChime => void update({ repeatTimerChime })} />
         <section class="settings-section popup-frame" aria-labelledby="history-setting">
@@ -159,11 +211,11 @@ function SettingsPanel() {
               </For>
             </select>
           </label>
-          <p>GlazeWM’s top gap controls the space above tiled windows.</p>
+          <p>GlazeWM’s top gap controls the space above tiled windows.<Show when={profile()}> Saved for this screen setup.</Show></p>
         </section>
         <section class="settings-section popup-frame" aria-labelledby="bar-setting">
           <h2 id="bar-setting">Bar layout</h2>
-          <p>Top to bottom here is left to right on the bar.</p>
+          <p>Top to bottom here is left to right on the bar.<Show when={profile()}> Saved for this screen setup.</Show></p>
           <ol class="check-list settings-bar-order" aria-labelledby="bar-setting">
             <For each={settings().barOrder}>
               {(item, index) => (

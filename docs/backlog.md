@@ -370,10 +370,15 @@ Items:
 - **Graph or Compact per metric card** · `done` 2026-12-02 (user request after moving to a laptop screen). Storage, RAM,
   CPU, GPU and Network each have a Graph / Compact choice in Settings → Bar layout; compact shows the icon and value only.
   See `docs/zebar.md`. Still to check by hand: the Settings selects in the live popup, mixed modes, a second monitor.
-- **Screen profiles for the bar** · `idea` · M (user request, next). Per screen setup, remember the bar layout (shown
-  widgets, order, Graph / Compact, battery and language display) and the bar height, saved automatically. This also
-  covers "inactive" widgets per setup (for example no battery when docked). The settings fields are flat maps ready to
-  copy into a profile.
+- **Screen profiles for the bar** · `done` 2026-12-02, `verify` docking (user request). Per screen setup (monitor count,
+  resolution and scaling), the bar layout (shown widgets, order, Graph / Compact, battery and language display) and the
+  bar height are remembered and saved automatically; other settings are shared. This replaces "inactive" widgets per
+  setup (no battery when docked is the docked profile's choice). Settings shows the active setup and can delete others.
+  See `docs/zebar.md` (Settings). Still to check by hand: docking to three screens and back, Delete in the live popup.
+  - **Rename a screen profile** · `idea` · S. Profiles are named from their screens ("3 screens: 1920×1080 ×3"); a
+    custom name such as "Office dock" was left out to keep it minimal.
+  - **Tell docks with identical monitors apart** · `idea` · S. The key ignores monitor hardware, so two docks with the
+    same resolutions share a profile. Adding the monitors' hardware IDs to the key would separate them.
 
 - **Refined Steel style everywhere** · `done` 2026-11-29 (user's choice of three mocked-up directions). One steel palette
   and one heat ramp (`src/heat.ts`) for the bar and every popup; mirrored two-tone throughput graphs; storage and network

@@ -65,6 +65,30 @@ export const DEFAULT_SETTINGS: Settings = {
 interface SettingsSnapshot {
   version: number;
   settings: Settings;
+  /** The active screen setup; null until the collector has read the screens (or an older collector). */
+  profile?: ScreenProfile | null;
+  /** Every remembered setup, most recently used first. */
+  profiles?: ScreenProfile[];
+}
+
+/**
+ * A screen setup with its own bar layout and height. The collector picks it from the
+ * connected monitors; the other settings are shared by every setup.
+ */
+export interface ScreenProfile {
+  /** `1920x1080@100+1920x1080@100`: each screen's resolution and scaling. */
+  key: string;
+  /** `2 screens: 1920×1080 ×2`. */
+  name: string;
+  /** Unix milliseconds. */
+  lastUsed: number;
+}
+
+/** Thrown by `save` when the screens changed after the settings were read. */
+export class ScreensChangedError extends Error {
+  constructor() {
+    super('The screen setup changed before the settings were saved');
+  }
 }
 
 /** `60 s`, `5 min`. */
@@ -109,12 +133,16 @@ export function gpuIndex(settings: Settings, adapters: { name: string }[]) {
  */
 export function useSettings() {
   const [settings, setSettings] = createSignal<Settings>(DEFAULT_SETTINGS);
+  const [profile, setProfile] = createSignal<ScreenProfile | null>(null);
+  const [profiles, setProfiles] = createSignal<ScreenProfile[]>([]);
   const [loaded, setLoaded] = createSignal(false);
   let version = 0;
   let fetching = false;
 
   function apply(snapshot: SettingsSnapshot) {
     version = snapshot.version;
+    setProfile(snapshot.profile ?? null);
+    setProfiles(snapshot.profiles ?? []);
     const format = snapshot.settings.clockFormat ?? '';
     setSettings({
       ...DEFAULT_SETTINGS,
@@ -149,25 +177,43 @@ export function useSettings() {
     if (collectorVersion !== undefined && collectorVersion !== version) void refresh();
   }
 
+  async function post(path: string, body: unknown) {
+    const response = await fetch(`http://127.0.0.1:6128${path}`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (response.status === 409) throw new ScreensChangedError();
+    if (!response.ok) throw new Error(`${path} failed with ${response.status}`);
+    apply(await response.json() as SettingsSnapshot);
+  }
+
+  /** Saves to the active screen profile; rejects with `ScreensChangedError` if the screens changed meanwhile. */
   async function save(next: Settings) {
     const previous = settings();
     setSettings(next);
     try {
-      const response = await fetch('http://127.0.0.1:6128/settings/save', {
-        method: 'POST',
-        body: JSON.stringify(next),
-        signal: AbortSignal.timeout(2000),
-      });
-      if (!response.ok) throw new Error(`Saving settings failed with ${response.status}`);
-      const snapshot: SettingsSnapshot = await response.json();
-      apply(snapshot);
+      const key = profile()?.key;
+      await post('/settings/save', key ? { ...next, profile: key } : next);
     } catch (error) {
       setSettings(previous);
+      // Show the new setup's profile.
+      if (error instanceof ScreensChangedError) await refresh();
+      throw error;
+    }
+  }
+
+  /** Forgets a screen setup other than the active one. */
+  async function deleteProfile(key: string) {
+    try {
+      await post('/settings/profile/delete', { key });
+    } catch (error) {
+      if (error instanceof ScreensChangedError) await refresh();
       throw error;
     }
   }
 
   onMount(() => void refresh());
 
-  return { settings, loaded, sync, save, refresh };
+  return { settings, profile, profiles, loaded, sync, save, deleteProfile, refresh };
 }

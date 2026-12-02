@@ -217,6 +217,30 @@ h1, h2, p { margin: 0; }
 :is(.settings-drive, .settings-bar-row) select { min-height: 28px; padding: 2px 6px; font-size: 12px; }
 :is(.settings-drive, .settings-bar-row) select:disabled { color: var(--muted); }
 .settings-bar-row select { width: 11.5em; }
+.settings-section .settings-profile-active { color: #e0f1ff; font-size: 13px; font-weight: 600; }
+.settings-subheading { margin: 2px 0 0; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.settings-profiles { list-style: none; margin: 0; padding: 0; }
+.settings-profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  font-size: 13px;
+}
+.settings-profile:hover { background: #16283a; }
+.settings-profile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-profile small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.settings-profile button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #2d4660;
+  border-radius: 3px;
+  background: #132435;
+  font-size: 12px;
+}
+.settings-profile button:enabled:hover { background: #1f3a52; }
 
 
 .chart-time, .chart-scale { color: var(--text-faint); font-size: 11px; }
@@ -271,7 +295,7 @@ h1, h2, p { margin: 0; }
 }
 
 @media (max-width: 480px) {
-  .settings-drive small { display: none; }
+  .settings-drive small, .settings-profile small { display: none; }
 }
 
 .cpu-process-table th:nth-child(2) { width: 58px; }

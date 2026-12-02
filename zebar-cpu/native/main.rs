@@ -5,6 +5,7 @@ mod gpu;
 mod network;
 mod pdh;
 mod processes;
+mod screens;
 mod settings;
 mod state_file;
 mod timer;
@@ -108,6 +109,7 @@ struct State {
     network_sampler: network::Sampler,
     network: Option<network::Snapshot>,
     settings: settings::SettingsStore,
+    screens: screens::Watcher,
     timer: timer::TimerStore,
 }
 
@@ -148,8 +150,10 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         network_sampler: network::Sampler::default(),
         network: None,
         settings: settings::SettingsStore::load(),
+        screens: screens::Watcher::default(),
         timer: timer::TimerStore::load(),
     };
+    watch_screens(&mut state);
     let mut sample_at = Instant::now() + SAMPLE_INTERVAL;
     let mut last_client = Instant::now();
     let mut sequence = 0;
@@ -159,6 +163,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         let now = Instant::now();
         if now >= sample_at {
             state.timer.tick(state.settings.settings.repeat_timer_chime);
+            watch_screens(&mut state);
             state.network = state.network_sampler.sample();
             let State { system, history, gpu, disk, processes, network, .. } = &mut state;
             system.refresh_cpu_usage();
@@ -208,12 +213,26 @@ fn percent(value: f32) -> u8 {
     value.round().clamp(0.0, 100.0) as u8
 }
 
+fn now_millis() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as u64)
+}
+
+/// Applies the screen profile for the current monitors once they've settled.
+/// Bars pick the change up through `settingsVersion`.
+fn watch_screens(state: &mut State) {
+    let detected = screens::current_key();
+    if let Some(key) = state.screens.observe(state.settings.active_profile(), detected) {
+        // A failed write still switches; the next save or switch writes the file again.
+        let _ = state.settings.use_screens(&key, now_millis());
+    }
+}
+
 fn serve_metrics(mut request: Request, state: &mut State) -> Result<bool, serde_json::Error> {
     let url = request.url().to_owned();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     if !matches!(
         path,
-        "/history" | "/memory/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save"
+        "/history" | "/memory/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save" | "/settings/profile/delete"
             | "/timer" | "/timer/start" | "/timer/clear"
     ) {
         let _ = request.respond(Response::empty(404));
@@ -266,26 +285,50 @@ fn serve_metrics(mut request: Request, state: &mut State) -> Result<bool, serde_
         serde_json::to_vec(state.gpu.as_mut().map_or(&[][..], gpu::GpuSampler::processes))?
     } else if path == "/settings" {
         serde_json::to_vec(&state.settings.snapshot())?
-    } else if path == "/settings/save" {
+    } else if path == "/settings/save" || path == "/settings/profile/delete" {
         let mut text = String::new();
-        let parsed = request
+        let body = request
             .as_reader()
             .take(MAX_BODY)
             .read_to_string(&mut text)
             .ok()
-            .and_then(|_| serde_json::from_str::<settings::Settings>(&text).ok());
-        let Some(new_settings) = parsed else {
+            .and_then(|_| serde_json::from_str::<serde_json::Value>(&text).ok());
+        let Some(serde_json::Value::Object(mut body)) = body else {
             let _ = request.respond(Response::empty(400).with_header(allow_origin));
             return Ok(true);
         };
-        let was_repeating = state.settings.settings.repeat_timer_chime;
-        if state.settings.save(new_settings).is_err() {
-            let _ = request.respond(Response::empty(500).with_header(allow_origin));
+        // The screen profile the caller was showing (save), or the one to delete; neither is a settings field.
+        let field = if path == "/settings/save" { "profile" } else { "key" };
+        let profile = match body.remove(field) {
+            None => None,
+            Some(serde_json::Value::String(key)) => Some(key),
+            Some(_) => {
+                let _ = request.respond(Response::empty(400).with_header(allow_origin));
+                return Ok(true);
+            }
+        };
+        let result = if path == "/settings/profile/delete" {
+            match &profile {
+                Some(key) => state.settings.delete_profile(key),
+                None => Err(400),
+            }
+        } else {
+            match serde_json::from_value::<settings::Settings>(serde_json::Value::Object(body)) {
+                Ok(new_settings) => {
+                    let was_repeating = state.settings.settings.repeat_timer_chime;
+                    let saved = state.settings.save(new_settings, profile.as_deref(), now_millis());
+                    let repeat_chime = state.settings.settings.repeat_timer_chime;
+                    if was_repeating != repeat_chime {
+                        state.timer.tick(repeat_chime);
+                    }
+                    saved
+                }
+                Err(_) => Err(400),
+            }
+        };
+        if let Err(status) = result {
+            let _ = request.respond(Response::empty(status).with_header(allow_origin));
             return Ok(true);
-        }
-        let repeat_chime = state.settings.settings.repeat_timer_chime;
-        if was_repeating != repeat_chime {
-            state.timer.tick(repeat_chime);
         }
         serde_json::to_vec(&state.settings.snapshot())?
     } else if matches!(path, "/timer" | "/timer/start" | "/timer/clear") {

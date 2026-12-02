@@ -275,6 +275,20 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   | `driveActivity` | drive letter → `marks` or `rates` | empty | Bar activity display per drive: `marks` is the mirrored read/write mini graph, `rates` the live speeds. Missing letters are **None** (ring only). Hiding a drive keeps its activity preference |
   | `gpuAdapter` | adapter name or `null` | `null` = most video memory | GPU the bar's GPU card follows. The GPU popup also opens on that tab |
 
+  `barHeight`, `bar`, `barOrder`, `metricDisplay`, `batteryDisplay` and `languageDisplay` are kept **per screen setup**
+  (below); the rest are shared.
+
+- **Screen profiles:** the collector reads the connected monitors (count, resolution and scaling) and keeps one bar
+  layout and height per screen setup, so docking to three screens and undocking each bring back their own layout
+  (for example the battery hidden when docked). Every change made in Settings saves to the active setup's profile.
+  A setup seen for the first time starts as a copy of the layout in use. The bars switch within about 4 s of the
+  screens settling. Details: [collector](zebar-collector.md#screen-profiles-screensrs-settingsrs).
+  The **Screen profile** section at the top of Settings shows the active setup by name (`1 screen: 1920×1200 @150%`)
+  and lists the other remembered setups with their last-used date and a **Delete** button (the active one can't be
+  deleted; a deleted setup starts again as a copy next time). Profiles can't be renamed. If the screens change while
+  Settings is open, the next change is refused, Settings reloads the new setup's profile and says so.
+  With an older collector the section says the layout applies to every setup.
+
 - **Live updates:** every `/history` response carries `settingsVersion`. The bar passes it to
   `useSettings().sync`, which refetches when it changes, so changes apply within about 1 s. Popups fetch settings
   once when they open.
@@ -314,6 +328,11 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **Screen profiles** were checked by Rust tests, headless Edge mockups of Settings (one, three and no profiles, a
+  stale save, 420 px) and live on the one-screen laptop only. Docking to three screens and back, the switch timing and
+  Delete in the live popup still need a check by hand. Popups already open when the screens change keep their old
+  settings until reopened.
+
 - **Graph / Compact** was checked on the live bar by switching all five cards through the collector's save endpoint
   (the same call the Settings window makes) and back. The Settings window's new selects were checked only in headless
   Edge mockups. Mixed modes and a second monitor weren't checked live.
@@ -345,6 +364,10 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-screen-profiles-20261202-130135`,
+  `zebar-cpu-collector.exe.before-screen-profiles-20261202-130135` and
+  `settings.before-screen-profiles-20261202-130135.json`: installed pack and settings before screen profiles.
+  The old collector reads the new `settings.json` fine (it ignores `profiles`).
 - `.glzr\zebar\cpu-activity\dist.before-compact-widgets-20261202-123244`,
   `zebar-cpu-collector.exe.before-compact-widgets-20261202-123244` and
   `settings.before-compact-widgets-20261202-123244.json`: installed pack and settings before Graph / Compact.
@@ -403,6 +426,19 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02 (screen profiles)
+- **Screen profiles** (user request: remember widget configuration per screen setup, for example no battery when
+  docked). The collector detects the screen setup and keeps the bar layout and height per setup, saved automatically;
+  other settings stay shared. Old settings files load unchanged and become the first profile. `settings.ts` exposes the
+  active profile and the list, sends the profile key with each save, handles 409 and adds `deleteProfile`;
+  `settings-panel.tsx` adds the Screen profile section (active name, other setups with Delete, "Saved for this screen
+  setup." under Bar height and Bar layout); `widget.css` styles it. The bar itself is unchanged: it follows
+  `settingsVersion` as before. Collector side: [collector change log](zebar-collector.md#change-log).
+  Deployed `dist\` and the collector and restarted Zebar. Live on the one-screen laptop: the collector detected
+  `1920x1200@150`, `settings.json` gained that one profile with the layout and shared settings unchanged, the bar
+  looks as before, and Settings shows "1 screen: 1920×1200 @150%". The live endpoints returned 409 for a stale save
+  and for deleting the active profile, 404 for an unknown one.
 
 ### 2026-12-02
 - **Graph or Compact per metric card** (user request: on the laptop screen the graph cards left room for only two
