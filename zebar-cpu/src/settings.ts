@@ -1,4 +1,4 @@
-import { createSignal, onMount } from 'solid-js';
+import { createSignal, onCleanup, onMount } from 'solid-js';
 import { DEFAULT_CLOCK_FORMAT, validClockFormat } from './clock';
 import { requestMetrics } from './metrics-feed';
 import schema from './settings-schema.json';
@@ -92,6 +92,24 @@ export const formatWindow = (seconds: number) =>
 export const showsDrive = (settings: Settings, letter: string) =>
   settings.drives === null || settings.drives.includes(letter);
 
+const ALL_DRIVE_LETTERS = Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index));
+
+/**
+ * The `drives` setting after showing or hiding one drive. `null` shows every drive. Once a drive is
+ * hidden the list holds every letter A–Z except the hidden ones, so hidden drives stay hidden while
+ * they're unplugged and drives seen for the first time still show. A list written before this
+ * (only drives that were connected) counts unlisted connected drives as hidden.
+ */
+export function toggledDrives(saved: readonly string[] | null, present: readonly string[], letter: string, shown: boolean) {
+  const listsOnlyConnected = saved !== null && saved.every(other => present.includes(other));
+  const hidden = new Set(saved === null ? []
+    : listsOnlyConnected ? present.filter(other => !saved.includes(other))
+    : ALL_DRIVE_LETTERS.filter(other => !saved.includes(other)));
+  if (shown) hidden.delete(letter);
+  else hidden.add(letter);
+  return hidden.size ? ALL_DRIVE_LETTERS.filter(other => !hidden.has(other)) : null;
+}
+
 export const driveActivityMode = (settings: Settings, letter: string): DriveActivityMode =>
   settings.driveActivity[letter] ?? 'none';
 
@@ -121,12 +139,57 @@ export function gpuIndex(settings: Settings, adapters: { name: string }[]) {
   return Math.max(0, index);
 }
 
+/** Settings as the collector sent them (or an older collector, or the cache), with every value usable. */
+export function normalizeSettings(saved: Partial<Settings>): Settings {
+  const format = saved.clockFormat ?? '';
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    barHeight: Math.max(MIN_BAR_HEIGHT, Math.min(MAX_BAR_HEIGHT, saved.barHeight ?? DEFAULT_BAR_HEIGHT)),
+    bar: { ...DEFAULT_SETTINGS.bar, ...saved.bar },
+    barOrder: normalizeBarOrder(saved.barOrder),
+    languageDisplay: saved.languageDisplay && LANGUAGE_DISPLAY_MODES.includes(saved.languageDisplay)
+      ? saved.languageDisplay : DEFAULT_SETTINGS.languageDisplay,
+    batteryDisplay: saved.batteryDisplay && BATTERY_DISPLAY_MODES.includes(saved.batteryDisplay)
+      ? saved.batteryDisplay : DEFAULT_SETTINGS.batteryDisplay,
+    metricDisplay: normalizeMetricDisplay(saved.metricDisplay),
+    clockFormat: validClockFormat(format) ? format : DEFAULT_CLOCK_FORMAT,
+  };
+}
+
+// Every widget shares Zebar's origin, so they share this copy of the last settings seen.
+const CACHE_KEY = 'cpu-activity:settings';
+
+function cachedSettings(): Settings | undefined {
+  try {
+    const text = localStorage.getItem(CACHE_KEY);
+    return text ? normalizeSettings(JSON.parse(text) as Partial<Settings>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberSettings(settings: Settings) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(settings));
+  } catch { /* The next start uses the defaults until the collector answers. */ }
+}
+
+/** How long a widget with no cached settings waits for the collector before showing the defaults. */
+const DEFAULTS_AFTER_MS = 3000;
+
 /**
  * Current settings. Long-lived widgets pass the `settingsVersion` the collector
  * reports with each history poll to `sync`, which refetches when it changes.
+ *
+ * They start from the last settings seen (cached in local storage), so the bar doesn't show the
+ * default layout while the collector starts. `ready` turns true once there's something better
+ * than a guess: the cache, the collector's answer, or after `DEFAULTS_AFTER_MS` the defaults.
  */
 export function useSettings() {
-  const [settings, setSettings] = createSignal<Settings>(DEFAULT_SETTINGS);
+  const cached = cachedSettings();
+  const [settings, setSettings] = createSignal<Settings>(cached ?? DEFAULT_SETTINGS);
+  const [ready, setReady] = createSignal(cached !== undefined);
   const [profile, setProfile] = createSignal<ScreenProfile | null>(null);
   const [profiles, setProfiles] = createSignal<ScreenProfile[]>([]);
   const [notice, setNotice] = createSignal<string>();
@@ -139,20 +202,8 @@ export function useSettings() {
     setProfile(snapshot.profile ?? null);
     setProfiles(snapshot.profiles ?? []);
     setNotice(snapshot.notice);
-    const format = snapshot.settings.clockFormat ?? '';
-    setSettings({
-      ...DEFAULT_SETTINGS,
-      ...snapshot.settings,
-      barHeight: Math.max(MIN_BAR_HEIGHT, Math.min(MAX_BAR_HEIGHT, snapshot.settings.barHeight ?? DEFAULT_BAR_HEIGHT)),
-      bar: { ...DEFAULT_SETTINGS.bar, ...snapshot.settings.bar },
-      barOrder: normalizeBarOrder(snapshot.settings.barOrder),
-      languageDisplay: LANGUAGE_DISPLAY_MODES.includes(snapshot.settings.languageDisplay)
-        ? snapshot.settings.languageDisplay : DEFAULT_SETTINGS.languageDisplay,
-      batteryDisplay: BATTERY_DISPLAY_MODES.includes(snapshot.settings.batteryDisplay)
-        ? snapshot.settings.batteryDisplay : DEFAULT_SETTINGS.batteryDisplay,
-      metricDisplay: normalizeMetricDisplay(snapshot.settings.metricDisplay),
-      clockFormat: validClockFormat(format) ? format : DEFAULT_CLOCK_FORMAT,
-    });
+    setSettings(normalizeSettings(snapshot.settings));
+    rememberSettings(snapshot.settings);
   }
 
   async function refresh() {
@@ -162,6 +213,7 @@ export function useSettings() {
       const snapshot = await requestMetrics<SettingsSnapshot>('/settings');
       apply(snapshot);
       setLoaded(true);
+      setReady(true);
     } catch {
       // Keep the current settings; the next sync tries again.
     } finally {
@@ -174,6 +226,7 @@ export function useSettings() {
   }
 
   async function post(path: string, body: unknown) {
+    // No Content-Type header: a JSON one would need a CORS preflight on every save.
     const response = await fetch(`http://127.0.0.1:6128${path}`, {
       method: 'POST',
       body: JSON.stringify(body),
@@ -209,7 +262,11 @@ export function useSettings() {
     }
   }
 
-  onMount(() => void refresh());
+  onMount(() => {
+    void refresh();
+    const timer = setTimeout(() => setReady(true), DEFAULTS_AFTER_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
 
-  return { settings, profile, profiles, notice, loaded, sync, save, deleteProfile, refresh };
+  return { settings, ready, profile, profiles, notice, loaded, sync, save, deleteProfile, refresh };
 }

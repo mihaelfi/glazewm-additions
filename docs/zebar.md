@@ -37,6 +37,9 @@ or when its bar button is clicked again.
   *before* the click arrives. So the bar reads the state on `pointerdown`, and a panel
   that closed in the last 600 ms counts as open: the click then does not reopen it.
 - Clicking a different metric while a panel is open opens the new one, and the old one closes on blur.
+- A panel the bar thinks is open is asked to close and has 250 ms to answer. If it doesn't (it crashed or Zebar
+  closed it), the same click opens it again, so it never takes two clicks. Opening gives up after 5 s, so a stuck
+  open doesn't block the next one.
 - Each bar tracks only the panels it opened itself, so with one bar per monitor, a click on the other monitor's bar still opens a panel there.
 
 The bar's `privileges.shellCommands` allows exactly one program, the collector exe, with no
@@ -141,6 +144,8 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - **Feed** (`src/metrics-feed.ts`): polls once a second with POST, because Zebar's
   service worker caches cross-origin GETs. If the poll fails, the bar spawns the collector
   through `shellSpawn`, at most once every 6 s. Status is `starting` → `live` → `unavailable`, and the UI shows `—` when not live.
+  A poll times out after 900 ms; a full window (the first fetch, a new collector or a longer history setting) gets 5 s,
+  since 15 minutes of bar samples can be several hundred KB.
 - **Bar**: RAM and GPU have compact heat-coloured sparklines (area and line coloured by load). The CPU
   heatmap uses spaced square cells on the heat ramp. Adjacent logical processors are grouped to fit the height.
   Each cell keeps the highest load in its group and time bucket. The GPU button follows the selected adapter;
@@ -271,7 +276,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   | `bar.storage/ram/cpu/gpu/network/weather/language/battery/tilingDirection` | booleans | all `true` | Which cards and indicators the bar shows. A missing key (older files and profiles) means shown. At least one of the five activity cards stays enabled for access to its popup |
   | `barOrder` | ordered item IDs | Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
   | `languageDisplay` | `code`, `codeAndFlag`, `flag` | `codeAndFlag` | How the Input language card displays the active keyboard layout |
-  | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. Selecting every drive saves `null`, so drives added later show up |
+  | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. `null` shows every drive. Once one is hidden the list holds every letter A–Z except the hidden ones (`toggledDrives`), so a hidden drive stays hidden while unplugged and new drives still show. Showing every drive again saves `null` |
   | `driveActivity` | drive letter → `marks` or `rates` | empty | Bar activity display per drive: `marks` is the mirrored read/write mini graph, `rates` the live speeds. Missing letters are **None** (ring only). Hiding a drive keeps its activity preference |
   | `gpuAdapter` | adapter name or `null` | `null` = most video memory | GPU the bar's GPU card follows. The GPU popup also opens on that tab |
 
@@ -292,6 +297,11 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - **Live updates:** every `/history` response carries `settingsVersion`. The bar passes it to
   `useSettings().sync`, which refetches when it changes, so changes apply within about 1 s. Popups fetch settings
   once when they open.
+- **Start-up:** every widget starts from the last settings seen, cached in the webview's local storage
+  (`cpu-activity:settings`), so the bar doesn't flash the default layout while the collector starts. With no cache
+  (the very first start) the configurable cards wait up to 3 s for the collector, then show the defaults.
+- **Repaired files:** when the collector had to repair `settings.json` or couldn't read it, Settings shows its notice
+  at the top (see [collector](zebar-collector.md#settings-storage-settingsrs)).
 
 ## Build and deploy
 
@@ -429,6 +439,18 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02 (review fixes: front end)
+- **Drives:** hiding a drive in Settings no longer forgets drives that are unplugged. `toggledDrives` in
+  `settings.ts` saves every letter A–Z except the hidden ones; an older list counts unlisted connected drives as hidden.
+- **Network popup:** the graph scale in each adapter tile shows again. `.graph-corner` and `.graph-idle` moved from
+  `storage.css` to a new `throughput-graph.css` that `MirrorGraph` imports.
+- **Panel toggle:** a panel that went away without saying so reopens with one click (`activity-panel.ts`), and a
+  stuck open times out after 5 s.
+- **Start-up:** widgets start from the cached last settings, so the bar no longer shows the default layout while the
+  collector starts (`useSettings().ready`). Full history fetches get 5 s instead of 900 ms.
+- **Performance:** canvases read their CSS colours once per size instead of on every redraw (`graphColor`). Drives
+  keep their objects across the minute refresh (`reconcile` by letter), so tiles and bar graphs aren't rebuilt.
 
 ### 2026-12-02 (tiling direction can be hidden)
 - **Tiling direction gets a visibility checkbox** (user question: it could be moved but not hidden). New

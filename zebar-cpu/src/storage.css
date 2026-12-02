@@ -70,16 +70,6 @@
 
 .drive-tile-graph { position: relative; align-self: stretch; min-height: 56px; }
 .drive-history-graph { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: var(--graph-face); }
-.graph-corner { position: absolute; top: 2px; left: 4px; color: var(--text-faint); font-size: 9px; line-height: 1; pointer-events: none; }
-.graph-idle {
-  position: absolute;
-  top: 25%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  color: var(--text-faint);
-  font-size: 10px;
-  pointer-events: none;
-}
 
 .drive-tile-rates {
   display: grid;

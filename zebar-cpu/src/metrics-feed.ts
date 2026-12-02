@@ -102,11 +102,15 @@ interface MetricsHistory<Sample> {
 
 type FeedStatus = 'starting' | 'live' | 'unavailable';
 
-export async function requestMetrics<T>(path: string): Promise<T> {
+/** A poll returns about one sample; a full window can be hundreds of KB on a busy machine. */
+const POLL_TIMEOUT_MS = 900;
+const FULL_FETCH_TIMEOUT_MS = 5000;
+
+export async function requestMetrics<T>(path: string, timeoutMs = POLL_TIMEOUT_MS): Promise<T> {
   // Zebar's service worker caches cross-origin GET responses.
   const response = await fetch(`http://127.0.0.1:6128${path}`, {
     method: 'POST',
-    signal: AbortSignal.timeout(900),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`Metrics collector returned ${response.status}`);
   return response.json();
@@ -170,6 +174,7 @@ function useHistoryFeed<Sample extends { sequence: number }>(
       const requestSession = limit > cachedLimit ? 0 : session;
       const history = await requestMetrics<MetricsHistory<Sample>>(
         `/history?session=${requestSession}&after=${lastSequence}&limit=${limit}${query}`,
+        requestSession === 0 ? FULL_FETCH_TIMEOUT_MS : POLL_TIMEOUT_MS,
       );
       if (stopped) return;
       setSettingsVersion(history.settingsVersion);

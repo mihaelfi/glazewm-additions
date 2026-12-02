@@ -5,7 +5,7 @@ import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
 import { requestMetrics, type GpuAdapter } from './metrics-feed';
-import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, useSettings } from './settings';
+import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, toggledDrives, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';
 import './clock.css';
@@ -80,9 +80,8 @@ function SettingsPanel() {
   const shownDriveCount = () => drives().filter(drive => driveShown(drive.letter)).length;
 
   function toggleDrive(letter: string, shown: boolean) {
-    const letters = drives().map(drive => drive.letter).filter(other => other === letter ? shown : driveShown(other));
-    // Every drive selected means "all", so drives added later appear too.
-    update({ drives: letters.length === drives().length ? null : letters });
+    const present = drives().map(drive => drive.letter);
+    void update({ drives: toggledDrives(settings().drives, present, letter, shown) });
   }
 
   function changeDriveActivity(letter: string, mode: DriveActivityMode) {

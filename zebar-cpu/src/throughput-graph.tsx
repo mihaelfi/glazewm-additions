@@ -1,5 +1,6 @@
 import { graphColor, graphDot, horizontalRule, useHistoryCanvas } from './history-graph';
 import { withAlpha } from './heat';
+import './throughput-graph.css';
 
 type Rate<Sample> = (sample: Sample) => number | null | undefined;
 

@@ -1,0 +1,12 @@
+/* Labels laid over a MirrorGraph in the Storage and Network popups. Imported by throughput-graph.tsx,
+   so every page that draws one has them. */
+.graph-corner { position: absolute; top: 2px; left: 4px; color: var(--text-faint); font-size: 9px; line-height: 1; pointer-events: none; }
+.graph-idle {
+  position: absolute;
+  top: 25%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--text-faint);
+  font-size: 10px;
+  pointer-events: none;
+}

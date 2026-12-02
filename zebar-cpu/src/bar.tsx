@@ -56,7 +56,7 @@ function Bar() {
   const [panelError, setPanelError] = createSignal<PanelName>();
   const [timerError, setTimerError] = createSignal(false);
   const [acknowledging, setAcknowledging] = createSignal(false);
-  const { settings, sync } = useSettings();
+  const { settings, ready: settingsReady, sync } = useSettings();
   useBarWindowHeight(() => settings().barHeight);
   const historySeconds = () => settings().historyMinutes * 60;
   const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useBarFeed(historySeconds);
@@ -397,7 +397,10 @@ function Bar() {
               </button>
             )}
           </For>
-          <For each={settings().barOrder}>{item => renderBarItem[item]()}</For>
+          {/* Not the default layout while the collector starts: the cached one, or nothing for a moment. */}
+          <Show when={settingsReady()}>
+            <For each={settings().barOrder}>{item => renderBarItem[item]()}</For>
+          </Show>
         </div>
         <button
           class="clock-button"

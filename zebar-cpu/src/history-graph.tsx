@@ -7,6 +7,8 @@ export function useHistoryCanvas(draw: (context: CanvasRenderingContext2D, width
 
   onMount(() => {
     const observer = new ResizeObserver(([entry]) => {
+      // A canvas can move to another card or page style only along with a layout change.
+      colorCache.delete(canvas);
       setBounds({ width: entry.contentRect.width, height: entry.contentRect.height });
     });
     observer.observe(canvas);
@@ -32,9 +34,22 @@ export function useHistoryCanvas(draw: (context: CanvasRenderingContext2D, width
   return (element: HTMLCanvasElement) => { canvas = element; };
 }
 
-/** Reads a colour custom property set on the canvas or its ancestors. */
-export const graphColor = (context: CanvasRenderingContext2D, name: string, fallback: string) =>
-  getComputedStyle(context.canvas).getPropertyValue(name).trim() || fallback;
+const colorCache = new WeakMap<HTMLCanvasElement, Map<string, string>>();
+
+/**
+ * Reads a colour custom property set on the canvas or its ancestors. Cached per canvas until it
+ * resizes: reading computed style on every one-second redraw can force a style recalculation.
+ */
+export function graphColor(context: CanvasRenderingContext2D, name: string, fallback: string) {
+  let colors = colorCache.get(context.canvas);
+  if (!colors) colorCache.set(context.canvas, colors = new Map());
+  let color = colors.get(name);
+  if (color === undefined) {
+    color = getComputedStyle(context.canvas).getPropertyValue(name).trim() || fallback;
+    colors.set(name, color);
+  }
+  return color;
+}
 
 export function horizontalRule(context: CanvasRenderingContext2D, y: number, width: number, color: string) {
   context.fillStyle = color;

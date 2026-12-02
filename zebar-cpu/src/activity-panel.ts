@@ -32,6 +32,19 @@ type PanelMessage = { type: 'closed' | 'close'; name: string };
 const CHANNEL = 'cpu-activity-panels';
 /** A panel that closed this recently was closed by the click that is now landing on the bar. */
 const CLOSED_BY_CLICK_MS = 600;
+/** A panel asked to close answers within this; one that doesn't is gone (it crashed or Zebar closed it). */
+const CLOSE_REPLY_MS = 250;
+/** Opening a panel that takes longer than this has failed; the next click tries again. */
+const OPEN_TIMEOUT_MS = 5000;
+
+/** Rejects when `promise` doesn't settle in time. */
+function withTimeout<T>(promise: Promise<T>, ms: number, what: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 /** Opens a popup at the top right of the monitor this widget is on. */
 export async function openActivityPanel(name: PanelName, barOffset?: number, preferredHeight = panelHeights[name]) {
@@ -74,12 +87,15 @@ export function usePanelToggle() {
   const channel = new BroadcastChannel(CHANNEL);
   const open = new Set<PanelName>();
   const closedAt = new Map<PanelName, number>();
+  const waitingForClose = new Map<PanelName, () => void>();
   let pressed: { name: PanelName; wasOpen: boolean } | undefined;
   let opening = false;
 
   channel.onmessage = ({ data }: MessageEvent<PanelMessage>) => {
     const name = data.name as PanelName;
-    if (data.type === 'closed' && open.delete(name)) closedAt.set(name, performance.now());
+    if (data.type !== 'closed') return;
+    waitingForClose.get(name)?.();
+    if (open.delete(name)) closedAt.set(name, performance.now());
   };
   onCleanup(() => channel.close());
 
@@ -90,19 +106,36 @@ export function usePanelToggle() {
     pressed = { name, wasOpen: isOpen(name) };
   }
 
+  /** Asks an open panel to close. False when it didn't answer, so it wasn't really open. */
+  function askToClose(name: PanelName) {
+    return new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => {
+        waitingForClose.delete(name);
+        resolve(false);
+      }, CLOSE_REPLY_MS);
+      waitingForClose.set(name, () => {
+        clearTimeout(timer);
+        waitingForClose.delete(name);
+        resolve(true);
+      });
+      channel.postMessage({ type: 'close', name } satisfies PanelMessage);
+    });
+  }
+
   async function toggle(name: PanelName, height?: number) {
     // Keyboard activation has no pointerdown, so fall back to the current state.
     const wasOpen = pressed?.name === name ? pressed.wasOpen : open.has(name);
     pressed = undefined;
     if (wasOpen) {
       closedAt.delete(name);
-      if (open.has(name)) channel.postMessage({ type: 'close', name } satisfies PanelMessage);
-      return;
+      if (!open.has(name) || await askToClose(name)) return;
+      // The panel went away without saying so: open it again with this click.
+      open.delete(name);
     }
     if (opening) return;
     opening = true;
     try {
-      await openActivityPanel(name, window.innerHeight + 6, height);
+      await withTimeout(openActivityPanel(name, window.innerHeight + 6, height), OPEN_TIMEOUT_MS, `Opening ${name}`);
       open.add(name);
     } finally {
       opening = false;

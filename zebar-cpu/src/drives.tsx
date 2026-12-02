@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, Match, Switch } from 'solid-js';
+import { createMemo, For, Match, Switch } from 'solid-js';
+import { createStore, reconcile } from 'solid-js/store';
 import { createProvider, type Disk } from 'zebar';
 import { heatColor, STRESS_BUSY, STRESS_FULL } from './heat';
 import { CapacityRing } from './meters';
@@ -91,18 +92,21 @@ function toDrive(disk: Disk): Drive | null {
   };
 }
 
-/** Drives from Zebar's disk provider, sorted by letter. */
+/** Drives from Zebar's disk provider, sorted by letter. Each drive keeps its object across
+ * refreshes (only its values change), so lists keyed by drive don't rebuild every minute. */
 export function useDrives() {
   const disk = createProvider({ type: 'disk', refreshInterval: REFRESH_MS });
-  const [output, setOutput] = createSignal(disk.output);
-  disk.onOutput(setOutput);
-
-  return createMemo(() =>
-    (output()?.disks ?? [])
+  const [drives, setDrives] = createStore<Drive[]>([]);
+  const update = (output: typeof disk.output) => setDrives(reconcile(
+    (output?.disks ?? [])
       .map(toDrive)
       .filter((drive): drive is Drive => drive !== null)
       .sort((left, right) => left.letter.localeCompare(right.letter)),
-  );
+    { key: 'letter' },
+  ));
+  update(disk.output);
+  disk.onOutput(update);
+  return () => drives;
 }
 
 function DriveRateRow(props: { direction: 'R' | 'W'; bytes: number | null | undefined }) {

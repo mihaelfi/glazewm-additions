@@ -102,7 +102,7 @@ function StoragePanel() {
                   const history = sample.driveRates?.[drive.letter];
                   return !history?.read && !history?.write;
                 }));
-                const free = driveSizeParts(drive.free);
+                const free = () => driveSizeParts(drive.free);
                 const readParts = () => driveRateParts(rate()?.read);
                 const writeParts = () => driveRateParts(rate()?.write);
                 return (
@@ -131,7 +131,7 @@ function StoragePanel() {
                           <SegmentMeter value={drive.used} segments={40} />
                           <Quantity class="drive-used" value={Math.round(drive.used)} unit="%" color={heatColor(drive.used)} />
                         </span>
-                        <span class="drive-free"><b>{free.value} {free.unit}</b> free of {formatDriveSize(drive.total)}</span>
+                        <span class="drive-free"><b>{free().value} {free().unit}</b> free of {formatDriveSize(drive.total)}</span>
                       </span>
                       <span class="drive-tile-graph">
                         <MirrorGraph class="drive-history-graph" samples={samples()} length={historySeconds()} ceiling={ceiling()}
