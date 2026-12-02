@@ -27,7 +27,7 @@ internal sealed class SiteIcons
     private readonly BlockingCollection<Action> _queue = [];
     private Thread? _worker;
 
-    public SiteIcons(DatabaseCopies? copies = null) => _copies = copies ?? new DatabaseCopies(DatabaseCopies.DefaultRoot);
+    public SiteIcons(DatabaseCopies? copies = null) => _copies = copies ?? new DatabaseCopies(DatabaseCopies.IconsRoot);
 
     /// <summary>The icon already found for this page, or null (not looked up yet, or no icon).</summary>
     public ImageSource? Cached(BrowserProfile browser, string? url, string? title)

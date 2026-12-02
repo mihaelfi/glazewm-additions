@@ -127,7 +127,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
                 Log.Error("favorites: reading History titles", error.GetBaseException());
                 return;
             }
-            if (generation != Volatile.Read(ref _generation)) return;
+            // The same answer as before (History unchanged): nothing to redraw.
+            if (generation != Volatile.Read(ref _generation) || ReferenceEquals(task.Result, _historyTitles)) return;
             _historyTitles = task.Result;
             Changed?.Invoke();
         }, TaskScheduler.Default);

@@ -183,6 +183,53 @@ public sealed class FavoriteTests : IDisposable
         Assert.Empty(new FavoriteHistory(new DatabaseCopies(_cache)).TitlesFor([Favorite("A", "https://example.com/")]));
     }
 
+    [Fact]
+    public void History_is_queried_again_only_after_a_new_copy_or_other_favorites()
+    {
+        WriteUserData(("Default", "Personal"));
+        WriteHistory("Default", "('https://tracker.example.com/team', 'Boards - Home', 3)");
+        var now = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+        var history = new FavoriteHistory(new DatabaseCopies(_cache) { Clock = () => now });
+        var team = Favorite("Team board", "https://tracker.example.com/team");
+
+        var first = history.TitlesFor([team]);
+        Assert.Same(first, history.TitlesFor([team])); // nothing changed: no query, the same answer
+
+        var docs = Favorite("Docs", "https://docs.example.com/");
+        Assert.NotSame(first, history.TitlesFor([team, docs])); // other favorites
+
+        var source = Path.Combine(_userData, "Default", "History");
+        using (var db = new SqliteConnection($"Data Source={source};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "INSERT INTO urls (url, title, last_visit_time) VALUES ('https://tracker.example.com/team/x', 'Items - Boards', 4)";
+            command.ExecuteNonQuery();
+        }
+        File.SetLastWriteTimeUtc(source, DateTime.UtcNow.AddMinutes(5));
+        now += DatabaseCopies.RefreshInterval + TimeSpan.FromSeconds(1);
+
+        var later = history.TitlesFor([team, docs]);
+        Assert.Equal(["Boards - Home", "Items - Boards"], later[team.Key].Order());
+        SqliteConnection.ClearAllPools();
+        history.Clear();
+    }
+
+    [Fact]
+    public void The_site_icons_copies_are_a_sibling_of_the_favorites_copies()
+    {
+        var favorites = Directory.CreateDirectory(FavoriteHistory.DefaultRoot).FullName;
+        File.WriteAllText(Path.Combine(favorites, "History"), "copy");
+        try
+        {
+            new DatabaseCopies(DatabaseCopies.IconsRoot).DeleteAll(); // what SiteIcons.Clear does
+
+            Assert.True(File.Exists(Path.Combine(favorites, "History")));
+            Assert.Equal(DatabaseCopies.DefaultRoot, Path.GetDirectoryName(DatabaseCopies.IconsRoot));
+        }
+        finally { TestData.DeleteQuietly(DatabaseCopies.DefaultRoot); }
+    }
+
     // ---- open status (ported) --------------------------------------------------------------
 
     private readonly Favorite _team = new("Team board", "https://tracker.example.com/team", "", BrowserProfile.Edge, "Default", "Default");

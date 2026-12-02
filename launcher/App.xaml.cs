@@ -131,9 +131,13 @@ public partial class App : Application
         ShortcutSearchProvider? shortcuts = null;
         var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target));
         var siteIcons = new SiteIcons();
+        bool siteIconsOn = _settings.Current.BrowserTabs.SiteIcons;
         _settings.Changed += s =>
         {
-            if (!s.BrowserTabs.SiteIcons) siteIcons.Clear();
+            // Only when the setting turns off (Changed comes one at a time, in order): not on every later change.
+            bool on = s.BrowserTabs.SiteIcons;
+            if (siteIconsOn && !on) siteIcons.Clear();
+            siteIconsOn = on;
         };
         _glaze = new GlazeClient();
         var glaze = _glaze;
@@ -151,10 +155,13 @@ public partial class App : Application
         // Browser tabs are read once per launcher open, for every result that needs them.
         var browserTabs = new BrowserTabReader();
         var favoriteHistory = new FavoriteHistory();
+        bool detectOpen = _settings.Current.Favorites.DetectOpen;
         _settings.Changed += s =>
         {
             // The History copies are only for open detection; they go as soon as it's turned off.
-            if (!s.Favorites.DetectOpen) _ = Task.Run(favoriteHistory.Clear);
+            bool on = s.Favorites.DetectOpen;
+            if (detectOpen && !on) _ = Task.Run(favoriteHistory.Clear);
+            detectOpen = on;
         };
         favorites = new FavoriteSearchProvider(_glaze, actions, aliases, _settings, browserTabs, siteIcons, favoriteHistory);
         // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.

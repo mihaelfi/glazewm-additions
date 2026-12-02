@@ -67,7 +67,7 @@ internal sealed record BrowserProfileFolder(string Directory, string Name)
 
 /// <summary>
 /// Private copies of a browser profile's databases (Favicons, History). The browser keeps them open and locked, so they're
-/// copied into the launcher's data folder (<c>cache\&lt;browser&gt;-&lt;profile&gt;\</c> for site icons,
+/// copied into the launcher's data folder (<c>cache\icons\&lt;browser&gt;-&lt;profile&gt;\</c> for site icons,
 /// <c>cache\favorites\…</c> for favorites), at most once a minute and only when the source changed. The copies hold
 /// browsing history: <see cref="DeleteAll"/> removes them when the launcher exits.
 /// </summary>
@@ -77,6 +77,10 @@ internal sealed class DatabaseCopies(string root)
 
     /// <summary>The launcher's copies folder, <c>%LOCALAPPDATA%\GlazeLauncher\cache</c>.</summary>
     public static string DefaultRoot => Paths.File("cache");
+
+    /// <summary>The site icons' copies, <c>cache\icons</c>: a sibling of the favorites' <c>cache\favorites</c>, so
+    /// clearing one never deletes the other's copy in the middle of a read.</summary>
+    public static string IconsRoot => Path.Combine(DefaultRoot, "icons");
 
     private readonly object _gate = new();
     private readonly Dictionary<string, (DateTime CopiedAt, DateTime SourceStamp)> _copies = new(StringComparer.OrdinalIgnoreCase);

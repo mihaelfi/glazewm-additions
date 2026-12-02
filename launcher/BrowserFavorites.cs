@@ -140,31 +140,53 @@ internal sealed class FavoriteHistory(DatabaseCopies? copies = null)
 
     private readonly object _gate = new();
     private readonly DatabaseCopies _copies = copies ?? new DatabaseCopies(DefaultRoot);
+    /// <summary>Per profile: the URLs asked for and their titles, from the current copy of its History.</summary>
+    private readonly Dictionary<(string Browser, string Profile), (string Urls, Dictionary<string, HashSet<string>> Titles)> _byProfile = [];
+    private Dictionary<string, HashSet<string>>? _last;
+    private string? _lastFavorites;
 
-    /// <summary>Titles per favorite (<see cref="Favorite.Key"/>); a favorite whose profile has no History is missing.</summary>
+    /// <summary>
+    /// Titles per favorite (<see cref="Favorite.Key"/>); a favorite whose profile has no History is missing. History is
+    /// only queried again when its copy was refreshed (at most once a minute, and only when the browser wrote it) or the
+    /// favorites changed; otherwise the previous answer is returned, the same instance.
+    /// </summary>
     public Dictionary<string, HashSet<string>> TitlesFor(IEnumerable<Favorite> favorites)
     {
+        var list = favorites.ToList();
         var result = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         lock (_gate)
         {
-            foreach (var group in favorites.GroupBy(f => (f.Browser.Name, f.ProfileDirectory)))
+            bool reused = true;
+            foreach (var group in list.GroupBy(f => (f.Browser.Name, f.ProfileDirectory)))
             {
                 var first = group.First();
-                if (_copies.Refresh(first.Browser, first.ProfileDirectory, Databases, out _) is not { } folder) continue;
-                var history = Path.Combine(folder, "History");
-                if (!File.Exists(history)) continue;
-                try
+                var key = (first.Browser.Name, first.ProfileDirectory);
+                if (_copies.Refresh(first.Browser, first.ProfileDirectory, Databases, out bool refreshed) is not { } folder
+                    || Path.Combine(folder, "History") is var history && !File.Exists(history))
                 {
-                    var titles = Titles(history, group.Select(f => f.Url));
-                    foreach (var favorite in group)
-                        if (titles.TryGetValue(favorite.Url, out var seen)) result[favorite.Key] = seen;
+                    reused &= !_byProfile.Remove(key);
+                    continue;
                 }
-                catch (SqliteException e)
+                var urls = string.Join("\n", group.Select(f => f.Url).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                if (refreshed || !_byProfile.TryGetValue(key, out var cached) || cached.Urls != urls)
                 {
-                    // A copy taken mid-write can be unreadable; without titles only tabs named like the favorite are found.
-                    Log.Info($"favorites: reading {first.Browser.Name} {first.ProfileDirectory} history failed: {e.Message}");
+                    reused = false;
+                    try { cached = _byProfile[key] = (urls, Titles(history, group.Select(f => f.Url))); }
+                    catch (SqliteException e)
+                    {
+                        // A copy taken mid-write can be unreadable; without titles only tabs named like the favorite are found.
+                        Log.Info($"favorites: reading {first.Browser.Name} {first.ProfileDirectory} history failed: {e.Message}");
+                        _byProfile.Remove(key);
+                        continue;
+                    }
                 }
+                foreach (var favorite in group)
+                    if (cached.Titles.TryGetValue(favorite.Url, out var seen)) result[favorite.Key] = seen;
             }
+
+            var favoritesKey = string.Join("\n", list.Select(f => f.Key));
+            if (reused && _last is not null && _lastFavorites == favoritesKey) return _last;
+            (_last, _lastFavorites) = (result, favoritesKey);
         }
         return result;
     }
@@ -172,7 +194,12 @@ internal sealed class FavoriteHistory(DatabaseCopies? copies = null)
     /// <summary>Deletes the copies (open detection turned off), after a read in progress.</summary>
     public void Clear()
     {
-        lock (_gate) _copies.DeleteAll();
+        lock (_gate)
+        {
+            _byProfile.Clear();
+            (_last, _lastFavorites) = (null, null);
+            _copies.DeleteAll();
+        }
     }
 
     /// <summary>Titles per URL in one History database: pages that are the URL or under it (<see cref="UrlMatch.IsSameOrUnder"/>),
