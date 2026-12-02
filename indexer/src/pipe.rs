@@ -1,9 +1,8 @@
 //! The named pipe `\\.\pipe\GlazeIndex`. One request line per connection, one JSON reply, then the server closes it.
 //! The requests are in `api.rs` and docs/indexer.md.
 //!
-//! The service lets SYSTEM, administrators and interactive (logged-on, local) users connect; the per-user mode only
-//! SYSTEM and its own user. Remote clients are refused. Any client may change settings; each change is logged with the
-//! user and program that made it.
+//! Only SYSTEM and the user GlazeIndex runs as may connect; remote clients are refused. Settings changes are logged
+//! with the program that made them.
 
 use std::ptr::null_mut;
 use std::sync::Arc;
@@ -12,10 +11,9 @@ use crate::engine::Engine;
 use crate::win::{self, OwnedHandle, Sddl};
 
 pub const NAME: &str = r"\\.\pipe\GlazeIndex";
-pub const SERVICE_SDDL: &str = "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)";
 const MAX_REQUEST: usize = 64 * 1024;
 
-/// The per-user mode's pipe ACL: SYSTEM and the user it runs as.
+/// The pipe's ACL: SYSTEM and the user it runs as.
 pub fn user_sddl() -> Option<String> {
     win::current_user_sid().map(|sid| format!("D:P(A;;GA;;;SY)(A;;GA;;;{sid})"))
 }

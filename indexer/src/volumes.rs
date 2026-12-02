@@ -3,7 +3,6 @@
 
 use std::ptr::null_mut;
 
-use crate::ntfs::Volume;
 use crate::win;
 
 #[derive(Clone)]
@@ -12,7 +11,6 @@ pub struct Drive {
     pub serial: u32,
     pub label: String,
     pub file_system: String,
-    pub usb: bool,
     pub removable: bool,
     pub total: u64,
     pub free: u64,
@@ -41,18 +39,8 @@ pub fn detect() -> Vec<Drive> {
         let file_system = text(&fs);
         let (mut available, mut total, mut free) = (0u64, 0u64, 0u64);
         unsafe { win::GetDiskFreeSpaceExW(root.as_ptr(), &mut available, &mut total, &mut free) };
-        let usb = bus_type(letter) == Some(win::BUS_TYPE_USB);
         let unsupported = (file_system != "NTFS").then(|| format!("{file_system} isn't supported yet (NTFS only)"));
-        out.push(Drive { letter, serial, label: text(&label), file_system, usb, removable: kind == win::DRIVE_REMOVABLE, total, free, unsupported });
+        out.push(Drive { letter, serial, label: text(&label), file_system, removable: kind == win::DRIVE_REMOVABLE, total, free, unsupported });
     }
     out
-}
-
-/// STORAGE_DEVICE_DESCRIPTOR.BusType through IOCTL_STORAGE_QUERY_PROPERTY (StorageDeviceProperty).
-fn bus_type(letter: char) -> Option<u32> {
-    let volume = Volume::open(letter).ok()?;
-    let query = [0u8; 12];
-    let mut out = [0u8; 1024];
-    let n = volume.ioctl(win::IOCTL_STORAGE_QUERY_PROPERTY, &query, &mut out).ok()?;
-    (n >= 32).then(|| u32::from_le_bytes(out[28..32].try_into().unwrap()))
 }

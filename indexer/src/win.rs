@@ -1,4 +1,4 @@
-//! The Win32 calls the index service uses, declared by hand (no dependencies).
+//! The Win32 calls GlazeIndex uses, declared by hand (no dependencies).
 #![allow(non_snake_case, dead_code, clippy::upper_case_acronyms)]
 
 use std::ffi::c_void;
@@ -15,10 +15,7 @@ pub const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 pub const FILE_LIST_DIRECTORY: u32 = 0x1;
 pub const SYNCHRONIZE: u32 = 0x0010_0000;
 
-pub const FSCTL_GET_NTFS_VOLUME_DATA: u32 = 0x0009_0064;
 pub const FSCTL_QUERY_USN_JOURNAL: u32 = 0x0009_00F4;
-pub const FSCTL_CREATE_USN_JOURNAL: u32 = 0x0009_00E7;
-pub const FSCTL_READ_USN_JOURNAL: u32 = 0x0009_00BB;
 /// Reads the journal through a handle to any folder on the volume, without admin. Records come without names and only
 /// for files the caller may access.
 pub const FSCTL_READ_UNPRIVILEGED_USN_JOURNAL: u32 = 0x0009_03AB;
@@ -30,66 +27,23 @@ pub const FILE_ID_BOTH_DIRECTORY_INFO: u32 = 10;
 pub const DETACHED_PROCESS: u32 = 0x8;
 pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-pub const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
 
 pub const ERROR_ACCESS_DENIED: u32 = 5;
 pub const ERROR_MORE_DATA: u32 = 234;
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
 pub const ERROR_PIPE_CONNECTED: u32 = 535;
-pub const ERROR_SERVICE_DOES_NOT_EXIST: u32 = 1060;
-pub const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062;
-pub const ERROR_SERVICE_CANNOT_ACCEPT_CTRL: u32 = 1061;
-pub const ERROR_SERVICE_ALREADY_RUNNING: u32 = 1056;
 pub const ERROR_JOURNAL_DELETE_IN_PROGRESS: u32 = 1178;
 pub const ERROR_JOURNAL_NOT_ACTIVE: u32 = 1179;
 pub const ERROR_JOURNAL_ENTRY_DELETED: u32 = 1181;
 
 pub const DRIVE_REMOVABLE: u32 = 2;
 pub const DRIVE_FIXED: u32 = 3;
-pub const BUS_TYPE_USB: u32 = 7;
 
 pub const PIPE_ACCESS_DUPLEX: u32 = 3;
 pub const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
 pub const PIPE_UNLIMITED_INSTANCES: u32 = 255;
 
 pub const THREAD_MODE_BACKGROUND_BEGIN: i32 = 0x0001_0000;
-
-pub const SERVICE_WIN32_OWN_PROCESS: u32 = 0x10;
-pub const SERVICE_AUTO_START: u32 = 2;
-pub const SERVICE_ERROR_NORMAL: u32 = 1;
-pub const SC_MANAGER_ALL_ACCESS: u32 = 0xF003F;
-pub const SERVICE_ALL_ACCESS: u32 = 0xF01FF;
-pub const SERVICE_CONTROL_STOP: u32 = 1;
-pub const SERVICE_CONTROL_INTERROGATE: u32 = 4;
-pub const SERVICE_CONTROL_SHUTDOWN: u32 = 5;
-pub const SERVICE_ACCEPT_STOP: u32 = 1;
-pub const SERVICE_ACCEPT_SHUTDOWN: u32 = 4;
-pub const SERVICE_STOPPED: u32 = 1;
-pub const SERVICE_START_PENDING: u32 = 2;
-pub const SERVICE_STOP_PENDING: u32 = 3;
-pub const SERVICE_RUNNING: u32 = 4;
-pub const SERVICE_CONFIG_DESCRIPTION: u32 = 1;
-pub const SERVICE_CONFIG_DELAYED_AUTO_START_INFO: u32 = 3;
-
-#[repr(C)]
-#[derive(Default, Clone, Copy)]
-pub struct ServiceStatus {
-    pub service_type: u32,
-    pub current_state: u32,
-    pub controls_accepted: u32,
-    pub win32_exit_code: u32,
-    pub service_specific_exit_code: u32,
-    pub check_point: u32,
-    pub wait_hint: u32,
-}
-
-#[repr(C)]
-pub struct ServiceTableEntry {
-    pub name: *mut u16,
-    pub proc_: Option<unsafe extern "system" fn(u32, *mut *mut u16)>,
-}
-
-pub type HandlerEx = unsafe extern "system" fn(u32, u32, *mut c_void, *mut c_void) -> u32;
 
 #[repr(C)]
 pub struct SecurityAttributes {
@@ -109,19 +63,6 @@ pub struct SystemTime {
     pub minute: u16,
     pub second: u16,
     pub milliseconds: u16,
-}
-
-#[repr(C)]
-pub struct Luid {
-    pub low: u32,
-    pub high: i32,
-}
-
-#[repr(C)]
-pub struct TokenPrivileges {
-    pub count: u32,
-    pub luid: Luid,
-    pub attributes: u32,
 }
 
 /// FILE_ID_DESCRIPTOR with a 64-bit file ID (Type 0); the union is 16 bytes.
@@ -154,7 +95,6 @@ unsafe extern "system" {
     pub fn DeviceIoControl(handle: Handle, code: u32, input: *const c_void, input_size: u32, output: *mut c_void, output_size: u32, returned: *mut u32, overlapped: *mut c_void) -> i32;
     pub fn ReadFile(handle: Handle, buffer: *mut u8, size: u32, read: *mut u32, overlapped: *mut c_void) -> i32;
     pub fn WriteFile(handle: Handle, buffer: *const u8, size: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
-    pub fn SetFilePointerEx(handle: Handle, distance: i64, new_position: *mut i64, method: u32) -> i32;
     pub fn CloseHandle(handle: Handle) -> i32;
     pub fn GetLastError() -> u32;
     pub fn GetLogicalDrives() -> u32;
@@ -175,11 +115,9 @@ unsafe extern "system" {
     pub fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
     pub fn FileTimeToLocalFileTime(utc: *const u64, local: *mut u64) -> i32;
     pub fn FileTimeToSystemTime(filetime: *const u64, time: *mut SystemTime) -> i32;
-    pub fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
     pub fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
     pub fn GetCurrentProcess() -> Handle;
     pub fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    pub fn CreateDirectoryW(path: *const u16, security: *const SecurityAttributes) -> i32;
     pub fn K32GetProcessMemoryInfo(process: Handle, counters: *mut MemoryCounters, size: u32) -> i32;
     pub fn GetFileInformationByHandle(handle: Handle, info: *mut u8) -> i32;
     pub fn CreateMutexW(security: *const c_void, initial_owner: i32, name: *const u16) -> Handle;
@@ -198,25 +136,10 @@ pub struct ProcessInformation {
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
-    pub fn StartServiceCtrlDispatcherW(table: *const ServiceTableEntry) -> i32;
-    pub fn RegisterServiceCtrlHandlerExW(name: *const u16, handler: HandlerEx, context: *mut c_void) -> Handle;
-    pub fn SetServiceStatus(handle: Handle, status: *const ServiceStatus) -> i32;
-    pub fn OpenSCManagerW(machine: *const u16, database: *const u16, access: u32) -> Handle;
-    pub fn CreateServiceW(manager: Handle, name: *const u16, display: *const u16, access: u32, kind: u32, start: u32, error: u32, path: *const u16, group: *const u16, tag: *mut u32, dependencies: *const u16, account: *const u16, password: *const u16) -> Handle;
-    pub fn OpenServiceW(manager: Handle, name: *const u16, access: u32) -> Handle;
-    pub fn StartServiceW(service: Handle, argc: u32, argv: *const *const u16) -> i32;
-    pub fn ControlService(service: Handle, control: u32, status: *mut ServiceStatus) -> i32;
-    pub fn QueryServiceStatus(service: Handle, status: *mut ServiceStatus) -> i32;
-    pub fn QueryServiceStatusEx(service: Handle, level: u32, buffer: *mut u8, size: u32, needed: *mut u32) -> i32;
-    pub fn DeleteService(service: Handle) -> i32;
-    pub fn CloseServiceHandle(handle: Handle) -> i32;
-    pub fn ChangeServiceConfig2W(service: Handle, level: u32, info: *const c_void) -> i32;
     pub fn ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl: *const u16, revision: u32, descriptor: *mut *mut c_void, size: *mut u32) -> i32;
     pub fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
-    pub fn LookupPrivilegeValueW(system: *const u16, name: *const u16, luid: *mut Luid) -> i32;
     pub fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
     pub fn LookupAccountSidW(system: *const u16, sid: *mut c_void, name: *mut u16, name_size: *mut u32, domain: *mut u16, domain_size: *mut u32, kind: *mut u32) -> i32;
-    pub fn AdjustTokenPrivileges(token: Handle, disable_all: i32, new: *const TokenPrivileges, length: u32, previous: *mut c_void, returned: *mut u32) -> i32;
     pub fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
 }
 
@@ -320,19 +243,6 @@ pub fn private_memory() -> usize {
     counters.private_bytes
 }
 
-/// Lets the service open any file by ID for its size, whatever the file's ACL says (LocalSystem holds the privilege).
-pub fn enable_backup_privilege() -> bool {
-    unsafe {
-        let mut token = 0;
-        if OpenProcessToken(GetCurrentProcess(), 0x20 | 0x8, &mut token) == 0 { return false; }
-        let token = OwnedHandle(token);
-        let mut luid = Luid { low: 0, high: 0 };
-        let name = wide("SeBackupPrivilege");
-        if LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), &mut luid) == 0 { return false; }
-        let privileges = TokenPrivileges { count: 1, luid, attributes: 2 };
-        AdjustTokenPrivileges(token.0, 0, &privileges, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0 && last_error() == 0
-    }
-}
 
 /// The SID of the user this process runs as, as text ("S-1-5-21-..."), for the per-user pipe's ACL.
 pub fn current_user_sid() -> Option<String> {

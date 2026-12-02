@@ -1,19 +1,14 @@
 //! GlazeIndex: an Everything-style index of file and folder names and sizes on the drives you turn on, kept current from
-//! the NTFS change journal, served over `\\.\pipe\GlazeIndex`. See docs/indexer.md.
+//! the NTFS change journal, served over `\\.\pipe\GlazeIndex`. It runs as the logged-on user, without admin: it walks the
+//! folders this user can read and keeps its data in %LOCALAPPDATA%\GlazeIndex. See docs/indexer.md.
 //!
-//! Admin (from the build folder):
-//!   GlazeIndex --install            copy to Program Files, register and start (or update) the service
-//!   GlazeIndex --uninstall          stop and remove the service and its data
-//!   GlazeIndex --console            run in this terminal instead of as a service (Enter stops it)
-//! Without admin (per-user mode: walks the folders this user can read, data in %LOCALAPPDATA%\GlazeIndex):
-//!   GlazeIndex --user               start in the background for this user (does nothing if it already runs)
+//!   GlazeIndex --user               start in the background (does nothing if it already runs)
 //!   GlazeIndex --user-console       run it in this terminal instead (Enter stops it)
-//!   GlazeIndex --stop               save and stop the per-user process
-//! Any user (ask the running service; output is JSON):
+//!   GlazeIndex --stop               save and stop it
+//! Requests to the running index (output is JSON):
 //!   --status | --settings | --enable D: | --disable D: | --exclude <folder> | --unexclude <folder> | --rescan D:
 //!   --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder]
 //!   --request '<json>'              any request, e.g. {"op":"children","path":"D:\\","sort":"name"}
-//! The service manager runs it with --service.
 
 mod api;
 mod engine;
@@ -22,8 +17,8 @@ mod log;
 mod ntfs;
 mod pipe;
 mod query;
+mod run;
 mod search;
-mod service;
 mod settings;
 mod snapshot;
 mod volumes;
@@ -36,7 +31,7 @@ use serde_json::{json, Value};
 
 fn ask(request: &str) -> Result<String, String> {
     let mut pipe = std::fs::OpenOptions::new().read(true).write(true).open(pipe::NAME)
-        .map_err(|e| format!("can't reach the service on {}: {e}", pipe::NAME))?;
+        .map_err(|e| format!("can't reach GlazeIndex on {} (start it with --user): {e}", pipe::NAME))?;
     pipe.write_all(format!("{request}\n").as_bytes()).map_err(|e| e.to_string())?;
     // Read to the end; older servers end the connection with "not connected" (233) instead of a broken pipe.
     let mut reply = Vec::new();
@@ -58,7 +53,7 @@ fn request(value: Value) -> Result<(), String> {
     match serde_json::from_str::<Value>(&reply) {
         Ok(v) => {
             println!("{}", serde_json::to_string_pretty(&v).unwrap_or(reply));
-            if v["ok"] == json!(false) { return Err("the service refused the request".into()); }
+            if v["ok"] == json!(false) { return Err("GlazeIndex refused the request".into()); }
             Ok(())
         }
         Err(_) => { println!("{reply}"); Ok(()) }
@@ -75,18 +70,11 @@ fn main() {
         request(r)
     };
     let result = match args.first().map(String::as_str) {
-        Some("--service") => service::dispatch(),
-        Some("--install") => service::install(),
-        Some("--uninstall") => service::uninstall(),
-        Some("--console") => {
-            let engine = service::run_engine(true);
-            println!("running; press Enter to save and stop");
-            let _ = std::io::stdin().read_line(&mut String::new());
-            engine.shutdown();
-            Ok(())
-        }
-        Some("--user") => service::run_user(args.iter().any(|a| a == "--detached"), false),
-        Some("--user-console") => service::run_user(true, true),
+        Some(flag @ ("--service" | "--install" | "--uninstall" | "--console")) => Err(format!(
+            "{flag}: the Windows service mode was removed; GlazeIndex runs as the user (--user). To move from the service, \
+            see \"Moving from the service\" in docs/indexer.md")),
+        Some("--user") => run::run(args.iter().any(|a| a == "--detached"), false),
+        Some("--user-console") => run::run(true, true),
         Some("--stop") => request(json!({ "op": "quit" })),
         Some("--status") => request(json!({ "op": "status" })),
         Some("--settings") => request(json!({ "op": "settings" })),
@@ -115,8 +103,7 @@ fn main() {
             Err(e) => Err(format!("not JSON: {e}")),
         },
         _ => {
-            println!("GlazeIndex --install | --uninstall | --console (admin)");
-            println!("  --user | --user-console | --stop (per-user mode, no admin)");
+            println!("GlazeIndex --user | --user-console | --stop");
             println!("  --status | --settings | --enable D: | --disable D: | --exclude <folder> | --unexclude <folder> | --rescan D:");
             println!("  --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder] | --request '<json>'");
             Ok(())

@@ -1,10 +1,10 @@
-//! The first index without admin rights: a parallel walk of the drive's folders, for the per-user mode.
+//! The first index of a drive, without admin rights: a parallel walk of its folders.
 //!
 //! Each folder is listed with `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)`, which returns its entries in
 //! batches with their NTFS file IDs, sizes, times and attributes. The file ID's low 48 bits are the MFT record number,
-//! so the result is the same index an MFT read builds, and the change journal applies to it unchanged.
+//! so the change journal's records find their entries by record number.
 //!
-//! Differences from the MFT read: folders this user can't list are skipped (counted in `ScanStats::skipped`), links
+//! Limits: folders this user can't list are skipped (counted in `ScanStats::skipped`), links
 //! that point elsewhere (junctions, symbolic links, mount points) are listed but not followed, and a file with several
 //! hard links is kept under the first name the walk meets.
 

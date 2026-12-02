@@ -1,4 +1,4 @@
-//! Appends timestamped lines to `%ProgramData%\GlazeIndex\index.log` (and stderr in console mode).
+//! Appends timestamped lines to `%LOCALAPPDATA%\GlazeIndex\index.log` (and stderr in console mode).
 
 use std::io::Write;
 use std::path::PathBuf;

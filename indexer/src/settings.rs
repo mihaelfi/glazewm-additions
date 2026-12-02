@@ -1,4 +1,4 @@
-//! The service's settings, `%ProgramData%\GlazeIndex\settings.json`. The service owns the file; clients change it through
+//! GlazeIndex's settings, `%LOCALAPPDATA%\GlazeIndex\settings.json`. GlazeIndex owns the file; clients change it through
 //! the pipe (`settings.set`, `drive`, `exclude`), and every change is logged with who made it.
 
 use std::path::Path;
@@ -24,8 +24,6 @@ pub struct Settings {
     pub demoted_at_root: Vec<String>,
     /// Hidden and system files and folders show in search (pushed down) when true.
     pub search_hidden: bool,
-    /// Turn on a drive's USN change journal when it has none (32 MB). Without one a drive can't be followed.
-    pub create_journals: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -46,7 +44,6 @@ impl Default for Settings {
             demoted: DEFAULT_DEMOTED.iter().map(|s| s.to_string()).collect(),
             demoted_at_root: DEFAULT_DEMOTED_AT_ROOT.iter().map(|s| s.to_string()).collect(),
             search_hidden: true,
-            create_journals: true,
         }
     }
 }

@@ -11,14 +11,9 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::index::Index;
-use crate::ntfs::{self, Change, ReadResult, Volume, REASON_BASIC_INFO, REASON_CLOSE, REASON_CREATE, REASON_DATA, REASON_DELETE, REASON_RENAME_NEW};
+use crate::ntfs::{self, Change, ReadResult, Volume, REASON_DELETE};
 use crate::settings::{serial_text, Rules, Settings};
 use crate::{log, search, snapshot, volumes, walk, win};
-
-/// How the index runs: as the LocalSystem service (reads the MFT, admin), or as a per-user background process (walks
-/// the folders this user can list and reads the journal through the unprivileged call; no admin anywhere).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode { Service, User }
 
 const SAVE_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Passed as the journal read's timeout, but Windows waits for a change regardless; stopping cancels the read instead.
@@ -37,7 +32,6 @@ pub struct VolumeState {
 enum Exit { Stopped, Restart }
 
 pub struct Engine {
-    mode: Mode,
     volumes: RwLock<Vec<Arc<VolumeState>>>,
     settings: Mutex<Settings>,
     rules: RwLock<Arc<Rules>>,
@@ -47,8 +41,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn start(base: PathBuf, data: PathBuf, mode: Mode) -> Arc<Engine> {
-        if mode == Mode::Service && !win::enable_backup_privilege() { log!("note: SeBackupPrivilege not enabled; sizes of some protected files may lag"); }
+    pub fn start(base: PathBuf, data: PathBuf) -> Arc<Engine> {
         let settings_path = base.join("settings.json");
         let settings = match Settings::load(&settings_path) {
             Ok(Some(s)) => s,
@@ -56,7 +49,6 @@ impl Engine {
             Err(e) => { log!("settings: {e}; using defaults until it's fixed (the file is left alone)"); Settings::default() }
         };
         let engine = Arc::new(Engine {
-            mode,
             volumes: RwLock::new(Vec::new()),
             rules: RwLock::new(Arc::new(Rules::from(&settings))),
             settings: Mutex::new(settings),
@@ -157,10 +149,8 @@ impl Engine {
 
     /// Loads or scans the volume, then applies journal changes until stopped, a rescan is asked for, or the journal is lost.
     fn follow_volume(&self, v: &VolumeState) -> Result<Exit, String> {
-        let user = self.mode == Mode::User;
-        let volume = if user { Volume::open_unprivileged(v.letter)? } else { Volume::open(v.letter)? };
-        let create = self.settings.lock().unwrap().create_journals;
-        let journal = ntfs::ensure_journal(&volume, create)?;
+        let volume = Volume::open(v.letter)?;
+        let journal = ntfs::open_journal(&volume)?;
         let fresh = v.rescan.swap(false, Ordering::SeqCst);
 
         let loaded = if fresh { None } else {
@@ -179,19 +169,14 @@ impl Engine {
                 // Changes made during the scan are replayed from here afterwards.
                 let start = journal.next_usn;
                 unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN) };
-                let scanned = if user {
-                    let stop = || self.stopping(v) || v.rescan.load(Ordering::SeqCst);
-                    walk::scan(v.letter, &self.rules(), &stop)
-                } else {
-                    ntfs::scan(&volume, &self.rules())
-                };
+                let stop = || self.stopping(v) || v.rescan.load(Ordering::SeqCst);
+                let scanned = walk::scan(v.letter, &self.rules(), &stop);
                 unsafe { win::SetThreadPriority(win::GetCurrentThread(), 0x0002_0000) }; // THREAD_MODE_BACKGROUND_END
                 if self.stopping(v) { return Ok(Exit::Stopped); }
                 if v.rescan.load(Ordering::SeqCst) { return Ok(Exit::Restart); }
                 let (index, stats) = scanned?;
-                let how = if user { "walked" } else { "scanned" };
                 let skipped = if stats.skipped > 0 { format!("; {} folders not readable by this user were skipped", stats.skipped) } else { String::new() };
-                log!("{}: {how} {} entries in {} ms ({:.0} MB){skipped}", v.letter, stats.entries, stats.time.as_millis(), index.memory() as f64 / 1_048_576.0);
+                log!("{}: walked {} entries in {} ms ({:.0} MB){skipped}", v.letter, stats.entries, stats.time.as_millis(), index.memory() as f64 / 1_048_576.0);
                 *v.index.write().unwrap() = Some(index);
                 self.save(v, journal.id, start);
                 start
@@ -219,7 +204,7 @@ impl Engine {
                 // Guard against a journal read that returns at once instead of waiting.
                 if started.elapsed() < Duration::from_millis(20) { std::thread::sleep(Duration::from_millis(250)); }
             } else {
-                if user { resolve_unprivileged(&volume, &mut changes); } else { lookup_sizes(&volume, &mut changes); }
+                resolve_changes(&volume, &mut changes);
                 let rules = self.rules();
                 let mut guard = v.index.write().unwrap();
                 if let Some(index) = guard.as_mut() {
@@ -327,7 +312,7 @@ impl Engine {
             };
             drives.push(json!({
                 "drive": format!("{}:", d.letter), "label": d.label, "serial": serial_text(d.serial), "file_system": d.file_system,
-                "usb": d.usb, "removable": d.removable, "total": d.total, "free": d.free,
+                "removable": d.removable, "total": d.total, "free": d.free,
                 "enabled": settings.drive_enabled(d.serial), "supported": d.unsupported.is_none(), "reason": d.unsupported,
                 "state": state, "entries": entries, "memory": memory,
             }));
@@ -340,7 +325,6 @@ impl Engine {
             "ok": true,
             "version": env!("CARGO_PKG_VERSION"),
             "build": win::build_time(),
-            "mode": if self.mode == Mode::User { "user" } else { "service" },
             "private_memory": win::private_memory(),
             "min_query": search::MIN_QUERY,
             "settings_file": self.settings_path.display().to_string(),
@@ -349,9 +333,18 @@ impl Engine {
     }
 }
 
-/// The settings a first start writes. Nothing is indexed by default, except that drives with a snapshot from an earlier
-/// version (which indexed every internal drive) stay on.
+/// The settings a first start writes: the old Windows service's choices when it left a settings file (moving from the
+/// service keeps the drives and folders), otherwise nothing indexed, except that drives with a snapshot stay on.
 fn first_settings(data: &std::path::Path, path: &std::path::Path) -> Settings {
+    let old = crate::run::old_service_settings();
+    if let Ok(Some(imported)) = Settings::load(&old) {
+        match imported.save(path) {
+            Ok(()) => log!("settings imported from {} (the GlazeIndex service's): drives {}", old.display(),
+                imported.drives.iter().filter(|d| d.enabled).map(|d| d.label.as_str()).collect::<Vec<_>>().join(" ")),
+            Err(e) => log!("settings: {e}"),
+        }
+        return imported;
+    }
     let mut settings = Settings::default();
     let snapshots: Vec<u32> = std::fs::read_dir(data).into_iter().flatten().flatten()
         .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_prefix("vol-")?.strip_suffix(".glix").map(str::to_owned)))
@@ -385,28 +378,13 @@ fn describe_change(old: &Settings, new: &Settings) -> String {
     list(&old.demoted, &new.demoted, "demoted", &mut parts);
     list(&old.demoted_at_root, &new.demoted_at_root, "demoted at root", &mut parts);
     if old.search_hidden != new.search_hidden { parts.push(format!("search_hidden = {}", new.search_hidden)); }
-    if old.create_journals != new.create_journals { parts.push(format!("create_journals = {}", new.create_journals)); }
     if parts.is_empty() { "no effective change".into() } else { parts.join("; ") }
-}
-
-/// For files whose content or name may have changed and that were closed, reads the current size and time once per file.
-fn lookup_sizes(volume: &Volume, changes: &mut [Change]) {
-    let mut last: HashMap<u64, usize> = HashMap::new();
-    for (k, c) in changes.iter().enumerate() {
-        if c.reason & REASON_CLOSE != 0 && c.reason & REASON_DELETE == 0 && c.attributes & 0x10 == 0
-            && c.reason & (REASON_DATA | REASON_CREATE | REASON_RENAME_NEW | REASON_BASIC_INFO) != 0 {
-            last.insert(c.file_reference, k);
-        }
-    }
-    for (reference, k) in last {
-        changes[k].info = volume.file_info(reference);
-    }
 }
 
 /// The unprivileged journal's records have no names: looks each changed file up by ID once for its current name, size,
 /// time and attributes. Records of files that are already gone again (or that this user can't open) are dropped,
 /// except deletes, which only need the record number.
-fn resolve_unprivileged(volume: &Volume, changes: &mut Vec<Change>) {
+fn resolve_changes(volume: &Volume, changes: &mut Vec<Change>) {
     let mut details: HashMap<u64, Option<(String, (u64, u64, u32))>> = HashMap::new();
     for c in changes.iter() {
         if c.reason & REASON_DELETE == 0 && !details.contains_key(&c.file_reference) {
