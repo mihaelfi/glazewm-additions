@@ -367,8 +367,34 @@ internal sealed class SettingsStore : IDisposable
     /// <summary>True while the file on disk has a JSON error; <see cref="Update"/> refuses to save then.</summary>
     public bool IsBroken { get { lock (_gate) return _fileBroken; } }
 
-    /// <summary>Raised (on a background thread) after a reload changed the settings.</summary>
+    /// <summary>Raised after the settings changed (a reload or <see cref="Update"/>), always with <see cref="Current"/>,
+    /// one at a time and in order: an event for settings that were replaced meanwhile is skipped. On the thread that made
+    /// the change (a timer thread for hand edits); handlers that touch the UI marshal to it themselves.</summary>
     public event Action<LauncherSettings>? Changed;
+
+    private readonly object _raiseGate = new();
+    private long _version, _raisedVersion;
+
+    /// <summary>Test seam: replaces the temp file over settings.json (File.Move by default).</summary>
+    internal Action<string, string> MoveFile { get; init; } = (from, to) => File.Move(from, to, overwrite: true);
+
+    private void RaiseChanged()
+    {
+        lock (_raiseGate)
+        {
+            LauncherSettings current;
+            long version;
+            lock (_gate) (current, version) = (Current, _version);
+            if (version <= _raisedVersion) return;
+            _raisedVersion = version;
+            foreach (var handler in Changed?.GetInvocationList().Cast<Action<LauncherSettings>>() ?? [])
+            {
+                // A handler changed the settings again (raised re-entrantly, to everyone): the rest already have newer ones.
+                lock (_gate) if (_version != version) return;
+                handler(current);
+            }
+        }
+    }
 
     public void Load()
     {
@@ -398,7 +424,8 @@ internal sealed class SettingsStore : IDisposable
     }
 
     /// <summary>Changes a copy of the settings, saves it and makes it current. Refused (false) while the file
-    /// on disk is broken, so a hand edit in progress is never overwritten.</summary>
+    /// on disk is broken, so a hand edit in progress is never overwritten, and when the file can't be written (then
+    /// nothing changes, in memory either).</summary>
     public bool Update(Action<LauncherSettings> change)
     {
         LauncherSettings next;
@@ -412,8 +439,8 @@ internal sealed class SettingsStore : IDisposable
             next = JsonSerializer.Deserialize<LauncherSettings>(JsonSerializer.Serialize(Current, Json), Json) ?? new();
             change(next);
         }
-        Save(next);
-        Changed?.Invoke(next);
+        if (!Save(next)) return false;
+        RaiseChanged();
         return true;
     }
 
@@ -446,28 +473,44 @@ internal sealed class SettingsStore : IDisposable
             _fileBroken = false;
             _lastText = text;
             Current = loaded;
+            _version++;
         }
 
         if (loaded.Version > LauncherSettings.CurrentVersion)
             Log.Info($"settings: version {loaded.Version} is newer than this build ({LauncherSettings.CurrentVersion}); unknown keys are kept");
         Log.Info($"settings: loaded ({loaded.Aliases.Count} aliases, {loaded.IndexedFolders.Count} indexed folders, {loaded.OpenWith.Count} open-with apps, hotkey {loaded.Hotkey})");
-        if (raise) Changed?.Invoke(loaded);
+        if (raise) RaiseChanged();
     }
 
-    private void Save(LauncherSettings settings)
+    private const int SaveAttempts = 3;
+
+    /// <summary>Writes the settings and makes them current; false (logged) when the file can't be replaced, e.g. while
+    /// another program (an antivirus scan, a sync client) briefly holds it. Tried three times, 50 ms apart.</summary>
+    private bool Save(LauncherSettings settings)
     {
         var text = JsonSerializer.Serialize(settings, Json);
         lock (_gate)
         {
-            try
+            var tmp = _path + ".tmp";
+            for (int attempt = 1; ; attempt++)
             {
-                var tmp = _path + ".tmp";
-                File.WriteAllText(tmp, text);
-                File.Move(tmp, _path, overwrite: true);
-                _lastText = text;
-                Current = settings;
+                try
+                {
+                    File.WriteAllText(tmp, text);
+                    MoveFile(tmp, _path);
+                    _lastText = text;
+                    Current = settings;
+                    _version++;
+                    return true;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < SaveAttempts) { Thread.Sleep(50); continue; }
+                    Log.Error("settings save", e);
+                    try { File.Delete(tmp); } catch (Exception) { /* best effort */ }
+                    return false;
+                }
             }
-            catch (Exception e) { Log.Error("settings save", e); }
         }
     }
 

@@ -159,7 +159,7 @@ internal sealed class HotkeyService
         _settings = settings;
         _spec = spec ?? HotkeySpec.Launcher;
         Current = _spec.Fallback;
-        _settings.Changed += s => dispatcher.BeginInvoke(() => ApplyFromFile(_spec.Read(s)));
+        _settings.Changed += s => dispatcher.BeginInvoke(() => ApplyFromFile(_spec.Read(s), s));
     }
 
     /// <summary>The key (or the one it will be, once another program releases it); null when an optional key is off.</summary>
@@ -172,6 +172,10 @@ internal sealed class HotkeyService
 
     /// <summary>Why another key can't be this one (it's the other launcher hotkey), or null.</summary>
     public Func<LauncherHotkey, string?>? Conflict { get; set; }
+
+    /// <summary>The other launcher hotkey's service, so a hand edit that swaps the two keys works (each would otherwise
+    /// refuse the key the other still holds).</summary>
+    public HotkeyService? Partner { get; set; }
 
     /// <summary>One line for the settings window: what the key does, or what went wrong.</summary>
     public string Status { get; private set; } = "";
@@ -302,8 +306,9 @@ internal sealed class HotkeyService
 
     private static string Describe(LauncherHotkey? hotkey) => hotkey?.ToString() ?? "none";
 
-    /// <summary>A hand edit (or our own save, which changes nothing here).</summary>
-    private void ApplyFromFile(string text)
+    /// <summary>A hand edit (or our own save, which changes nothing here). <paramref name="settings"/> is the whole new
+    /// file, for the partner's new key.</summary>
+    internal void ApplyFromFile(string text, LauncherSettings? settings = null)
     {
         if (_spec.Optional && string.IsNullOrWhiteSpace(text))
         {
@@ -322,7 +327,13 @@ internal sealed class HotkeyService
             return;
         }
         if (hotkey == Current) return;
-        if (Conflict?.Invoke(hotkey) is { } clash)
+        if (Partner is { } partner && partner.Current == hotkey && settings is not null && partner.MovesAwayIn(settings))
+        {
+            // A swap: the partner takes its new key when it applies the same edit; let go of this one for us now.
+            partner.StopRetry();
+            partner.Unregister();
+        }
+        else if (Conflict?.Invoke(hotkey) is { } clash)
         {
             Log.Info($"{_spec.Name} \"{text}\" in settings.json can't be used ({clash}); keeping {Describe(Current)}");
             SetStatus($"\"{text}\" in settings.json can't be used ({clash}).{StillText}");
@@ -345,6 +356,14 @@ internal sealed class HotkeyService
         Log.Info($"{_spec.Name} {hotkey} from settings.json refused, error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}; keeping {Describe(Current)}");
         RegisterOrRetry(Current);
         SetStatus($"{hotkey} (from settings.json) is taken by another program or by Windows.{StillText}");
+    }
+
+    /// <summary>This key changes (or goes) in <paramref name="settings"/>.</summary>
+    private bool MovesAwayIn(LauncherSettings settings)
+    {
+        var text = _spec.Read(settings);
+        if (_spec.Optional && string.IsNullOrWhiteSpace(text)) return Current is not null;
+        return !LauncherHotkey.TryParse(text, out var next, out _) || next != Current;
     }
 
     private bool Register(LauncherHotkey hotkey)

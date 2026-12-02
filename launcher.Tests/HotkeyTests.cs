@@ -135,4 +135,54 @@ public class HotkeyTests
         Assert.Equal("Alt+Space", HotkeySpec.Launcher.Read(s));
         Assert.Equal(LauncherHotkey.Default, HotkeySpec.Launcher.Fallback);
     }
+
+    /// <summary>The one test that registers real keys: Ctrl+Alt+Shift+F23 and F24, which no ordinary keyboard has. They
+    /// belong to this thread (no window) and are released at the end.</summary>
+    [Fact]
+    public void A_hand_edit_can_swap_the_two_hotkeys()
+    {
+        using var dir = new TempDir();
+        var settings = TestData.Settings(dir, """{ "hotkey": "Ctrl+Alt+Shift+F23", "cheatSheetHotkey": "Ctrl+Alt+Shift+F24" }""");
+        var launcher = new HotkeyService(IntPtr.Zero, 0x7F01, settings, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        var keys = new HotkeyService(IntPtr.Zero, 0x7F02, settings, System.Windows.Threading.Dispatcher.CurrentDispatcher, HotkeySpec.Keys);
+        launcher.Conflict = key => keys.Current == key ? "it's the Keys hotkey" : null;
+        keys.Conflict = key => launcher.Current == key ? "it's the launcher hotkey" : null;
+        launcher.Partner = keys;
+        keys.Partner = launcher;
+        try
+        {
+            launcher.Start();
+            keys.Start();
+            Assert.True(launcher.Registered && keys.Registered);
+
+            var swapped = new LauncherSettings { Hotkey = "Ctrl+Alt+Shift+F24", CheatSheetHotkey = "Ctrl+Alt+Shift+F23" };
+            launcher.ApplyFromFile(swapped.Hotkey, swapped);
+            keys.ApplyFromFile(swapped.CheatSheetHotkey, swapped);
+
+            Assert.Equal("Ctrl+Alt+Shift+F24", launcher.Text);
+            Assert.Equal("Ctrl+Alt+Shift+F23", keys.Text);
+            Assert.True(launcher.Registered && keys.Registered);
+        }
+        finally
+        {
+            launcher.Release();
+            keys.Release();
+        }
+    }
+
+    [Fact]
+    public void A_hand_edit_still_cant_give_both_keys_the_same_combination()
+    {
+        using var dir = new TempDir();
+        var settings = TestData.Settings(dir, """{ "cheatSheetHotkey": "Alt+Space" }""");
+        var launcher = new HotkeyService(IntPtr.Zero, 0x7F03, settings, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        var keys = Service(settings, HotkeySpec.Keys);
+        keys.Conflict = key => key == LauncherHotkey.Default ? "it's the launcher hotkey" : null;
+        keys.Partner = launcher; // the launcher service keeps Alt+Space in this edit: no swap
+
+        keys.ApplyFromFile("Alt+Space", new LauncherSettings { CheatSheetHotkey = "Alt+Space" });
+
+        Assert.Null(keys.Current);
+        Assert.Contains("it's the launcher hotkey", keys.Status);
+    }
 }

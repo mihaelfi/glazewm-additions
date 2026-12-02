@@ -168,4 +168,60 @@ public sealed class SettingsTests : IDisposable
     {
         Assert.Equal(expected, OpenWithRule.NormalizeExtension(text));
     }
+
+    // ---- saving and change events ----------------------------------------------------------------
+
+    [Fact]
+    public void A_save_that_fails_changes_nothing_and_says_so()
+    {
+        var path = _dir.File("settings.json");
+        File.WriteAllText(path, """{ "switchToEnglish": true }""");
+        int moves = 0;
+        var store = new SettingsStore(path) { MoveFile = (_, _) => { moves++; throw new IOException("locked by a scanner"); } };
+        store.Load();
+        var raised = new List<LauncherSettings>();
+        store.Changed += raised.Add;
+
+        Assert.False(store.Update(s => s.SwitchToEnglish = false));
+
+        Assert.True(store.Current.SwitchToEnglish);
+        Assert.Empty(raised);
+        Assert.Equal(3, moves); // tried again before giving up
+        Assert.Contains("\"switchToEnglish\": true", File.ReadAllText(path));
+        Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Fact]
+    public void A_save_that_works_on_a_retry_is_saved()
+    {
+        var path = _dir.File("settings.json");
+        File.WriteAllText(path, "{}");
+        int moves = 0;
+        var store = new SettingsStore(path)
+        {
+            MoveFile = (from, to) => { if (++moves == 1) throw new IOException("briefly locked"); File.Move(from, to, overwrite: true); },
+        };
+        store.Load();
+
+        Assert.True(store.Update(s => s.SwitchToEnglish = false));
+        Assert.False(store.Current.SwitchToEnglish);
+        Assert.Contains("\"switchToEnglish\": false", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Changed_always_carries_the_current_settings_in_order()
+    {
+        var store = TestData.Settings(_dir);
+        var seen = new List<int>();
+        store.Changed += s =>
+        {
+            if (s.WindowWidth == 600) store.Update(n => n.WindowWidth = 700); // a handler that changes them again
+        };
+        store.Changed += s => seen.Add(s.WindowWidth);
+
+        Assert.True(store.Update(s => s.WindowWidth = 600));
+
+        Assert.Equal([700], seen); // never the older 600 after the newer 700
+        Assert.Equal(700, store.Current.WindowWidth);
+    }
 }

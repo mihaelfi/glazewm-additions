@@ -118,14 +118,15 @@ public partial class App : Application
         _settings.Load();
         _settings.Watch();
         WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
-        _settings.Changed += s =>
+        _settings.Changed += s => Dispatcher.BeginInvoke(() =>
         {
+            // On the UI thread, like the workspace keys that read it.
             bool leftToRight = s.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
             if (leftToRight == WorkspaceGroups.LeftToRight) return;
             WorkspaceGroups.LeftToRight = leftToRight;
             Log.Info($"settings: workspace order is now {s.WorkspaceOrder}; syncing workspaces");
             _ = _workspaces?.SyncNow();
-        };
+        });
         FavoriteSearchProvider? favorites = null;
         ShortcutSearchProvider? shortcuts = null;
         var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target));
@@ -193,6 +194,8 @@ public partial class App : Application
         // The two keys can't be the same (Windows would refuse the second registration with a misleading reason).
         _hotkey.Conflict = key => _keysHotkey.Current == key ? "it's the Keys hotkey" : null;
         _keysHotkey.Conflict = key => _hotkey.Current == key ? "it's the launcher hotkey" : null;
+        _hotkey.Partner = _keysHotkey;
+        _keysHotkey.Partner = _hotkey;
         _hotkey.Start();
         _keysHotkey.Start();
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
