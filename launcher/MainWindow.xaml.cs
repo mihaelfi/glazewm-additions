@@ -221,6 +221,7 @@ public partial class MainWindow : Window
             // While the launcher may still have focus, so the language goes back to the app the user returns to.
             _keyboard.Restore(_hwnd);
             Hide();
+            _confirm.Cancel();
             CloseActions();
             CloseBrowse(restore: false);
             StopSelectionMotion();

@@ -279,7 +279,22 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
   needs that history turned on but nothing stored by us. Either way: skip entries that password managers mark as excluded
   from clipboard history, start with text (images later), and either keep history in memory only or encrypt it on disk.
   Pasting means setting the clipboard, restoring the previous window and sending Ctrl+V.
-- **Older ideas:** user-defined script commands (JSON), calculator, web search, per-workspace "default apps", a setting for the hotkey. All `idea`.
+- **Windows actions** · `done` 2026-12-02, `verify` by hand (user request; feature 1 of the series below). Lock, Sleep,
+  Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin as commands (`>`, subtitle `Windows`), with
+  their own switch (`search.providers.windowsActions`, on by default; no per-action hiding) and a second Enter, the row
+  red, for shut down, restart, sign out, sleep, hibernate and emptying the bin. See `docs/launcher.md` (Using it, Known
+  issues). Follow-ups:
+  - **Sleep on Modern Standby** · `verify` · S. There it turns the screen off; check that Windows enters standby as
+    after the power button, otherwise look for another way (`SetSuspendState` fails without S3).
+  - **Open Recycle Bin, UEFI firmware settings, Lock and turn off screen together** · `idea` · S. PowerToys has the first
+    two; the third is one row more.
+- **Launcher features, one session each** (user request 2026-12-02, after Windows actions; each its own toggleable
+  provider: a `ProviderSwitches` property + key + `ByKey` row and a Settings › Search row):
+  - **Windows Settings pages** · `idea` · M. `ms-settings:` pages (Display, Bluetooth, Sound…), PowerToys' `$`.
+  - **Calculator** · `idea` · M. PowerToys' `=`; also as a top hit for a typed expression.
+  - **Web search** · `idea` · S–M. PowerToys' `??`, in the default browser.
+  - **Clipboard history** · see above.
+- **Older ideas:** user-defined script commands (JSON), per-workspace "default apps", a setting for the hotkey. All `idea`.
 
 ### Launcher bugs
 

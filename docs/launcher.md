@@ -88,6 +88,27 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
   Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `_`
   Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
+- **Windows actions (`search.providers.windowsActions`, on by default; in `>` and All's Commands section, subtitle
+  `Windows`):** Lock, Sleep, Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin. None needs
+  administrator rights. They match by name or by other words for them (`shutdown`, `power off`, `turn off`, `reboot`,
+  `log off`, `screen off`, `trash`…; a word that matched shows in the subtitle, `Windows · reboot`); in All only real
+  word matches count (no loose subsequence), so one never becomes a top hit by accident. Aliases and frecency work as for
+  the other commands (usage key `cmd:win:<id>`).
+  - **A second Enter:** Shut down, Restart, Sign out, Sleep, Hibernate and Empty Recycle Bin. The first Enter turns the
+    result row red and it reads "Press Enter again to shut down"; the footer says `↵ again to confirm   any other key
+    cancels`. The second Enter on that row runs it. Any other key (Esc only cancels; the launcher stays open), moving the
+    selection, a new query or scope, or the launcher closing cancels. Late results (a provider refreshing) keep the same
+    row armed. A mouse click is an Enter (click twice). Shortcuts never run them. Lock and Turn off screen run at once.
+  - **Sleep** uses S3 sleep (`SetSuspendState`) where Windows offers it. On a **Modern Standby** PC (S0 low power idle,
+    no S3; `SetSuspendState` fails there) it turns the screen off, which is how Windows enters that standby. It's hidden
+    when the PC has neither. **Hibernate** shows only while hibernation is on (`IsPwrHibernateAllowed`, checked on each
+    open). **Shut down** is like the Start menu's (a hybrid shutdown when Fast Startup is on); shut down, restart and
+    sign out ask every app to close (no force), so an app with unsaved work can stop them with Windows' own screen.
+    The launcher saves `usage.json` first.
+  - **Empty Recycle Bin** shows what's in it (`Windows · 53 items, 375.4 MB`, read on each open) and does nothing when
+    it's already empty. Windows doesn't ask again (the second Enter was the confirmation); its progress window stays.
+  - **Turn off screen** waits half a second (so the Enter key's release doesn't wake it) and sends `SC_MONITORPOWER` to
+    the launcher's own window.
 - **Keyboard shortcuts (the Keys scope, `!`;** from the older launcher's cheat sheet, `search.providers.keys`, on by
   default): every key, searchable. An empty `!` lists, in this order: the launcher's global keys (its hotkey, the Keys
   hotkey when set, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), GlazeWM's `keybindings` and then each binding mode's keys in
@@ -118,7 +139,7 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
     used Alt+Shift+/) or `GlazeLauncher.exe --keys`, which a GlazeWM keybinding can run: the launcher opens in `!`; when
     open elsewhere it switches to `!`; when already showing the keys it closes.
 - Typing searches **apps** (Start menu and Store apps, from `shell:AppsFolder`), **open windows** (by title or process),
-  **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, **shortcut folders**, and **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit).
+  **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, **shortcut folders**, **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit) and **Windows actions** (lock, sleep, shut down…).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
   Matching ranks exact > prefix or whole word > word start > initials (`vsc` → Visual Studio Code) > substring > subsequence.
   Within one match tier, a concrete open window on another workspace comes first, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
@@ -250,6 +271,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
 | Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
+| Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
 | App, folder, favorite, shortcut, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
@@ -266,7 +288,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   `current`).
 - **Close window** asks the window to close (GlazeWM `close`, or `WM_CLOSE` without GlazeWM), so the app may ask to save.
 - **End task** kills the window's process. It has no shortcut: the first Enter in the list turns the row into "Press ↵
-  again to end X.exe (unsaved work is lost)", the second runs it, and any other key cancels. It refuses the launcher's own
+  again to end X.exe (unsaved work is lost)" in red, the second runs it, and any other key cancels. It refuses the launcher's own
   process; elevated processes fail (logged).
 - **Open file location** runs `explorer /select,` on the app's target exe or the window's exe. It isn't offered for
   packaged apps (their files are in `WindowsApps`, which Explorer can't open).
@@ -337,7 +359,7 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true, "keys": true },
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true },
     "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5, "keys": 0 }
   },
   "folders": { "openIn": "window" },
@@ -411,7 +433,10 @@ is the launcher's behaviour from before the key existed.
   and doesn't keep the `^` chip on its own), `shortcuts` the shortcut folders (default on; behind `?`; with no
   `indexedFolders` it shows nothing and doesn't keep the `?` chip on its own; off also shows GlazeIndex hits inside the
   folders again), `keys` the keyboard-shortcut cheat sheet (default on; behind `!`; off hides the Keys chip, and a typed
-  `!` is then plain text). Turning `keys` off also stops the config.yaml check on open.
+  `!` is then plain text). Turning `keys` off also stops the config.yaml check on open. `windowsActions` the Windows
+  actions (default on; behind `>`, sharing the Commands section and its size; off also stops the Recycle Bin check on open).
+  A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
+  the Search page.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
@@ -454,7 +479,7 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Window width, the three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands, Keyboard shortcuts) with its switch, its rows in All (Known folders share the Files row) and its prefix.
+  Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
   Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
   "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
@@ -527,7 +552,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
 | `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
-| `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose |
+| `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
+| `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
+| `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
 | `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`; the switches and sizes each read one table, `ByKey` / `ByKind`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` (the move retried 3×; a save that still fails changes nothing and `Update` returns false). `Changed` always carries `Current`, one event at a time and in order |
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text), `HotkeySpec` (which setting a service owns and its texts: `Launcher` for `hotkey`, always set, Alt+Space as the fallback; `Keys` for `cheatSheetHotkey`, optional) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys; `TryChange(null)` turns an optional key off; `Conflict` refuses the other service's key) |
 | `KeyCatalog.cs` | The cheat sheet's data (from the older launcher's `ShortcutCatalog`): `KeyEntry` (combinations, title, group, source, commands), `KeyCatalog.LoadGlazeConfig` (YamlDotNet over `config.yaml`: `keybindings` then each `binding_modes` entry, groups from the comment above, `Describe` titles, `KeyLabel` keycaps, skips what drives the launcher), `LauncherKeys` (the launcher's keys from its settings; `InLauncher` is the in-launcher key list, kept in step with `MainWindow.HandleKey` by hand) and `KeyCatalogCache` (time + size + signal-mode stamp; parses only when it changed; `Error` for a missing or invalid file) |
@@ -694,12 +721,18 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `GlazeClientTests.cs` | GlazeWM's tree read tolerantly (missing fields get defaults, a nameless workspace or a window without an id is skipped, monitors always kept), a reply without monitors is an error, a reply GlazeWM never sent doesn't shift later replies |
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
 | `HousekeepingTests.cs` | Faded frecency scores left out of `usage.json`; the log rolling over past its size limit |
+| `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
 
+- **Windows actions (2026-12-02) were checked live only up to the confirmation step** (through the pipe). Lock, Sleep,
+  Hibernate, Shut down, Restart, Sign out, Turn off screen and Empty Recycle Bin have not been run by an agent, on
+  purpose. Unverified: Sleep on a Modern Standby PC (it turns the screen off; whether Windows then enters standby as
+  after the power button), `SC_MONITORPOWER` posted to the hidden launcher window, and what the supervisor does when the
+  launcher ends during sign-out or shutdown (the same as with the Start menu's).
 - **PowerToys Run must stay off** (it was turned off on 2026-11-27). If it is turned back on, it takes Alt+Space again:
   `RegisterHotKey` fails with error 1409, and the launcher keeps retrying every 5 s.
 - Not yet checked: Ctrl+1…9 from the keyboard, and `@N` launches of apps that start slowly or
@@ -850,7 +883,17 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-02
-- **GlazeIndex review fixes, launcher side** (2 commits). `IndexStarter` no longer checks for an installed GlazeIndex
+- **Windows actions** (user request; feature 1 of 5: Settings pages, calculator, web search and clipboard history come
+  later, each its own provider with its own switch). New `WindowsActionSearchProvider.cs` and `WindowsSession.cs`: Lock,
+  Sleep, Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin in `>` and All's Commands section,
+  subtitle `Windows`, with other words for each. User decisions: the switch `search.providers.windowsActions` is on by
+  default; no per-action hiding; a second Enter for shut down, restart, sign out, sleep, hibernate and emptying the bin;
+  shut down like the Start menu (hybrid when Fast Startup is on). New `ResultConfirmation` (`ResultActions.cs`): the
+  result list's second Enter, with the row red and reading "Press Enter again to shut down" (`ResultItem.ArmedTitle`,
+  `MainWindow.xaml` triggers; the action list's armed row is red now too). `MainWindow`: Enter arms or runs, other keys,
+  a new query or scope and hiding cancel, `Refresh` keeps it through late results. `Settings.cs` (switch and table
+  row), `SettingsWindow.Search.cs` (the row; "with Commands"), `App.Composition.cs`, `App.xaml.cs` (alias names). Tests:
+  `WindowsActionTests.cs`. Not run live (see Known issues).- **GlazeIndex review fixes, launcher side** (2 commits). `IndexStarter` no longer checks for an installed GlazeIndex
   service (the service mode was removed; see indexer.md); the File index page and folder browsing no longer mention
   `--install` or a service. A supervised start that finds another launcher running forwards nothing and exits with 3
   (`App.AlreadyRunning`); GlazeSupervisor then replaces that launcher instead of ending (supervisor/main.rs). Tests in

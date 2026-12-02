@@ -55,6 +55,9 @@ public partial class MainWindow
             if (Results.SelectedIndex <= 1) Results.ScrollIntoView(items[0]); // the "Top hit" header too
             Results.ScrollIntoView(Results.SelectedItem);
         }
+        // A pending second Enter stays on the same result through late results; a new query or scope cancels it.
+        if (keepSelection) _confirm.Carry(Results.SelectedItem as ResultItem);
+        else _confirm.Cancel();
 
         if (query.WorkspaceToken is { } token)
             ShowTarget("→ ws " + _wm.LabelFor(_wm.ResolveWorkspace(token)), TargetStyle.Target);
@@ -136,6 +139,12 @@ public partial class MainWindow
             return;
         }
         var actions = SelectedActions(out var item);
+        if (item is not null && ReferenceEquals(item, _confirm.Armed))
+        {
+            item.EnterHint = "";
+            Footer.Text = "↵ again to confirm   any other key cancels";
+            return;
+        }
         ShowEnterHint(item, actions.Count > 0 ? actions[0] : null);
         if (item is null || actions.Count == 0)
         {

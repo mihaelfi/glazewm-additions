@@ -413,3 +413,47 @@ internal static class ActionKits
 
     private static ResultAction Inert(string title) => new(title, "", null, Flags: ActionFlags.Disabled);
 }
+
+/// <summary>
+/// The second-Enter confirmation on the result list (the action list has its own, per row). The first Enter on a result
+/// whose action has <see cref="ActionFlags.Confirm"/> arms that result: it reads the action's
+/// <see cref="ResultAction.ConfirmTitle"/> in the danger colour. Enter on the same result again runs it; anything else
+/// (another key, another row, a new query or scope, the launcher closing) cancels.
+/// </summary>
+internal sealed class ResultConfirmation
+{
+    public ResultItem? Armed { get; private set; }
+
+    /// <summary>Enter on <paramref name="item"/> with <paramref name="action"/>: true when it should run now.</summary>
+    public bool Press(ResultItem item, ResultAction action)
+    {
+        if (!action.Flags.HasFlag(ActionFlags.Confirm) || ReferenceEquals(Armed, item))
+        {
+            Cancel();
+            return true;
+        }
+        Cancel();
+        Armed = item;
+        item.ArmedTitle = action.ConfirmTitle ?? "Press Enter again: " + action.Title;
+        return false;
+    }
+
+    public void Cancel()
+    {
+        if (Armed is null) return;
+        Armed.ArmedTitle = null;
+        Armed = null;
+    }
+
+    /// <summary>The rows were rebuilt with the selection kept (a provider's late results): the same result, if it's still
+    /// the selected one, stays armed; anything else cancels.</summary>
+    public void Carry(ResultItem? selected)
+    {
+        if (Armed is not { } armed || ReferenceEquals(armed, selected)) return;
+        var title = armed.ArmedTitle;
+        Cancel();
+        if (selected is null || selected.Id != armed.Id) return;
+        Armed = selected;
+        selected.ArmedTitle = title;
+    }
+}

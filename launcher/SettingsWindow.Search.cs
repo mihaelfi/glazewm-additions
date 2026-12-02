@@ -23,11 +23,19 @@ public partial class SettingsWindow
         (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items", "size.files", "?"),
         (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed below: shortcuts, links and files", "size.shortcuts", "?"),
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands", "size.commands", ">"),
+        (ProviderSwitches.WindowsActionsKey, "Windows actions", "Lock, sleep, shut down, restart, sign out, screen off, empty the Recycle Bin", null, ">"),
         (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !", "size.keys", "!"),
     ];
 
     private readonly Dictionary<string, CheckBox> _providerBoxes = [];
     private readonly Dictionary<string, TextBox> _sizeBoxes = [];
+
+    /// <summary>Providers without a section size of their own (SizeKey null): the section they share.</summary>
+    private static readonly Dictionary<string, string> SharedSections = new()
+    {
+        [ProviderSwitches.FoldersKey] = "with Files",
+        [ProviderSwitches.WindowsActionsKey] = "with Commands",
+    };
 
     private void BuildProviderRows()
     {
@@ -53,7 +61,7 @@ public partial class SettingsWindow
             if (sizeKey is null)
                 AddCell(new TextBlock
                 {
-                    Text = "with Files", Style = (Style)FindResource("Muted"), Margin = new Thickness(16, 0, 0, 0),
+                    Text = SharedSections.GetValueOrDefault(key, ""), Style = (Style)FindResource("Muted"), Margin = new Thickness(16, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                 }, row, 1);
             else

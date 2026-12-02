@@ -128,7 +128,7 @@ internal sealed class ProviderSwitches
 {
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
-        ShortcutsKey = "shortcuts", KeysKey = "keys";
+        ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -149,6 +149,9 @@ internal sealed class ProviderSwitches
     /// <summary>The keyboard-shortcut cheat sheet (<see cref="KeySearchProvider"/>): GlazeWM's keybindings and the
     /// launcher's own keys, in the Keys scope (<c>!</c>).</summary>
     public bool Keys { get; set; } = true;
+    /// <summary>Windows' power and session actions as commands (<see cref="WindowsActionSearchProvider"/>): lock, sleep,
+    /// shut down, restart, sign out, hibernate, screen off, empty the Recycle Bin.</summary>
+    public bool WindowsActions { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -167,6 +170,7 @@ internal sealed class ProviderSwitches
             [FilesKey] = (s => s.Files, (s, on) => s.Files = on),
             [CommandsKey] = (s => s.Commands, (s, on) => s.Commands = on),
             [KeysKey] = (s => s.Keys, (s, on) => s.Keys = on),
+            [WindowsActionsKey] = (s => s.WindowsActions, (s, on) => s.WindowsActions = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>

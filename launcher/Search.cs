@@ -134,7 +134,25 @@ internal sealed class ResultItem : INotifyPropertyChanged
     private int[]? _subtitleMatches;
     private int[]? _aliasMatches;
 
-    public HighlightedText TitleText => new(Title, _titleMatches);
+    public HighlightedText TitleText => _armedTitle is { } armed ? new(armed, null) : new(Title, _titleMatches);
+
+    private string? _armedTitle;
+    /// <summary>Set after the first Enter on an action that needs a second (<see cref="ResultConfirmation"/>): the row
+    /// reads this instead of its title, in the danger colour. Null when not armed.</summary>
+    public string? ArmedTitle
+    {
+        get => _armedTitle;
+        set
+        {
+            if (_armedTitle == value) return;
+            _armedTitle = value;
+            PropertyChanged?.Invoke(this, new(nameof(ArmedTitle)));
+            PropertyChanged?.Invoke(this, new(nameof(IsArmed)));
+            PropertyChanged?.Invoke(this, new(nameof(TitleText)));
+        }
+    }
+
+    public bool IsArmed => _armedTitle is not null;
     public HighlightedText SubtitleText => new(Subtitle, _subtitleMatches, SubtitleMatchStart ?? 0);
     public HighlightedText AliasText => new(MatchedAlias ?? "", _aliasMatches);
 

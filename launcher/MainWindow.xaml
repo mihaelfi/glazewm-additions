@@ -74,7 +74,7 @@
         </Grid.ColumnDefinitions>
         <Grid Width="26" Height="26" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <TextBlock Text="{Binding Glyph}" Visibility="{Binding GlyphVisibility}" FontFamily="{StaticResource IconFont}"
+          <TextBlock x:Name="ResultGlyph" Text="{Binding Glyph}" Visibility="{Binding GlyphVisibility}" FontFamily="{StaticResource IconFont}"
                      FontSize="17" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           <!-- The app the result lives in (a tab's browser): a small chamfered steel chip over the bottom-right corner. -->
           <local:ChamferBorder Visibility="{Binding SourceIconVisibility}" Cut="3" Width="16" Height="16" Padding="2"
@@ -95,7 +95,7 @@
                                             VerticalAlignment="Center"/>
               </StackPanel>
             </local:ChamferBorder>
-            <local:HighlightedTextBlock Value="{Binding TitleText}" FontSize="14.5" TextTrimming="CharacterEllipsis"/>
+            <local:HighlightedTextBlock x:Name="ResultTitle" Value="{Binding TitleText}" FontSize="14.5" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
           <local:HighlightedTextBlock Value="{Binding SubtitleText}" Visibility="{Binding SubtitleVisibility}" FontSize="12"
                                       Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
@@ -119,6 +119,12 @@
           <Setter TargetName="Badge" Property="Background" Value="{StaticResource FocusFaceBrush}"/>
           <Setter TargetName="Badge" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
           <Setter TargetName="BadgeText" Property="Foreground" Value="{StaticResource FocusTextBrush}"/>
+        </DataTrigger>
+        <!-- The first Enter on an action that needs a second (shut down…): the row reads the confirmation in red. -->
+        <DataTrigger Binding="{Binding IsArmed}" Value="True">
+          <Setter TargetName="ResultGlyph" Property="Foreground" Value="{StaticResource DangerBrush}"/>
+          <Setter TargetName="ResultTitle" Property="Foreground" Value="{StaticResource DangerBrush}"/>
+          <Setter TargetName="ResultTitle" Property="FontWeight" Value="SemiBold"/>
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
@@ -163,6 +169,8 @@
         </DataTrigger>
         <DataTrigger Binding="{Binding IsArmed}" Value="True">
           <Setter TargetName="ActionTitle" Property="FontWeight" Value="SemiBold"/>
+          <Setter TargetName="ActionTitle" Property="Foreground" Value="{StaticResource DangerBrush}"/>
+          <Setter TargetName="ActionGlyph" Property="Foreground" Value="{StaticResource DangerBrush}"/>
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>

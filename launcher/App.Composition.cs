@@ -75,6 +75,8 @@ public partial class App
                 new FolderSearchProvider(shellIndex, aliases),
                 shortcuts,
                 new CommandSearchProvider(actions, aliases),
+                // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
+                new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), aliases, _usage.Save),
                 new WorkspaceSearchProvider(actions),
                 files,
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.

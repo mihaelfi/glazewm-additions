@@ -34,6 +34,8 @@ public partial class MainWindow
     private ResultItem? _actionItem;
     private string _savedQuery = "";
     private ActionRow? _armed;
+    /// <summary>The second-Enter confirmation on the result list (<see cref="_armed"/> is the action list's).</summary>
+    private readonly ResultConfirmation _confirm = new();
     private bool _settingText;
 
     private bool InActionMode => _actionItem is not null;
@@ -221,8 +223,9 @@ public partial class MainWindow
         Footer.Text = string.Join("   ", parts);
     }
 
-    /// <summary>Runs an action: opens a submenu, arms a confirmation, or hides the launcher and runs it.</summary>
-    private async Task Execute(ResultItem item, ResultAction action, ActionRow? row)
+    /// <summary>Runs an action: opens a submenu, arms a confirmation, or hides the launcher and runs it.
+    /// <paramref name="confirmed"/>: the result list's second Enter already confirmed it.</summary>
+    private async Task Execute(ResultItem item, ResultAction action, ActionRow? row, bool confirmed = false)
     {
         if (action.IsInert) return;
         if (action.IsSubmenu)
@@ -231,7 +234,7 @@ public partial class MainWindow
             OpenSubmenu(action);
             return;
         }
-        if (action.Flags.HasFlag(ActionFlags.Confirm))
+        if (action.Flags.HasFlag(ActionFlags.Confirm) && !confirmed)
         {
             // Only from the list, and only on a second press of the same row.
             if (row is null) return;
@@ -295,7 +298,10 @@ public partial class MainWindow
         var chord = KeyChord.From(Key.Enter, modifiers);
         var chosen = chord.Modifiers == ModifierKeys.None ? null : ResultAction.Find(actions, chord, allowConfirm: false);
         chosen ??= chord.Modifiers.HasFlag(ModifierKeys.Shift) && actions[0].Shifted is { } stay ? stay : actions[0];
-        _ = Execute(item, chosen, null);
+        // An action that needs confirming: the first Enter arms the row, the second runs it.
+        if (chosen.IsInert) return;
+        if (!_confirm.Press(item, chosen)) { UpdateFooter(); return; }
+        _ = Execute(item, chosen, null, confirmed: true);
     }
 
     /// <summary>A Ctrl chord: runs the matching action of the selected result (or of the open list).</summary>

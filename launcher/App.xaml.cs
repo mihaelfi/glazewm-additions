@@ -375,7 +375,8 @@ public partial class App : Application
             return index.Apps.FirstOrDefault(app => app.UsageKey == target)?.Name;
         if (target.StartsWith("folder:", StringComparison.Ordinal))
             return index.Folders.FirstOrDefault(folder => $"folder:{folder.Id:D}" == target)?.Name;
-        return CommandSearchProvider.Commands.FirstOrDefault(command => command.UsageKey == target)?.Title;
+        return CommandSearchProvider.Commands.FirstOrDefault(command => command.UsageKey == target)?.Title
+            ?? WindowsActionSearchProvider.Describe(target);
     }
 
     private void Quit()

@@ -25,10 +25,11 @@ public partial class MainWindow
         bool ctrl = mods.HasFlag(ModifierKeys.Control), shift = mods.HasFlag(ModifierKeys.Shift);
 
         // A pending confirmation only survives a second Enter.
-        if (_armed is not null && key is not (Key.Enter or Key.LeftShift or Key.RightShift))
+        if ((_armed is not null || _confirm.Armed is not null) && key is not (Key.Enter or Key.LeftShift or Key.RightShift))
         {
-            _armed.IsArmed = false;
+            if (_armed is not null) _armed.IsArmed = false;
             _armed = null;
+            _confirm.Cancel();
             UpdateFooter();
             if (key == Key.Escape) return true;
         }
