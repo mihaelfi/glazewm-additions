@@ -12,6 +12,10 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 ## Using it
 
 - **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
+  It fits that monitor's work area (`LauncherFit.cs`): `windowWidth` is the most it gets, and on a small screen it takes
+  at most half the work area's width (not under 560 DIP while there's room) and 65 % of its height, the list scrolling
+  instead. A 1080p screen at 100 % keeps 720 DIP and the full nine rows; a 1920×1200 laptop at 150 % gets 640×520 DIP.
+  When the monitors change while it's open, it fits itself again once they settle (1.2 s).
   The content fades and slides into place over 125 ms. Typing, navigation, closing and opening a result respond immediately.
 - **Opening it through GlazeWM** (optional, from the older launcher): GlazeWM can own the launcher key without starting
   a process per press. A keybinding turns a GlazeWM binding mode on and straight off again; the launcher, already
@@ -365,7 +369,8 @@ is the launcher's behaviour from before the key existed.
   changes nothing by itself.
 - `switchToEnglish`: switch the keyboard to English while the launcher is open and back when it closes (see Using it).
   Default `true`, the one new key whose default changes behaviour: the user relied on it in the older launcher.
-- `windowWidth`: the launcher's width in DIPs, 560–1200. Applied when it next opens.
+- `windowWidth`: the launcher's largest width in DIPs, 560–1200. Applied when it next opens; a small screen gets less
+  (see Alt+Space above).
 - `indexedFolders` (default `[]`, no shortcut folders: results as before): the shortcut folders (see Using it), each
   `{ "path": "<local folder>", "badge": "<text>" }`; `badge` is optional (blank or missing = `Shortcut`). Paths are
   trimmed, blanks and repeats (any case, trailing `\` ignored) dropped on load; `null` means `[]`. Network folders and
@@ -671,6 +676,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `ShortcutFolderTests.cs` | Shortcut folders on synthetic temp folders (`.lnk` files made with `IShellLink`, or for network targets written byte by byte from a simple ID list, because making them through the shell looks the server up; `.url` files written as text; generic `\\server\share` names). Ported from the older launcher's `PlacesTests`: a scan (folder, file and web links, plain files, `desktop.ini` and hidden files skipped, subfolder groups), missing and network roots skipped, `IsFolderTarget`, a link to a share is a network folder, changed links re-read. New: a recording `IPathProbe` proves no UNC or mapped-network-drive path is ever checked (and the network read stays under 2 s; a server lookup took about 5 s), mapped drives count as network, network icon files, badges, the watcher, a setting change and a folder created later; the provider (subtitles, badge, icon and browsing only when local, name / target / group matching and highlights, home / `@N` / `?`, loose matches only in `?`, `Offers`); actions per kind (local and network folders, `folders.openIn = tab`, program and network file shortcuts, web links, plain files, shell items); the engine (section after Apps, `?` only, switch and size, an alias, **no indexed folders = results and chips as before**); index hits inside the folders; settings (defaults, cleanup, unknown keys) |
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
+| `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings. No test registers a real key |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend |
@@ -786,6 +792,11 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   another program holds, `--keys` from a GlazeWM keybinding, editing `config.yaml` while the launcher is resident (the
   next open shows the change), Ctrl+J / N / P with the real keyboard in the results, the Ctrl+K list and while browsing,
   and the keycaps at 125/150 % scaling. `InLauncher` (the in-launcher key list) is kept in step with `HandleKey` by hand.
+- **Fitting to the screen (2026-12-02) was checked live on one 1920×1200 screen at 150 %** (640×520 DIP, the list
+  scrolls, the footer stays, a short list still shrinks the window). Not yet checked: a real monitor change while the
+  launcher is open, opening on a monitor whose scaling differs from the one it last opened on (WPF rescales the window on
+  `WM_DPICHANGED`; the fit uses the target monitor's scale), and a visible taskbar (GlazeWM hides it on this PC, so the
+  work area equals the screen).
 
 **Testing tip:** a throwaway WinForms window (`[System.Windows.Forms.Application]::Run($form)` from a background PowerShell)
 is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out of the real `%LOCALAPPDATA%`
@@ -822,6 +833,17 @@ agent's shell only sees its redirected copy.
 
 Newest first.
 
+### 2026-12-02
+- **The launcher fits the screen it opens on** (user request, after going from three screens to one laptop screen at
+  150 %, where the fixed 720×~606 DIP window took 56 % × 76 % of the screen and would run off a 1080p screen at 150 %).
+  Diagnosed live: the snapshot, monitor and DPI were right; the window just never compared its size with the screen.
+  New `LauncherFit.cs` (`PixelRect`, `LauncherPlacement`): `windowWidth` is the maximum, a small screen gets at most
+  half its work area's width (not under 560 DIP while there's room) and 65 % of its height, inside the work area
+  (`Native.WorkArea`, `MonitorFromRect`). `MainWindow.PlaceOn` sets `Width` and `MaxHeight` from it; the list row in
+  `MainWindow.xaml` is now `*`, so a capped window scrolls the list and keeps the footer. An open launcher fits itself
+  again 1.2 s after GlazeWM's last `monitor_*` event. Large screens at 100 % are unchanged. Tests: `LauncherFitTests.cs`.
+  Deployed to the installed copy and checked live on 1920×1200 at 150 % (960×780 px at 480,240). Not yet checked: a
+  monitor change while open, mixed scaling, a visible taskbar.
 ### 2026-11-30
 - **The launcher starts GlazeIndex when it isn't running** (user request, after file search silently stopped: the
   per-user index had been started from an agent's shell and ended with it). New `IndexStarter.cs`; `IndexClient` calls

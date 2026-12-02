@@ -303,8 +303,13 @@ What already adapts (checked in the code, 2026-11-27):
 - Popups are clamped to the monitor they open on (`openActivityPanel` in `src/activity-panel.ts` divides by the scale factor).
 - GlazeWM gaps scale with DPI (`scale_with_dpi: true`). The 54px top gap gives the default 38px bar a 16px margin.
 - The launcher's workspace manager finds the monitors at runtime and rewrites the monitor anchors itself.
+- The launcher fits the monitor it opens on (`LauncherFit.cs`): smaller on a small or high-scale screen, the width setting
+  as its maximum, inside the work area, and again when the monitors change while it's open.
 
 Items:
+- **Launcher fits the screen after a monitor change** · `done` 2026-12-02. Going from three screens to one laptop screen
+  at 150 % left the launcher at its fixed 720 DIP size (56 % × 76 % of the screen). It now fits each monitor's work area;
+  see `docs/launcher.md`. Still to check by hand: a monitor change while it's open, mixed scaling, a visible taskbar.
 - **Install script for a new PC** · `idea` · M. One script that builds and installs the widget pack, collector and launcher,
   points Zebar's `settings.json` at the pack, and adds the required pieces to the GlazeWM config (keybindings, startup commands,
   the launcher ignore rule) or offers a full config to start from. Today every step is manual, and the live config isn't in Git

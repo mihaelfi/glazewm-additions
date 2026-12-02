@@ -184,10 +184,12 @@
     <Grid.RenderTransform>
       <TranslateTransform x:Name="OpenOffset"/>
     </Grid.RenderTransform>
+    <!-- The list row takes what's left when the window is capped to a small screen (MaxHeight from LauncherFit): the
+         list scrolls and the footer stays. With room to spare the window still sizes to its content. -->
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 

@@ -76,6 +76,20 @@ internal static class Native
         return GetMonitorInfo(monitor, ref info) ? new POINT { X = info.rcMonitor.Left, Y = info.rcMonitor.Top } : default;
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
+
+    /// <summary>The work area (without the taskbar) of the monitor covering the given rectangle, in physical pixels,
+    /// or an empty rectangle when Windows can't say.</summary>
+    public static PixelRect WorkArea(int x, int y, int width, int height)
+    {
+        var rect = new RECT { Left = x, Top = y, Right = x + width, Bottom = y + height };
+        var monitor = MonitorFromRect(ref rect, MONITOR_DEFAULTTONEAREST);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        return monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info)
+            ? new PixelRect(info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom)
+            : default;
+    }
+
     // ---- keyboard layout ------------------------------------------------------
     [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint threadId);
     [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int count, [Out] IntPtr[]? layouts);

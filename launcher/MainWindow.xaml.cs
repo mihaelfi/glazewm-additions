@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private readonly KeyboardLayoutSwitcher _keyboard = new();
     private bool _hiding;
     private long _openVersion;
+    /// <summary>Waits for a burst of GlazeWM <c>monitor_*</c> events to settle before re-fitting an open launcher.</summary>
+    private readonly DispatcherTimer _displayTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
 
     internal MainWindow(GlazeClient glaze, ShellIndex shellIndex, SearchEngine search, Actions actions, IconCache icons,
         FolderBrowser browser, SettingsStore? settings = null)
@@ -51,6 +53,12 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => HideLauncher(restoreFocus: false);
         PreviewKeyDown += OnPreviewKeyDown;
         _shellIndex.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible) Refresh(keepSelection: true); });
+        _displayTimer.Tick += OnDisplaysChanged;
+        _glaze.EventReceived += type =>
+        {
+            if (!type.StartsWith("monitor_", StringComparison.Ordinal)) return;
+            Dispatcher.BeginInvoke(() => { if (IsVisible) { _displayTimer.Stop(); _displayTimer.Start(); } });
+        };
     }
 
     public IntPtr Handle => _hwnd;
@@ -215,14 +223,39 @@ public partial class MainWindow : Window
         finally { _hiding = false; }
     }
 
-    /// <summary>Centres the window horizontally on the given monitor, a fifth of the way down.</summary>
+    /// <summary>Fits the window to the given monitor's work area (<see cref="LauncherFit"/>: the width setting at most,
+    /// smaller on a small screen) and centres it horizontally, a fifth of the way down.</summary>
     private void PlaceOn(WmMonitor? monitor)
     {
         if (monitor is null) return;
-        int widthPx = (int)Math.Round(_widthDip * monitor.Scale);
-        int x = monitor.X + (monitor.Width - widthPx) / 2;
-        int y = monitor.Y + monitor.Height / 5;
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        var fit = LauncherFit.For(monitor, Native.WorkArea(monitor.X, monitor.Y, monitor.Width, monitor.Height), _widthDip);
+        if (Width != fit.Width) Width = fit.Width;
+        if (MaxHeight != fit.MaxHeight) MaxHeight = fit.MaxHeight;
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, fit.X, fit.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+    }
+
+    /// <summary>The monitors changed while the launcher is open: once they settle, fit it to the monitor it's now on.</summary>
+    private void OnDisplaysChanged(object? sender, EventArgs e)
+    {
+        _displayTimer.Stop();
+        if (!IsVisible) return;
+        _ = ReplaceAfterDisplayChange(_openVersion);
+    }
+
+    private async Task ReplaceAfterDisplayChange(long openVersion)
+    {
+        var snapshot = _glaze.Snapshot;
+        if (_glaze.IsConnected)
+        {
+            try { snapshot = await _glaze.RefreshAsync(); }
+            catch (Exception e) { Log.Info($"snapshot refresh after a display change: {e.Message}"); }
+        }
+        if (!IsVisible || openVersion != _openVersion || snapshot.Monitors.Count == 0) return;
+        _wm = snapshot.WithTarget(WorkspaceGroups.TargetMonitor(snapshot, _previousForeground));
+        var monitor = _wm.TargetMonitor ?? _wm.FocusedMonitor;
+        PlaceOn(monitor);
+        Refresh(keepSelection: true);
+        Log.Info($"displays changed while open: fitted to {monitor?.Width}x{monitor?.Height} at {monitor?.Scale:0.##}x");
     }
 
     // ---- debug helpers (driven over the pipe) -----------------------------------
@@ -1150,11 +1183,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Settings that apply when the launcher opens (it's hidden while the settings window is used):
-    /// the window width and which scope chips are offered.</summary>
+    /// the most the window's width may be (<see cref="PlaceOn"/> fits it to the screen) and which scope chips are offered.</summary>
     private void ApplySettings()
     {
         _widthDip = _settings?.Current.WindowWidth ?? LauncherSettings.DefaultWindowWidth;
-        if (Width != _widthDip) Width = _widthDip;
         var available = _search.AvailableScopes();
         if (available.SequenceEqual(_available)) return;
         _available = available;
