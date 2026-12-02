@@ -48,7 +48,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         var urlQuery = context.Query.Text.Contains("://", StringComparison.Ordinal)
             ? UrlMatch.WithoutScheme(context.Query.Text)
             : context.Query.Text;
-        var windows = context.Wm.Windows.ToDictionary(window => window.Id, StringComparer.Ordinal);
+        var windows = context.Wm.Windows.GroupBy(window => window.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         foreach (var tab in tabs)
         {
             var url = matchUrls && tab.IsActive && tab.Url is { } raw && UrlMatch.WithoutScheme(raw) is { Length: > 0 } shown ? shown : null;

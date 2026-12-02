@@ -195,12 +195,21 @@ public partial class MainWindow : Window
         }
 
         if (!IsVisible || openVersion != _openVersion) return;
-        try
+        // Each provider's results are shown as soon as it has them; one slow or failing provider holds back nothing.
+        await _search.RefreshAsync(_wm, () => QueueProviderRefresh(openVersion));
+    }
+
+    private int _providerRefreshQueued;
+
+    /// <summary>A provider finished refreshing (any thread): re-render once, however many finish together.</summary>
+    private void QueueProviderRefresh(long openVersion)
+    {
+        if (Interlocked.Exchange(ref _providerRefreshQueued, 1) == 1) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
-            await _search.RefreshAsync(_wm);
+            Interlocked.Exchange(ref _providerRefreshQueued, 0);
             if (IsVisible && openVersion == _openVersion) Refresh(keepSelection: true);
-        }
-        catch (Exception e) { Log.Error("search provider refresh", e); }
+        });
     }
 
     public void HideLauncher(bool restoreFocus)

@@ -226,5 +226,6 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
     private static Condition WithType(ControlType type) => new PropertyCondition(AutomationElement.ControlTypeProperty, type);
 
     private static bool BrowserUnavailable(Exception error) =>
-        error is ElementNotAvailableException or COMException or ArgumentException or InvalidOperationException or UnauthorizedAccessException;
+        error is ElementNotAvailableException or ElementNotEnabledException or COMException or ArgumentException or InvalidOperationException
+        or UnauthorizedAccessException or TimeoutException; // UIA_E_TIMEOUT: a browser too busy to answer
 }

@@ -318,13 +318,27 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     private LauncherSettings Options => settings?.Current ?? Defaults;
 
-    /// <summary>Refreshes the caches of the providers that are on (a provider switched off costs nothing).</summary>
-    public Task RefreshAsync(WmSnapshot snapshot)
+    /// <summary>Refreshes the caches of the providers that are on (a provider switched off costs nothing), each on its
+    /// own: <paramref name="refreshed"/> is called (on any thread) as soon as one of them is done, so a slow provider
+    /// (a busy browser's accessibility tree) never holds back the others' results. A provider that fails is logged and
+    /// skipped; the returned task never faults.</summary>
+    public Task RefreshAsync(WmSnapshot snapshot, Action? refreshed = null)
     {
         var switches = Options.Search.Providers;
         return Task.WhenAll(providers.OfType<IRefreshableSearchProvider>()
             .Where(provider => switches.IsOn(provider.SettingKey))
-            .Select(provider => provider.RefreshAsync(snapshot)));
+            .Select(provider => RefreshOne(provider, snapshot, refreshed)));
+    }
+
+    private static async Task RefreshOne(IRefreshableSearchProvider provider, WmSnapshot snapshot, Action? refreshed)
+    {
+        try { await provider.RefreshAsync(snapshot); }
+        catch (Exception e)
+        {
+            Log.Error($"search provider refresh ({provider.GetType().Name})", e);
+            return;
+        }
+        refreshed?.Invoke();
     }
 
     /// <summary>The scope chips to offer: All, and each scope with at least one provider switched on.</summary>

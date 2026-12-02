@@ -248,4 +248,13 @@ public sealed class BrowserTabTests : IDisposable
         await reader.RefreshAsync(TestData.Snapshot(_chrome), readAddress: false);
         Assert.Equal([false, true, true], reads);
     }
+
+    [Fact]
+    public void A_window_listed_twice_in_the_snapshot_doesnt_break_the_search()
+    {
+        var provider = Provider();
+        var context = new SearchContext(Query.Parse("inbox"), TestData.Snapshot(_chrome, _edge, _edge), NoRecents, AliasBook.NoHits);
+
+        Assert.Equal("Inbox", Assert.Single(provider.Search(context)).Item.Title);
+    }
 }

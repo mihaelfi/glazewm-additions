@@ -114,7 +114,7 @@ internal sealed class ExplorerTabs(StaWorker worker)
             // The same name, but not confirmed (the tab's window changed): close enough.
             return selectedAny;
         }
-        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or ArgumentException or COMException)
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or ArgumentException or COMException or TimeoutException)
         {
             Log.Info($"selecting Explorer tab {tab.Path} failed: {e.Message}");
             return false;
@@ -150,7 +150,7 @@ internal sealed class ExplorerTabs(StaWorker worker)
             }), NewTabTimeout);
             return navigated;
         }
-        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or ArgumentException or COMException)
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or ArgumentException or COMException or TimeoutException)
         {
             Log.Info($"opening {path} in a new Explorer tab failed: {e.Message}");
             return false;

@@ -189,4 +189,30 @@ public sealed class SearchOptionsTests : IDisposable
             Scopes.HomeFooter([SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Commands]));
         Assert.Equal("Type to search   Ctrl+Tab scope   Esc close", Scopes.HomeFooter([SearchScope.All]));
     }
+
+    /// <summary>Refreshes when the test says, or fails.</summary>
+    private sealed class ControlledProvider(Func<Task> refresh) : FakeProvider(ResultKind.Tab, _ => []), IRefreshableSearchProvider
+    {
+        public Task RefreshAsync(WmSnapshot snapshot) => refresh();
+    }
+
+    [Fact]
+    public async Task Each_provider_reports_its_refresh_alone_and_a_failing_one_holds_back_nothing()
+    {
+        var slow = new TaskCompletionSource();
+        int refreshed = 0;
+        var engine = Engine(null,
+            new ControlledProvider(() => slow.Task),
+            new ControlledProvider(() => throw new TimeoutException("browser busy")),
+            new ControlledProvider(() => Task.FromException(new InvalidOperationException("broken"))),
+            new ControlledProvider(() => Task.CompletedTask));
+
+        var all = engine.RefreshAsync(TestData.Snapshot(), () => Interlocked.Increment(ref refreshed));
+
+        Assert.Equal(1, refreshed); // the quick one, while the slow one is still busy
+        Assert.False(all.IsCompleted);
+        slow.SetResult();
+        await all; // never faults
+        Assert.Equal(2, refreshed);
+    }
 }
