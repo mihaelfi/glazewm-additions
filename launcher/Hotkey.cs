@@ -228,7 +228,7 @@ internal sealed class HotkeyService
             if (!_spec.Optional) { message = $"The {_spec.Name} can't be empty."; return false; }
             if (_spec.Read(_settings.Current).Length > 0 && !_settings.Update(s => _spec.Write(s, "")))
             {
-                message = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+                message = SettingsStore.NotSavedText;
                 SetStatus(message);
                 return false;
             }
@@ -258,7 +258,7 @@ internal sealed class HotkeyService
             {
                 Unregister();
                 RegisterOrRetry(Current);
-                message = "Not saved: settings.json has a JSON error. Fix it first (Edit settings.json ›).";
+                message = SettingsStore.NotSavedText;
                 SetStatus(message);
                 return false;
             }

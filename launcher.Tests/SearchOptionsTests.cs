@@ -215,4 +215,43 @@ public sealed class SearchOptionsTests : IDisposable
         await all; // never faults
         Assert.Equal(2, refreshed);
     }
+
+    [Fact]
+    public void Every_switch_and_section_size_has_its_own_row_in_the_tables()
+    {
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
+        var keys = typeof(ProviderSwitches).GetFields(flags).Where(f => f.IsLiteral && f.Name.EndsWith("Key"))
+            .Select(f => (string)f.GetRawConstantValue()!).Order().ToList();
+        Assert.Equal(keys, ProviderSwitches.ByKey.Keys.Order());
+        var switches = typeof(ProviderSwitches).GetProperties().Where(p => p.PropertyType == typeof(bool)).ToList();
+        foreach (var (_, (get, set)) in ProviderSwitches.ByKey)
+        {
+            var s = new ProviderSwitches();
+            set(s, false);
+            Assert.False(get(s));
+            Assert.Single(switches, p => !(bool)p.GetValue(s)!); // its own property, no other
+        }
+
+        Assert.Equal(Enum.GetValues<ResultKind>().Where(k => k != ResultKind.Workspace).Order(), SectionSizes.ByKind.Keys.Order());
+        var sizes = typeof(SectionSizes).GetProperties().Where(p => p.PropertyType == typeof(int)).ToList();
+        foreach (var (_, (get, set)) in SectionSizes.ByKind)
+        {
+            var s = new SectionSizes();
+            set(s, 17);
+            Assert.Equal(17, get(s));
+            Assert.Single(sizes, p => (int)p.GetValue(s)! == 17);
+        }
+    }
+
+    [Fact]
+    public void Every_section_size_is_clamped()
+    {
+        var store = TestData.Settings(_dir, """
+            { "search": { "sectionSizes": { "windows": 99, "apps": -3, "shortcuts": 99, "tabs": 99, "explorerTabs": 99,
+              "favorites": 99, "commands": 99, "files": 99, "keys": 99 } } }
+            """);
+
+        foreach (var (kind, (get, _)) in SectionSizes.ByKind)
+            Assert.Equal(kind == ResultKind.App ? 0 : SectionSizes.Max, get(store.Current.Search.SectionSizes));
+    }
 }

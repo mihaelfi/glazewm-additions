@@ -153,37 +153,29 @@ internal sealed class ProviderSwitches
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
+    /// <summary>Every switch by its key: the one table <see cref="IsOn"/> and <see cref="Set"/> read (a new provider adds
+    /// its property, its key and one row here; a test checks they agree).</summary>
+    internal static readonly IReadOnlyDictionary<string, (Func<ProviderSwitches, bool> Get, Action<ProviderSwitches, bool> Set)> ByKey =
+        new Dictionary<string, (Func<ProviderSwitches, bool>, Action<ProviderSwitches, bool>)>
+        {
+            [AppsKey] = (s => s.Apps, (s, on) => s.Apps = on),
+            [WindowsKey] = (s => s.Windows, (s, on) => s.Windows = on),
+            [TabsKey] = (s => s.Tabs, (s, on) => s.Tabs = on),
+            [ExplorerTabsKey] = (s => s.ExplorerTabs, (s, on) => s.ExplorerTabs = on),
+            [FavoritesKey] = (s => s.Favorites, (s, on) => s.Favorites = on),
+            [ShortcutsKey] = (s => s.Shortcuts, (s, on) => s.Shortcuts = on),
+            [FoldersKey] = (s => s.Folders, (s, on) => s.Folders = on),
+            [FilesKey] = (s => s.Files, (s, on) => s.Files = on),
+            [CommandsKey] = (s => s.Commands, (s, on) => s.Commands = on),
+            [KeysKey] = (s => s.Keys, (s, on) => s.Keys = on),
+        };
+
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
-    public bool IsOn(string? key) => key switch
-    {
-        AppsKey => Apps,
-        WindowsKey => Windows,
-        TabsKey => Tabs,
-        ExplorerTabsKey => ExplorerTabs,
-        FavoritesKey => Favorites,
-        ShortcutsKey => Shortcuts,
-        FoldersKey => Folders,
-        FilesKey => Files,
-        CommandsKey => Commands,
-        KeysKey => Keys,
-        _ => true,
-    };
+    public bool IsOn(string? key) => key is null || !ByKey.TryGetValue(key, out var row) || row.Get(this);
 
     public void Set(string key, bool on)
     {
-        switch (key)
-        {
-            case AppsKey: Apps = on; break;
-            case WindowsKey: Windows = on; break;
-            case TabsKey: Tabs = on; break;
-            case ExplorerTabsKey: ExplorerTabs = on; break;
-            case FavoritesKey: Favorites = on; break;
-            case ShortcutsKey: Shortcuts = on; break;
-            case FoldersKey: Folders = on; break;
-            case FilesKey: Files = on; break;
-            case CommandsKey: Commands = on; break;
-            case KeysKey: Keys = on; break;
-        }
+        if (ByKey.TryGetValue(key, out var row)) row.Set(this, on);
     }
 }
 
@@ -211,19 +203,24 @@ internal sealed class SectionSizes
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
-    public int For(ResultKind kind) => kind switch
-    {
-        ResultKind.Window => Windows,
-        ResultKind.App => Apps,
-        ResultKind.Tab => Tabs,
-        ResultKind.ExplorerTab => ExplorerTabs,
-        ResultKind.Favorite => Favorites,
-        ResultKind.Shortcut => Shortcuts,
-        ResultKind.Command => Commands,
-        ResultKind.File => Files,
-        ResultKind.Key => Keys,
-        _ => int.MaxValue,
-    };
+    /// <summary>Every section's size by its kind: the one table <see cref="For"/> and the clamping in
+    /// <see cref="SettingsStore"/> read (a test checks every kind of result but the workspace row has one).</summary>
+    internal static readonly IReadOnlyDictionary<ResultKind, (Func<SectionSizes, int> Get, Action<SectionSizes, int> Set)> ByKind =
+        new Dictionary<ResultKind, (Func<SectionSizes, int>, Action<SectionSizes, int>)>
+        {
+            [ResultKind.Window] = (s => s.Windows, (s, n) => s.Windows = n),
+            [ResultKind.App] = (s => s.Apps, (s, n) => s.Apps = n),
+            [ResultKind.Tab] = (s => s.Tabs, (s, n) => s.Tabs = n),
+            [ResultKind.ExplorerTab] = (s => s.ExplorerTabs, (s, n) => s.ExplorerTabs = n),
+            [ResultKind.Favorite] = (s => s.Favorites, (s, n) => s.Favorites = n),
+            [ResultKind.Shortcut] = (s => s.Shortcuts, (s, n) => s.Shortcuts = n),
+            [ResultKind.Command] = (s => s.Commands, (s, n) => s.Commands = n),
+            [ResultKind.File] = (s => s.Files, (s, n) => s.Files = n),
+            [ResultKind.Key] = (s => s.Keys, (s, n) => s.Keys = n),
+        };
+
+    /// <summary>Rows in that kind's section; unlimited for kinds without a section (the go-to-workspace row).</summary>
+    public int For(ResultKind kind) => ByKind.TryGetValue(kind, out var row) ? row.Get(this) : int.MaxValue;
 }
 
 /// <summary>Folder results (known folders, the index, recents, browsing).</summary>
@@ -361,6 +358,9 @@ internal sealed class SettingsStore : IDisposable
     public SettingsStore(string? path = null) => _path = path ?? Paths.File("settings.json");
 
     public string FilePath => _path;
+
+    /// <summary>What the settings window says when <see cref="Update"/> refused to save.</summary>
+    public const string NotSavedText = "Not saved: settings.json has a JSON error or can't be written just now. Fix it first (Edit settings.json ›).";
 
     public LauncherSettings Current { get; private set; } = new();
 
@@ -545,15 +545,7 @@ internal sealed class SettingsStore : IDisposable
         var search = s.Search ??= new();
         search.Providers ??= new();
         var sizes = search.SectionSizes ??= new();
-        sizes.Windows = Math.Clamp(sizes.Windows, 0, SectionSizes.Max);
-        sizes.Apps = Math.Clamp(sizes.Apps, 0, SectionSizes.Max);
-        sizes.Shortcuts = Math.Clamp(sizes.Shortcuts, 0, SectionSizes.Max);
-        sizes.Tabs = Math.Clamp(sizes.Tabs, 0, SectionSizes.Max);
-        sizes.ExplorerTabs = Math.Clamp(sizes.ExplorerTabs, 0, SectionSizes.Max);
-        sizes.Favorites = Math.Clamp(sizes.Favorites, 0, SectionSizes.Max);
-        sizes.Commands = Math.Clamp(sizes.Commands, 0, SectionSizes.Max);
-        sizes.Files = Math.Clamp(sizes.Files, 0, SectionSizes.Max);
-        sizes.Keys = Math.Clamp(sizes.Keys, 0, SectionSizes.Max);
+        foreach (var (get, set) in SectionSizes.ByKind.Values) set(sizes, Math.Clamp(get(sizes), 0, SectionSizes.Max));
         var folders = s.Folders ??= new();
         folders.OpenIn = string.Equals(folders.OpenIn?.Trim(), FolderSettings.Tab, StringComparison.OrdinalIgnoreCase)
             ? FolderSettings.Tab : FolderSettings.Window;

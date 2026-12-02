@@ -1,0 +1,185 @@
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+
+namespace GlazeLauncher;
+
+/// <summary>The settings window's General page: the hotkeys, opening through GlazeWM, the keyboard, folders, width and the home screen.</summary>
+public partial class SettingsWindow
+{
+    // ==================================== General ====================================
+
+    private void LoadGeneral()
+    {
+        var s = _settings.Current;
+        if (_capturing != HotkeyBox) HotkeyBox.Text = _hotkey.Text;
+        HotkeyStatus.Text = _hotkey.Status;
+        if (_capturing != KeysHotkeyBox) KeysHotkeyBox.Text = KeysHotkeyText;
+        KeysHotkeyStatus.Text = _keysHotkey.Status;
+        GlazeSignalBox.Text = s.GlazeSignalMode;
+        SwitchToEnglish.IsChecked = s.SwitchToEnglish;
+        IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
+        EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
+        OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
+        WidthBox.Text = s.WindowWidth.ToString();
+        HomeRecentBox.Text = s.Home.Recent.ToString();
+        HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
+        HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
+        OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
+    }
+
+    private string KeysHotkeyText => _keysHotkey.Current is null ? "None" : _keysHotkey.Text;
+
+    private HotkeyService ServiceFor(TextBox box) => box == KeysHotkeyBox ? _keysHotkey : _hotkey;
+
+    private TextBlock StatusFor(TextBox box) => box == KeysHotkeyBox ? KeysHotkeyStatus : HotkeyStatus;
+
+    private string ShownText(TextBox box) => box == KeysHotkeyBox ? KeysHotkeyText : _hotkey.Text;
+
+    /// <summary>Change… (or Enter / Space on a hotkey field): wait for the new keys in that field.</summary>
+    private void HotkeyChange_Click(object sender, RoutedEventArgs e)
+    {
+        var box = sender switch
+        {
+            TextBox field => field,
+            FrameworkElement { Tag: "keys" } => KeysHotkeyBox,
+            _ => HotkeyBox,
+        };
+        if (_capturing is { } other && other != box) EndCapture(other);
+        // The current key is released meanwhile, so pressing it again reaches this field instead of the launcher.
+        ServiceFor(box).Suspend();
+        _capturing = box;
+        box.Text = "Press the new keys…";
+        StatusFor(box).Text = "Hold Ctrl, Alt or Win and press a key. Esc cancels.";
+        box.Focus();
+        Keyboard.Focus(box);
+    }
+
+    private void HotkeyReset_Click(object sender, RoutedEventArgs e) => ChangeHotkey(HotkeyBox, LauncherHotkey.Default);
+
+    private void KeysHotkeyClear_Click(object sender, RoutedEventArgs e) => ChangeHotkey(KeysHotkeyBox, null);
+
+    private void HotkeyBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox box) return;
+        if (_capturing != box)
+        {
+            if (e.Key is Key.Enter or Key.Space) { HotkeyChange_Click(box, e); e.Handled = true; }
+            return;
+        }
+        e.Handled = true;
+        var key = e.Key switch { Key.System => e.SystemKey, Key.ImeProcessed => e.ImeProcessedKey, _ => e.Key };
+        var modifiers = Keyboard.Modifiers;
+        if (key == Key.Escape && modifiers == ModifierKeys.None) { EndCapture(box); return; }
+        if (LauncherHotkey.IsModifierKey(key))
+        {
+            box.Text = LauncherHotkey.Format(modifiers, Key.None) + "+…";
+            return;
+        }
+        if (LauncherHotkey.Check(modifiers, key) is { } problem)
+        {
+            box.Text = LauncherHotkey.Format(modifiers, key);
+            StatusFor(box).Text = $"{box.Text} can't be used: {problem}. Try again, or Esc.";
+            return;
+        }
+        ChangeHotkey(box, new LauncherHotkey(modifiers, key));
+    }
+
+    private void HotkeyBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox box && _capturing == box) EndCapture(box);
+    }
+
+    /// <summary>Leaves "press the new keys" without a change.</summary>
+    private void EndCapture(TextBox box)
+    {
+        _capturing = null;
+        var service = ServiceFor(box);
+        service.Resume();
+        box.Text = ShownText(box);
+        StatusFor(box).Text = service.Status;
+    }
+
+    /// <summary>Takes <paramref name="hotkey"/> for that field (null clears the optional Keys hotkey).</summary>
+    private void ChangeHotkey(TextBox box, LauncherHotkey? hotkey)
+    {
+        if (_capturing == box) _capturing = null;
+        var service = ServiceFor(box);
+        service.TryChange(hotkey, out var message);
+        box.Text = ShownText(box);
+        StatusFor(box).Text = message;
+    }
+    /// <summary>The number fields: their range, and where each lives in the settings.</summary>
+    private static readonly Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> Numbers = new()
+    {
+        ["width"] = (LauncherSettings.MinWindowWidth, LauncherSettings.MaxWindowWidth, s => s.WindowWidth, (s, v) => s.WindowWidth = v),
+        ["home.recent"] = (0, HomeSettings.MaxRows, s => s.Home.Recent, (s, v) => s.Home.Recent = v),
+        ["home.recentlyOpened"] = (0, HomeSettings.MaxRows, s => s.Home.RecentlyOpened, (s, v) => s.Home.RecentlyOpened = v),
+        ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
+        ["size.windows"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Windows, (s, v) => s.Search.SectionSizes.Windows = v),
+        ["size.apps"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Apps, (s, v) => s.Search.SectionSizes.Apps = v),
+        ["size.shortcuts"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Shortcuts, (s, v) => s.Search.SectionSizes.Shortcuts = v),
+        ["size.tabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Tabs, (s, v) => s.Search.SectionSizes.Tabs = v),
+        ["size.explorerTabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.ExplorerTabs, (s, v) => s.Search.SectionSizes.ExplorerTabs = v),
+        ["size.favorites"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Favorites, (s, v) => s.Search.SectionSizes.Favorites = v),
+        ["size.commands"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Commands, (s, v) => s.Search.SectionSizes.Commands = v),
+        ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
+        ["size.keys"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Keys, (s, v) => s.Search.SectionSizes.Keys = v),
+    };
+
+    /// <summary>Saves a number field when it loses focus (or on Enter): clamped to its range, refused if not a number.</summary>
+    private void Number_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox { Tag: string key } box || !Numbers.TryGetValue(key, out var field)) return;
+        var status = key.StartsWith("size.", StringComparison.Ordinal) ? SearchStatus : GeneralStatus;
+        int current = field.Get(_settings.Current);
+        if (!int.TryParse(box.Text.Trim(), out int value))
+        {
+            box.Text = current.ToString();
+            status.Text = $"Enter a whole number from {field.Min} to {field.Max}.";
+            return;
+        }
+        int clamped = Math.Clamp(value, field.Min, field.Max);
+        box.Text = clamped.ToString();
+        status.Text = clamped != value ? $"Kept within {field.Min}–{field.Max}: {clamped}." : "";
+        if (clamped == current) return;
+        if (!_settings.Update(s => field.Set(s, clamped)))
+        {
+            box.Text = current.ToString();
+            status.Text = NotSaved;
+        }
+    }
+
+    /// <summary>Saves the GlazeWM binding-mode name when the field loses focus (or on Enter); empty turns the signal off.</summary>
+    private void GlazeSignal_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var current = _settings.Current.GlazeSignalMode;
+        var mode = GlazeSignalBox.Text.Trim();
+        GlazeSignalBox.Text = mode;
+        if (mode == current) return;
+        if (!_settings.Update(s => s.GlazeSignalMode = mode))
+        {
+            GlazeSignalBox.Text = current;
+            GeneralStatus.Text = NotSaved;
+            return;
+        }
+        GeneralStatus.Text = mode.Length == 0 ? "Opening through GlazeWM is off." : $"GlazeWM binding mode '{mode}' now opens the launcher.";
+    }
+
+    private void IndexAutoStart_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(IndexAutoStart, (s, on) => s.FileIndex.AutoStart = on, IndexMessage);
+
+    private void SwitchToEnglish_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(SwitchToEnglish, (s, on) => s.SwitchToEnglish = on, GeneralStatus);
+
+    private void EmacsKeys_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on, GeneralStatus);
+
+    private void OpenFoldersInTab_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(OpenFoldersInTab, (s, on) => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window, GeneralStatus);
+
+    private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(OpenWindowsFirst, (s, on) => s.Search.OpenWindowsFirst = on, GeneralStatus);
+}

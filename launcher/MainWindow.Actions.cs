@@ -1,0 +1,361 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace GlazeLauncher;
+
+/// <summary>The launcher window: the action list (Ctrl+K): levels, filter, confirm and shortcuts.</summary>
+public partial class MainWindow
+{
+    // ---- result actions ---------------------------------------------------------
+
+    /// <summary>One level of the action list. A text-entry level (<paramref name="input"/>) builds its rows from the
+    /// typed text instead of filtering a fixed list.</summary>
+    private sealed class ActionLevel(string title, Func<IReadOnlyList<ResultAction>> source, ResultAction? input = null)
+    {
+        public string Title => title;
+        public ResultAction? Input => input;
+        public IReadOnlyList<ResultAction> Actions { get; private set; } = [];
+
+        /// <summary>(Re)builds the list, e.g. after an action changed what it shows.</summary>
+        public ActionLevel Load()
+        {
+            if (input is null) Actions = source();
+            return this;
+        }
+    }
+
+    private readonly List<ActionLevel> _levels = [];
+    private ResultItem? _actionItem;
+    private string _savedQuery = "";
+    private ActionRow? _armed;
+    private bool _settingText;
+
+    private bool InActionMode => _actionItem is not null;
+
+    /// <summary>Replaces the results with the selected result's actions (Ctrl+K, or → at the end of the query).</summary>
+    private void OpenActions()
+    {
+        if (InActionMode) return;
+        var actions = SelectedActions(out var item);
+        if (item is null || actions.Count == 0) return;
+        // The search box becomes the filter, so the "@N" context is captured now for rebuilding the list.
+        var context = CurrentContext();
+
+        _actionItem = item;
+        _savedQuery = QueryBox.Text;
+        _levels.Clear();
+        _levels.Add(new ActionLevel(item.Title, () => item.Actions(context)).Load());
+
+        Results.Visibility = Visibility.Collapsed;
+        ActionList.Visibility = Visibility.Visible;
+        SearchGlyph.Visibility = Visibility.Collapsed;
+        Crumb.Visibility = Visibility.Visible;
+        CrumbIcon.Source = item.Icon;
+        CrumbGlyph.Text = item.Icon is null ? item.Glyph : "";
+        UpdateScopeStrip();
+        SetQueryText("");
+        RenderActions();
+    }
+
+    private void OpenSubmenu(ResultAction submenu)
+    {
+        ActionLevel level;
+        try
+        {
+            level = submenu.Input is not null
+                ? new ActionLevel(submenu.Title, () => [], submenu)
+                : new ActionLevel(submenu.Title, submenu.Children!).Load();
+        }
+        catch (Exception e) { Log.Error($"submenu {submenu.Title}", e); return; }
+        _levels.Add(level);
+        SetQueryText("");
+        RenderActions();
+    }
+
+    /// <summary>One level up: from a submenu to the actions, from the actions to the results.</summary>
+    private void Back()
+    {
+        if (_levels.Count > 1)
+        {
+            _levels.RemoveAt(_levels.Count - 1);
+            SetQueryText("");
+            RenderActions();
+            return;
+        }
+
+        var selectedId = _actionItem?.Id;
+        CloseActions();
+        SetQueryText(_savedQuery);
+        Refresh(keepSelection: false);
+        if (selectedId is not null && Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == selectedId) is >= 0 and var index)
+        {
+            Results.SelectedIndex = index;
+            Results.ScrollIntoView(Results.SelectedItem);
+            UpdateFooter();
+        }
+    }
+
+    /// <summary>Leaves the action list without touching the search box (used when hiding).</summary>
+    private void CloseActions()
+    {
+        if (!InActionMode) return;
+        _actionItem = null;
+        _levels.Clear();
+        _armed = null;
+        ActionList.ItemsSource = null;
+        ActionList.Visibility = Visibility.Collapsed;
+        Results.Visibility = Results.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Crumb.Visibility = Visibility.Collapsed;
+        SearchGlyph.Visibility = Visibility.Visible;
+        Placeholder.Text = PlaceholderText;
+        UpdateScopeStrip();
+        if (Browsing) ShowBrowseChrome();
+    }
+
+    private string PlaceholderText => Scopes.Placeholder(_scope);
+
+    private void SetQueryText(string text)
+    {
+        _settingText = true;
+        try
+        {
+            QueryBox.Text = text;
+            QueryBox.CaretIndex = text.Length;
+        }
+        finally { _settingText = false; }
+        Placeholder.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderActions()
+    {
+        _armed = null;
+        var level = _levels[^1];
+        var filter = QueryBox.Text.Trim().ToLowerInvariant();
+        bool top = _levels.Count == 1;
+        Placeholder.Text = level.Input is { } prompt ? prompt.InputPlaceholder ?? "Type…" : "Filter actions…";
+
+        List<ActionRow> rows;
+        if (level.Input is { } input)
+        {
+            IReadOnlyList<ResultAction> built;
+            try { built = input.Input!(QueryBox.Text); }
+            catch (Exception e)
+            {
+                Log.Error($"input {input.Title}", e);
+                built = [];
+            }
+            rows = built.Select((action, i) => new ActionRow(action, i == 0 && !action.IsInert, null)).ToList();
+        }
+        else if (filter.Length == 0)
+        {
+            rows = level.Actions.Select((action, i) => new ActionRow(action, top && i == 0, null)).ToList();
+        }
+        else
+        {
+            // This level's rows, plus the rows of its submenus ("admin" finds Open shell › Terminal as administrator).
+            // Submenu rows must match at least as a substring, so loose subsequence matches don't flood the list.
+            var candidates = new List<(ResultAction Action, string Title, int Order, bool Nested)>();
+            for (int i = 0; i < level.Actions.Count; i++)
+            {
+                var action = level.Actions[i];
+                candidates.Add((action, action.Title, i * 100, false));
+                if (action.Input is not null || action.Children is not { } children) continue;
+                IReadOnlyList<ResultAction> inner;
+                try { inner = children(); }
+                catch (Exception e) { Log.Error($"submenu {action.Title}", e); continue; }
+                for (int j = 0; j < inner.Count; j++)
+                {
+                    var child = inner[j];
+                    var title = child.Title.StartsWith(action.Title, StringComparison.OrdinalIgnoreCase)
+                        ? child.Title : $"{action.Title} › {child.Title}";
+                    candidates.Add((child, title, i * 100 + j + 1, true));
+                }
+            }
+            rows = candidates
+                .Select(c => (c.Action, c.Title, c.Order, Match: Fuzzy.Match(filter, c.Title), c.Nested))
+                .Where(c => c.Match.Found && (!c.Nested || c.Match.Quality >= MatchQuality.Substring))
+                .OrderByDescending(c => c.Match)
+                .ThenBy(c => c.Order)
+                .Select(c => new ActionRow(c.Action, top && c.Order == 0, Fuzzy.FindPositions(filter, c.Title), c.Title))
+                .ToList();
+        }
+
+        for (int i = 0; i < rows.Count && i < 10; i++) rows[i].Number = (i + 1) % 10;
+        StopSelectionMotion();
+        ActionList.ItemsSource = rows;
+        if (rows.Count > 0) ActionList.SelectedIndex = 0;
+        CrumbText.Text = string.Join("  ›  ", _levels.Select(l => l.Title));
+        UpdateFooter();
+    }
+
+    private void UpdateActionFooter()
+    {
+        bool input = _levels.Count > 0 && _levels[^1].Input is not null;
+        if (ActionList.SelectedItem is not ActionRow row)
+        {
+            Footer.Text = input ? "Type, then ↵   Esc back" : "No matching actions   ← back   Esc back";
+            return;
+        }
+        if (row.Action.IsInert)
+        {
+            Footer.Text = "Esc back";
+            return;
+        }
+        if (row.IsArmed)
+        {
+            Footer.Text = "↵ again to confirm   any other key cancels";
+            return;
+        }
+        var parts = new List<string> { row.Action.IsSubmenu ? "↵ or → open" : "↵ run" };
+        if (row.Action.Shifted is { } shifted) parts.Add("Shift+↵ " + shifted.Title);
+        if (ActionList.Items.Count > 1) parts.Add("Ctrl+1‒0 row");
+        // ← only goes back with an empty box; in a text-entry level it moves the caret otherwise.
+        if (!input || QueryBox.Text.Length == 0) parts.Add("← back");
+        parts.Add("Esc back");
+        Footer.Text = string.Join("   ", parts);
+    }
+
+    /// <summary>Runs an action: opens a submenu, arms a confirmation, or hides the launcher and runs it.</summary>
+    private async Task Execute(ResultItem item, ResultAction action, ActionRow? row)
+    {
+        if (action.IsInert) return;
+        if (action.IsSubmenu)
+        {
+            if (!InActionMode) return;
+            OpenSubmenu(action);
+            return;
+        }
+        if (action.Flags.HasFlag(ActionFlags.Confirm))
+        {
+            // Only from the list, and only on a second press of the same row.
+            if (row is null) return;
+            if (!ReferenceEquals(_armed, row))
+            {
+                if (_armed is not null) _armed.IsArmed = false;
+                _armed = row;
+                row.IsArmed = true;
+                UpdateFooter();
+                return;
+            }
+        }
+
+        var wm = _wm;
+        if (action.Flags.HasFlag(ActionFlags.KeepOpen))
+        {
+            await _actions.Run(item, action, wm);
+            if (IsVisible) AfterKeepOpen(action);
+            return;
+        }
+        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus));
+        await _actions.Run(item, action, wm);
+    }
+
+    /// <summary>After an action that keeps the launcher open: search its follow-up query (e.g. a new alias, to show
+    /// it working), or rebuild the action list, whose rows may have changed (e.g. a removed alias).</summary>
+    private void AfterKeepOpen(ResultAction action)
+    {
+        if (action.ThenQuery is { } query)
+        {
+            CloseActions();
+            SetQueryText(query);
+            Refresh(keepSelection: false);
+            return;
+        }
+        if (!InActionMode) { Refresh(keepSelection: true); return; }
+
+        try { foreach (var level in _levels) level.Load(); }
+        catch (Exception e) { Log.Error("rebuilding the action list", e); }
+        // A submenu that's now empty (its last alias removed) closes.
+        while (_levels.Count > 1 && _levels[^1].Input is null && _levels[^1].Actions.Count == 0) _levels.RemoveAt(_levels.Count - 1);
+        SetQueryText("");
+        RenderActions();
+    }
+
+    /// <summary>Enter on the result list: a matching shortcut (Ctrl+↵, …) or the default action;
+    /// Shift picks the default's "stay" variant.</summary>
+    private void HandleEnter(ModifierKeys modifiers)
+    {
+        if (InActionMode)
+        {
+            if (ActionList.SelectedItem is not ActionRow row || _actionItem is not { } owner) return;
+            var action = modifiers.HasFlag(ModifierKeys.Shift) && row.Action.Shifted is { } shifted ? shifted : row.Action;
+            _ = Execute(owner, action, row);
+            return;
+        }
+
+        if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) { SetScope(link); return; }
+        var actions = SelectedActions(out var item);
+        if (item is null || actions.Count == 0) return;
+        var chord = KeyChord.From(Key.Enter, modifiers);
+        var chosen = chord.Modifiers == ModifierKeys.None ? null : ResultAction.Find(actions, chord, allowConfirm: false);
+        chosen ??= chord.Modifiers.HasFlag(ModifierKeys.Shift) && actions[0].Shifted is { } stay ? stay : actions[0];
+        _ = Execute(item, chosen, null);
+    }
+
+    /// <summary>A Ctrl chord: runs the matching action of the selected result (or of the open list).</summary>
+    private bool TryShortcut(Key key, ModifierKeys modifiers)
+    {
+        var chord = KeyChord.From(key, modifiers);
+        if (!chord.Modifiers.HasFlag(ModifierKeys.Control)) return false;
+
+        ResultItem? item;
+        IReadOnlyList<ResultAction> actions;
+        if (InActionMode) { item = _actionItem; actions = _levels[^1].Actions; }
+        else actions = SelectedActions(out item);
+        if (item is null || ResultAction.Find(actions, chord, allowConfirm: false) is not { } action) return false;
+        _ = Execute(item, action, null);
+        return true;
+    }
+}
+
+/// <summary>One row of the action list.</summary>
+internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matches, string? title = null) : INotifyPropertyChanged
+{
+    private bool _armed;
+
+    public ResultAction Action => action;
+
+    /// <summary>Ctrl+N runs this row (1‒9, then 0 for the tenth); null past the tenth.</summary>
+    public int? Number { get; set; }
+    public string NumberLabel => Number?.ToString() ?? "";
+    public Visibility NumberVisibility => Number is null ? Visibility.Collapsed : Visibility.Visible;
+    public string Glyph => action.Glyph;
+    public string Detail => action.Detail ?? "";
+    public Visibility DetailVisibility => Detail.Length > 0 && !IsArmed ? Visibility.Visible : Visibility.Collapsed;
+    public bool IsDestructive => action.Flags.HasFlag(ActionFlags.Destructive);
+    public bool IsInert => action.IsInert;
+
+    public string ShortcutLabel => action.IsSubmenu
+        ? (action.Hint is { } hint ? hint + "  ›" : "›")
+        : action.IsInert ? ""
+        // Ctrl+digit labels are left out: in this list Ctrl+N runs row N, shown by the number on the left.
+        : (action.Shortcut is { } chord && !IsCtrlDigit(chord) ? chord.Label : null) ?? action.Hint ?? (isDefault ? "↵" : "");
+
+    private static bool IsCtrlDigit(KeyChord chord) =>
+        chord.Key is >= Key.D0 and <= Key.D9 && chord.Modifiers == ModifierKeys.Control;
+    public Visibility ShortcutVisibility => ShortcutLabel.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public HighlightedText TitleText => IsArmed
+        ? new(action.ConfirmTitle ?? "Press ↵ again: " + action.Title, null)
+        : new(title ?? action.Title, matches);
+
+    public bool IsArmed
+    {
+        get => _armed;
+        set
+        {
+            _armed = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsArmed)));
+            PropertyChanged?.Invoke(this, new(nameof(TitleText)));
+            PropertyChanged?.Invoke(this, new(nameof(DetailVisibility)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}

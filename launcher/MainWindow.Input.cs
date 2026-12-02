@@ -1,0 +1,162 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace GlazeLauncher;
+
+/// <summary>The launcher window: key handling and moving the selection.</summary>
+public partial class MainWindow
+{
+    // ---- input -----------------------------------------------------------------
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (HandleKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+    }
+
+    /// <summary>Launcher keys; returns false for keys the search box should get.</summary>
+    private bool HandleKey(Key key, ModifierKeys mods)
+    {
+        bool ctrl = mods.HasFlag(ModifierKeys.Control), shift = mods.HasFlag(ModifierKeys.Shift);
+
+        // A pending confirmation only survives a second Enter.
+        if (_armed is not null && key is not (Key.Enter or Key.LeftShift or Key.RightShift))
+        {
+            _armed.IsArmed = false;
+            _armed = null;
+            UpdateFooter();
+            if (key == Key.Escape) return true;
+        }
+
+        // Ctrl+J / Ctrl+N down, Ctrl+P up (navigation.emacsKeys): the results, folder browsing and the action list.
+        if (NavigationKeys.Step(key, mods, _settings?.Current.Navigation.EmacsKeys ?? true) is { } step)
+        {
+            Move(step, wrap: true);
+            return true;
+        }
+
+        switch (key)
+        {
+            case Key.Escape:
+                if (InActionMode) Back();
+                else if (Browsing) CloseBrowse(restore: true);
+                else HideLauncher(restoreFocus: true);
+                return true;
+            case Key.OemComma when ctrl && !shift:
+                SettingsRequested?.Invoke();
+                return true;
+            case Key.S when ctrl && Browsing && !InActionMode:
+                if (shift) _browser.ReverseSort();
+                else _browser.NextSort();
+                Refresh(keepSelection: true);
+                return true;
+            case Key.Left or Key.Back when Browsing && !InActionMode && QueryBox.Text.Length == 0:
+                BrowseUp();
+                return true;
+            case Key.Down: Move(1, wrap: true); return true;
+            case Key.Up: Move(-1, wrap: true); return true;
+            case Key.Tab when ctrl:
+                if (!InActionMode && !Browsing) CycleScope(shift ? -1 : 1);
+                return true;
+            case Key.Tab: Move(shift ? -1 : 1, wrap: true); return true;
+            case Key.Back when _scope != SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length == 0:
+                SetScope(SearchScope.All);
+                return true;
+            case Key.PageDown: Move(8); return true;
+            case Key.PageUp: Move(-8); return true;
+            case Key.Enter:
+                HandleEnter(mods);
+                return true;
+            case Key.K when ctrl && !shift:
+                OpenActions();
+                return true;
+            case Key.Right when !ctrl && QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length:
+                if (!InActionMode)
+                {
+                    // Folders open inside the launcher (Ctrl+K still lists their actions); everything else lists actions.
+                    if (Results.SelectedItem is ResultItem { BrowsePath: { } folder }) OpenFolder(folder);
+                    else if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) SetScope(link);
+                    else OpenActions();
+                }
+                else if (ActionList.SelectedItem is ActionRow { Action.IsSubmenu: true } row) OpenSubmenu(row.Action);
+                else return false;
+                return true;
+            case Key.Left when InActionMode && QueryBox.Text.Length == 0:
+                Back();
+                return true;
+        }
+
+        if (ctrl && InActionMode && KeyChord.From(key, mods).Key is >= Key.D0 and <= Key.D9 and var digit)
+        {
+            RunNumberedRow(digit - Key.D0, shift);
+            return true;
+        }
+
+        return ctrl && TryShortcut(key, mods);
+    }
+
+    /// <summary>Ctrl+1‒9 and Ctrl+0 in the action list: run (or open, or arm) the row with that number, as Enter would.</summary>
+    private void RunNumberedRow(int number, bool shift)
+    {
+        int index = number == 0 ? 9 : number - 1;
+        if (_actionItem is not { } owner || index >= ActionList.Items.Count || ActionList.Items[index] is not ActionRow row) return;
+        ActionList.SelectedIndex = index;
+        ActionList.ScrollIntoView(row);
+        UpdateFooter();
+        var action = shift && row.Action.Shifted is { } shifted ? shifted : row.Action;
+        _ = Execute(owner, action, row);
+    }
+
+    /// <summary>Moves the selection. With <paramref name="wrap"/> (↑ ↓ Tab), stepping past either end goes to the other
+    /// end; Page Up / Page Down stop at the ends.</summary>
+    private void Move(int delta, bool wrap = false)
+    {
+        var list = InActionMode ? ActionList : Results;
+        int count = list.Items.Count;
+        if (count == 0) return;
+        int next = list.SelectedIndex + delta;
+        next = wrap ? ((next % count) + count) % count : Math.Clamp(next, 0, count - 1);
+        // Section headers can't be selected: keep going the same way (or back, at a clamped end).
+        int step = delta >= 0 ? 1 : -1;
+        for (int tries = 0; tries < count && IsHeaderRow(list, next); tries++)
+        {
+            int candidate = next + step;
+            if (wrap) next = ((candidate % count) + count) % count;
+            else if (candidate < 0 || candidate >= count) { step = -step; next += step; }
+            else next = candidate;
+        }
+        if (IsHeaderRow(list, next)) return;
+        var from = list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) as ListBoxItem;
+        list.SelectedIndex = next;
+        // At the top, show the first section's header too.
+        if (list == Results && next == 1 && IsHeaderRow(list, 0)) list.ScrollIntoView(list.Items[0]);
+        list.ScrollIntoView(list.SelectedItem);
+        UpdateFooter();
+        AnimateSelection(list, from, next);
+    }
+
+    private static bool IsHeaderRow(ListBox list, int index) =>
+        index >= 0 && index < list.Items.Count && list.Items[index] is ResultItem { IsHeader: true };
+}
+
+/// <summary>The Emacs-style selection keys (<c>navigation.emacsKeys</c>): Ctrl+J and Ctrl+N down, Ctrl+P up. Ctrl alone,
+/// so Ctrl+Shift+N and the like stay free; Ctrl+K keeps opening the action list.</summary>
+internal static class NavigationKeys
+{
+    /// <summary>+1 (down), -1 (up), or null when the chord isn't one of them or the keys are off.</summary>
+    public static int? Step(Key key, ModifierKeys modifiers, bool enabled)
+    {
+        if (!enabled || modifiers != ModifierKeys.Control) return null;
+        return key switch
+        {
+            Key.J or Key.N => 1,
+            Key.P => -1,
+            _ => null,
+        };
+    }
+}

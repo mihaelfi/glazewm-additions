@@ -1,0 +1,190 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace GlazeLauncher;
+
+/// <summary>The launcher window: running the search and rendering the results, the footer and the row icons.</summary>
+public partial class MainWindow
+{
+    // ---- search ----------------------------------------------------------------
+
+    private void QueryBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        Placeholder.Visibility = QueryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_settingText) return;
+        // A prefix typed first in the All scope (. < ? >) picks that scope and becomes its chip.
+        if (_scope == SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length > 0
+            && Scopes.ForPrefix(QueryBox.Text[0]) is { } prefixed && _available.Contains(prefixed))
+        {
+            SetScope(prefixed, QueryBox.Text[1..]);
+            return;
+        }
+        if (InActionMode) RenderActions();
+        else Refresh(keepSelection: false);
+    }
+
+    private Query CurrentQuery => Query.Parse(QueryBox.Text);
+
+    private void Refresh(bool keepSelection)
+    {
+        // The search box holds the action filter while the action list is open; the results wait.
+        if (InActionMode) return;
+        if (Browsing) { RenderBrowse(keepSelection); return; }
+
+        UpdateScopeStrip();
+        var query = CurrentQuery;
+        // Keep a selection the user moved; the first row follows the new results.
+        int firstRow = (Results.ItemsSource as List<ResultItem>)?.FindIndex(i => !i.IsHeader) ?? 0;
+        var previousId = keepSelection && Results.SelectedIndex > firstRow ? (Results.SelectedItem as ResultItem)?.Id : null;
+        var items = _search.Search(query, _wm, _scope);
+        foreach (var item in items) LoadIcon(item);
+
+        StopSelectionMotion();
+        Results.ItemsSource = items;
+        Results.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (items.Count > 0)
+        {
+            int kept = previousId is null ? -1 : items.FindIndex(item => item.Id == previousId);
+            Results.SelectedIndex = kept >= 0 ? kept : Math.Max(0, items.FindIndex(item => !item.IsHeader));
+            if (Results.SelectedIndex <= 1) Results.ScrollIntoView(items[0]); // the "Top hit" header too
+            Results.ScrollIntoView(Results.SelectedItem);
+        }
+
+        if (query.WorkspaceToken is { } token)
+            ShowTarget("→ ws " + _wm.LabelFor(_wm.ResolveWorkspace(token)), TargetStyle.Target);
+        else if (_glaze.IsConnected)
+            ShowTarget("ws " + (_wm.FocusedWorkspace?.Label ?? "?"), TargetStyle.Current);
+        else
+            ShowTarget("GlazeWM offline", TargetStyle.Plain);
+        UpdateFooter();
+    }
+
+    private enum TargetStyle { Plain, Current, Target }
+
+    /// <summary>The chip at the right of the search box: the current workspace, the "@N" target, or plain info
+    /// (GlazeWM offline, the folder sort).</summary>
+    private void ShowTarget(string text, TargetStyle style)
+    {
+        TargetText.Text = text;
+        bool strong = style != TargetStyle.Plain;
+        TargetChip.Background = (Brush)FindResource(strong ? "FocusFaceBrush" : "ChipBrush");
+        TargetChip.BorderBrush = (Brush)FindResource(strong ? "AccentBrush" : "ChipEdgeBrush");
+        TargetText.Foreground = (Brush)FindResource(style switch
+        {
+            TargetStyle.Target => "MatchBrush",
+            TargetStyle.Current => "FocusTextBrush",
+            _ => "MutedBrush",
+        });
+    }
+
+    private void LoadIcon(ResultItem item)
+    {
+        if (item.SourceIconPath is { } source && item.SourceIcon is null)
+        {
+            if (_icons.TryGet(source, out var badge)) item.SourceIcon = badge;
+            else _icons.Request(source, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => item.SourceIcon = img));
+        }
+        bool preferredShown = false;
+        if (item.PreferredIcon is { } preferred)
+        {
+            if (preferred.Cached() is { } known) { item.Icon = known; return; }
+            preferred.Request(img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                preferredShown = true;
+                item.Icon = img;
+            }));
+        }
+        if (item.IconPath is not { } path) return;
+        if (_icons.TryGet(path, out var cached, item.IconFolderId)) { item.Icon = cached; return; }
+        _icons.Request(path, img => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (!preferredShown) item.Icon = img;
+        }), item.IconFolderId);
+    }
+
+    /// <summary>The selected result's actions, built for the current query's "@N" target.</summary>
+    private IReadOnlyList<ResultAction> SelectedActions(out ResultItem? item)
+    {
+        item = Results.SelectedItem as ResultItem;
+        if (item is null) return [];
+        try { return item.Actions(CurrentContext()); }
+        catch (Exception e)
+        {
+            Log.Error($"actions for {item.UsageKey}", e);
+            return [];
+        }
+    }
+
+    private ActionContext CurrentContext() =>
+        new(_wm, CurrentQuery.WorkspaceToken is { } token ? _wm.ResolveWorkspace(token) : null);
+
+    private void UpdateFooter()
+    {
+        if (InActionMode) { UpdateActionFooter(); return; }
+        if (Browsing) { UpdateBrowseFooter(); return; }
+
+        if (Results.SelectedItem is ResultItem { ScopeLink: not null } link)
+        {
+            ShowEnterHint(link, null);
+            Footer.Text = "↵ or → show all   Ctrl+Tab scope   Esc close";
+            return;
+        }
+        var actions = SelectedActions(out var item);
+        ShowEnterHint(item, actions.Count > 0 ? actions[0] : null);
+        if (item is null || actions.Count == 0)
+        {
+            var scopeName = Scopes.List.First(s => s.Scope == _scope).Name.ToLowerInvariant();
+            Footer.Text = (_scope, QueryBox.Text.Length) switch
+            {
+                (SearchScope.All, 0) => Scopes.HomeFooter(_available),
+                (SearchScope.All, _) => "No matches   Esc close",
+                (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",
+                _ => $"No {scopeName} match   Ctrl+Tab scope   Esc close",
+            };
+            return;
+        }
+
+        // The default, then the action list key, then everything reachable by a shortcut. A default that does nothing
+        // (a launcher key in the cheat sheet) isn't offered on ↵.
+        var parts = new List<string>();
+        if (!actions[0].IsInert) parts.Add("↵ " + actions[0].Title);
+        if (actions.Count > 1) parts.Add("Ctrl+K actions");
+        foreach (var action in actions.Skip(1))
+        {
+            if (action.IsInert) continue; // e.g. "Run as administrator" on a Store app: listed in Ctrl+K with the reason
+            if (action.Shortcut is { } chord) parts.Add($"{chord.Label} {action.Title}");
+            else if (action.IsSubmenu && action.Hint is { } hint) parts.Add($"{hint} {action.Title}");
+            else if (action.Children is { } children && !action.Flags.HasFlag(ActionFlags.NoShortcuts))
+            {
+                // A submenu without a summary hint (Open shell ›): list its own shortcuts.
+                try
+                {
+                    foreach (var child in children())
+                        if (!child.IsInert && child.Shortcut is { } inner) parts.Add($"{inner.Label} {child.Title}");
+                }
+                catch (Exception e) { Log.Error($"footer {action.Title}", e); }
+            }
+        }
+        if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
+        if (item.BrowsePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ browse");
+        parts.Add("Ctrl+Tab scope");
+        Footer.Text = string.Join("   ", parts);
+    }
+
+    private ResultItem? _hinted;
+
+    /// <summary>The selected row's glance hint: what Enter does there ("↵ Switch to ws 31"). Only the selected result
+    /// carries one, from the actions the footer already built for it.</summary>
+    private void ShowEnterHint(ResultItem? item, ResultAction? action)
+    {
+        if (_hinted is not null && !ReferenceEquals(_hinted, item)) _hinted.EnterHint = "";
+        _hinted = item;
+        if (item is not null) item.EnterHint = action is null || action.IsInert ? "" : "↵ " + (action.Glance ?? action.Title);
+    }
+}

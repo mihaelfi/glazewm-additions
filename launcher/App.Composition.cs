@@ -1,0 +1,136 @@
+using System.Windows.Interop;
+
+namespace GlazeLauncher;
+
+/// <summary>
+/// The launcher's parts and how they're wired together (the composition root). The order matters: the settings come
+/// first (the statics and the providers read them), then the providers, the window, and last the hotkeys and the pipe,
+/// so nothing reaches a part that isn't there yet. <c>App.xaml.cs</c> keeps the process's lifetime: the single instance,
+/// crash handling, the pipe's commands and quitting.
+/// </summary>
+public partial class App
+{
+    private void Compose()
+    {
+        var sta = new StaWorker("shell");
+        var icons = new IconCache(sta);
+        var shellIndex = _shellIndex = new ShellIndex(sta);
+        _usage = new UsageStore();
+        _usage.Load();
+        // Aliases, the hotkey, the search options, the window width and the shortcut folders read the settings.
+        _settings = new SettingsStore();
+        _settings.Load();
+        _settings.Watch();
+        WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
+        _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
+        FavoriteSearchProvider? favorites = null;
+        ShortcutSearchProvider? shortcuts = null;
+        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target));
+        var siteIcons = new SiteIcons();
+        bool siteIconsOn = _settings.Current.BrowserTabs.SiteIcons;
+        _settings.Changed += s =>
+        {
+            // Only when the setting turns off (Changed comes one at a time, in order): not on every later change.
+            bool on = s.BrowserTabs.SiteIcons;
+            if (siteIconsOn && !on) siteIcons.Clear();
+            siteIconsOn = on;
+        };
+        _glaze = new GlazeClient();
+        var glaze = _glaze;
+        var identity = new WindowIdentity();
+        var actions = new Actions(_glaze, _usage, identity);
+        var index = new IndexClient();
+        var settingsStore = _settings;
+        IndexStarter.Configure(() => settingsStore.Current.FileIndex);
+        IndexStarter.EnsureRunningSoon();
+        var files = new FileSearchProvider(index, shellIndex, _settings);
+        var openWith = OpenWith.Shared = new OpenWith(_settings, shellIndex, index);
+        // Explorer's tabs are read and switched on the shell worker, as icons are: COM and UI Automation, never the UI thread.
+        var explorerTabs = new ExplorerTabs(sta);
+        ExplorerFolders.Shared = new ExplorerFolders(_settings, explorerTabs, _glaze, actions);
+        // Browser tabs are read once per launcher open, for every result that needs them.
+        var browserTabs = new BrowserTabReader();
+        var favoriteHistory = new FavoriteHistory();
+        bool detectOpen = _settings.Current.Favorites.DetectOpen;
+        _settings.Changed += s =>
+        {
+            // The History copies are only for open detection; they go as soon as it's turned off.
+            bool on = s.Favorites.DetectOpen;
+            if (detectOpen && !on) _ = Task.Run(favoriteHistory.Clear);
+            detectOpen = on;
+        };
+        favorites = new FavoriteSearchProvider(_glaze, actions, aliases, _settings, browserTabs, siteIcons, favoriteHistory);
+        // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
+        var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
+        shortcuts = new ShortcutSearchProvider(shortcutIndex, aliases);
+        var search = new SearchEngine(
+            [
+                new AppSearchProvider(shellIndex, identity, actions, aliases),
+                new WindowSearchProvider(identity, actions),
+                new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs),
+                favorites,
+                new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
+                new FolderSearchProvider(shellIndex, aliases),
+                shortcuts,
+                new CommandSearchProvider(actions, aliases),
+                new WorkspaceSearchProvider(actions),
+                files,
+                // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
+                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
+            ],
+            _usage, aliases, _settings);
+
+        _workspaces = new WorkspaceManager(_glaze);
+        _ = new WindowRescue(_glaze, Dispatcher);
+
+        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings);
+        files.Changed += _window.RefreshResults;
+        favorites.Changed += _window.RefreshResults;
+        shortcutIndex.Changed += _window.RefreshResults;
+        _ = shortcutIndex.StartAsync();
+        openWith.CandidatesChanged += _window.RefreshActionInput;
+        _window.SettingsRequested += () => OpenSettings(null);
+        var hwnd = _window.Prepare();
+        HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
+        StartHotkeys(hwnd, _settings);
+        // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
+        _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
+        _glaze.BindingModesChanged += OnBindingModesChanged;
+
+        actions.InternalCommand += cmd => Dispatcher.BeginInvoke(() => Execute(cmd));
+
+        _glaze.Start();
+        // Warm the icons in the background, with known folders ahead of the larger app catalog.
+        _ = shellIndex.Refresh().ContinueWith(_ =>
+        {
+            foreach (var folder in shellIndex.Folders) icons.Request(folder.Path, knownFolderId: folder.Id);
+            foreach (var app in shellIndex.Apps) icons.Request(app.IconPath);
+        });
+        _ = Task.Run(() => PipeServer(_cts.Token));
+    }
+
+    /// <summary>The <c>workspaceOrder</c> setting changed (UI thread, like the workspace keys that read it).</summary>
+    private void OnWorkspaceOrderChanged(LauncherSettings s)
+    {
+        bool leftToRight = s.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
+        if (leftToRight == WorkspaceGroups.LeftToRight) return;
+        WorkspaceGroups.LeftToRight = leftToRight;
+        Log.Info($"settings: workspace order is now {s.WorkspaceOrder}; syncing workspaces");
+        _ = _workspaces?.SyncNow();
+    }
+
+    /// <summary>The launcher hotkey and the optional Keys hotkey, on the launcher window.</summary>
+    private void StartHotkeys(IntPtr hwnd, SettingsStore settings)
+    {
+        var hotkey = _hotkey = new HotkeyService(hwnd, HotkeyId, settings, Dispatcher);
+        var keysHotkey = _keysHotkey = new HotkeyService(hwnd, KeysHotkeyId, settings, Dispatcher, HotkeySpec.Keys);
+        // The two keys can't be the same (Windows would refuse the second registration with a misleading reason); a
+        // hand edit may still swap them (Partner).
+        hotkey.Conflict = key => keysHotkey.Current == key ? "it's the Keys hotkey" : null;
+        keysHotkey.Conflict = key => hotkey.Current == key ? "it's the launcher hotkey" : null;
+        hotkey.Partner = keysHotkey;
+        keysHotkey.Partner = hotkey;
+        hotkey.Start();
+        keysHotkey.Start();
+    }
+}
