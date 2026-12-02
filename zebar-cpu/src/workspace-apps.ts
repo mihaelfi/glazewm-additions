@@ -87,7 +87,7 @@ const appByProcess = new Map(knownApps.flatMap(([label, glyph, processes]) => {
   return processes.map(process => [process, app]);
 }));
 
-function appForProcess(processName: string): WorkspaceApp | null {
+export function appForProcess(processName: string): WorkspaceApp | null {
   const label = processName?.trim().replace(/\.exe$/i, '');
   if (!label) return null;
 

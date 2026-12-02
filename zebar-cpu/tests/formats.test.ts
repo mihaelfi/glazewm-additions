@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { networkPanelHeight, panelHeights, storagePanelHeight } from '../src/activity-panel';
+import { validClockFormat } from '../src/clock';
+import { driveCeiling, driveSizeParts, formatDriveSize, mostStressed, type Drive } from '../src/drives';
+import { HEAT_RAMP, heatColor, withAlpha } from '../src/heat';
+import { shareText } from '../src/meters';
+import type { NetworkAdapter as NetworkAdapterLike } from '../src/metrics-feed';
+import { formatLinkSpeed, formatNetworkRate, linkUse, networkCeiling } from '../src/network';
+import { throughputCeiling, throughputParts, withUnit } from '../src/throughput';
+import { elapsedPercent, isOverdue, timerLabel, type Timer } from '../src/timer';
+import { appForProcess } from '../src/workspace-apps';
+
+const GiB = 1024 ** 3;
+const TiB = 1024 ** 4;
+
+test('heat colours follow the ramp and clamp out-of-range values', () => {
+  assert.equal(heatColor(0), HEAT_RAMP[0][1]);
+  assert.equal(heatColor(100), HEAT_RAMP.at(-1)![1]);
+  assert.equal(heatColor(-20), heatColor(0));
+  assert.equal(heatColor(250), heatColor(100));
+  assert.equal(heatColor(Number.NaN), heatColor(0));
+  assert.equal(heatColor(75), '#e6c75a', 'a stop is exact');
+  assert.equal(withAlpha('#ff5c5c', 2), 'rgb(255 92 92 / 1)');
+});
+
+test('throughput values keep three significant digits and step units at 1000', () => {
+  const units = ['B/s', 'KB/s', 'MB/s'];
+  assert.deepEqual(throughputParts(null, units), { value: '—', unit: '' });
+  assert.deepEqual(throughputParts(0, units), { value: '0', unit: 'B/s' });
+  assert.deepEqual(throughputParts(999.4, units), { value: '999', unit: 'B/s' });
+  assert.deepEqual(throughputParts(999.5, units), { value: '1', unit: 'KB/s' });
+  assert.deepEqual(throughputParts(123_456, units), { value: '123', unit: 'KB/s' });
+  assert.deepEqual(throughputParts(5e12, units), { value: '999+', unit: 'MB/s' });
+  assert.equal(withUnit({ value: '—', unit: '' }), '—');
+  assert.deepEqual([1, 1.5, 3, 7, 10, 4_100].map(throughputCeiling), [1, 2, 5, 10, 10, 5_000]);
+});
+
+test('drive sizes read like Explorer', () => {
+  assert.equal(formatDriveSize(9.95 * GiB), '9.9 GB');
+  assert.equal(formatDriveSize(443.4 * GiB), '443 GB');
+  assert.equal(formatDriveSize(3.64 * TiB), '3.6 TB');
+  assert.deepEqual(driveSizeParts(16 * TiB), { value: '16.0', unit: 'TB' });
+});
+
+test('the stressed drive is the fullest one over 90 %, else the busiest one over 60 %', () => {
+  const drive = (letter: string, used: number) => ({ letter, used } as Drive);
+  const drives = [drive('C', 50), drive('D', 95), drive('E', 98), drive('F', 10)];
+  assert.equal(mostStressed(drives, {})?.letter, 'E');
+  const rates = { C: { read: 0, write: 0, busy: 70 }, F: { read: 0, write: 0, busy: 90 } };
+  assert.equal(mostStressed([drives[0], drives[3]], rates)?.letter, 'F');
+  assert.equal(mostStressed([drive('C', 50)], { C: { read: 0, write: 0, busy: 59 } }), undefined);
+  assert.equal(driveCeiling([{ driveRates: { C: { read: 3_500, write: 10 } } }], ['C']), 5_000);
+  assert.equal(driveCeiling([], ['C']), 1_000, 'at least 1 KB/s');
+});
+
+test('network rates are shown in bits and link use takes the busier direction', () => {
+  assert.equal(formatNetworkRate(125_000), '1 Mb/s');
+  assert.equal(formatNetworkRate(undefined), '—');
+  const adapter: NetworkAdapterLike = { id: 'a', name: 'Ethernet', kind: 'ethernet', receiveLinkSpeed: 1e9, transmitLinkSpeed: 1e8 };
+  assert.equal(formatLinkSpeed(adapter), '1 Gb/s');
+  assert.equal(linkUse(adapter, { download: 12_500_000, upload: 6_250_000 }), 50, 'upload is half its 100 Mb/s link');
+  assert.equal(linkUse({ ...adapter, receiveLinkSpeed: null, transmitLinkSpeed: null }, { download: 1, upload: 1 }), undefined);
+  assert.equal(networkCeiling([], ['a']), 125, 'at least 1 kb/s');
+});
+
+test('shares stay readable at tiny values', () => {
+  assert.deepEqual([0, 0.04, 4.24, 37.4, 140].map(shareText), ['0', '<0.1', '4.2', '37', '100']);
+});
+
+test('timer labels count down, then up once overdue', () => {
+  const timer: Timer = { deadlineMs: 100_000, durationSeconds: 100, alarmAtMs: null };
+  assert.equal(timerLabel(timer, 0), '01:40');
+  assert.equal(timerLabel(timer, 99_001), '00:01');
+  assert.equal(timerLabel(timer, 103_500), '−00:03');
+  assert.equal(timerLabel({ ...timer, deadlineMs: 4_000_000 }, 0), '1:06:40');
+  assert.equal(elapsedPercent(timer, 50_000), 50);
+  assert.ok(!isOverdue(timer, 99_999) && isOverdue(timer, 100_000));
+  assert.ok(isOverdue({ ...timer, alarmAtMs: 1 }, 0), 'an alarm counts even with a clock that is behind');
+});
+
+test('clock formats need an even number of quotes, no control characters and at most 80 characters', () => {
+  assert.ok(validClockFormat("yyyy-MM-dd 'at' HH:mm"));
+  assert.ok(!validClockFormat("HH 'at"));
+  assert.ok(!validClockFormat('HH\tmm'));
+  assert.ok(!validClockFormat('   '));
+  assert.ok(!validClockFormat('H'.repeat(81)));
+});
+
+test('Storage and Network popups grow to fit their tiles, up to a limit', () => {
+  assert.equal(storagePanelHeight(1), panelHeights['storage-activity']);
+  assert.ok(storagePanelHeight(6) > storagePanelHeight(5));
+  assert.equal(storagePanelHeight(9), storagePanelHeight(6), 'more drives scroll');
+  assert.equal(networkPanelHeight(0), panelHeights['network-activity']);
+  assert.equal(networkPanelHeight(5), networkPanelHeight(3));
+});
+
+test('workspace apps: known apps by process, initials for the rest', () => {
+  assert.equal(appForProcess('chrome.exe')?.glyph !== undefined, true);
+  assert.equal(appForProcess('  '), null);
+  assert.equal(appForProcess('some-utility.exe')?.initials, 'SU');
+  assert.equal(appForProcess('Foobar.exe')?.initials, 'FO');
+  assert.equal(appForProcess('_.exe')?.initials, '?');
+});

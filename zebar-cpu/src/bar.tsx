@@ -2,13 +2,13 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX 
 import { render } from 'solid-js/web';
 import { createProvider } from 'zebar';
 import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelName } from './activity-panel';
+import { BatteryCard, LanguageCard, MetricCard, metricTitle, WeatherCard } from './bar-cards';
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
 import { formatClock, useClockTime } from './clock';
 import { describeDrive, describeDriveActivity, DriveBars, DriveUsage, useDrives } from './drives';
 import { ThermalHeatmap } from './heatmap';
 import { HistoryGraph } from './history-graph';
-import { keyboardFlag } from './keyboard-flag';
 import { memoryPercent, useBarFeed, type BarSample } from './metrics-feed';
 import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRate, NetworkIcon, networkKindLabel, useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
@@ -28,15 +28,6 @@ function networkTotal(sample: BarSample, direction: 'download' | 'upload') {
     if (value != null) total = (total ?? 0) + value;
   }
   return total;
-}
-
-/** `69` with a small `%`, or a dash. */
-function MetricValue(props: { value: number | undefined }) {
-  return (
-    <b class="metric-value">
-      <Show when={props.value !== undefined} fallback="—">{Math.round(props.value!)}<small>%</small></Show>
-    </b>
-  );
 }
 
 function Bar() {
@@ -114,13 +105,11 @@ function Bar() {
     return usage === undefined ? '—' : `${usage}%`;
   };
   const gpuTitle = () => {
-    if (panelError() === 'gpu-activity') return 'GPU Activity could not open. Click to retry.';
-    if (status() === 'unavailable' || (status() === 'live' && gpuUsage() === undefined)) {
-      return 'GPU data unavailable. Click for details.';
-    }
     const temperature = samples().at(-1)?.gpu?.[gpu()]?.temperature;
     const name = gpus()[gpu()]?.name ?? 'GPU';
-    return `${name}${temperature === undefined ? '' : ` · ${Math.round(temperature)}°C`}, ${windowLabel()}. Click for details.`;
+    return metricTitle('GPU', panelError() === 'gpu-activity',
+      status() === 'unavailable' || (status() === 'live' && gpuUsage() === undefined),
+      `${name}${temperature === undefined ? '' : ` · ${Math.round(temperature)}°C`}, ${windowLabel()}.`);
   };
 
   async function togglePanel(name: PanelName, height?: number) {
@@ -173,27 +162,7 @@ function Bar() {
   const renderBarItem: Record<BarLayoutItem, () => JSX.Element> = {
     battery: () => (
       <Show when={shows('battery') && charge()}>
-        {value => {
-          const percent = () => Math.round(value().chargePercent);
-          const charging = () => value().state === 'charging';
-          const level = () => charging() ? 'charging' : percent() <= 15 ? 'critical' : percent() <= 30 ? 'low' : 'ok';
-          const display = () => settings().batteryDisplay;
-          return (
-            <span class="bar-status-card battery" data-level={level()} data-display={display()}
-              title={`Battery ${percent()}%, ${value().state}`}>
-              <Show when={display() !== 'number'}>
-                <svg class="bar-icon battery-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect class="battery-fill" x="4" y="9" height="6" width={Math.max(1, 14 * percent() / 100)} />
-                  <path d="M2 7h18v10H2zm18 3h2v4h-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                  <Show when={charging()}><path class="battery-bolt" d="M12.5 8 9 12.5h3L10.5 16" /></Show>
-                </svg>
-              </Show>
-              <Show when={display() !== 'icon'}>
-                <b class="metric-value">{percent()}<small>%</small></b>
-              </Show>
-            </span>
-          );
-        }}
+        {value => <BatteryCard charge={value()} display={settings().batteryDisplay} />}
       </Show>
     ),
     storage: () => (
@@ -218,65 +187,35 @@ function Bar() {
     ),
     ram: () => (
       <Show when={shows('ram')}>
-        <button
-          class="metric-button ram-button"
-          classList={{ compact: compact('ram') }}
-          aria-label={ramUsage() === undefined ? 'Open RAM Activity' : `RAM ${ramLabel()}. Open RAM Activity`}
-          aria-haspopup="dialog"
-          title={panelError() === 'ram-activity' ? 'RAM Activity could not open. Click to retry.'
-            : status() === 'unavailable' ? 'RAM data unavailable. Click for details.'
-            : compact('ram') ? `RAM usage ${ramLabel()}. Click for details.`
-            : `RAM usage, ${windowLabel()}. Click for details.`}
-          onPointerDown={() => panels.press('ram-activity')}
-          onClick={() => void togglePanel('ram-activity')}
-        >
-          <BarIcon name="ram" />
-          <Show when={!compact('ram')}>
-            <HistoryGraph values={ramValues()} length={historySeconds()} compact />
-          </Show>
-          <MetricValue value={ramUsage()} />
-        </button>
+        <MetricCard icon="ram" compact={compact('ram')} value={ramUsage()}
+          label={ramUsage() === undefined ? 'Open RAM Activity' : `RAM ${ramLabel()}. Open RAM Activity`}
+          title={metricTitle('RAM', panelError() === 'ram-activity', status() === 'unavailable',
+            compact('ram') ? `RAM usage ${ramLabel()}.` : `RAM usage, ${windowLabel()}.`)}
+          onPress={() => panels.press('ram-activity')} onToggle={() => void togglePanel('ram-activity')}>
+          <HistoryGraph values={ramValues()} length={historySeconds()} compact />
+        </MetricCard>
       </Show>
     ),
     cpu: () => (
       <Show when={shows('cpu')}>
-        <button
-          class="metric-button cpu-button"
-          classList={{ compact: compact('cpu') }}
-          aria-label={status() === 'live' ? `CPU ${cpuLabel()}. Open CPU Activity` : 'Open CPU Activity'}
-          aria-haspopup="dialog"
-          title={panelError() === 'cpu-activity' ? 'CPU Activity could not open. Click to retry.'
-            : status() === 'unavailable' ? 'CPU data unavailable. Click for details.'
-            : compact('cpu') ? `CPU load ${cpuLabel()}. Click for details.`
-            : `CPU load, ${windowLabel()}. Heatmap rows group logical processors by peak load when needed. Click for details.`}
-          onPointerDown={() => panels.press('cpu-activity')}
-          onClick={() => void togglePanel('cpu-activity')}
-        >
-          <BarIcon name="cpu" />
-          <Show when={!compact('cpu')}>
-            <ThermalHeatmap samples={liveSamples()} length={historySeconds()} />
-          </Show>
-          <MetricValue value={status() === 'live' ? latest()?.total : undefined} />
-        </button>
+        <MetricCard icon="cpu" compact={compact('cpu')} value={status() === 'live' ? latest()?.total : undefined}
+          label={status() === 'live' ? `CPU ${cpuLabel()}. Open CPU Activity` : 'Open CPU Activity'}
+          title={metricTitle('CPU', panelError() === 'cpu-activity', status() === 'unavailable', compact('cpu')
+            ? `CPU load ${cpuLabel()}.`
+            : `CPU load, ${windowLabel()}. Heatmap rows group logical processors by peak load when needed.`)}
+          onPress={() => panels.press('cpu-activity')} onToggle={() => void togglePanel('cpu-activity')}>
+          <ThermalHeatmap samples={liveSamples()} length={historySeconds()} />
+        </MetricCard>
       </Show>
     ),
     gpu: () => (
       <Show when={shows('gpu') && (status() !== 'live' || gpus().length)}>
-        <button
-          class="metric-button gpu-button"
-          classList={{ compact: compact('gpu') }}
-          aria-label={gpuUsage() === undefined ? 'Open GPU Activity' : `GPU ${gpuLabel()}. Open GPU Activity`}
-          aria-haspopup="dialog"
+        <MetricCard icon="gpu" compact={compact('gpu')} value={gpuUsage()}
+          label={gpuUsage() === undefined ? 'Open GPU Activity' : `GPU ${gpuLabel()}. Open GPU Activity`}
           title={gpuTitle()}
-          onPointerDown={() => panels.press('gpu-activity')}
-          onClick={() => void togglePanel('gpu-activity')}
-        >
-          <BarIcon name="gpu" />
-          <Show when={!compact('gpu')}>
-            <HistoryGraph values={gpuValues()} length={historySeconds()} compact />
-          </Show>
-          <MetricValue value={gpuUsage()} />
-        </button>
+          onPress={() => panels.press('gpu-activity')} onToggle={() => void togglePanel('gpu-activity')}>
+          <HistoryGraph values={gpuValues()} length={historySeconds()} compact />
+        </MetricCard>
       </Show>
     ),
     tilingDirection: () => (
@@ -295,29 +234,12 @@ function Bar() {
     ),
     weather: () => (
       <Show when={shows('weather') && forecast()}>
-        {value => (
-          <span class="bar-status-card weather" title={`Weather: ${value().status.replaceAll('_', ' ')}`}>
-            <BarIcon name="thermometer" />
-            {Math.round(value().celsiusTemp)}°C
-          </span>
-        )}
+        {value => <WeatherCard forecast={value()} />}
       </Show>
     ),
     language: () => (
       <Show when={shows('language') && keyboardLayout()}>
-        {layout => {
-          const flag = createMemo(() => settings().languageDisplay === 'code' ? undefined : keyboardFlag(layout()));
-          const flagOnly = () => settings().languageDisplay === 'flag' && !!flag();
-          return (
-            <span class="bar-status-card input-language" classList={{ 'flag-only': flagOnly() }}
-              title={`Input language: ${layout()}`}>
-              <Show when={!flagOnly()}><span>{layout().split('-', 1)[0].toUpperCase()}</span></Show>
-              <Show when={flag()}>
-                {src => <img class="keyboard-flag" src={src()} alt={flagOnly() ? layout() : ''} />}
-              </Show>
-            </span>
-          );
-        }}
+        {layout => <LanguageCard layout={layout()} display={settings().languageDisplay} />}
       </Show>
     ),
     network: () => (

@@ -107,8 +107,11 @@ weather (°C) → input language → **network** (connection icon and live rates
 - **GlazeWM command strings: never quote arguments** (see PROJECT_STATE). The bar used `JSON.stringify` here until 2026-11-27, which broke workspace clicks and the binding-mode button.
 - The bar theme lives in `src/bar.css` and `src/bar-icon.tsx`: chamfered frames, consistent outline
   icons, and subtle per-widget tints. RAM is teal, GPU green, CPU blue, Storage ice blue, and Network
-  violet. Percentages show the number with a small `%`. On narrow screens the middle cards scroll
-  horizontally. Workspace controls have their own scroll area and the clock stays visible.
+  violet (the cards take `--hue` from their `tone-*` class in `widget.css`). Percentages show the number with a small
+  `%`. On narrow screens the middle cards scroll horizontally. Workspace controls have their own scroll area and the
+  clock stays visible.
+- **Files:** `bar.tsx` holds the providers, the layout and the Storage and Network cards; `bar-cards.tsx` has the
+  shared `MetricCard` (RAM, CPU, GPU), `metricTitle` and the Battery, Weather and Input language cards.
 - **Height:** Settings → Bar height sizes the native window to 34–52 logical pixels
   (38 by default). Each bar keeps its monitor's width and sizes its controls and canvases to fit.
   GlazeWM's top gap controls space reserved for tiling and is set to 54px in this install.
@@ -311,6 +314,8 @@ The repo has no deploy script. These steps were worked out from the files presen
 cd C:\codex\glazewm\zebar-cpu
 npm install --cache .npm-cache      # once; earlier runs used this cache flag
 npm run build                       # tsc --noEmit && vite build -> dist/
+npm test                            # front-end unit tests (tests/*.test.ts; node:test + Vite's esbuild)
+cargo test --offline                # collector tests
 cargo build --release --offline     # -> target\release\zebar-cpu-collector.exe (crates are in the local cache)
 ```
 
@@ -439,6 +444,15 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-02 (review fixes: tests and file splits)
+- **Front-end tests:** `npm test` runs `tests/*.test.ts` with Node's built-in runner; `scripts/test.mjs` bundles them
+  with the esbuild Vite already installs and stubs Zebar, Tauri and GlazeWM (no new packages; lockfile unchanged).
+  15 tests: drive toggling, settings normalisation, the lists against `settings-schema.json`, heat, throughput, drive
+  sizes, stressed drives, link use, timer labels, clock formats, popup heights, workspace-app initials.
+- **`bar-cards.tsx`:** one `MetricCard` for RAM, CPU and GPU (they were near copies) plus the Battery, Weather and
+  Input language cards; `bar.tsx` went from 470 to 358 lines. Settings' three display selects are one `DisplaySelect`.
+  The bar's metric hues come from the `tone-*` classes instead of repeated hex values. No visible change.
 
 ### 2026-12-02 (review fixes: front end)
 - **Drives:** hiding a drive in Settings no longer forgets drives that are unplugged. `toggledDrives` in

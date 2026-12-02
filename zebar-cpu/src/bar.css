@@ -111,7 +111,8 @@
   padding: 0;
 }
 .bar .layout-control .bar-icon { color: var(--bar-accent); }
-.bar .storage-button { --bar-accent: #75cfff; }
+/* The metric cards take their widget hue from the tone-* classes in widget.css. */
+.bar :is(.tone-storage, .tone-ram, .tone-cpu, .tone-gpu, .tone-network) { --bar-accent: var(--hue); }
 .bar .storage-button::after {
   background: linear-gradient(
     to bottom,
@@ -119,10 +120,6 @@
     var(--bar-face) 75%
   );
 }
-.bar .ram-button { --bar-accent: #64d3cd; }
-.bar .cpu-button { --bar-accent: #71b8f0; }
-.bar .gpu-button { --bar-accent: #9bd76f; }
-.bar .network-button { --bar-accent: #ac9de7; }
 .bar .weather { --bar-accent: #e0b97b; gap: 3px; }
 .bar .input-language {
   --bar-accent: #a3b5d2;

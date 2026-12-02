@@ -473,3 +473,23 @@ Items:
 ## Zebar: settings
 
 - **More settings** · `idea` · S each: temperature unit, CPU card style (heatmap or sparkline), number of process rows.
+
+## Zebar: code review fixes
+
+- **Code review fixes (2026-12-02)** · `done`, `verify` by hand (see `docs/zebar.md` and `docs/zebar-collector.md`,
+  Known issues). From a review of all `zebar-cpu/` code: a damaged `settings.json` reset everything and was
+  overwritten at start-up, Settings → Drives forgot unplugged drives, GPU and disk samplers never recovered, the
+  Network popup's scale was hidden, a crashed popup needed two clicks, the bar flashed the default layout at start, the
+  first full fetch could time out, per-second process-name upkeep, colours read on every redraw, drive tiles rebuilt
+  every minute. Added tests for the HTTP routing, the timer and the front end, a shared settings schema, `server.rs`
+  and `bar-cards.tsx`. Left for later (each `idea`):
+  - **Popups size themselves** · M. Storage and Network heights are computed from constants that must match the CSS
+    (`TILE_LIST_CHROME` in `activity-panel.ts`); measuring after the first render would remove them.
+  - **Lazy process sampling** · S–M. Most of the collector's CPU; sampling only while a process list is open would save
+    it, at the cost of Avg and Peak covering only the time since the popup first opened. The user chose to keep it.
+  - **Ring buffers for history** · M. The feed copies up to 900 samples per second and memos scan the window; only
+    worth it if profiling shows a cost.
+  - **Socket write timeouts** · S. tiny_http doesn't expose the socket; a webview that stops reading a large response
+    could stall the sampling thread (not seen).
+  - **Local trust token** · S. The Origin and Host checks stop browsers, not local programs (security; deferred).
+  - **Heat ramp as CSS variables** · S. `bar.css` repeats some heat colours from `heat.ts`.

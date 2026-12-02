@@ -41,6 +41,23 @@ const metricDisplayLabels: Record<MetricDisplay, string> = {
 
 const isMetricItem = (item: BarLayoutItem): item is MetricItem => PANEL_BAR_ITEMS.some(metric => metric === item);
 
+/** A choice of how a bar item shows, next to its checkbox in Bar layout. */
+function DisplaySelect<Mode extends string>(props: {
+  label: string;
+  value: Mode;
+  modes: readonly Mode[];
+  labels: Record<Mode, string>;
+  disabled: boolean;
+  onChange: (mode: Mode) => void;
+}) {
+  return (
+    <select aria-label={props.label} value={props.value} disabled={props.disabled}
+      onChange={event => props.onChange(event.currentTarget.value as Mode)}>
+      <For each={props.modes}>{mode => <option value={mode}>{props.labels[mode]}</option>}</For>
+    </select>
+  );
+}
+
 const screensChanged = 'Your screens changed, so Settings now shows the profile for the new setup. Make the change again if you still want it.';
 
 const formatLastUsed = (time: number) =>
@@ -222,43 +239,20 @@ function SettingsPanel() {
                 <li class="settings-bar-row">
                   {visibilityToggle(item)}
                   <Show when={item === 'language'}>
-                    <select
-                      aria-label="Input language display"
-                      value={settings().languageDisplay}
-                      disabled={!settings().bar.language}
-                      onChange={event => void update({ languageDisplay: event.currentTarget.value as LanguageDisplay })}
-                    >
-                      <For each={LANGUAGE_DISPLAY_MODES}>
-                        {mode => <option value={mode}>{languageDisplayLabels[mode]}</option>}
-                      </For>
-                    </select>
+                    <DisplaySelect label="Input language display" value={settings().languageDisplay}
+                      modes={LANGUAGE_DISPLAY_MODES} labels={languageDisplayLabels} disabled={!settings().bar.language}
+                      onChange={languageDisplay => void update({ languageDisplay })} />
                   </Show>
                   <Show when={item === 'battery'}>
-                    <select
-                      aria-label="Battery display"
-                      value={settings().batteryDisplay}
-                      disabled={!settings().bar.battery}
-                      onChange={event => void update({ batteryDisplay: event.currentTarget.value as BatteryDisplay })}
-                    >
-                      <For each={BATTERY_DISPLAY_MODES}>
-                        {mode => <option value={mode}>{batteryDisplayLabels[mode]}</option>}
-                      </For>
-                    </select>
+                    <DisplaySelect label="Battery display" value={settings().batteryDisplay}
+                      modes={BATTERY_DISPLAY_MODES} labels={batteryDisplayLabels} disabled={!settings().bar.battery}
+                      onChange={batteryDisplay => void update({ batteryDisplay })} />
                   </Show>
                   <Show when={isMetricItem(item) && item}>
                     {metric => (
-                      <select
-                        aria-label={`${barLabels[metric()]} display`}
-                        value={settings().metricDisplay[metric()]}
-                        disabled={!settings().bar[metric()]}
-                        onChange={event => void update({
-                          metricDisplay: { ...settings().metricDisplay, [metric()]: event.currentTarget.value as MetricDisplay },
-                        })}
-                      >
-                        <For each={METRIC_DISPLAY_MODES}>
-                          {mode => <option value={mode}>{metricDisplayLabels[mode]}</option>}
-                        </For>
-                      </select>
+                      <DisplaySelect label={`${barLabels[metric()]} display`} value={settings().metricDisplay[metric()]}
+                        modes={METRIC_DISPLAY_MODES} labels={metricDisplayLabels} disabled={!settings().bar[metric()]}
+                        onChange={mode => void update({ metricDisplay: { ...settings().metricDisplay, [metric()]: mode } })} />
                     )}
                   </Show>
                   <div class="settings-bar-actions">
