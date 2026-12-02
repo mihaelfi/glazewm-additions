@@ -10,6 +10,8 @@ namespace GlazeLauncher;
 /// </summary>
 public partial class App
 {
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_window), nameof(_settings), nameof(_glaze), nameof(_usage),
+        nameof(_workspaces), nameof(_aliases), nameof(_shellIndex), nameof(_hotkey), nameof(_keysHotkey))]
     private void Compose()
     {
         var sta = new StaWorker("shell");
@@ -120,6 +122,7 @@ public partial class App
     }
 
     /// <summary>The launcher hotkey and the optional Keys hotkey, on the launcher window.</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_hotkey), nameof(_keysHotkey))]
     private void StartHotkeys(IntPtr hwnd, SettingsStore settings)
     {
         var hotkey = _hotkey = new HotkeyService(hwnd, HotkeyId, settings, Dispatcher);
