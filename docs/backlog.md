@@ -283,6 +283,23 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 - **Show hidden windows (manual)** · `idea` · S. A command that finds shell-cloaked, unmanaged windows on the current
   desktop without the remembered handles (for when the launcher wasn't running when GlazeWM died). Needs a filter for
   windows Windows cloaks on purpose (suspended UWP frames, input panels).
+- **Code review fixes (2026-12-02)** · `done`, `verify` by hand (see `docs/launcher.md`, Known issues). From a review
+  of all launcher code: home-screen freeze on an offline network path, one provider holding back the redraw, GlazeIndex
+  and pipe requests without timeouts, a failed settings save reported as saved, the workspace sync reverting
+  `config.yaml` when GlazeWM is slow, strict GlazeWM tree parsing, unbounded icon cache / frecency / log, History
+  re-queried on every open; the two large windows split into files. Left for later (each `idea`):
+  - **`--ensure` fast path** · M. The GlazeWM keybinding starts a full WPF process on every Alt+Space just to see that
+    the launcher runs; a custom `Main` that forwards before WPF loads (or the supervisor owning it) would avoid that.
+  - **Pipe debug commands only on request** · S. `debug:crash`, `debug:hang`, `debug:throw`, `debug:rescue:` work in
+    every build; gate them behind an environment variable or a setting (the agents' tests would set it).
+  - **Per-session pipe name** · S. `GlazeLauncher` is machine-wide; a second signed-in user's launcher can't serve it
+    (now logged once and retried with back-off). Needs the supervisor's client changed too.
+  - **One shared History copy** · M. Site icons and favorites each copy a profile's `History`; copies are also taken
+    file by file while the browser writes (an unreadable copy is caught; a consistent-but-stale one isn't).
+  - **No static `Shared` instances** · M. `OpenWith.Shared`, `ExplorerFolders.Shared`, `WorkspaceGroups.LeftToRight`,
+    `IndexStarter` as instances passed in, so tests could run in parallel.
+  - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M (also under the cheat sheet item).
+  - **Lower-cased search keys** · S. `Fuzzy.Match` lower-cases every candidate on every keystroke.
 
 ## GlazeWM
 
