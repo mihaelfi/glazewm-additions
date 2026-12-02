@@ -25,31 +25,12 @@ mod volumes;
 mod walk;
 mod win;
 
-use std::io::{Read, Write};
-
 use serde_json::{json, Value};
-
-fn ask(request: &str) -> Result<String, String> {
-    let mut pipe = std::fs::OpenOptions::new().read(true).write(true).open(pipe::NAME)
-        .map_err(|e| format!("can't reach GlazeIndex on {} (start it with --user): {e}", pipe::NAME))?;
-    pipe.write_all(format!("{request}\n").as_bytes()).map_err(|e| e.to_string())?;
-    // Read to the end; older servers end the connection with "not connected" (233) instead of a broken pipe.
-    let mut reply = Vec::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        match pipe.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(n) => reply.extend_from_slice(&buffer[..n]),
-            Err(e) if e.raw_os_error() == Some(233) => break,
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    Ok(String::from_utf8_lossy(&reply).into_owned())
-}
 
 /// Sends a JSON request and prints the reply indented.
 fn request(value: Value) -> Result<(), String> {
-    let reply = ask(&value.to_string())?;
+    let reply = pipe::ask(pipe::NAME, &value.to_string())
+        .map_err(|e| format!("can't reach GlazeIndex on {} (start it with --user): {e}", pipe::NAME))?;
     match serde_json::from_str::<Value>(&reply) {
         Ok(v) => {
             println!("{}", serde_json::to_string_pretty(&v).unwrap_or(reply));
@@ -73,8 +54,9 @@ fn main() {
         Some(flag @ ("--service" | "--install" | "--uninstall" | "--console")) => Err(format!(
             "{flag}: the Windows service mode was removed; GlazeIndex runs as the user (--user). To move from the service, \
             see \"Moving from the service\" in docs/indexer.md")),
-        Some("--user") => run::run(args.iter().any(|a| a == "--detached"), false),
-        Some("--user-console") => run::run(true, true),
+        Some("--user") if args.iter().any(|a| a == "--detached") => run::run(false),
+        Some("--user") => run::start(),
+        Some("--user-console") => run::run(true),
         Some("--stop") => request(json!({ "op": "quit" })),
         Some("--status") => request(json!({ "op": "status" })),
         Some("--settings") => request(json!({ "op": "settings" })),

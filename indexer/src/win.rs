@@ -32,6 +32,8 @@ pub const ERROR_ACCESS_DENIED: u32 = 5;
 pub const ERROR_MORE_DATA: u32 = 234;
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
 pub const ERROR_PIPE_CONNECTED: u32 = 535;
+pub const ERROR_PIPE_BUSY: u32 = 231;
+pub const WAIT_OBJECT_0: u32 = 0;
 pub const ERROR_JOURNAL_DELETE_IN_PROGRESS: u32 = 1178;
 pub const ERROR_JOURNAL_NOT_ACTIVE: u32 = 1179;
 pub const ERROR_JOURNAL_ENTRY_DELETED: u32 = 1181;
@@ -40,6 +42,7 @@ pub const DRIVE_REMOVABLE: u32 = 2;
 pub const DRIVE_FIXED: u32 = 3;
 
 pub const PIPE_ACCESS_DUPLEX: u32 = 3;
+pub const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000;
 pub const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
 pub const PIPE_UNLIMITED_INSTANCES: u32 = 255;
 
@@ -121,6 +124,8 @@ unsafe extern "system" {
     pub fn K32GetProcessMemoryInfo(process: Handle, counters: *mut MemoryCounters, size: u32) -> i32;
     pub fn GetFileInformationByHandle(handle: Handle, info: *mut u8) -> i32;
     pub fn CreateMutexW(security: *const c_void, initial_owner: i32, name: *const u16) -> Handle;
+    pub fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+    pub fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
     pub fn CreateProcessW(application: *const u16, command_line: *mut u16, process_security: *const c_void, thread_security: *const c_void,
         inherit_handles: i32, flags: u32, environment: *const c_void, directory: *const u16, startup: *const c_void, info: *mut ProcessInformation) -> i32;
 }
@@ -272,8 +277,9 @@ pub fn file_id(handle: Handle) -> Option<u64> {
 }
 
 /// Starts this exe again with `args`, detached, without a window and without inheriting any handle (GlazeWM's
-/// shell-exec starts children with handle inheritance on; a resident child must not keep its sockets alive).
-pub fn start_detached(args: &str) -> Result<u32, String> {
+/// shell-exec starts children with handle inheritance on; a resident child must not keep its sockets alive). Returns its
+/// pid and process handle.
+pub fn start_detached(args: &str) -> Result<(u32, OwnedHandle), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut command_line = wide(&format!("\"{}\" {args}", exe.display()));
     let application = wide(&exe.to_string_lossy());
@@ -287,12 +293,10 @@ pub fn start_detached(args: &str) -> Result<u32, String> {
             directory.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), startup.as_ptr() as *const c_void, &mut info)
     };
     if ok == 0 { return Err(format!("CreateProcess failed: error {}", last_error())); }
-    unsafe {
-        CloseHandle(info.thread);
-        CloseHandle(info.process);
-    }
-    Ok(info.pid)
+    unsafe { CloseHandle(info.thread) };
+    Ok((info.pid, OwnedHandle(info.process)))
 }
+
 // The structs above are passed to Windows by pointer: their sizes must match the 64-bit SDK's.
 const _: () = assert!(size_of::<FileIdDescriptor>() == 24);
 const _: () = assert!(size_of::<SecurityAttributes>() == 24);

@@ -4,9 +4,15 @@
 use std::path::PathBuf;
 use std::ptr::null;
 use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::engine::Engine;
-use crate::{log, pipe, win};
+use crate::pipe::{self, ClaimError};
+use crate::{api, log, win};
+
+/// Exit codes of the background process, so `--user` can say what happened.
+const EXIT_ALREADY_RUNNING: u32 = 3;
+const EXIT_PIPE_TAKEN: u32 = 4;
 
 /// `%LOCALAPPDATA%\GlazeIndex`.
 pub fn base_folder() -> PathBuf {
@@ -26,37 +32,76 @@ pub fn request_quit() -> bool {
     QUIT.lock().unwrap().as_ref().is_some_and(|tx| tx.send(()).is_ok())
 }
 
-/// Without `detached` it starts itself again in the background (no window, no inherited handles) and returns;
-/// `console` runs it in this terminal instead (Enter stops it).
-pub fn run(detached: bool, console: bool) -> Result<(), String> {
-    if !detached && !console {
-        let pid = win::start_detached("--user --detached")?;
-        println!("GlazeIndex started in the background for this user (pid {pid}). Log: {}", base_folder().join("index.log").display());
+/// `--user`: starts the background process and reports whether it took over, was already running, or refused.
+pub fn start() -> Result<(), String> {
+    let log_path = base_folder().join("index.log");
+    if pipe::ask(pipe::NAME, "ping").is_ok() {
+        println!("GlazeIndex already answers on {} (it runs for this user, or an older GlazeIndex service has the pipe). Log: {}",
+            pipe::NAME, log_path.display());
         return Ok(());
     }
+    let (pid, process) = win::start_detached("--user --detached")?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if unsafe { win::WaitForSingleObject(process.0, 100) } == win::WAIT_OBJECT_0 {
+            let mut code = 0u32;
+            unsafe { win::GetExitCodeProcess(process.0, &mut code) };
+            return match code {
+                EXIT_ALREADY_RUNNING => { println!("GlazeIndex is already running for this user."); Ok(()) }
+                EXIT_PIPE_TAKEN => Err(format!("not started: another process serves {} (an older GlazeIndex service, or \
+                    another user's GlazeIndex). See \"Moving from the service\" in docs/indexer.md", pipe::NAME)),
+                code => Err(format!("GlazeIndex (pid {pid}) exited with code {code}; see {}", log_path.display())),
+            };
+        }
+        if pipe::ask(pipe::NAME, "ping").is_ok() {
+            println!("GlazeIndex started in the background for this user (pid {pid}). Log: {}", log_path.display());
+            return Ok(());
+        }
+        if Instant::now() > deadline {
+            println!("GlazeIndex is starting in the background (pid {pid}). Log: {}", log_path.display());
+            return Ok(());
+        }
+    }
+}
+
+/// The process itself (`--user --detached`), or in this terminal with `console` (Enter stops it).
+pub fn run(console: bool) -> Result<(), String> {
+    let refuse = |code: u32, message: String| -> Result<(), String> {
+        if console { Err(message) } else { std::process::exit(code as i32) }
+    };
     // One per user and session; the handle stays open for the life of the process.
     let name = win::wide("Local\\GlazeIndex.User");
     let _mutex = unsafe { win::CreateMutexW(null(), 0, name.as_ptr()) };
     if win::last_error() == win::ERROR_ALREADY_EXISTS {
-        return if console { Err("already running for this user (GlazeIndex --stop ends it)".into()) } else { Ok(()) };
+        return refuse(EXIT_ALREADY_RUNNING, "already running for this user (GlazeIndex --stop ends it)".into());
     }
     let base = base_folder();
     let data = base.join("data");
     std::fs::create_dir_all(&data).map_err(|e| format!("can't create {}: {e}", data.display()))?;
     log::init(base.join("index.log"), console);
-    // Something else (an older GlazeIndex service, another user's process) already answers on the pipe.
-    if std::fs::OpenOptions::new().read(true).write(true).open(pipe::NAME).is_ok() {
-        log!("{} is already served (an older GlazeIndex service?); not starting", pipe::NAME);
-        return Err(format!("{} is already served (an older GlazeIndex service?); not starting", pipe::NAME));
-    }
+    // Claim the pipe before loading or walking anything: a process that can't serve it would only cost a walk.
     let sddl = pipe::user_sddl().ok_or("can't read this user's SID for the pipe's access list")?;
+    let listener = match pipe::claim(pipe::NAME, &sddl) {
+        Ok(l) => l,
+        Err(ClaimError::Taken) => {
+            let message = format!("{} is already served (an older GlazeIndex service, or another user's GlazeIndex); not starting", pipe::NAME);
+            log!("{message}");
+            return refuse(EXIT_PIPE_TAKEN, message);
+        }
+        Err(e) => {
+            log!("pipe: {e}; not starting");
+            return Err(format!("pipe: {e}"));
+        }
+    };
     log!("starting GlazeIndex {} for this user, build of {} (pid {})", env!("CARGO_PKG_VERSION"), win::build_time(), std::process::id());
 
     let (tx, rx) = mpsc::channel();
     *QUIT.lock().unwrap() = Some(tx.clone());
     let engine = Engine::start(base, data);
     let for_pipe = engine.clone();
-    std::thread::Builder::new().name("pipe".into()).spawn(move || pipe::serve(for_pipe, &sddl)).expect("spawn pipe server");
+    std::thread::Builder::new().name("pipe".into())
+        .spawn(move || pipe::serve(listener, move |request, handle| api::handle(&for_pipe, request, &|| win::pipe_client(handle))))
+        .expect("spawn pipe server");
     if console {
         println!("running for this user; press Enter to save and stop");
         std::thread::spawn(move || {
