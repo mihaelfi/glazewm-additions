@@ -346,6 +346,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **Home rollout:** the imported widget pack and collector build successfully. Home deployment and the screen profile,
+  battery and popup checks in the backlog are pending.
 - **Review fixes (2026-12-02)** were deployed and checked live on the one-screen laptop. The new collector loaded the
   existing `settings.json` without repair (only the active profile's `lastUsed` changed, as on every start). Live
   endpoints: the bar view, the preflight with `Content-Type`, 403 for a foreign Origin, process lists, the timer. By the
@@ -465,6 +467,10 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-04
+- **Imported the office Zebar pack** in `zebar-cpu/`. The frontend build and all 16 tests passed. Back up the installed
+  pack and settings when deploying the new assets and collector together at home.
 
 ### 2026-12-02 (coloured network arrows)
 - **The Network card's arrows have colours** (user request): `↓` download green (`#9bd76f`, the GPU and charging

@@ -802,7 +802,9 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
-- **Plugins (2026-12-04): no real plugin yet, and some paths only covered by tests.** Checked live through the pipe
+- **Home rollout:** the office launcher and supervisor builds passed verification. The home installation and the
+  desktop checks in the backlog are pending.
+- **Plugins (2026-12-04): the VS Code extension is packaged and awaits an end-to-end check at home.** Checked live through the pipe
   commands: the sample stdio plugin from its manifest (added to the plugins folder → picked up within a second; started on
   `#alp`; its chip, row, folder icon, ↵ Open in VS Code, browse and Terminal shortcuts; started again by `refreshOnOpen`
   when the launcher opened; ended with the old launcher by the job object; stopped when its manifest was removed); a
@@ -978,6 +980,9 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-04
+- **Imported the office launcher and supervisor changes** in `launcher/`, `launcher.Tests/` and `supervisor/`.
+  Release builds passed, and all 609 launcher tests passed using standalone PowerShell 7 for the sample plugin.
+  The separate VS Code plugin passed 25 tests and built a 0.1.1 VSIX. Home deployment, backups and live checks are pending.
 - **Two bug fixes before the handoff** (user decisions after the investigation).
   - **Wrong item on Enter** (reported by the VS Code plugin session): not a timing race. `{app-notes` matched
     `app-notes.txt` and `my-app-notes.txt` equally well (both `Strong`), and on a tie "open windows first" put the tab whose

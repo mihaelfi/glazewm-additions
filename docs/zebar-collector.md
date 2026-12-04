@@ -184,11 +184,16 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
+- Home deployment of the collector is pending. Back up the installed executable and settings with the Zebar pack.
 - Disk history is in memory and starts filling after each collector restart.
 - Volumes with no usable Windows logical disk counter show unavailable rates.
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-04
+- **Imported the office collector changes** in `zebar-cpu/native/` and the shared settings schema. The Release build
+  and all 33 tests passed. The new executable is ready for deployment alongside the widgets.
 
 ### 2026-12-02 (review fixes: tests and structure)
 - **`server.rs`** takes the request handling out of `main.rs`: `route` decides everything and `serve` only talks to

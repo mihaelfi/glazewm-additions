@@ -17,6 +17,9 @@ keyboard, mouse, apps or screens. Most of it can only be checked on the home PC 
 VS Code, a laptop battery). Each area doc's **Known issues** says exactly what is unchecked. Delete a line once it's
 checked; turn a failure into a `bug` in its area.
 
+The 2026-12-04 office import passed its builds and automated tests at home. The checks below track the remaining live
+verification after deployment.
+
 ### Launcher (`launcher.md`, Known issues)
 
 - **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): add the binding from `launcher.md` (Using it), then check

@@ -39,6 +39,8 @@ To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then s
 
 ## Current state
 
+The imported per-user build passed verification at home. Moving the home PC off the legacy Windows service is pending.
+
 | What | Where |
 |---|---|
 | Source | `indexer/` (Rust; plain Win32 calls, `serde`/`serde_json` for settings and requests). `src/main.rs` → `GlazeIndex.exe`; `src/probe.rs` → `index-probe.exe` (the measuring prototype that reads the MFT, admin, standalone) |
@@ -301,6 +303,10 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-04
+- **Imported the office per-user indexer** in `indexer/`. The Release build and all 32 tests passed. The home service
+  migration and first-drive-walk checks are pending.
 
 ### 2026-12-02
 - **Review fixes; the Windows service mode is removed** (the user's decision). Commits:
