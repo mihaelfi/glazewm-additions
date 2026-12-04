@@ -312,7 +312,14 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
 
 ### Launcher bugs
 
-- **The launcher closes right after opening over some windows** · `bug` · S–M, found 2026-12-02. With a small WinForms
+- **Enter ran a different row than the one shown first** · `done` 2026-12-04. Equally good matches ranked by "open windows
+  first", so `{app-notes` could put `my-app-notes.txt` first depending on the current workspace; and a late provider answer
+  could move the selection just before Enter. Fixed: a title starting with the query wins a tie; the selection is held for
+  300 ms after a new query. See `launcher.md`.
+- **The launcher closes right after opening over some windows** · `done` 2026-12-04 (mitigated, `verify` with real apps).
+  A spurious deactivation while the launcher is still in front is now ignored and logged; every hide is logged with its
+  reason. Seen live once on 2026-12-04 over a WinForms dialog window (the launcher stayed open). The cause of the spurious
+  deactivation is unknown. Original report, found 2026-12-02: with a small WinForms
   test window (started from PowerShell 7) in front, Alt+Space (the real GlazeWM path) or the pipe's `show` opened the
   launcher (`shown …, foreground=True`) and it was hidden again within 100 ms, while still the foreground window. The
   build before clipboard history does the same, so it's older. Over the GitHub Copilot app it stays open. Unknown

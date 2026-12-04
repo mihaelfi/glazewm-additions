@@ -543,7 +543,10 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             return listed;
         }
 
+        // Within a tier, a title that starts with the query comes first ("app-notes" → app-notes.txt before
+        // my-app-notes.txt), then open windows (other workspaces first), then the score.
         var ordered = results.OrderByDescending(entry => entry.Result.Match.Quality)
+            .ThenByDescending(entry => entry.Result.Item.Title.StartsWith(query.Text, StringComparison.OrdinalIgnoreCase))
             .ThenByDescending(entry => openFirst ? OpenPriority(entry.Result.TargetWindow, currentWs) : 0)
             .ThenByDescending(entry => entry.Score)
             .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)

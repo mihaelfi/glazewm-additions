@@ -51,7 +51,7 @@ public partial class MainWindow : Window
         BuildScopeChips();
         SetUpChipScrolling();
 
-        Deactivated += (_, _) => HideLauncher(restoreFocus: false);
+        Deactivated += (_, _) => OnDeactivated();
         PreviewKeyDown += OnPreviewKeyDown;
         _shellIndex.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible) Refresh(keepSelection: true); });
         _displayTimer.Tick += OnDisplaysChanged;
@@ -115,7 +115,7 @@ public partial class MainWindow : Window
 
     public void Toggle()
     {
-        if (IsVisible) HideLauncher(restoreFocus: true);
+        if (IsVisible) HideLauncher(restoreFocus: true, "toggled");
         else ShowLauncher();
     }
 
@@ -124,7 +124,7 @@ public partial class MainWindow : Window
     public void ToggleKeys()
     {
         if (!IsVisible) { ShowLauncher(SearchScope.Keys); return; }
-        if (_scope == SearchScope.Keys && !InActionMode && !Browsing) { HideLauncher(restoreFocus: true); return; }
+        if (_scope == SearchScope.Keys && !InActionMode && !Browsing) { HideLauncher(restoreFocus: true, "Keys toggled"); return; }
         if (InActionMode) CloseActions();
         if (Browsing) CloseBrowse(restore: false);
         if (_available.Contains(SearchScope.Keys)) SetScope(SearchScope.Keys, "");
@@ -216,10 +216,31 @@ public partial class MainWindow : Window
         });
     }
 
-    public void HideLauncher(bool restoreFocus)
+    /// <summary>Losing activation closes the launcher, unless it's still the foreground window once the activation
+    /// messages have settled: then the deactivation was spurious (seen over some WinForms windows, where the launcher hid
+    /// within 100 ms of opening), so it stays open and takes activation back.</summary>
+    private void OnDeactivated()
+    {
+        if (!IsVisible || _hiding) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!IsVisible || _hiding) return;
+            var foreground = Native.GetForegroundWindow();
+            if (!DeactivationGuard.ShouldHide(foreground, _hwnd))
+            {
+                Log.Info("deactivated while still in front; staying open");
+                Activate();
+                return;
+            }
+            HideLauncher(restoreFocus: false, "lost focus");
+        });
+    }
+
+    public void HideLauncher(bool restoreFocus, string reason = "closed")
     {
         if (_hiding || !IsVisible) return;
         _hiding = true;
+        Log.Info($"hidden ({reason})");
         try
         {
             // While the launcher may still have focus, so the language goes back to the app the user returns to.

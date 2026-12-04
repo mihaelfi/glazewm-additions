@@ -183,7 +183,11 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, **shortcut folders**, **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit) and **Windows actions** (lock, sleep, shut down…).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
   Matching ranks exact > prefix or whole word > word start > initials (`vsc` → Visual Studio Code) > substring > subsequence.
-  Within one match tier, a concrete open window on another workspace comes first, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
+  Within one match tier, a title that starts with the query comes first (`app-notes` finds `app-notes.txt` before
+  `my-app-notes.txt`, which matches as whole words too), then a concrete open window on another workspace, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
+  **Enter runs the row shown as selected.** Right after the query changes (300 ms, `SelectionHold.cs`), a provider that
+  answers late (file search, a plugin) can add rows above but doesn't move the selection off the row you see; later
+  refreshes keep a row you moved to, as before.
   The matching characters are highlighted in result titles, including non-adjacent fuzzy matches. When a window only matches by process name, the highlight is in its subtitle. The `@N` workspace token is separate from the text match.
 - **Apps:** Enter opens it. If it is already open, Enter focuses its window instead; pressing it again cycles through that app's windows.
   Ctrl+Enter always opens a new window. The badge `● 12 21` shows the workspaces where it's open.
@@ -775,6 +779,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
+| `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
@@ -973,6 +978,20 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-04
+- **Two bug fixes before the handoff** (user decisions after the investigation).
+  - **Wrong item on Enter** (reported by the VS Code plugin session): not a timing race. `{app-notes` matched
+    `app-notes.txt` and `my-app-notes.txt` equally well (both `Strong`), and on a tie "open windows first" put the tab whose
+    window was on another workspace first, so it depended on which workspace the launcher opened on. Now, within a tier, a
+    title that starts with the query comes first (`Search.cs`). Also fixed an older race: a provider answering late could
+    move the selection off the first row just before Enter; for 300 ms after a new query the selected row is kept
+    (`SelectionHold.cs`, `MainWindow.Search.cs`).
+  - **Closes right after opening over some windows:** a `Deactivated` while the launcher is still the foreground window
+    (once the activation messages settle) is ignored and logged ("deactivated while still in front; staying open"); a
+    real focus change still closes it. Every hide is logged with its reason (`hidden (lost focus)`, `hidden (Esc)`,
+    `hidden (ran 'Open')`…; `MainWindow.xaml.cs`, call sites).
+  - Tests: `SelectionTests.cs`. Checked live: three quick `{app-notes` + Enter runs picked `app-notes` with the other tab's
+    window on another workspace; `{notes` still ranks the other-workspace window first; opening over a WinForms dialog
+    window logged the spurious deactivation and stayed open, and a GlazeWM focus change closed it.
 - **Window references: `titleSegment` and `titleSeparator`** (user-approved, from the VS Code plugin's work): a plugin item's
   window could match the wrong VS Code window (`app` inside `my-app - Visual Studio Code`). The new optional fields match a
   whole part of the title split on the separator (default `" - "`). Additive; older launchers ignore them, so plugins also

@@ -31,6 +31,9 @@ public partial class MainWindow
 
     private Query CurrentQuery => Query.Parse(QueryBox.Text);
 
+    /// <summary>When the results were last rendered for a new query or scope (not a refresh).</summary>
+    private DateTime _freshRender;
+
     private void Refresh(bool keepSelection)
     {
         // The search box holds the action filter while the action list is open; the results wait.
@@ -39,9 +42,13 @@ public partial class MainWindow
 
         UpdateScopeStrip();
         var query = CurrentQuery;
-        // Keep a selection the user moved; the first row follows the new results.
+        // Keep a selection the user moved; the first row follows the new results. Right after the query changed, a
+        // refresh (a provider answering late) keeps the selected row even when it's the first, so the row the user
+        // sees selected is the one Enter runs.
+        if (!keepSelection) _freshRender = DateTime.UtcNow;
         int firstRow = (Results.ItemsSource as List<ResultItem>)?.FindIndex(i => !i.IsHeader) ?? 0;
-        var previousId = keepSelection && Results.SelectedIndex > firstRow ? (Results.SelectedItem as ResultItem)?.Id : null;
+        var previousId = SelectionHold.KeepId(keepSelection, Results.SelectedIndex, firstRow, (Results.SelectedItem as ResultItem)?.Id,
+            DateTime.UtcNow - _freshRender);
         var items = _search.Search(query, _wm, _scope);
         foreach (var item in items) LoadIcon(item);
         ApplyRowError(items);

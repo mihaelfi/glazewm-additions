@@ -260,7 +260,7 @@ public partial class MainWindow
             if (IsVisible) AfterKeepOpen(action);
             return;
         }
-        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus));
+        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), $"ran '{action.Title}'");
         await _actions.Run(item, action, wm);
     }
 
@@ -284,7 +284,7 @@ public partial class MainWindow
             return;
         }
         if (!same) return;
-        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus));
+        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), $"ran '{action.Title}'");
         if (action.Then is { } then)
         {
             try { await then(); }

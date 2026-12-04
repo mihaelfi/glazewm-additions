@@ -46,7 +46,7 @@ public partial class MainWindow
             case Key.Escape:
                 if (InActionMode) Back();
                 else if (Browsing) CloseBrowse(restore: true);
-                else HideLauncher(restoreFocus: true);
+                else HideLauncher(restoreFocus: true, "Esc");
                 return true;
             case Key.OemComma when ctrl && !shift:
                 SettingsRequested?.Invoke();

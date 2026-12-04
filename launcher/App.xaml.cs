@@ -307,7 +307,7 @@ public partial class App : Application
             case "show": _window?.ShowLauncher(); break;
             // The cheat sheet: opens in Keys (!), switches an open launcher to it, or closes it (like the Keys hotkey).
             case "keys": _window?.ToggleKeys(); break;
-            case "hide": _window?.HideLauncher(restoreFocus: true); break;
+            case "hide": _window?.HideLauncher(restoreFocus: true, "hide command"); break;
             case "reindex": _ = ReindexAsync(); break;
             case "sync": _ = _workspaces?.SyncNow(); break;
             // Every plugin's state, written to launcher.log.
@@ -355,7 +355,7 @@ public partial class App : Application
     private void OpenSettings(string? page)
     {
         if (_settings is null || _aliases is null || _hotkey is null || _keysHotkey is null) return;
-        if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false);
+        if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false, "settings opened");
         if (_settingsWindow is null)
         {
             _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins);
