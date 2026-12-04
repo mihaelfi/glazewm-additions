@@ -2,7 +2,8 @@
 
 Status: **version 1, implemented** by GlazeLauncher's plugin host (2026-12-04; `launcher/Plugin*.cs`, see
 [`launcher.md`](launcher.md)). A sample stdio plugin is in [`plugins/projects/`](plugins/projects/); real plugins live in
-their own repository.
+their own repository, [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins) (first: the
+VS Code extension).
 
 A plugin is a program, or a part of another program, that gives GlazeLauncher results and does things with them. The
 launcher doesn't need to know a plugin in advance: the plugin says what it can search, what kinds of results it returns,
