@@ -558,6 +558,68 @@ public sealed class PluginTests : IDisposable
         Assert.InRange(changed, 1, 4);
     }
 
+    // ---- window references ----
+
+    private static WindowRef Ref(string json) =>
+        PluginParser.ParseWindow(JsonDocument.Parse($$"""{"window":{{json}}}""").RootElement, "window")!;
+
+    [Theory]
+    // VS Code's titles: "<editor> - <folder> - Visual Studio Code", or "<folder> - Visual Studio Code" with no editor.
+    [InlineData("main.ts - app - Visual Studio Code", true)]
+    [InlineData("app - Visual Studio Code", true)]
+    [InlineData("main.ts - my-app - Visual Studio Code", false)]
+    [InlineData("my-app - Visual Studio Code", false)]
+    [InlineData("APP - Visual Studio Code", true)]                 // any case
+    [InlineData("readme.md - app.old - Visual Studio Code", false)]
+    [InlineData("● main.ts - app - Visual Studio Code", true)]     // unsaved editor
+    [InlineData("a.ts - app - Work - Visual Studio Code", true)]   // a profile segment
+    [InlineData("● a.ts - my-app - Work - Visual Studio Code", false)]
+    public void A_title_segment_tells_app_from_my_app(string title, bool matches)
+    {
+        var reference = Ref("""{"process":"Code.exe","titleContains":"app - ","titleSegment":"app"}""");
+        Assert.Equal(" - ", reference.TitleSeparator);
+        Assert.Equal(matches, PluginWindows.Matches(reference, title, "Code", 1));
+        // titleContains alone (what an older launcher does) can't tell them apart.
+        Assert.True(PluginWindows.Matches(Ref("""{"process":"Code.exe","titleContains":"app - "}"""), title, "Code", 1)
+            || !title.Contains("app - ", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void A_title_segment_uses_a_custom_separator_and_still_needs_the_other_fields()
+    {
+        var reference = Ref("""{"process":"notes","titleSegment":" Work ","titleSeparator":" | "}""");
+        Assert.Equal("Work", reference.TitleSegment);
+        Assert.True(PluginWindows.Matches(reference, "Inbox | Work | Notes", "notes", 1));
+        Assert.False(PluginWindows.Matches(reference, "Inbox | Homework | Notes", "notes", 1));
+        Assert.False(PluginWindows.Matches(reference, "Inbox - Work - Notes", "notes", 1));   // the separator counts
+        Assert.False(PluginWindows.Matches(reference, "Inbox | Work | Notes", "other", 1));   // and the process
+        // Too long or empty: the default separator.
+        Assert.Equal(" - ", Ref("""{"titleSegment":"a","titleSeparator":"12345678901234567"}""").TitleSeparator);
+        Assert.Equal(" - ", Ref("""{"titleSegment":"a","titleSeparator":""}""").TitleSeparator);
+    }
+
+    [Fact]
+    public void A_missing_or_blank_title_segment_is_ignored()
+    {
+        var blank = Ref("""{"process":"Code","titleSegment":"   ","titleSeparator":" | "}""");
+        Assert.Null(blank.TitleSegment);
+        Assert.Null(blank.TitleSeparator);
+        Assert.True(PluginWindows.Matches(blank, "anything - my-app", "Code", 1));
+        Assert.Null(PluginParser.ParseWindow(JsonDocument.Parse("""{"window":{"titleSegment":""}}""").RootElement, "window"));
+        // A segment alone is enough to name a window.
+        Assert.Equal("app", Ref("""{"titleSegment":"app"}""").TitleSegment);
+    }
+
+    [Fact]
+    public void Resolve_picks_the_window_whose_title_has_the_segment()
+    {
+        var mine = TestData.Window("my-app - Visual Studio Code", "Code", "12");
+        var target = TestData.Window("index.ts - app - Visual Studio Code", "Code", "13");
+        var wm = TestData.Snapshot(mine, target);
+        Assert.Same(mine, PluginWindows.Resolve(Ref("""{"process":"Code.exe","titleContains":"app - "}"""), wm));
+        Assert.Same(target, PluginWindows.Resolve(Ref("""{"process":"Code.exe","titleContains":"app - ","titleSegment":"app"}"""), wm));
+    }
+
     // ---- manifests and stdio ----
 
     [Fact]

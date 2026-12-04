@@ -334,13 +334,30 @@ Used by the `window` base and by any item's optional `window` field.
 { "hwnd": 657402 }
 { "process": "Code.exe", "titleContains": "glazewm-additions" }
 { "pid": 23116, "titleContains": "glazewm-additions" }
+{ "process": "Code.exe", "titleContains": "app - ", "titleSegment": "app", "titleSeparator": " - " }
 ```
 
-Give `hwnd` when you know it (a native plugin). Otherwise any of `pid`, `process` (exe name, any case, with or without
-`.exe`) and `titleContains` (any case), all of which must match. The launcher looks among GlazeWM's windows first, then the
-other visible top-level windows, and takes the first match in GlazeWM's order. An unknown `hwnd` matches nothing.
+| Field | Meaning |
+|---|---|
+| `hwnd` | The window's handle. Give it when you know it (a native plugin); an unknown handle matches nothing. |
+| `pid` | The process id that owns the window. |
+| `process` | The exe name, any case, with or without `.exe`. |
+| `titleContains` | Text the title contains, any case. At most 260 characters. |
+| `titleSegment` | The title split on `titleSeparator` must have a segment equal to this text (each segment trimmed, any case). At most 260 characters, trimmed; empty or blank is ignored. Added 2026-12-04. |
+| `titleSeparator` | The separator for `titleSegment`, default `" - "`. Empty or longer than 16 characters means the default. Ignored without `titleSegment`. |
+
+Every field given must match. The launcher looks among GlazeWM's windows first, then the other visible top-level windows,
+and takes the first match in GlazeWM's order.
 References are resolved when the item is shown and again before acting, so a stale reference never focuses the wrong window
 for long.
+
+**Telling similar titles apart.** `titleContains` is a substring, so `"app"` also matches a window whose folder is `my-app`.
+`titleSegment` matches a whole part of the title: the last example above matches `main.ts - app - Visual Studio Code` and
+`app - Visual Studio Code` (also with a `● ` unsaved marker or a profile part, `a.ts - app - Work - Visual Studio Code`),
+but not `main.ts - my-app - Visual Studio Code`. Launchers from before 2026-12-04 ignore `titleSegment`, so also send a
+`titleContains` your own window always matches (`"app - "`) as a fallback. Limits that remain: two windows with the same
+folder name, and another window whose active editor's label is the folder name (`app - my-app - Visual Studio Code`), both
+still match; use `hwnd` or `pid` where the app can tell them.
 
 ## Items
 
@@ -552,6 +569,7 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
 - **A breaking change raises the version.** The launcher then keeps speaking the old version for at least one release:
   `initialize` replies with the lower of the two versions, and only a plugin older than the launcher's oldest gets `-32003`.
 - The plugin's own `version` is free-form and only shown.
+- **Additions to version 1:** 2026-12-04, `titleSegment` and `titleSeparator` in [window references](#window-references).
 
 ## Security and privacy
 

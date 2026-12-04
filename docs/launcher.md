@@ -973,6 +973,11 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-04
+- **Window references: `titleSegment` and `titleSeparator`** (user-approved, from the VS Code plugin's work): a plugin item's
+  window could match the wrong VS Code window (`app` inside `my-app - Visual Studio Code`). The new optional fields match a
+  whole part of the title split on the separator (default `" - "`). Additive; older launchers ignore them, so plugins also
+  send a `titleContains`. `PluginProtocol.cs` (`WindowRef`, `ParseWindow`), `PluginSearchProvider.cs`
+  (`PluginWindows.Matches`, so `Resolve` and `FindUnmanaged` both use it), `plugins.md`, tests in `PluginTests.cs`.
 - **The scope chip row scrolls when the chips don't fit** (user request: with the VS Code plugin connected, "VS Code
   recent" was cut off). A scrolling row rather than a virtualized list (a few dozen chips at most). `MainWindow.xaml`
   (`ScopeRow`: a `ScrollViewer` with no scrollbar around `ScopeStrip`, and two edge hints), `MainWindow.Scopes.cs` (wheel,

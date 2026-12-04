@@ -406,6 +406,8 @@ internal static class PluginWindows
         if (reference.Pid is { } wanted && pid != wanted) return false;
         if (reference.Process is { } name && !string.Equals(StripExe(process), name, StringComparison.OrdinalIgnoreCase)) return false;
         if (reference.TitleContains is { } part && !title.Contains(part, StringComparison.OrdinalIgnoreCase)) return false;
+        if (reference.TitleSegment is { } segment && !title.Split(reference.TitleSeparator ?? WindowRef.DefaultSeparator)
+                .Any(s => s.Trim().Equals(segment, StringComparison.OrdinalIgnoreCase))) return false;
         return true;
     }
 

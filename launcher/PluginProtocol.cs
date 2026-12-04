@@ -13,8 +13,14 @@ internal enum PluginSearchMode { Push, Query }
 
 internal sealed record PluginIcon(string? Path, string? Glyph);
 
-/// <summary>A window an item lives in (or is): a handle, or a process and/or a piece of the title, all of which must match.</summary>
-internal sealed record WindowRef(long? Hwnd, int? Pid, string? Process, string? TitleContains);
+/// <summary>A window an item lives in (or is): a handle, or a process and/or a piece of the title, all of which must match.
+/// <paramref name="TitleSegment"/>: the title split on <paramref name="TitleSeparator"/> must have a segment equal to it
+/// (trimmed, any case), so "app" doesn't match "my-app - Visual Studio Code".</summary>
+internal sealed record WindowRef(long? Hwnd, int? Pid, string? Process, string? TitleContains, string? TitleSegment = null,
+    string? TitleSeparator = null)
+{
+    public const string DefaultSeparator = " - ";
+}
 
 internal sealed record PluginAction(string Id, string Title, string Glyph, KeyChord? Shortcut, bool Confirm, string? ConfirmTitle,
     bool Destructive, bool ClosesLauncher, bool FocusWindow, bool RestoreFocus, bool CountsAsUse, string? Glance);
@@ -306,8 +312,13 @@ internal static class PluginParser
         var process = Cut(Str(w, "process"), 260)?.Trim();
         if (process is not null && process.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) process = process[..^4];
         var title = Cut(Str(w, "titleContains"), 260);
-        if (hwnd is null && pid is null && string.IsNullOrEmpty(process) && string.IsNullOrEmpty(title)) return null;
-        return new WindowRef(hwnd, pid, string.IsNullOrEmpty(process) ? null : process, string.IsNullOrEmpty(title) ? null : title);
+        var segment = Cut(Str(w, "titleSegment"), 260)?.Trim();
+        if (string.IsNullOrEmpty(segment)) segment = null;
+        var separator = Str(w, "titleSeparator");
+        if (segment is null || string.IsNullOrEmpty(separator) || separator.Length > 16) separator = segment is null ? null : WindowRef.DefaultSeparator;
+        if (hwnd is null && pid is null && string.IsNullOrEmpty(process) && string.IsNullOrEmpty(title) && segment is null) return null;
+        return new WindowRef(hwnd, pid, string.IsNullOrEmpty(process) ? null : process, string.IsNullOrEmpty(title) ? null : title,
+            segment, separator);
     }
 
     /// <summary>A fully qualified local or UNC path, not a device path (<c>\\?\</c>, <c>\\.\</c>).</summary>
