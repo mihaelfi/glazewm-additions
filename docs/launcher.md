@@ -3,7 +3,7 @@
 Read this when you work on the launcher (`launcher/`) or its supervisor (`supervisor/`). Ideas and bugs are in
 [`backlog.md`](backlog.md#launcher). New "do something with this result" features are result actions (see Result actions).
 
-A resident WPF (.NET 10) app in `C:\codex\glazewm\launcher\`, installed to `%USERPROFILE%\.glzr\launcher\`,
+A resident WPF (.NET 10) app in `launcher\` in this repository, installed to `%USERPROFILE%\.glzr\launcher\`,
 data in `%LOCALAPPDATA%\GlazeLauncher\`. It replaces PowerToys Run on Alt+Space
 (PowerToys Run is turned off; Command Palette stays on Win+Alt+Space) and knows about GlazeWM's monitors,
 workspaces and windows. Same performance rule as the bar: it stays resident with its window pre-created,
@@ -729,7 +729,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 ## Build and deploy
 
 ```powershell
-cd C:\codex\glazewm\launcher
+cd launcher        # from the repository root
 dotnet publish -c Release -r win-x64 --self-contained false -o publish   # ReadyToRun, framework-dependent
 cd ..\supervisor
 cargo build --release --offline                                          # only if supervisor/ changed
@@ -811,8 +811,8 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   item's window, disconnect removed its chip); Settings › Search › Plugins (switches, states, rows, prefixes). Covered only
   by tests: query searches, several instances of one plugin, switching a plugin off and on, prefix conflicts, misbehaving
   plugins. Not checked: the switch and fields in Settings with the real mouse and keyboard, focusing a window GlazeWM
-  doesn't manage, the `text` and `window` bases with a real plugin. The VS Code extension comes next in the plugins
-  repository (backlog).
+  doesn't manage, the `text` and `window` bases with a real plugin. The first real plugin, the VS Code extension, is in
+  the separate repository [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins).
 - **Clipboard history (2026-12-02): pasting into real apps is unchecked.** Checked live with synthetic text: the listener
   starts with the launcher; `"glz` lists the entries newest first with the right subtitles; a copy marked
   `ExcludeClipboardContentFromMonitorProcessing` isn't kept; copying the same text again moves it up; a match deep in

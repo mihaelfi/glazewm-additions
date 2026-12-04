@@ -4,7 +4,7 @@ Read this when you work on the bar or any popup (CPU, RAM, GPU, storage, clock, 
 If the change also touches the Rust collector (`zebar-cpu/native/`), read
 [`zebar-collector.md`](zebar-collector.md) too. Ideas and bugs are in [`backlog.md`](backlog.md).
 
-Source: `C:\codex\glazewm\zebar-cpu\` (Solid + TypeScript + Vite). Installed: `%USERPROFILE%\.glzr\zebar\cpu-activity\`.
+Source: `zebar-cpu\` in this repository (Solid + TypeScript + Vite). Installed: `%USERPROFILE%\.glzr\zebar\cpu-activity\`.
 
 `%USERPROFILE%\.glzr\zebar\settings.json` startup changed from `glzr-io.starter` / `with-glazewm` to
 pack `cpu-activity`, widget `bar`, preset `default` (backup: `settings.before-cpu-activity-20261127-111335.json`).
@@ -44,7 +44,7 @@ or when its bar button is clicked again.
 
 The bar's `privileges.shellCommands` allows exactly one program, the collector exe, with no
 arguments. **The installed `zpack.json` uses the absolute path**
-`C:\Users\mihae\.glzr\zebar\cpu-activity\zebar-cpu-collector.exe`, **while the source
+`C:\Users\<you>\.glzr\zebar\cpu-activity\zebar-cpu-collector.exe`, **while the source
 `zebar-cpu/zpack.json` has the bare name `zebar-cpu-collector.exe`.** Keep the absolute
 path when you deploy (or check that the relative one works first).
 
@@ -314,7 +314,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 The repo has no deploy script. These steps were worked out from the files present:
 
 ```powershell
-cd C:\codex\glazewm\zebar-cpu
+cd zebar-cpu        # from the repository root
 npm install --cache .npm-cache      # once; earlier runs used this cache flag
 npm run build                       # tsc --noEmit && vite build -> dist/
 npm test                            # front-end unit tests (tests/*.test.ts; node:test + Vite's esbuild)
@@ -388,7 +388,7 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 - Clock shows the full month grid at its default size and scrolls on shorter viewports in the
   browser check. Native popup placement and dismissal on both monitors and the desktop
   chime still need verification.
-- **Not yet portable:** the installed `zpack.json` uses the absolute collector path `C:\Users\mihae\...`. Zebar matches the program as an exact string, so a relative path can't work; the planned install script writes the real path (see the backlog's install script item).
+- **Not yet portable:** the installed `zpack.json` uses the absolute collector path `C:\Users\<you>\...`. Zebar matches the program as an exact string, so a relative path can't work; the planned install script writes the real path (see the backlog's install script item).
 - The panel toggle has only been tested with the bar on the primary monitor. The other monitor's bar should behave the same way (each bar tracks its own panels), but that hasn't been checked.
 
 ## Backups

@@ -9,9 +9,10 @@ Last updated: 2026-12-04
 ## Goal
 
 A Hyprland-like tiling desktop on Windows 11: GlazeWM tiles the windows, a
-custom Zebar top bar shows workspaces (with app icons), drive free space, CPU, RAM
-and GPU graphs, a clock with a timer, and system status, and a custom workspace-aware launcher
-(**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space.
+custom Zebar top bar shows workspaces (with app icons), drive free space and rates, CPU, RAM, GPU and network
+graphs (each card as a graph or compact, per screen setup), a clock with a timer, and system status, and a custom
+workspace-aware launcher (**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space, searching apps, windows, tabs, files
+(through **GlazeIndex**), the clipboard and plugins. `README.md` is the public overview.
 
 ## Which doc to read
 
@@ -54,14 +55,14 @@ Each area doc has its current state, known issues, backups and its own change lo
 | Installed widget pack | `%USERPROFILE%\.glzr\zebar\cpu-activity\` | Built output + collector exe; Zebar loads from here |
 | Widget settings | `%USERPROFILE%\.glzr\zebar\cpu-activity\settings.json` | Written by the collector when Settings changes; missing = defaults |
 | Timer state | `%USERPROFILE%\.glzr\zebar\cpu-activity\timer.json` | Collector-owned active deadline, duration, and alarm timestamp |
-| Widget pack source | `C:\codex\glazewm\zebar-cpu\` | Solid + TypeScript + Vite with a Rust collector in `native/` |
-| GlazeWM installer | `C:\codex\glazewm\glazewm-v3.10.1.exe` | Version in use: GlazeWM 3.10.1 (not in Git) |
-| Launcher source | `C:\codex\glazewm\launcher\` | WPF, .NET 10 (`GlazeLauncher.csproj`) |
-| Index source | `C:\codex\glazewm\indexer\` | Rust: `GlazeIndex.exe` (runs as the user) and the measuring probe |
+| Widget pack source | `zebar-cpu\` | Solid + TypeScript + Vite with a Rust collector in `native/` |
+| GlazeWM installer | `glazewm-v3.10.1.exe` in the repository root | Version in use: GlazeWM 3.10.1 (ignored by Git) |
+| Launcher source | `launcher\` | WPF, .NET 10 (`GlazeLauncher.csproj`) |
+| Index source | `indexer\` | Rust: `GlazeIndex.exe` (runs as the user) and the measuring probe |
 | Installed index | `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe` | Runs as the user (`--user`, no admin); the launcher starts it. Update: `--stop`, copy, start with `glazewm command shell-exec` |
 | Index data | `%LOCALAPPDATA%\GlazeIndex\` | `settings.json`, `index.log`, `data\` snapshots; pipe `\\.\pipe\GlazeIndex` |
-| Launcher tests | `C:\codex\glazewm\launcher.Tests\` | xUnit, `dotnet test launcher.Tests`; the indexer and collector have `cargo test` |
-| Supervisor source | `C:\codex\glazewm\supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |
+| Launcher tests | `launcher.Tests\` | xUnit, `dotnet test launcher.Tests`; the indexer and collector have `cargo test`, the widgets `npm test` |
+| Supervisor source | `supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |
 | Installed launcher | `%USERPROFILE%\.glzr\launcher\` | Published output plus `GlazeSupervisor.exe`; GlazeWM starts the supervisor from here |
 | Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `clipboard.dat` (clipboard history, only with `clipboard.persist`; DPAPI-encrypted), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit), `plugins\` (stdio plugin manifests, see `docs/plugins.md`) |
 
@@ -78,9 +79,12 @@ monitors change, so those keys stop working while the launcher is down. Details:
 
 ## Repository
 
-The `launcher/`, `supervisor/` and `zebar-cpu/` sources and these docs share one Git repository rooted at `C:\codex\glazewm`.
-The public GitHub remote is [`mihaelfi/glazewm-additions`](https://github.com/mihaelfi/glazewm-additions), with `main` as the primary branch.
-It is public, so keep personal paths and data out of new commits where possible.
+Source paths above are relative to the repository root. `launcher/`, `launcher.Tests/`, `supervisor/`, `indexer/`,
+`zebar-cpu/` and these docs share one Git repository. The public GitHub remote is
+[`mihaelfi/glazewm-additions`](https://github.com/mihaelfi/glazewm-additions), with `main` as the primary branch, under
+the MIT licence (`LICENSE`). Launcher plugins live in a separate public repository,
+[`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins) (a folder per plugin; first: VS Code).
+The repository is public, so keep personal paths and data out of new commits.
 
 ## Gotchas for agents
 
@@ -97,6 +101,8 @@ It is public, so keep personal paths and data out of new commits where possible.
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
 
 ### 2026-12-04
+- **Release polish:** new `README.md` (public overview) and `LICENSE` (MIT); source paths in this file are relative to the
+  repository; `docs/backlog.md` compacted, with a "Check by hand" list of everything built but not yet verified.
 - **Launcher plugin protocol** (new area doc `docs/plugins.md`): other programs give the launcher results and actions, live
   over the pipe `\\.\pipe\GlazeLauncher.Plugins` or as stdio plugins from `%LOCALAPPDATA%\GlazeLauncher\plugins\`. The
   launcher's host is built (see `docs/launcher.md`); the plugins themselves (first: VS Code) go in a separate repository.
