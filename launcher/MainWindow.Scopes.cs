@@ -15,11 +15,19 @@ public partial class MainWindow
     // ---- scopes ----------------------------------------------------------------
 
     private readonly List<(SearchScope Scope, ChamferBorder Chip, TextBlock Name)> _chips = [];
+    /// <summary>The chips <see cref="BuildScopeChips"/> last built (plugin chips come and go).</summary>
+    private IReadOnlyList<ScopeInfo> _chipInfos = [];
 
-    /// <summary>The chip strip under the search box: the always-visible legend of the prefixes.</summary>
+    /// <summary>The chip strip under the search box: the always-visible legend of the prefixes. Rebuilt when a plugin's
+    /// chips change.</summary>
     private void BuildScopeChips()
     {
-        foreach (var (scope, name, prefix, _) in Scopes.List)
+        var infos = _search.ScopeList();
+        if (infos.SequenceEqual(_chipInfos)) return;
+        _chipInfos = infos;
+        ScopeStrip.Children.Clear();
+        _chips.Clear();
+        foreach (var (scope, name, prefix, _) in infos)
         {
             var label = new TextBlock { Text = name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
@@ -36,6 +44,7 @@ public partial class MainWindow
                 ToolTip = prefix is { } q ? $"Type {q} first, or Ctrl+Tab" : "Ctrl+Tab",
             };
             chip.MouseLeftButtonUp += (_, e) => { SetScope(scope); e.Handled = true; };
+            chip.Visibility = _available.Contains(scope) ? Visibility.Visible : Visibility.Collapsed;
             ScopeStrip.Children.Add(chip);
             _chips.Add((scope, chip, label));
         }
@@ -77,12 +86,34 @@ public partial class MainWindow
     private void ApplySettings()
     {
         _widthDip = _settings?.Current.WindowWidth ?? LauncherSettings.DefaultWindowWidth;
+        ApplyScopes();
+    }
+
+    /// <summary>Which scope chips are offered, and the chips themselves (a plugin connected, disconnected or changed). A
+    /// scope that went away while shown falls back to All.</summary>
+    private void ApplyScopes()
+    {
         var available = _search.AvailableScopes();
-        if (available.SequenceEqual(_available)) return;
+        bool rebuilt = !_search.ScopeList().SequenceEqual(_chipInfos);
+        if (!rebuilt && available.SequenceEqual(_available)) return;
         _available = available;
+        BuildScopeChips();
         foreach (var (scope, chip, _) in _chips)
             chip.Visibility = available.Contains(scope) ? Visibility.Visible : Visibility.Collapsed;
+        if (!available.Contains(_scope))
+        {
+            _scope = SearchScope.All;
+            if (!InActionMode) Placeholder.Text = PlaceholderText;
+        }
+        UpdateScopeStrip();
     }
+
+    /// <summary>The plugins changed (any thread): new chips, and the results if open.</summary>
+    public void RefreshScopes() => Dispatcher.BeginInvoke(() =>
+    {
+        ApplyScopes();
+        if (IsVisible) Refresh(keepSelection: true);
+    });
 
     private void Results_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {

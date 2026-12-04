@@ -42,6 +42,24 @@ internal sealed class Actions
         }
     }
 
+    /// <summary>Runs an action the launcher waits for (<see cref="ActionFlags.WaitForReply"/>): its usage is recorded only
+    /// when it works. Returns the message to show when it failed, else null.</summary>
+    public async Task<string?> RunWaiting(ResultItem item, ResultAction action, WmSnapshot wm)
+    {
+        if (action.Run is null) return null;
+        Log.Info($"action '{action.Title}' on {item.UsageKey}");
+        try { await action.Run(); }
+        catch (ActionFailedException e) { return e.Message; }
+        catch (Exception e)
+        {
+            Log.Error($"action '{action.Title}' on {item.UsageKey}", e);
+            return "That didn't work (see launcher.log)";
+        }
+        if (!action.Flags.HasFlag(ActionFlags.NoUsage))
+            _usage.Record(item.UsageKey, action.UsageWorkspace ?? wm.FocusedWorkspace?.Name);
+        return null;
+    }
+
     /// <summary>Focuses an app's open window; repeated use cycles through its windows,
     /// starting with the ones on the current workspace.</summary>
     public Task FocusOrCycle(IReadOnlyList<WmWindow> runningWindows, WmSnapshot wm)

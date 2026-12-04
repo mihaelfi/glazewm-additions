@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-02
+Last updated: 2026-12-04
 
 ## Goal
 
@@ -21,6 +21,7 @@ and GPU graphs, a clock with a timer, and system status, and a custom workspace-
 | The Zebar bar or any popup (CPU, RAM, GPU, storage, clock, settings), build and deploy | [`docs/zebar.md`](docs/zebar.md) |
 | The Rust collector: sampling, endpoints, settings and timer storage | [`docs/zebar-collector.md`](docs/zebar-collector.md) (plus `zebar.md`) |
 | GlazeLauncher | [`docs/launcher.md`](docs/launcher.md) |
+| Launcher plugins: the protocol other programs implement, and the sample plugin | [`docs/plugins.md`](docs/plugins.md) (plus `launcher.md`) |
 | The file index (`indexer/`, GlazeIndex): file search and folder sizes | [`docs/indexer.md`](docs/indexer.md) |
 | Picking new work, or an idea or bug report from the user | [`docs/backlog.md`](docs/backlog.md) |
 
@@ -62,7 +63,7 @@ Each area doc has its current state, known issues, backups and its own change lo
 | Launcher tests | `C:\codex\glazewm\launcher.Tests\` | xUnit, `dotnet test launcher.Tests`; the indexer and collector have `cargo test` |
 | Supervisor source | `C:\codex\glazewm\supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |
 | Installed launcher | `%USERPROFILE%\.glzr\launcher\` | Published output plus `GlazeSupervisor.exe`; GlazeWM starts the supervisor from here |
-| Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `clipboard.dat` (clipboard history, only with `clipboard.persist`; DPAPI-encrypted), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit) |
+| Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `clipboard.dat` (clipboard history, only with `clipboard.persist`; DPAPI-encrypted), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit), `plugins\` (stdio plugin manifests, see `docs/plugins.md`) |
 
 Versions: GlazeWM 3.10.1, Zebar 3.3.1 (npm `zebar@3.3.1`), `glazewm@1.7.0` JS client, Solid 1.9, Vite 7, .NET SDK 10.0.115 (desktop runtime 10.0.15).
 
@@ -94,6 +95,11 @@ It is public, so keep personal paths and data out of new commits where possible.
 ## Cross-cutting change log
 
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
+
+### 2026-12-04
+- **Launcher plugin protocol** (new area doc `docs/plugins.md`): other programs give the launcher results and actions, live
+  over the pipe `\\.\pipe\GlazeLauncher.Plugins` or as stdio plugins from `%LOCALAPPDATA%\GlazeLauncher\plugins\`. The
+  launcher's host is built (see `docs/launcher.md`); the plugins themselves (first: VS Code) go in a separate repository.
 
 ### 2026-12-02
 - **GlazeIndex runs only as the user; its Windows service mode is removed** (the user's decision). The launcher starts it;

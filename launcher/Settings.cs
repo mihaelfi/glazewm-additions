@@ -73,7 +73,33 @@ internal sealed class LauncherSettings
     /// <summary>Clipboard history: how much is kept and whether it survives a restart.</summary>
     public ClipboardSettings Clipboard { get; set; } = new();
 
+    /// <summary>Plugins by id (docs/plugins.md): on or off, and each search's rows in All and prefix. A plugin without an
+    /// entry is on, with its own defaults.</summary>
+    public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>One plugin's settings (<see cref="PluginHost"/>).</summary>
+internal sealed class PluginSettings
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Per search id: the user's choices over the plugin's own.</summary>
+    public Dictionary<string, PluginSearchSettings> Searches { get; set; } = [];
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+internal sealed class PluginSearchSettings
+{
+    /// <summary>Rows in All (0–20; 0 keeps it out of All); null uses the plugin's suggestion.</summary>
+    public int? SectionSize { get; set; }
+
+    /// <summary>One character; "" for none; null uses the plugin's own.</summary>
+    public string? Prefix { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
@@ -591,6 +617,23 @@ internal sealed class SettingsStore : IDisposable
         clipboard.MaxAgeDays = Math.Clamp(clipboard.MaxAgeDays, 0, ClipboardSettings.MaxAgeDaysLimit);
         var fileIndex = s.FileIndex ??= new();
         fileIndex.ExePath = string.IsNullOrWhiteSpace(fileIndex.ExePath) ? null : fileIndex.ExePath.Trim().Trim('"');
+        var plugins = new Dictionary<string, PluginSettings>(StringComparer.Ordinal);
+        foreach (var (id, plugin) in s.Plugins ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var p = plugin ?? new();
+            var searches = new Dictionary<string, PluginSearchSettings>(StringComparer.Ordinal);
+            foreach (var (searchId, searchSettings) in p.Searches ?? [])
+            {
+                if (searchSettings is null || string.IsNullOrWhiteSpace(searchId)) continue;
+                if (searchSettings.SectionSize is { } size) searchSettings.SectionSize = Math.Clamp(size, 0, SectionSizes.Max);
+                if (searchSettings.Prefix is { } prefix) searchSettings.Prefix = prefix.Trim() is { Length: <= 1 } one ? one : prefix.Trim()[..1];
+                searches[searchId.Trim()] = searchSettings;
+            }
+            p.Searches = searches;
+            plugins[id.Trim()] = p;
+        }
+        s.Plugins = plugins;
         return s;
     }
 

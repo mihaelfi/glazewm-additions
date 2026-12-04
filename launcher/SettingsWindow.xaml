@@ -368,6 +368,14 @@
           <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0"
                      Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section; shortcut folders have their own section after Apps."/>
 
+          <ContentControl Style="{StaticResource Section}" Content="PLUGINS"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
+                     Text="Results from other programs: plugins that connect to the launcher (a VS Code extension), and scripts described in the plugins folder of the launcher's data folder. Each search gets its own chip and a section in All. A plugin you haven't switched off is on. Prefix: one character, empty for none."/>
+          <StackPanel x:Name="PluginPanel"/>
+          <TextBlock x:Name="PluginsEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4"
+                     Text="No plugins yet. See docs/plugins.md in the launcher's repository."/>
+          <TextBlock x:Name="PluginStatusText" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+
           <ContentControl Style="{StaticResource Section}" Content="BROWSER TABS"/>
           <CheckBox x:Name="MatchTabUrls" Click="MatchTabUrls_Click">
             <TextBlock TextWrapping="Wrap"

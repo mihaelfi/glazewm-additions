@@ -245,9 +245,15 @@ keyboard. VS Code's quick open lists every prefix when you type `?`.
     Shift+Enter a new window.
   - **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
     floating-ignored Explorer window or one with GlazeWM down is missing.
-- **IDE tabs (VS Code, Rider, Visual Studio)** · `idea` · L. Open editors aren't readable from outside reliably, so each IDE needs
-  a small plugin that reports its open files (for example over a local named pipe). A cheaper first step: each IDE's own
-  list of recent projects and solutions.
+- **IDE tabs (VS Code, Rider, Visual Studio)** · plugin protocol and launcher host `done` 2026-12-04 (user request; design
+  agreed with the user: live plugins announce themselves on a pipe, scripts through a manifest folder, push and query
+  searches, types extending `path` / `url` / `window` / `text` for the launcher's own actions). Spec:
+  [`plugins.md`](plugins.md); host: `launcher/Plugin*.cs` (see `launcher.md`). Next, in a **separate public repository of
+  plugins** (a folder per plugin): the **VS Code extension** · `ready` · M: open tabs (push, `{`) and recent folders
+  (push, shared), Focus tab plus the `path` built-ins. Then Rider and Visual Studio the same way.
+- **Plugin protocol, later versions** · `idea`. From the spec's "Reserved for later": text-entry actions (a text field like
+  Add alias…), submenus and drill-down results, more base types (`command` for a GlazeWM command, `app`), icons as data, a
+  plugin's own home-screen section, a plugin describing its own settings. Also: a Settings button to open the plugins folder.
 - **Browser tabs, version 2** · without an extension `done` 2026-11-30, `verify` live (moved from the older launcher).
   A browser table (`BrowserProfile.cs`, Edge and Chrome; Brave or Vivaldi is one entry), titles without Chromium's status
   suffixes, and the active tab's URL from each window's address bar, matched scheme-insensitively and shown in its

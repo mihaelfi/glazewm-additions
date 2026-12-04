@@ -133,6 +133,19 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   - **How:** the launcher's own window is a clipboard format listener (`AddClipboardFormatListener`, `WM_CLIPBOARDUPDATE`):
     no polling, and it doesn't depend on Windows' own history (Win+V), which a user or policy may turn off and which a
     background program can't read reliably.
+- **Plugins** (other programs' results; the protocol is [`plugins.md`](plugins.md)): a plugin running inside another app
+  (a VS Code extension) connects to the pipe `\\.\pipe\GlazeLauncher.Plugins`; a script or CLI tool is described by a
+  manifest in `%LOCALAPPDATA%\GlazeLauncher\plugins\` (`*.json` or `<folder>\plugin.json`, watched) and started on demand
+  over stdio. Each plugin declares its searches, result types and actions. Each search gets its own **scope chip** after
+  Clipboard (with its prefix, if it has one, e.g. `{` or `#`; Ctrl+Tab cycles through them too) and a **section in All**
+  after the launcher's own (3 rows by default; `Show all N in …`). A **push** search's list (open tabs) is matched here like
+  any other provider; a **query** search (large data) is asked in the background and its answer shows when it arrives.
+  An item whose type extends `path`, `url`, `window` or `text` gets the launcher's own actions for that kind (Open, Open file
+  location, Open shell here, Copy path…), after the plugin's own. **Running a plugin's action** waits up to 1.5 s for the
+  plugin ("working…" on the row): then the launcher closes (and focuses the item's window through GlazeWM when the action
+  says so), or stays open for actions that keep it; a failure shows the plugin's message on the row, red, for 4 s.
+  A plugin that disconnects takes its chips and rows with it; a broken or slow one never blocks the launcher. The pipe
+  command `plugins` logs every plugin's state. A sample stdio plugin is in [`plugins/projects/`](plugins/projects/).
 - **Keyboard shortcuts (the Keys scope, `!`;** from the older launcher's cheat sheet, `search.providers.keys`, on by
   default): every key, searchable. An empty `!` lists, in this order: the launcher's global keys (its hotkey, the Keys
   hotkey when set, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), GlazeWM's `keybindings` and then each binding mode's keys in
@@ -305,6 +318,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Go to workspace, browser tab | One default action each |
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
 | Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history (↵ twice) |
+| Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
@@ -473,6 +487,11 @@ is the launcher's behaviour from before the key existed.
   (copied text shows only after `"`).
 - `clipboard`: `maxEntries` (100, 1–1000), `maxAgeDays` (7, 0–365; 0 = no age limit), `persist` (`false`: memory only;
   `true`: DPAPI-encrypted `clipboard.dat`, deleted again when set back to `false`). See Using it, Clipboard history.
+- `plugins` (default `{}`: every plugin on with its own defaults): by plugin id, `{ "enabled": true, "searches": { "<search id>":
+  { "sectionSize": 3, "prefix": "{" } } }`. `sectionSize` 0–20 (clamped; 0 = only through its chip or prefix), `prefix` one
+  character (`""` = none; longer text keeps its first character; one that's taken is ignored). Missing values use the plugin's
+  own. Off: the plugin is told, its lists are dropped and its chips go; a stdio plugin's process is stopped. See
+  [`plugins.md`](plugins.md), How results appear.
 - Out-of-range numbers are clamped on load; `null` sections are filled with defaults.
 
 - `openWith`: in order. `arguments` fills `{path}`, `{folder}` (a drive root as `D:\.`) and `{name}` (default `"{path}"`);
@@ -512,6 +531,11 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
   Clipboard history: entries kept and days kept (saved on leaving the field or Enter, clamped), and "Keep the history
   after the launcher or the PC restarts" (`clipboard.persist`).
+  Plugins (`SettingsWindow.Plugins.cs`): each plugin that is connected (or was, since the launcher started), has a manifest
+  or has settings, with its switch,
+  its id and state (`connected · 2 instances`, `running`, `not running`, `off · …`, `not answering`, a declaration error)
+  and declaration warnings, and per search its rows in All and its prefix (saved on leaving the field or Enter; the tooltip
+  says the plugin's own prefix). Rebuilt when plugins connect or disconnect.
   Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
   "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
@@ -589,6 +613,10 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
 | `ClipboardHistory.cs` | `ClipboardHistory` (the store: newest first, the same text to the top, count / age / size limits, `Configure` for the switch and `persist`, a debounced save), `DpapiClipboardVault` (`clipboard.dat`, DPAPI for the current user through `Dpapi`: `CryptProtectData` without a package, temp file then replace), `ClipboardListener` (`AddClipboardFormatListener` on the launcher window; on `WM_CLIPBOARDUPDATE` opens the clipboard, retrying while another program holds it, skips the private formats, reads `CF_UNICODETEXT` and the owner's program name), `ClipboardPaster` (set the clipboard, wait for the previous window, Ctrl+V) with the test seams `IClipboardWriter` and `IPasteInput` (`Win32PasteInput`: `SendInput`) |
 | `ClipboardSearchProvider.cs` | Clipboard entries as results (the `"` scope): matching anywhere (no subsequence), the one-line title and snippet, the subtitle, newest first for an empty `"`, actions (Paste, Copy only, Delete entry, Clear). `ClipboardCommandProvider`: "Clear clipboard history" under `>` (Commands), on the same switch |
+| `PluginProtocol.cs` | The plugin protocol's data ([`plugins.md`](plugins.md)), parsed and checked without I/O: declarations (searches, types, actions, allowed shortcuts and prefixes, base types and their built-in ids), items (lengths cut, invalid ones dropped one by one, paths and URL schemes checked), window references, manifests |
+| `PluginConnection.cs` | JSON-RPC 2.0, one compact message per line, over a pipe or a process's stdin/stdout: a reader task handing messages over in order, requests with timeouts and `$/cancelRequest`, replies, and closing on an over-size line (8 MiB), 10 bad lines a minute, or a write that doesn't get through in 5 s |
+| `PluginHost.cs` | The plugin host: the pipe `GlazeLauncher.Plugins` (this user only, network denied, up to 32 connections), `initialize` within 5 s (declaration checked, merged with a manifest for stdio), instances per plugin id, pushed lists applied at most every 100 ms, query and invoke requests (invoke waits 1.5 s; errors become `ActionFailedException`, -32002 hides the item), the providers (prefixes by plugin id, settings overrides), switches (`setEnabled`), statuses for Settings and the `plugins` pipe command; the manifest folder (scan, watcher, last good version) and `PluginRunner` (start without a shell in a job object, stderr to the log, idle stop, 3 crashes in 10 min stop it). `JobObject` ends stdio plugins with the launcher |
+| `PluginSearchProvider.cs` | One provider per plugin search (`IScopedProvider`: its own scope chip and section; `PluginKinds` gives it a scope and kind number above 1000): pushed items matched by title and keywords (substring or better, below the title), home and own-scope listing in the plugin's order, query mode in the background like file search. `PluginActions` builds an item's actions (plugin actions with `WaitForReply` and `Then`, the base's built-ins through `ActionKits`); `PluginWindows` resolves window references among GlazeWM's windows or all visible ones |
 | `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`; the switches and sizes each read one table, `ByKey` / `ByKind`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` (the move retried 3×; a save that still fails changes nothing and `Update` returns false). `Changed` always carries `Current`, one event at a time and in order |
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text), `HotkeySpec` (which setting a service owns and its texts: `Launcher` for `hotkey`, always set, Alt+Space as the fallback; `Keys` for `cheatSheetHotkey`, optional) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys; `TryChange(null)` turns an optional key off; `Conflict` refuses the other service's key) |
 | `KeyCatalog.cs` | The cheat sheet's data (from the older launcher's `ShortcutCatalog`): `KeyEntry` (combinations, title, group, source, commands), `KeyCatalog.LoadGlazeConfig` (YamlDotNet over `config.yaml`: `keybindings` then each `binding_modes` entry, groups from the comment above, `Describe` titles, `KeyLabel` keycaps, skips what drives the launcher), `LauncherKeys` (the launcher's keys from its settings; `InLauncher` is the in-launcher key list, kept in step with `MainWindow.HandleKey` by hand) and `KeyCatalogCache` (time + size + signal-mode stamp; parses only when it changed; `Error` for a missing or invalid file) |
@@ -757,12 +785,24 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `HousekeepingTests.cs` | Faded frecency scores left out of `usage.json`; the log rolling over past its size limit |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
 | `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text): the same text to the top keeping its source, private / empty / blank / too-long text never kept, count and age limits (0 = no age limit), settings defaults and clamping, switch off forgets and ignores; the DPAPI file (not plain text, read back, deleted when `persist` turns off, on Clear and switch off, a broken file starts empty); matching (start, deep with a `…` snippet, no subsequence, `@N`), the one-line title, subtitle and age; the engine (an empty `"` newest first, not in All at size 0, not on the home screen, a section at size 1, the chip; switch off hides the chip and the clear command); Paste sets then waits then sends Ctrl+V, Copy only sends no keys, nothing typed when the window is gone or stays behind, Ctrl+Delete, Clear needs a second Enter (inert when empty, no usage from an entry's list) |
+| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`) |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
 
+- **Plugins (2026-12-04): no real plugin yet, and some paths only covered by tests.** Checked live through the pipe
+  commands: the sample stdio plugin from its manifest (added to the plugins folder → picked up within a second; started on
+  `#alp`; its chip, row, folder icon, ↵ Open in VS Code, browse and Terminal shortcuts; started again by `refreshOnOpen`
+  when the launcher opened; ended with the old launcher by the job object; stopped when its manifest was removed); a
+  scripted live plugin on the pipe (its chip and `{` prefix, a "Live tabs" section in All with the `ws 11` chip from a
+  window reference, Ctrl+W → the plugin's error in red on the row, ↵ → invoke, the launcher closed and GlazeWM focused the
+  item's window, disconnect removed its chip); Settings › Search › Plugins (switches, states, rows, prefixes). Covered only
+  by tests: query searches, several instances of one plugin, switching a plugin off and on, prefix conflicts, misbehaving
+  plugins. Not checked: the switch and fields in Settings with the real mouse and keyboard, focusing a window GlazeWM
+  doesn't manage, the `text` and `window` bases with a real plugin. The VS Code extension comes next in the plugins
+  repository (backlog).
 - **Clipboard history (2026-12-02): pasting into real apps is unchecked.** Checked live with synthetic text: the listener
   starts with the launcher; `"glz` lists the entries newest first with the right subtitles; a copy marked
   `ExcludeClipboardContentFromMonitorProcessing` isn't kept; copying the same text again moves it up; a match deep in
@@ -927,6 +967,25 @@ agent's shell only sees its redirected copy.
 
 Newest first.
 
+### 2026-12-04
+- **Plugin protocol and host** (user request; design agreed with the user, spec reviewed before the code). New
+  [`plugins.md`](plugins.md): JSON-RPC 2.0, one message per line, the same over the pipe `\\.\pipe\GlazeLauncher.Plugins`
+  (live plugins announce themselves) and over stdio (plugins described by a manifest in `%LOCALAPPDATA%\GlazeLauncher\plugins\`,
+  started on demand); the handshake declares searches (push or query), result types extending `path` / `url` / `window` /
+  `text`, and actions per type; instances of one plugin merge; window references give rows a workspace chip and let an
+  action focus the plugin's window. New files: `PluginProtocol.cs` (parsing and checks), `PluginConnection.cs` (the line
+  framing, requests, timeouts, closing a misbehaving connection), `PluginHost.cs` (pipe, instances, manifests, stdio
+  processes in a job object, statuses), `PluginSearchProvider.cs` (a provider per plugin search, actions, window lookup),
+  `SettingsWindow.Plugins.cs`. Changed: `Search.cs` (plugin scopes and kinds above 1000 through `PluginKinds`,
+  `IScopedProvider`, `ScopeInfo`; the engine takes the plugin providers, lists their chips, prefixes and sections, and
+  catches a plugin provider's errors), `MainWindow.*` (chips rebuilt when plugins change, a scope that goes away falls back
+  to All, prefixes and placeholders from the engine, `ActionFlags.WaitForReply`: wait for the plugin, then close and
+  `ResultAction.Then`, or show the failure on the row for 4 s), `ResultActions.cs` (`WaitForReply`, `Then`,
+  `ActionFailedException`), `Actions.cs` (`RunWaiting`: usage only on success), `Settings.cs` (`plugins`), `App.*`
+  (composition, alias names for plugin items, `plugins` pipe command, `settings:plugins`, quitting tells plugins). Sample
+  plugin `docs/plugins/projects/` (PowerShell, stdio). Tests: `PluginTests.cs` (30, with a fake plugin on a real pipe and
+  the sample run through PowerShell 7). Deployed and checked live (see Known issues); the installed launcher was backed up
+  first. Left for later: the VS Code extension (separate repository), protocol additions (backlog).
 ### 2026-12-02
 - **Clipboard history** (user request; feature 2 of 5, after Windows actions). New `ClipboardHistory.cs` and
   `ClipboardSearchProvider.cs`: the launcher listens for clipboard changes on its own window and keeps the text; the

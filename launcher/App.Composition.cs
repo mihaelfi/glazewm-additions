@@ -27,7 +27,8 @@ public partial class App
         _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
         FavoriteSearchProvider? favorites = null;
         ShortcutSearchProvider? shortcuts = null;
-        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target));
+        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target)
+            ?? _plugins?.Describe(target));
         var siteIcons = new SiteIcons();
         bool siteIconsOn = _settings.Current.BrowserTabs.SiteIcons;
         _settings.Changed += s =>
@@ -70,6 +71,10 @@ public partial class App
             new DpapiClipboardVault(Paths.File("clipboard.dat")));
         clipboard.Configure(_settings.Current.Search.Providers.Clipboard, _settings.Current.Clipboard.Persist);
         var paster = new ClipboardPaster(new WpfClipboardWriter(), new Win32PasteInput());
+        // Plugins (docs/plugins.md): live ones connect to their pipe, stdio ones are described in the plugins folder.
+        var plugins = _plugins = new PluginHost(_settings,
+            new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity, aliases),
+            manifestDir: Paths.File("plugins"));
         var search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, aliases),
@@ -90,7 +95,7 @@ public partial class App
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
                 new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
             ],
-            _usage, aliases, _settings);
+            _usage, aliases, _settings, () => plugins.Providers);
 
         _workspaces = new WorkspaceManager(_glaze);
         _ = new WindowRescue(_glaze, Dispatcher);
@@ -113,6 +118,10 @@ public partial class App
             clipboard.Configure(s.Search.Providers.Clipboard, s.Clipboard.Persist);
         });
         clipboard.Changed += _window.RefreshResults;
+        plugins.ResultsChanged += _window.RefreshResults;
+        plugins.PluginsChanged += _window.RefreshScopes;
+        plugins.PluginsChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPlugins());
+        plugins.Start();
         StartHotkeys(hwnd, _settings);
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));

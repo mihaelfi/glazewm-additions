@@ -37,6 +37,7 @@ public partial class App : Application
     private GlazeClient? _glaze;
     private UsageStore? _usage;
     private ClipboardHistory? _clipboard;
+    private PluginHost? _plugins;
     private SettingsStore? _settings;
     private ShellIndex? _shellIndex;
     private AliasBook? _aliases;
@@ -309,6 +310,8 @@ public partial class App : Application
             case "hide": _window?.HideLauncher(restoreFocus: true); break;
             case "reindex": _ = ReindexAsync(); break;
             case "sync": _ = _workspaces?.SyncNow(); break;
+            // Every plugin's state, written to launcher.log.
+            case "plugins": _plugins?.LogStatus(); break;
             case "settings": OpenSettings(null); break;
             // Debug helpers (pipe only): open a settings page ("settings:index") and render the settings window.
             case var sp when sp.StartsWith("settings:", StringComparison.Ordinal): OpenSettings(sp[9..]); break;
@@ -355,7 +358,7 @@ public partial class App : Application
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false);
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -387,6 +390,7 @@ public partial class App : Application
         Log.Info("quitting");
         _cts.Cancel();
         _glaze?.Stop();
+        _plugins?.Dispose();
         _usage?.Save();
         _clipboard?.SaveNow();
         _hotkey?.Release();

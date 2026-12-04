@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
     private readonly AliasBook _aliases;
     private readonly HotkeyService _hotkey;
     private readonly HotkeyService _keysHotkey;
+    private readonly PluginHost? _plugins;
     /// <summary>The hotkey field waiting for new keys, if any.</summary>
     private TextBox? _capturing;
     private IndexClient _index = new(); // its own back-off: a new one on Refresh retries at once
@@ -34,12 +35,14 @@ public partial class SettingsWindow : Window
     private bool _loading;
     private bool _indexLoaded;
 
-    internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey, HotkeyService keysHotkey)
+    internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey, HotkeyService keysHotkey,
+        PluginHost? plugins = null)
     {
         _settings = settings;
         _aliases = aliases;
         _hotkey = hotkey;
         _keysHotkey = keysHotkey;
+        _plugins = plugins;
         InitializeComponent();
         Pages.ItemsSource = new List<PageItem>
         {
@@ -67,15 +70,20 @@ public partial class SettingsWindow : Window
         BuildProviderRows();
         LoadGeneral();
         LoadSearch();
+        LoadPlugins();
         LoadRules(0);
         LoadAliases();
         Pages.SelectedIndex = 0;
     }
 
-    /// <summary>Shows a page by key ("general", "search", "openwith", "aliases", "index").</summary>
+    /// <summary>Shows a page by key ("general", "search", "openwith", "aliases", "index"; "plugins" is the Search page
+    /// scrolled to its plugins).</summary>
     public void ShowPage(string key)
     {
+        bool plugins = key == "plugins";
+        if (plugins) key = "search";
         if (Pages.ItemsSource is List<PageItem> pages && pages.FindIndex(p => p.Key == key) is >= 0 and var i) Pages.SelectedIndex = i;
+        if (plugins) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => PluginPanel.BringIntoView());
     }
 
     private bool IsTyping => Keyboard.FocusedElement is TextBox;
@@ -86,6 +94,7 @@ public partial class SettingsWindow : Window
         if (!IsLoaded || IsTyping) return;
         LoadGeneral();
         LoadSearch();
+        LoadPlugins();
         LoadRules(null);
         LoadAliases();
     });

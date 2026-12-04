@@ -50,12 +50,15 @@ internal static class Scopes
         [SearchScope.Clipboard] = "clipboard",
     };
 
-    /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available.</summary>
-    public static string HomeFooter(IEnumerable<SearchScope> available)
+    /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available (plugin scopes from
+    /// <paramref name="extra"/>, by their chip name).</summary>
+    public static string HomeFooter(IEnumerable<SearchScope> available, IEnumerable<ScopeInfo>? extra = null)
     {
         var parts = new List<string> { "Type to search" };
         foreach (var (scope, _, prefix, _) in List)
             if (prefix is { } p && available.Contains(scope)) parts.Add($"{p} {LegendNames[scope]}");
+        foreach (var info in extra ?? [])
+            if (info.Prefix is { } p && available.Contains(info.Scope)) parts.Add($"{p} {info.Name}");
         parts.Add("Ctrl+Tab scope");
         parts.Add("Esc close");
         return string.Join("   ", parts);
@@ -74,8 +77,40 @@ internal static class Scopes
         SearchScope.Commands => kind == ResultKind.Command,
         SearchScope.Keys => kind == ResultKind.Key,
         SearchScope.Clipboard => kind == ResultKind.Clipboard,
-        _ => false,
+        // A plugin search's scope shows exactly that search (PluginKinds gives both the same number).
+        _ => PluginKinds.IsPlugin(scope) && (int)kind == (int)scope,
     };
+}
+
+/// <summary>A scope chip: its name, prefix and the search box's placeholder.</summary>
+internal sealed record ScopeInfo(SearchScope Scope, string Name, char? Prefix, string Placeholder);
+
+/// <summary>A provider with a scope chip and a section of its own, known only at run time (a plugin search).</summary>
+internal interface IScopedProvider : ISearchProvider
+{
+    ScopeInfo ScopeInfo { get; }
+    /// <summary>The section header in All.</summary>
+    string SectionTitle { get; }
+    /// <summary>Rows in All; 0 keeps it out of All.</summary>
+    int SectionSize { get; }
+    /// <summary>The latest query had more results than were asked for ("Show more").</summary>
+    bool HasMore { get; }
+}
+
+/// <summary>
+/// Scopes and kinds for plugin searches. <see cref="SearchScope"/> and <see cref="ResultKind"/> are enums for the built-in
+/// ones; a plugin search gets one number above <see cref="Base"/>, used as both its scope and its kind, stable for the
+/// process's life (by "plugin id:search id").
+/// </summary>
+internal static class PluginKinds
+{
+    public const int Base = 1000;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Numbers = new(StringComparer.Ordinal);
+    private static int _next = Base;
+
+    public static int For(string key) => Numbers.GetOrAdd(key, _ => Interlocked.Increment(ref _next));
+    public static bool IsPlugin(SearchScope scope) => (int)scope > Base;
+    public static bool IsPlugin(ResultKind kind) => (int)kind > Base;
 }
 
 /// <summary>A result's own icon source (<see cref="ResultItem.PreferredIcon"/>).</summary>
@@ -333,11 +368,17 @@ internal static class Fuzzy
 /// <summary>Merges provider results with one ranking policy. <paramref name="settings"/> (optional) supplies the
 /// provider switches, section sizes, home-screen limits and ranking option; without it, the defaults apply.</summary>
 internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, UsageStore usage, AliasBook aliases,
-    SettingsStore? settings = null)
+    SettingsStore? settings = null, Func<IReadOnlyList<ISearchProvider>>? dynamicProviders = null)
 {
     private static readonly LauncherSettings Defaults = new();
 
     private LauncherSettings Options => settings?.Current ?? Defaults;
+
+    /// <summary>The compiled-in providers, then the ones that come and go (plugin searches, <paramref name="dynamicProviders"/>).</summary>
+    private IReadOnlyList<ISearchProvider> Providers =>
+        dynamicProviders?.Invoke() is { Count: > 0 } extra ? [.. providers, .. extra] : providers;
+
+    private IEnumerable<IScopedProvider> Scoped => dynamicProviders?.Invoke().OfType<IScopedProvider>() ?? [];
 
     /// <summary>Refreshes the caches of the providers that are on (a provider switched off costs nothing), each on its
     /// own: <paramref name="refreshed"/> is called (on any thread) as soon as one of them is done, so a slow provider
@@ -346,7 +387,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     public Task RefreshAsync(WmSnapshot snapshot, Action? refreshed = null)
     {
         var switches = Options.Search.Providers;
-        return Task.WhenAll(providers.OfType<IRefreshableSearchProvider>()
+        return Task.WhenAll(Providers.OfType<IRefreshableSearchProvider>()
             .Where(provider => switches.IsOn(provider.SettingKey))
             .Select(provider => RefreshOne(provider, snapshot, refreshed)));
     }
@@ -362,15 +403,35 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         refreshed?.Invoke();
     }
 
-    /// <summary>The scope chips to offer: All, and each scope with at least one provider switched on.</summary>
+    /// <summary>The scope chips to offer: All, each scope with at least one provider switched on, then the plugin scopes.</summary>
     public IReadOnlyList<SearchScope> AvailableScopes()
     {
         var switches = Options.Search.Providers;
+        var all = Providers;
         return Scopes.List.Select(s => s.Scope)
-            .Where(scope => scope == SearchScope.All || providers.Any(provider => provider.Kind != ResultKind.Workspace
+            .Where(scope => scope == SearchScope.All || all.Any(provider => provider.Kind != ResultKind.Workspace
                 && Scopes.Includes(scope, provider.Kind) && switches.IsOn(provider.SettingKey) && provider.Offers))
+            .Concat(Scoped.Where(p => p.Offers).Select(p => p.ScopeInfo.Scope))
             .ToList();
     }
+
+    /// <summary>Every scope chip there is (built-in, then plugin), whether or not it's available now.</summary>
+    public IReadOnlyList<ScopeInfo> ScopeList() =>
+        [.. Scopes.List.Select(s => new ScopeInfo(s.Scope, s.Name, s.Prefix, s.Placeholder)), .. Scoped.Select(p => p.ScopeInfo)];
+
+    /// <summary>A scope's chip, or All's when it's gone (a plugin that disconnected).</summary>
+    public ScopeInfo Info(SearchScope scope) => ScopeList().FirstOrDefault(s => s.Scope == scope) ?? ScopeList()[0];
+
+    /// <summary>The scope a prefix typed first selects, built-in or plugin.</summary>
+    public SearchScope? ForPrefix(char c) =>
+        Scopes.ForPrefix(c) ?? Scoped.FirstOrDefault(p => p.ScopeInfo.Prefix == c)?.ScopeInfo.Scope;
+
+    /// <summary>The plugin scopes' chips (for the home footer).</summary>
+    public IReadOnlyList<ScopeInfo> PluginScopes() => Scoped.Select(p => p.ScopeInfo).ToList();
+
+    /// <summary>Rows a provider gets in All: its own size for a plugin search, the settings' for the rest.</summary>
+    private static int SectionSize(ISearchProvider provider, SectionSizes sizes) =>
+        provider is IScopedProvider scoped ? scoped.SectionSize : sizes.For(provider.Kind);
 
     private const int MaxListed = 400;
 
@@ -412,12 +473,25 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
         var results = new List<(ProviderResult Result, double Score, ResultKind Kind)>(64);
         var pinned = new List<ResultItem>();
-        foreach (var provider in providers)
+        var all = Providers;
+        foreach (var provider in all)
         {
             if (!Scopes.Includes(scope, provider.Kind) || !switches.IsOn(provider.SettingKey)) continue;
             // Section size 0: that kind shows only through its own scope, never in All (not even the home screen).
-            if (scope == SearchScope.All && sizes.For(provider.Kind) == 0) continue;
-            foreach (var result in provider.Search(context))
+            if (scope == SearchScope.All && SectionSize(provider, sizes) == 0) continue;
+            IEnumerable<ProviderResult> found;
+            // A plugin's provider must never break the search (its data comes from another program).
+            if (provider is IScopedProvider)
+            {
+                try { found = provider.Search(context).ToList(); }
+                catch (Exception e)
+                {
+                    Log.Error($"search provider {provider.GetType().Name} ({provider.Kind})", e);
+                    continue;
+                }
+            }
+            else found = provider.Search(context);
+            foreach (var result in found)
             {
                 if (result.Pinned) pinned.Add(result.Item);
                 else if (home || result.Match.Found)
@@ -499,6 +573,20 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 int total = inSection.Count + (kind == top.Kind ? 1 : 0);
                 if (inSection.Count > cap || kind == ResultKind.File && inSection.Count >= cap)
                     ranked.Add(ShowAll(kind == ResultKind.File ? "Show more files and folders" : $"Show all {total} {name.ToLowerInvariant()}", sectionScope));
+            }
+            // Plugin searches: a section each, after the launcher's own, in the plugins' order.
+            foreach (var provider in all.OfType<IScopedProvider>())
+            {
+                var kind = provider.Kind;
+                int cap = provider.SectionSize;
+                var inSection = ordered.Where(entry => entry.Kind == kind && !ReferenceEquals(entry.Result.Item, top.Result.Item)).ToList();
+                if (inSection.Count == 0 || cap == 0) continue;
+                var info = provider.ScopeInfo;
+                ranked.Add(ResultItem.Header(provider.SectionTitle, info.Prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
+                ranked.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
+                int total = inSection.Count + (kind == top.Kind ? 1 : 0);
+                if (provider.HasMore) ranked.Add(ShowAll($"Show more in {provider.SectionTitle}", info.Scope));
+                else if (inSection.Count > cap) ranked.Add(ShowAll($"Show all {total} in {provider.SectionTitle}", info.Scope));
             }
         }
         foreach (var item in ranked) if (!item.IsHeader) item.Highlight(query.Text);

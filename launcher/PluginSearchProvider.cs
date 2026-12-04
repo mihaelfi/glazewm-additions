@@ -1,0 +1,443 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Input;
+
+namespace GlazeLauncher;
+
+/// <summary>
+/// One search of one plugin as a launcher provider: its own scope chip (and prefix), a section in All, and the items the
+/// plugin pushed (matched here, like every other provider) or answers to queries (asked in the background, like file
+/// search: results that arrive later re-run the search). Configured by <see cref="PluginHost"/>.
+/// </summary>
+internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearchProvider
+{
+    public const string KeyPrefix = "plugin:";
+    private static readonly TimeSpan QueryPause = TimeSpan.FromMilliseconds(60), SlowQueryPause = TimeSpan.FromMilliseconds(300);
+    private const int ScopedLimit = 60;
+
+    private sealed record Config(PluginDeclaration Declaration, PluginSearch Search, ScopeInfo Scope, int SectionSize);
+
+    private readonly PluginHost _host;
+    private Config _config = null!;
+
+    // Query mode: the newest wanted query, the one in flight, and the last answer.
+    private readonly Lock _gate = new();
+    private (string Text, int Limit, bool Own)? _wanted;
+    private bool _running;
+    private (string Text, int Limit, bool Own)? _cachedQuery;
+    private IReadOnlyList<PluginRow> _cached = [];
+    private bool _cachedMore;
+    private CancellationTokenSource? _inFlight;
+
+    public PluginSearchProvider(PluginHost host, string pluginId, string key)
+    {
+        _host = host;
+        PluginId = pluginId;
+        Key = key;
+        Kind = (ResultKind)PluginKinds.For(key);
+    }
+
+    public string PluginId { get; }
+    /// <summary>"plugin id:search id".</summary>
+    public string Key { get; }
+    public PluginSearch Search => Volatile.Read(ref _config).Search;
+
+    public void Configure(PluginDeclaration declaration, PluginSearch search, char? prefix, int sectionSize) =>
+        Volatile.Write(ref _config, new Config(declaration, search,
+            new ScopeInfo((SearchScope)(int)Kind, search.Chip, prefix, search.Placeholder), sectionSize));
+
+    public int Priority => 10;
+    public ResultKind Kind { get; }
+    public ScopeInfo ScopeInfo => Volatile.Read(ref _config).Scope;
+    public string SectionTitle => Search.Title;
+    public int SectionSize => Volatile.Read(ref _config).SectionSize;
+    public bool HasMore { get { lock (_gate) return _cachedMore && Search.Mode == PluginSearchMode.Query; } }
+
+    public string UsageKey(PluginItem item) => $"{KeyPrefix}{Key}:{item.Id}";
+
+    public Task RefreshAsync(WmSnapshot snapshot)
+    {
+        if (Search.RefreshOnOpen && Search.Mode == PluginSearchMode.Push) _host.RequestRefresh(PluginId, Search.Id);
+        return Task.CompletedTask;
+    }
+
+    IEnumerable<ProviderResult> ISearchProvider.Search(SearchContext context)
+    {
+        var config = Volatile.Read(ref _config);
+        if (context.Query.WorkspaceToken is not null) return [];
+        bool own = context.Scope == config.Scope.Scope;
+        if (!context.IsHome || own) _host.Touch(PluginId);
+        return config.Search.Mode == PluginSearchMode.Push ? SearchPushed(context, config) : SearchQuery(context, config, own);
+    }
+
+    // ---- push ----
+
+    private List<ProviderResult> SearchPushed(SearchContext context, Config config)
+    {
+        var rows = _host.Rows(PluginId, config.Search.Id);
+        var results = new List<ProviderResult>();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var key = UsageKey(row.Item);
+            if (context.IsHome)
+            {
+                // Its own scope lists everything in the plugin's order; the home screen in All only what was used before.
+                if (context.ListAll)
+                    results.Add(new ProviderResult(Item(row, key, context, config, null, null, keyword: null), default,
+                        HomeSection: config.Search.Title, HomeRank: rows.Count - i));
+                else if (context.Recents.ContainsKey(key))
+                    results.Add(new ProviderResult(Item(row, key, context, config, null, null, keyword: null), default));
+                continue;
+            }
+
+            var text = context.Query.Text;
+            var match = Fuzzy.Match(text, row.Item.Title);
+            string? keyword = null;
+            foreach (var k in row.Item.Keywords)
+            {
+                var km = Fuzzy.Match(text, k);
+                if (km.Quality < MatchQuality.Substring) continue;
+                km = km with { Score = km.Score - 40 };
+                if (km.CompareTo(match) > 0) { match = km; keyword = k; }
+            }
+            match = context.WithAlias(key, match, out var alias);
+            if (alias is not null) keyword = null;
+            if (!match.Found) continue;
+            if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+            var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
+            results.Add(new ProviderResult(Item(row, key, context, config, alias, window, keyword), match, window));
+        }
+        return results;
+    }
+
+    // ---- query ----
+
+    private List<ProviderResult> SearchQuery(SearchContext context, Config config, bool own)
+    {
+        var text = context.Query.Text;
+        if (context.IsHome && !own) return [];
+        if (!own && text.Length < config.Search.MinQueryLength) return [];
+        var wanted = (text, own ? ScopedLimit : Math.Max(1, config.SectionSize + 1), own);
+
+        IReadOnlyList<PluginRow> rows;
+        lock (_gate)
+        {
+            if (_cachedQuery == wanted) rows = _cached;
+            else
+            {
+                Request(wanted);
+                // Until the answer comes, the previous one's rows that still match stay (no flicker).
+                rows = _cached.Where(r => text.Length == 0 || r.Item.Title.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || r.Item.Keywords.Any(k => k.Contains(text, StringComparison.OrdinalIgnoreCase))).ToList();
+            }
+        }
+        var results = new List<ProviderResult>(rows.Count);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var key = UsageKey(row.Item);
+            // The plugin's order is kept: every row counts as a substring match, scored by its place.
+            var local = text.Length == 0 ? default : Fuzzy.Match(text, row.Item.Title);
+            var match = new TextMatch(MatchQuality.Substring, 900 - i * 40);
+            var item = Item(row, key, context, config, null, PluginWindows.Resolve(row.Item.Window, context.Wm), keyword: null,
+                fixedMatches: local.Found ? null : row.Item.Highlight ?? []);
+            results.Add(new ProviderResult(item, match));
+        }
+        return results;
+    }
+
+    private void Request((string Text, int Limit, bool Own) key)
+    {
+        if (_wanted == key) return;
+        _wanted = key;
+        _inFlight?.Cancel();
+        if (_running) return;
+        _running = true;
+        _ = Task.Run(PumpAsync);
+    }
+
+    private async Task PumpAsync()
+    {
+        while (true)
+        {
+            await Task.Delay(_host.NotAnswering(PluginId) ? SlowQueryPause : QueryPause);
+            (string Text, int Limit, bool Own) query;
+            CancellationTokenSource cancel;
+            lock (_gate)
+            {
+                query = _wanted!.Value;
+                cancel = _inFlight = new CancellationTokenSource();
+            }
+            (IReadOnlyList<PluginRow> Rows, bool More) answer = ([], false);
+            try { answer = await _host.QueryAsync(PluginId, Search, query.Text, query.Limit, query.Own, cancel.Token); }
+            catch (Exception e) { Log.Error($"plugin {Key}: query", e); }
+            bool latest;
+            lock (_gate)
+            {
+                latest = _wanted == query;
+                if (!cancel.IsCancellationRequested || latest)
+                {
+                    _cachedQuery = query;
+                    _cached = answer.Rows;
+                    _cachedMore = answer.More;
+                }
+                if (latest) _running = false;
+            }
+            if (latest)
+            {
+                _host.RaiseResultsChanged();
+                return;
+            }
+        }
+    }
+
+    // ---- rows ----
+
+    private ResultItem Item(PluginRow row, string key, SearchContext context, Config config, string? alias, WmWindow? window,
+        string? keyword, int[]? fixedMatches = null)
+    {
+        var item = row.Item;
+        var subtitle = item.Subtitle;
+        if (row.ShowInstance && row.Instance.Declaration.Instance is { } instance && !subtitle.Contains(instance, StringComparison.OrdinalIgnoreCase))
+            subtitle = subtitle.Length == 0 ? instance : $"{subtitle} · {instance}";
+        int? subtitleMatch = null;
+        if (keyword is not null)
+        {
+            var lead = subtitle.Length == 0 ? "" : subtitle + " · ";
+            subtitle = lead + keyword;
+            subtitleMatch = lead.Length;
+        }
+        var pluginIcon = row.Instance.Declaration.Icon;
+        // The glyph shows until (or unless) an icon loads: a missing file has none.
+        string glyph = item.Icon?.Glyph
+            ?? (item.Path is not null ? (item.IsFolder == true ? "\uE8B7" : "\uE8A5") : pluginIcon?.Glyph ?? PluginParser.DefaultItemGlyph);
+        string? iconPath = item.Icon?.Path ?? item.Path ?? (item.Icon is null ? pluginIcon?.Path : null);
+        string? windowLabel = window is null ? null : "ws " + context.Wm.LabelFor(window.WorkspaceName);
+        // Row ids are unique per instance; the usage key (frecency, aliases) is the same for every instance.
+        var id = row.ShowInstance ? $"{key}#{row.Instance.Order}" : key;
+        var search = config.Search.Id;
+        var services = _host.Services;
+        return new ResultItem
+        {
+            Id = id,
+            Title = item.Title,
+            Subtitle = subtitle,
+            SubtitleMatchStart = subtitleMatch,
+            Badge = windowLabel ?? item.Badge,
+            BadgeHere = window?.WorkspaceName is { } ws && ws == context.Wm.FocusedWorkspace?.Name,
+            Glyph = glyph,
+            IconPath = iconPath,
+            SourceIconPath = pluginIcon?.Path,
+            UsageKey = key,
+            MatchedAlias = alias,
+            FixedTitleMatches = fixedMatches,
+            BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
+            Actions = ctx =>
+            {
+                IReadOnlyList<ResultAction> list = PluginActions.Build(_host, row, search, ctx, context.Query.Text, services);
+                return services.Aliases is { } book ? [.. list, .. ActionKits.Aliases(book, key, item.Title)] : list;
+            },
+        };
+    }
+}
+
+/// <summary>The actions of a plugin item: the plugin's own (sent back as <c>invoke</c>) and its base type's built-ins.</summary>
+internal static class PluginActions
+{
+    public static IReadOnlyList<ResultAction> Build(PluginHost host, PluginRow row, string searchId, ActionContext ctx, string query,
+        PluginServices services)
+    {
+        var item = row.Item;
+        var type = row.Type;
+        var named = new List<(string Id, ResultAction Action)>();
+        foreach (var action in type.Actions) named.Add((action.Id, PluginAction(host, row, searchId, action, query, services, ctx)));
+        foreach (var (id, action) in Builtins(type.Extends, item, ctx, services))
+            if (type.Builtins is null || type.Builtins.Contains(id)) named.Add((id, action));
+        if (type.Builtins is { } order)
+        {
+            // The offered built-ins in the plugin's order, after its own actions.
+            var own = named.Where(n => type.Actions.Any(a => a.Id == n.Id)).ToList();
+            var built = named.Where(n => !type.Actions.Any(a => a.Id == n.Id)).OrderBy(n => order.TakeWhile(x => x != n.Id).Count()).ToList();
+            named = [.. own, .. built];
+        }
+        if (item.Actions is { } allowed) named = named.Where(n => allowed.Contains(n.Id)).ToList();
+        if (named.Count == 0) return [];
+
+        // The default first; the plugin's shortcuts win over a built-in's on the same keys.
+        var defaultId = type.Default ?? (type.Actions.Count > 0 ? type.Actions[0].Id : null);
+        int index = defaultId is null ? -1 : named.FindIndex(n => n.Id == defaultId);
+        if (index > 0) { var d = named[index]; named.RemoveAt(index); named.Insert(0, d); }
+        var taken = type.Actions.Select(a => a.Shortcut).OfType<KeyChord>().ToHashSet();
+        return named.Select(n => type.Actions.Any(a => a.Id == n.Id) || n.Action.Shortcut is not { } s || !taken.Contains(s)
+            ? n.Action : n.Action with { Shortcut = null }).ToList();
+    }
+
+    private static ResultAction PluginAction(PluginHost host, PluginRow row, string searchId, PluginAction action, string query,
+        PluginServices services, ActionContext ctx)
+    {
+        var flags = ActionFlags.WaitForReply;
+        if (action.Confirm) flags |= ActionFlags.Confirm;
+        if (action.Destructive) flags |= ActionFlags.Destructive;
+        if (!action.CountsAsUse) flags |= ActionFlags.NoUsage;
+        if (!action.ClosesLauncher) flags |= ActionFlags.KeepOpen;
+        if (action.RestoreFocus && !action.FocusWindow) flags |= ActionFlags.RestoreFocus;
+        WindowRef? focus = null;
+        return new ResultAction(action.Title, action.Glyph, async () =>
+            {
+                bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+                focus = await host.InvokeAsync(row, searchId, action.Id, shift, query);
+            },
+            Shortcut: action.Shortcut, Flags: flags,
+            ConfirmTitle: action.Confirm ? action.ConfirmTitle ?? $"Press Enter again to {action.Title.ToLowerInvariant()}" : null,
+            Glance: action.Glance,
+            Then: () => focus is not null || action.FocusWindow ? FocusAsync(focus ?? row.Item.Window, ctx, services) : Task.CompletedTask);
+    }
+
+    /// <summary>Focuses the window an item names: through GlazeWM when it manages it (switching workspace), else directly.</summary>
+    internal static async Task FocusAsync(WindowRef? reference, ActionContext ctx, PluginServices services)
+    {
+        if (reference is null) return;
+        if (PluginWindows.Resolve(reference, ctx.Wm) is { } managed && services.Actions is { } actions)
+        {
+            await actions.FocusWindow(managed);
+            return;
+        }
+        var hwnd = PluginWindows.FindUnmanaged(reference);
+        if (hwnd == IntPtr.Zero) { Log.Info("plugin: the window to focus wasn't found"); return; }
+        if (Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, Native.SW_RESTORE);
+        Native.ForceForeground(hwnd);
+    }
+
+    /// <summary>A base type's built-in actions for an item, by id, in the launcher's order (only those the item can have).</summary>
+    internal static IEnumerable<(string Id, ResultAction Action)> Builtins(PluginBase extends, PluginItem item, ActionContext ctx,
+        PluginServices services)
+    {
+        switch (extends)
+        {
+            case PluginBase.Path when item.Path is { } path:
+                bool folder = item.IsFolder ?? (!path.StartsWith(@"\\", StringComparison.Ordinal) && Directory.Exists(path));
+                if (folder)
+                {
+                    yield return ("path.open", ActionKits.OpenFolder("Open", path, () => Actions.OpenPath(path)));
+                    yield return ("path.openLocation", ActionKits.ShowInFolder(path));
+                    yield return ("path.terminal", ActionKits.ShellMenu(path, "Open shell here", mainShortcuts: true));
+                    yield return ("path.copyPath", ActionKits.CopyPath(path));
+                    yield break;
+                }
+                var open = new ResultAction("Open", "\uE8E5", () => { Actions.OpenPath(path); return Task.CompletedTask; });
+                var defaults = OpenWith.Shared?.DefaultActions(path, open) ?? [open];
+                foreach (var d in defaults) yield return ("path.open", d);
+                yield return ("path.openLocation", ActionKits.ShowInFolder(path) with { Shortcut = KeyChord.CtrlEnter });
+                if (OpenWith.Shared is { } openWith) yield return ("path.openWith", openWith.Menu(path));
+                if (ActionKits.Runnable.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                    yield return ("path.runAsAdmin", new ResultAction("Run as administrator", "\uE7EF", () => Actions.RunFileAsAdmin(path),
+                        Shortcut: KeyChord.CtrlShiftEnter));
+                yield return ("path.terminal", ActionKits.ShellMenu(Path.GetDirectoryName(path) ?? path, "Open shell in its folder", mainShortcuts: false));
+                yield return ("path.copyPath", ActionKits.CopyPath(path));
+                break;
+
+            case PluginBase.Url when item.Url is { } url:
+                yield return ("url.open", new ResultAction("Open", "\uE774", () => { Actions.OpenShellItem(url); return Task.CompletedTask; }));
+                yield return ("url.copy", new ResultAction("Copy URL", "\uE8C8", () => { Actions.CopyText(url); return Task.CompletedTask; },
+                    Detail: url, Flags: ActionFlags.NoUsage));
+                break;
+
+            case PluginBase.Window when item.Window is { } reference:
+                if (PluginWindows.Resolve(reference, ctx.Wm) is { } window && services.Actions is { } actions)
+                {
+                    var exe = services.Identity?.ExePath(window);
+                    foreach (var action in ActionKits.Window(actions, window, exe, ctx))
+                        if (WindowActionId(action) is { } id) yield return (id, action);
+                }
+                else if (PluginWindows.FindUnmanaged(reference) != IntPtr.Zero)
+                    yield return ("window.focus", new ResultAction("Focus window", "\uE8A7", () => FocusAsync(reference, ctx, services)));
+                break;
+
+            case PluginBase.Text when item.Text is { } text && services.Paster is { } paster:
+                var copy = new ResultAction("Copy only", "\uE8C8", () => { paster.Copy(text); return Task.CompletedTask; },
+                    Hint: "Shift+↵", Flags: ActionFlags.RestoreFocus);
+                yield return ("text.paste", new ResultAction("Paste", "\uE77F", () => paster.PasteAsync(text, services.PreviousWindow()),
+                    Shifted: copy, Flags: ActionFlags.RestoreFocus, Glance: "Paste"));
+                yield return ("text.copy", copy);
+                break;
+        }
+    }
+
+    private static string? WindowActionId(ResultAction action) => action.Title switch
+    {
+        "Focus window" => "window.focus",
+        var t when t.StartsWith("Move to workspace ", StringComparison.Ordinal) => "window.focus", // "@N" in the query
+        "Bring to this workspace" => "window.bringHere",
+        "Move to workspace" => "window.moveTo",
+        "Open file location" => "window.openLocation",
+        "Close window" => "window.close",
+        "End task" => "window.endTask",
+        _ => null,
+    };
+}
+
+/// <summary>Finds the window a <see cref="WindowRef"/> names: among GlazeWM's windows (for the workspace chip and focus), or
+/// any visible top-level window.</summary>
+internal static class PluginWindows
+{
+    private static readonly ConditionalWeakTable<WmSnapshot, Dictionary<long, uint>> Pids = new();
+
+    public static WmWindow? Resolve(WindowRef? reference, WmSnapshot wm)
+    {
+        if (reference is null || wm.Windows.Count == 0) return null;
+        if (reference.Hwnd is { } hwnd) return wm.Windows.FirstOrDefault(w => w.Handle == hwnd);
+        Dictionary<long, uint>? pids = null;
+        if (reference.Pid is not null)
+            lock (Pids)
+                pids = Pids.GetValue(wm, s => s.Windows.ToDictionary(w => w.Handle, w =>
+                {
+                    Native.GetWindowThreadProcessId(new IntPtr(w.Handle), out uint pid);
+                    return pid;
+                }));
+        foreach (var window in wm.Windows)
+            if (Matches(reference, window.Title, window.ProcessName, pids?.GetValueOrDefault(window.Handle) ?? 0)) return window;
+        return null;
+    }
+
+    internal static bool Matches(WindowRef reference, string title, string process, uint pid)
+    {
+        if (reference.Pid is { } wanted && pid != wanted) return false;
+        if (reference.Process is { } name && !string.Equals(StripExe(process), name, StringComparison.OrdinalIgnoreCase)) return false;
+        if (reference.TitleContains is { } part && !title.Contains(part, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static string StripExe(string name) => name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+
+    /// <summary>A visible top-level window that matches (not only GlazeWM's): for focusing.</summary>
+    public static IntPtr FindUnmanaged(WindowRef reference)
+    {
+        if (reference.Hwnd is { } h) return Native.IsWindow(new IntPtr(h)) ? new IntPtr(h) : IntPtr.Zero;
+        IntPtr found = IntPtr.Zero;
+        var names = new Dictionary<uint, string>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (!Native.IsWindowVisible(hwnd) || GetWindowTextLength(hwnd) == 0) return true;
+            var text = new StringBuilder(GetWindowTextLength(hwnd) + 1);
+            GetWindowText(hwnd, text, text.Capacity);
+            Native.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!names.TryGetValue(pid, out var process))
+            {
+                try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); process = p.ProcessName; }
+                catch (Exception) { process = ""; }
+                names[pid] = process;
+            }
+            if (!Matches(reference, text.ToString(), process, pid)) return true;
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr hwnd);
+}

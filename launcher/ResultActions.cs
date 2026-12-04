@@ -22,7 +22,14 @@ internal enum ActionFlags
     /// <summary>A submenu whose rows have no shortcuts and cost something to build (Open with ›, which asks Windows):
     /// the footer and the shortcut lookup don't open it.</summary>
     NoShortcuts = 64,
+    /// <summary>Runs while the launcher stays open and waits for it (a plugin's reply): on success the launcher closes
+    /// (or, with <see cref="KeepOpen"/>, stays) and runs <see cref="ResultAction.Then"/>; an
+    /// <see cref="ActionFailedException"/> keeps it open and shows the message on the row.</summary>
+    WaitForReply = 128,
 }
+
+/// <summary>An action couldn't be done; the message is shown to the user on the result's row.</summary>
+internal sealed class ActionFailedException(string message) : Exception(message);
 
 /// <summary>A key with modifiers that runs an action without opening the action list.</summary>
 internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
@@ -75,6 +82,7 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 /// and the rows are built from it as you type, e.g. "Add alias".</param>
 /// <param name="ThenQuery">With <see cref="ActionFlags.KeepOpen"/>: the query the launcher shows afterwards.</param>
 /// <param name="Glance">What Enter does, said short for the selected row's hint ("Switch to ws 31"); null uses the title.</param>
+/// <param name="Then">With <see cref="ActionFlags.WaitForReply"/>: runs after the launcher has closed (focus a window).</param>
 internal sealed record ResultAction(
     string Title,
     string Glyph,
@@ -90,7 +98,8 @@ internal sealed record ResultAction(
     Func<string, IReadOnlyList<ResultAction>>? Input = null,
     string? InputPlaceholder = null,
     string? ThenQuery = null,
-    string? Glance = null)
+    string? Glance = null,
+    Func<Task>? Then = null)
 {
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
@@ -245,7 +254,7 @@ internal static class ActionKits
 
     private const string TerminalGlyph = "";
     private const string CopyGlyph = "";
-    private static readonly string[] Runnable = [".exe", ".bat", ".cmd", ".com", ".msi"];
+    internal static readonly string[] Runnable = [".exe", ".bat", ".cmd", ".com", ".msi"];
 
     /// <summary>
     /// One "Open shell" row whose submenu has every shell in <paramref name="folder"/>, normal and elevated: Windows

@@ -1,0 +1,18 @@
+{
+  "protocolVersion": 1,
+  "plugin": { "id": "projects", "name": "Projects", "version": "1.0", "icon": { "glyph": "\uE8F1" } },
+  "run": {
+    "command": "pwsh.exe",
+    "args": ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "projects.ps1"],
+    "env": { "PROJECT_ROOTS": "C:\\src;D:\\work" },
+    "lifetime": "onDemand",
+    "idleSeconds": 300
+  },
+  "searches": [
+    { "id": "projects", "title": "Projects", "chip": "Projects", "prefix": "#", "mode": "push", "refreshOnOpen": true }
+  ],
+  "types": [
+    { "id": "project", "extends": "path",
+      "actions": [ { "id": "code", "title": "Open in VS Code", "glyph": "\uE943", "shortcut": "Ctrl+E" } ] }
+  ]
+}

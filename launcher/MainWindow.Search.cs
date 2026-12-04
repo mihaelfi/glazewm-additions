@@ -20,7 +20,7 @@ public partial class MainWindow
         if (_settingText) return;
         // A prefix typed first in the All scope (. < ? >) picks that scope and becomes its chip.
         if (_scope == SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length > 0
-            && Scopes.ForPrefix(QueryBox.Text[0]) is { } prefixed && _available.Contains(prefixed))
+            && _search.ForPrefix(QueryBox.Text[0]) is { } prefixed && _available.Contains(prefixed))
         {
             SetScope(prefixed, QueryBox.Text[1..]);
             return;
@@ -44,6 +44,7 @@ public partial class MainWindow
         var previousId = keepSelection && Results.SelectedIndex > firstRow ? (Results.SelectedItem as ResultItem)?.Id : null;
         var items = _search.Search(query, _wm, _scope);
         foreach (var item in items) LoadIcon(item);
+        ApplyRowError(items);
 
         StopSelectionMotion();
         Results.ItemsSource = items;
@@ -148,10 +149,10 @@ public partial class MainWindow
         ShowEnterHint(item, actions.Count > 0 ? actions[0] : null);
         if (item is null || actions.Count == 0)
         {
-            var scopeName = Scopes.List.First(s => s.Scope == _scope).Name.ToLowerInvariant();
+            var scopeName = _search.Info(_scope).Name.ToLowerInvariant();
             Footer.Text = (_scope, QueryBox.Text.Length) switch
             {
-                (SearchScope.All, 0) => Scopes.HomeFooter(_available),
+                (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes()),
                 (SearchScope.All, _) => "No matches   Esc close",
                 (SearchScope.Clipboard, 0) => "Nothing copied yet: text you copy shows here   Ctrl+Tab scope   Esc close",
                 (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",

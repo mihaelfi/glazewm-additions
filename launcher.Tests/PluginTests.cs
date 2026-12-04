@@ -1,0 +1,628 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows.Input;
+
+namespace GlazeLauncher.Tests;
+
+/// <summary>A plugin on the other end of the plugin pipe, as a test drives it: one JSON message per line.</summary>
+internal sealed class FakePlugin : IAsyncDisposable
+{
+    private readonly NamedPipeClientStream _pipe;
+    private readonly StreamReader _reader;
+    private readonly List<JsonElement> _received = [];
+    private readonly SemaphoreSlim _arrived = new(0);
+    private readonly Task _reading;
+
+    private FakePlugin(NamedPipeClientStream pipe)
+    {
+        _pipe = pipe;
+        _reader = new StreamReader(pipe, new UTF8Encoding(false));
+        _reading = Task.Run(async () =>
+        {
+            try
+            {
+                while (await _reader.ReadLineAsync() is { } line)
+                {
+                    lock (_received) _received.Add(JsonDocument.Parse(line).RootElement.Clone());
+                    _arrived.Release();
+                }
+            }
+            catch (Exception e) { Error = e.Message; }
+            Closed = true;
+            _arrived.Release();
+        });
+    }
+
+    public string? Error { get; private set; }
+
+    public bool Closed { get; private set; }
+
+    /// <summary>Requests from the launcher that the test answers itself (invoke, search).</summary>
+    public Func<JsonElement, JsonNode?>? OnRequest { get; set; }
+
+    public static async Task<FakePlugin> ConnectAsync(string pipe)
+    {
+        var client = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(3000);
+        return new FakePlugin(client);
+    }
+
+    public async Task SendRawAsync(string line)
+    {
+        var bytes = Encoding.UTF8.GetBytes(line + "\n");
+        await _pipe.WriteAsync(bytes);
+        await _pipe.FlushAsync();
+    }
+
+    public Task SendAsync(JsonObject message)
+    {
+        message["jsonrpc"] = "2.0";
+        return SendRawAsync(message.ToJsonString());
+    }
+
+    /// <summary>The next message matching <paramref name="match"/>, waiting up to 5 s; requests are answered with
+    /// <see cref="OnRequest"/> on the way.</summary>
+    public async Task<JsonElement> ExpectAsync(Func<JsonElement, bool> match, int timeoutMs = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        int seen = 0;
+        while (true)
+        {
+            JsonElement[] snapshot;
+            lock (_received) snapshot = [.. _received];
+            for (; seen < snapshot.Length; seen++)
+            {
+                var m = snapshot[seen];
+                if (match(m)) { lock (_received) _received.Remove(m); return m; }
+            }
+            if (Closed) throw new InvalidOperationException($"the launcher closed the connection {Error}");
+            var left = deadline - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero) throw new TimeoutException("no matching message");
+            await _arrived.WaitAsync(left);
+        }
+    }
+
+    public Task<JsonElement> ReplyAsync(long id) => ExpectAsync(m => m.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.Number
+        && i.GetInt64() == id && !m.TryGetProperty("method", out _));
+
+    public static Task<JsonElement> Method(FakePlugin p, string method) =>
+        p.ExpectAsync(m => m.TryGetProperty("method", out var x) && x.GetString() == method);
+
+    /// <summary>Sends initialize and returns the reply.</summary>
+    public async Task<JsonElement> InitializeAsync(string declaration)
+    {
+        await SendRawAsync($$$"""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{{JsonNode.Parse(declaration)!.ToJsonString()}}}}""");
+        return await ReplyAsync(1);
+    }
+
+    public Task PushAsync(string search, string items) =>
+        SendRawAsync($$$"""{"jsonrpc":"2.0","method":"results/set","params":{"search":"{{{search}}}","items":{{{JsonNode.Parse(items)!.ToJsonString()}}}}}""");
+
+    /// <summary>Answers the launcher's requests with <see cref="OnRequest"/> until disposed.</summary>
+    public void AnswerRequests() => _ = Task.Run(async () =>
+    {
+        while (!Closed)
+        {
+            JsonElement request;
+            try { request = await ExpectAsync(m => m.TryGetProperty("method", out var x) && m.TryGetProperty("id", out _) && x.GetString() is "invoke" or "search", 60_000); }
+            catch (Exception) { return; }
+            var reply = OnRequest?.Invoke(request);
+            var id = JsonNode.Parse(request.GetProperty("id").GetRawText());
+            if (reply is JsonObject { } error && error.ContainsKey("code"))
+                await SendAsync(new JsonObject { ["id"] = id, ["error"] = reply });
+            else if (reply is not null)
+                await SendAsync(new JsonObject { ["id"] = id, ["result"] = reply });
+        }
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        await _pipe.DisposeAsync();
+        try { await _reading.WaitAsync(TimeSpan.FromSeconds(2)); } catch (Exception) { /* gone */ }
+    }
+}
+
+public sealed class PluginTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+    private readonly string _pipe = "GlazeLauncher.Plugins.Test." + Guid.NewGuid().ToString("N");
+    private readonly SettingsStore _settings;
+    private readonly PluginHost _host;
+
+    public PluginTests()
+    {
+        _settings = TestData.Settings(_dir);
+        _host = new PluginHost(_settings, pipeName: _pipe) { InitializeTimeout = TimeSpan.FromMilliseconds(700) };
+        _host.Start();
+    }
+
+    public void Dispose()
+    {
+        _host.Dispose();
+        _settings.Dispose();
+        _dir.Dispose();
+    }
+
+    private const string VsCode = """
+        {"protocolVersion":1,
+         "plugin":{"id":"vscode","name":"VS Code","version":"0.1.0","instance":"repo-a"},
+         "searches":[
+           {"id":"tabs","title":"VS Code tabs","chip":"VS Code","prefix":"{","mode":"push","types":["tab"],"sectionSize":3},
+           {"id":"recent","title":"VS Code recent","mode":"push","sectionSize":2,"shared":true}],
+         "types":[
+           {"id":"tab","extends":"path","default":"focus",
+            "actions":[{"id":"focus","title":"Focus tab","focusWindow":true},
+                       {"id":"close","title":"Close tab","shortcut":"Ctrl+W","closesLauncher":false,"countsAsUse":false},
+                       {"id":"reveal","title":"Reveal","shortcut":"Ctrl+Enter"}],
+            "builtins":["path.copyPath","path.openLocation","path.terminal"]},
+           {"id":"folder","extends":"path"}]}
+        """;
+
+    private static string Tabs(params string[] names) => "[" + string.Join(",", names.Select(n =>
+        $$"""{"id":"{{n}}","type":"tab","title":"{{n}}","subtitle":"src","path":"C:\\src\\{{n}}","isFolder":false}""")) + "]";
+
+    private static async Task Until(Func<bool> condition, int timeoutMs = 3000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not met");
+            await Task.Delay(20);
+        }
+    }
+
+    private SearchEngine Engine() =>
+        new([], new UsageStore(_dir.File("usage.json")), TestData.Aliases(_settings), _settings, () => _host.Providers);
+
+    private static List<string> Titles(IEnumerable<ResultItem> rows) => rows.Select(r => r.Title).ToList();
+
+    // ---- declarations and items ----
+
+    [Fact]
+    public void Declaration_parses_searches_types_and_actions_and_warns_about_what_it_drops()
+    {
+        var problems = new PluginProblems();
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse("""
+            {"protocolVersion":1,"plugin":{"id":"notes","name":"Notes"},
+             "searches":[{"id":"all","title":"Notes","prefix":">","mode":"query"},{"id":"bad","title":"x","mode":"pull"}],
+             "types":[{"id":"note","extends":"text","default":"text.copy",
+                       "actions":[{"id":"open","title":"Open note","shortcut":"Ctrl+K"},{"id":"pin","title":"Pin","shortcut":"Ctrl+Shift+Enter","confirm":true}],
+                       "builtins":["text.copy","path.open"]}]}
+            """).RootElement, problems)!;
+
+        Assert.Empty(problems.Errors);
+        var search = Assert.Single(d.Searches);
+        Assert.Equal(PluginSearchMode.Query, search.Mode);
+        Assert.Null(search.Prefix);                       // '>' is the launcher's Commands prefix
+        var type = Assert.Single(d.Types);
+        Assert.Equal(PluginBase.Text, type.Extends);
+        Assert.Equal(["text.copy"], type.Builtins);       // path.open isn't a text built-in
+        Assert.Equal("text.copy", type.Default);
+        Assert.Null(type.Actions[0].Shortcut);            // Ctrl+K opens the action list
+        Assert.Equal(new KeyChord(Key.Enter, ModifierKeys.Control | ModifierKeys.Shift), type.Actions[1].Shortcut);
+        Assert.True(type.Actions[1].Confirm);
+        Assert.Equal(4, problems.Warnings.Count);         // prefix, mode, builtin, shortcut
+    }
+
+    [Theory]
+    [InlineData("""{"protocolVersion":1,"plugin":{"id":"X","name":"x"},"searches":[{"id":"a","title":"A","mode":"push"}]}""")]
+    [InlineData("""{"protocolVersion":1,"plugin":{"id":"ok","name":""},"searches":[{"id":"a","title":"A","mode":"push"}]}""")]
+    [InlineData("""{"protocolVersion":1,"plugin":{"id":"ok","name":"x"}}""")]
+    [InlineData("""{"plugin":{"id":"ok","name":"x"},"searches":[{"id":"a","title":"A","mode":"push"}]}""")]
+    public void Declaration_without_a_valid_id_name_search_or_version_is_refused(string json)
+    {
+        var problems = new PluginProblems();
+        Assert.Null(PluginParser.ParseDeclaration(JsonDocument.Parse(json).RootElement, problems));
+        Assert.NotEmpty(problems.Errors);
+    }
+
+    [Fact]
+    public void Items_are_checked_one_by_one()
+    {
+        var problems = new PluginProblems();
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse(VsCode).RootElement, problems)! with { UrlSchemes = ["vscode"] };
+        var json = JsonDocument.Parse("""
+            [{"id":"a","type":"tab","title":"a.cs","path":"C:\\src\\a.cs"},
+             {"id":"a","type":"tab","title":"again"},
+             {"id":"b","type":"nope","title":"b"},
+             {"id":"c","type":"tab"},
+             {"id":"d","type":"tab","title":"line\none","path":"\\\\?\\C:\\x","url":"javascript:alert(1)","badge":"0123456789abcdef"},
+             {"id":"e","type":"url","title":"site","url":"vscode://file/x"},
+             {"id":"f","type":"url","title":"bad","url":"ms-settings:display"}]
+            """).RootElement;
+        var reasons = new List<string>();
+        var items = PluginParser.ParseItems(json, d, d.Searches[1], 100, out int dropped, reasons);
+
+        Assert.Equal(["a", "d", "e", "f"], items.Select(i => i.Id));
+        Assert.Equal(3, dropped);
+        var item = items[1];
+        Assert.Equal("line one", item.Title);
+        Assert.Null(item.Path);                            // a device path isn't a path
+        Assert.Null(item.Url);
+        Assert.Equal(12, item.Badge.Length);
+        Assert.Equal("vscode://file/x", items[2].Url);     // a declared scheme
+        Assert.Null(items[3].Url);                         // not declared
+        Assert.Single(PluginParser.ParseItems(json, d, d.Searches[0], 1, out dropped, []));
+        Assert.Equal(6, dropped);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+Enter", true)]
+    [InlineData("Shift+Enter", true)]
+    [InlineData("Ctrl+Delete", true)]
+    [InlineData("Ctrl+E", true)]
+    [InlineData("Enter", false)]
+    [InlineData("Ctrl+J", false)]
+    [InlineData("Ctrl+1", false)]
+    [InlineData("Alt+E", false)]
+    public void Only_free_shortcuts_are_allowed(string text, bool allowed) =>
+        Assert.Equal(allowed, PluginParser.ParseShortcut(text) is not null);
+
+    // ---- the connection ----
+
+    [Fact]
+    public async Task Connection_reads_crlf_and_bom_and_closes_after_ten_bad_lines()
+    {
+        var (server, client) = await PipePair();
+        var received = new List<string>();
+        string? closed = "open";
+        var connection = new PluginConnection(server, server, "test") { Received = (m, _, _) => { lock (received) received.Add(m); return Task.CompletedTask; } };
+        connection.Closed += reason => closed = reason;
+        connection.Start();
+        await Write(client, "\uFEFF{\"jsonrpc\":\"2.0\",\"method\":\"a\"}\r\n{\"jsonrpc\":\"2.0\",\"method\":\"b\"}\n\n");
+        await Until(() => { lock (received) return received.Count == 2; });
+        Assert.Equal(["a", "b"], received);
+
+        for (int i = 0; i < 10; i++) await Write(client, "not json\n");
+        await Until(() => connection.IsClosed);
+        Assert.Contains("invalid messages", closed);
+    }
+
+    [Fact]
+    public async Task Connection_closes_on_a_line_over_the_limit()
+    {
+        var (server, client) = await PipePair();
+        var connection = new PluginConnection(server, server, "test", maxMessageBytes: 1000);
+        connection.Start();
+        await Write(client, "{\"jsonrpc\":\"2.0\",\"method\":\"x\",\"params\":\"" + new string('a', 5000));
+        await Until(() => connection.IsClosed);
+        Assert.Contains("larger", connection.CloseReason);
+    }
+
+    [Fact]
+    public async Task Request_times_out_and_cancels()
+    {
+        var (server, client) = await PipePair();
+        var connection = new PluginConnection(server, server, "test");
+        connection.Start();
+        var reader = new StreamReader(client);
+        var thrown = await Record.ExceptionAsync(() => connection.RequestAsync("search", null, TimeSpan.FromMilliseconds(100)));
+        Assert.True(thrown is TimeoutException, $"{thrown?.GetType().Name}; closed: {connection.IsClosed} ({connection.CloseReason})");
+        Assert.Contains("\"method\":\"search\"", await reader.ReadLineAsync());
+        Assert.Contains("$/cancelRequest", await reader.ReadLineAsync());
+    }
+
+    private static async Task<(NamedPipeServerStream Server, NamedPipeClientStream Client)> PipePair()
+    {
+        var name = "GlazeLauncher.Test." + Guid.NewGuid().ToString("N");
+        var server = PluginHost.CreatePipe(name);
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(server.WaitForConnectionAsync(), client.ConnectAsync(3000));
+        return (server, client);
+    }
+
+    private static async Task Write(Stream s, string text)
+    {
+        await s.WriteAsync(Encoding.UTF8.GetBytes(text));
+        await s.FlushAsync();
+    }
+
+    // ---- the host ----
+
+    [Fact]
+    public async Task A_plugin_connects_pushes_and_its_items_are_searched_like_any_other()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        var reply = await plugin.InitializeAsync(VsCode);
+        Assert.False(reply.TryGetProperty("error", out var error), error.ToString());
+        Assert.Equal(1, reply.GetProperty("result").GetProperty("protocolVersion").GetInt32());
+
+        await plugin.PushAsync("tabs", Tabs("main.ts", "app.cs", "readme.md"));
+        var engine = Engine();
+        await Until(() => Titles(engine.Search(Query.Parse("main"), TestData.Snapshot())).Contains("main.ts"));
+
+        var all = engine.Search(Query.Parse("a"), TestData.Snapshot());
+        Assert.Contains(all, r => r.IsHeader && r.Title == "VS Code tabs" && r.Subtitle == "{ for all");
+        var scope = engine.ForPrefix('{')!.Value;
+        Assert.Contains(scope, engine.AvailableScopes());
+        Assert.Equal("VS Code", engine.Info(scope).Name);
+        // Its own scope with nothing typed lists everything in the plugin's order.
+        Assert.Equal(["main.ts", "app.cs", "readme.md"], Titles(engine.Search(Query.Parse(""), TestData.Snapshot(), scope)));
+
+        await plugin.DisposeAsync();
+        await Until(() => _host.Providers.Count == 0);
+        Assert.DoesNotContain(scope, engine.AvailableScopes());
+        Assert.DoesNotContain("main.ts", Titles(engine.Search(Query.Parse("main"), TestData.Snapshot())));
+    }
+
+    [Fact]
+    public async Task Pushed_items_match_keywords_but_not_loosely_in_all()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(VsCode);
+        await plugin.PushAsync("tabs", """[{"id":"1","type":"tab","title":"index.ts","keywords":["C:\\src\\launcher\\index.ts"]}]""");
+        var engine = Engine();
+        await Until(() => _host.Rows("vscode", "tabs").Count == 1);
+        var row = Assert.Single(engine.Search(Query.Parse("launcher"), TestData.Snapshot()), r => !r.IsHeader && r.Title == "index.ts");
+        Assert.EndsWith("C:\\src\\launcher\\index.ts", row.Subtitle);
+        Assert.DoesNotContain("index.ts", Titles(engine.Search(Query.Parse("idts"), TestData.Snapshot())));
+        Assert.Contains("index.ts", Titles(engine.Search(Query.Parse("idts"), TestData.Snapshot(), engine.ForPrefix('{')!.Value)));
+    }
+
+    [Fact]
+    public async Task Instances_merge_into_one_plugin_and_shared_searches_show_each_item_once()
+    {
+        await using var a = await FakePlugin.ConnectAsync(_pipe);
+        await a.InitializeAsync(VsCode);
+        await using var b = await FakePlugin.ConnectAsync(_pipe);
+        await b.InitializeAsync(VsCode.Replace("repo-a", "repo-b"));
+        await a.PushAsync("tabs", Tabs("one.cs"));
+        await b.PushAsync("tabs", Tabs("one.cs", "two.cs"));
+        await a.PushAsync("recent", """[{"id":"r1","type":"folder","title":"repo-a","path":"C:\\src\\repo-a","isFolder":true}]""");
+        await b.PushAsync("recent", """[{"id":"r1","type":"folder","title":"repo-a","path":"C:\\src\\repo-a","isFolder":true}]""");
+
+        await Until(() => _host.Rows("vscode", "tabs").Count == 3 && _host.Rows("vscode", "recent").Count == 1);
+        Assert.Equal(2, _host.Providers.Count);
+        var engine = Engine();
+        var rows = engine.Search(Query.Parse("one"), TestData.Snapshot(), engine.ForPrefix('{')!.Value);
+        Assert.Equal(["src · repo-a", "src · repo-b"], rows.Select(r => r.Subtitle).Order());
+        Assert.Equal(2, rows.Select(r => r.Id).Distinct().Count());
+        Assert.Single(rows.Select(r => r.UsageKey).Distinct());
+
+        await a.DisposeAsync();
+        await Until(() => _host.Rows("vscode", "tabs").Count == 2);
+        Assert.Single(_host.Rows("vscode", "recent"));      // b still has it
+    }
+
+    [Fact]
+    public async Task Actions_put_the_default_first_and_the_plugins_shortcuts_over_the_built_ins()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(VsCode);
+        await plugin.PushAsync("tabs", Tabs("main.ts"));
+        await Until(() => _host.Rows("vscode", "tabs").Count == 1);
+
+        var row = _host.Rows("vscode", "tabs")[0];
+        var actions = PluginActions.Build(_host, row, "tabs", new ActionContext(TestData.Snapshot(), null), "", PluginServices.None);
+        Assert.Equal(["Focus tab", "Close tab", "Reveal", "Copy path", "Open file location", "Open shell in its folder"],
+            actions.Select(a => a.Title));
+        Assert.True(actions[0].Flags.HasFlag(ActionFlags.WaitForReply));
+        Assert.True(actions[1].Flags.HasFlag(ActionFlags.KeepOpen));
+        Assert.Equal("Reveal", ResultAction.Find(actions, KeyChord.CtrlEnter, allowConfirm: false)!.Title);
+        Assert.Null(actions[4].Shortcut);                   // Open file location's Ctrl+Enter went to Reveal
+
+        // An item without a path keeps only the plugin's actions; "actions" narrows them.
+        var bare = row with { Item = row.Item with { Path = null, Actions = ["close"] } };
+        Assert.Equal(["Close tab"], PluginActions.Build(_host, bare, "tabs", new ActionContext(TestData.Snapshot(), null), "", PluginServices.None)
+            .Select(a => a.Title));
+    }
+
+    [Fact]
+    public async Task Invoke_reports_success_errors_and_gone_items()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(VsCode);
+        await plugin.PushAsync("tabs", Tabs("main.ts", "gone.ts"));
+        await Until(() => _host.Rows("vscode", "tabs").Count == 2);
+        JsonElement? last = null;
+        plugin.OnRequest = request =>
+        {
+            last = request;
+            var p = request.GetProperty("params");
+            return p.GetProperty("item").GetProperty("id").GetString() switch
+            {
+                "gone.ts" => new JsonObject { ["code"] = -32002, ["message"] = "The tab was closed" },
+                _ when p.GetProperty("action").GetString() == "close" => new JsonObject { ["code"] = -32001, ["message"] = "Can't close it" },
+                _ => new JsonObject { ["focus"] = new JsonObject { ["hwnd"] = 1234 } },
+            };
+        };
+        plugin.AnswerRequests();
+        var rows = _host.Rows("vscode", "tabs");
+
+        var focus = await _host.InvokeAsync(rows[0], "tabs", "focus", shift: true, "main");
+        Assert.Equal(1234, focus?.Hwnd);
+        var p = last!.Value.GetProperty("params");
+        Assert.Equal("C:\\src\\main.ts", p.GetProperty("item").GetProperty("path").GetString());
+        Assert.True(p.GetProperty("modifiers").GetProperty("shift").GetBoolean());
+        Assert.Equal("main", p.GetProperty("query").GetString());
+
+        var failed = await Assert.ThrowsAsync<ActionFailedException>(() => _host.InvokeAsync(rows[0], "tabs", "close", false, ""));
+        Assert.Equal("VS Code: Can't close it", failed.Message);
+        await Assert.ThrowsAsync<ActionFailedException>(() => _host.InvokeAsync(rows[1], "tabs", "focus", false, ""));
+        Assert.Equal(["main.ts"], _host.Rows("vscode", "tabs").Select(r => r.Item.Title));
+    }
+
+    [Fact]
+    public async Task Invoke_without_an_answer_goes_on_after_the_wait()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(VsCode);
+        await plugin.PushAsync("tabs", Tabs("main.ts"));
+        await Until(() => _host.Rows("vscode", "tabs").Count == 1);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(await _host.InvokeAsync(_host.Rows("vscode", "tabs")[0], "tabs", "focus", false, ""));
+        Assert.InRange(watch.ElapsedMilliseconds, 1400, 4000);
+    }
+
+    [Fact]
+    public async Task Query_searches_ask_the_plugin_and_show_late_answers_in_its_order()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync("""
+            {"protocolVersion":1,"plugin":{"id":"notes","name":"Notes"},
+             "searches":[{"id":"notes","title":"Notes","prefix":"#","mode":"query","sectionSize":2}],
+             "types":[{"id":"note","extends":"text","actions":[{"id":"open","title":"Open"}]}]}
+            """);
+        plugin.OnRequest = request =>
+        {
+            var q = request.GetProperty("params").GetProperty("query").GetString();
+            return new JsonObject
+            {
+                ["items"] = new JsonArray(
+                    new JsonObject { ["id"] = "2", ["type"] = "note", ["title"] = $"zebra {q}", ["text"] = "z" },
+                    new JsonObject { ["id"] = "1", ["type"] = "note", ["title"] = "unrelated", ["text"] = "u" }),
+                ["more"] = true,
+            };
+        };
+        plugin.AnswerRequests();
+        int changed = 0;
+        _host.ResultsChanged += () => Interlocked.Increment(ref changed);
+        var engine = Engine();
+
+        Assert.DoesNotContain("unrelated", Titles(engine.Search(Query.Parse("meet"), TestData.Snapshot())));
+        await Until(() => changed > 0);
+        var rows = engine.Search(Query.Parse("meet"), TestData.Snapshot());
+        int header = rows.FindIndex(r => r.IsHeader && r.Title == "Notes");
+        Assert.True(header >= 0);
+        Assert.Equal("Show more in Notes", rows.Last().Title);
+        // The top hit takes the plugin's first row; the section keeps the plugin's order.
+        Assert.Equal("zebra meet", rows[1].Title);
+        Assert.Equal("unrelated", rows[header + 1].Title);
+        // Too short for All.
+        Assert.Empty(engine.Search(Query.Parse("m"), TestData.Snapshot()));
+    }
+
+    [Fact]
+    public async Task A_plugin_switched_off_is_told_and_shows_nothing()
+    {
+        Assert.True(_settings.Update(s => s.Plugins["vscode"] = new PluginSettings { Enabled = false }));
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        var reply = await plugin.InitializeAsync(VsCode);
+        Assert.False(reply.GetProperty("result").GetProperty("enabled").GetBoolean());
+        Assert.Empty(_host.Providers);
+        Assert.Contains(_host.Statuses(), s => s.Id == "vscode" && s.State.StartsWith("off"));
+
+        Assert.True(_settings.Update(s => s.Plugins["vscode"].Enabled = true));
+        var notice = await FakePlugin.Method(plugin, "setEnabled");
+        Assert.True(notice.GetProperty("params").GetProperty("enabled").GetBoolean());
+        Assert.Equal(2, _host.Providers.Count);
+    }
+
+    [Fact]
+    public async Task A_prefix_goes_to_the_first_plugin_by_id_and_the_user_can_change_it()
+    {
+        await using var a = await FakePlugin.ConnectAsync(_pipe);
+        await a.InitializeAsync(VsCode);
+        await using var b = await FakePlugin.ConnectAsync(_pipe);
+        await b.InitializeAsync("""{"protocolVersion":1,"plugin":{"id":"atom","name":"Atom"},"searches":[{"id":"tabs","title":"Atom","prefix":"{","mode":"push"}]}""");
+        var engine = Engine();
+        Assert.Equal("Atom", engine.Info(engine.ForPrefix('{')!.Value).Name);
+
+        Assert.True(_settings.Update(s => s.Plugins["atom"] = new PluginSettings
+            { Searches = { ["tabs"] = new PluginSearchSettings { Prefix = "" } } }));
+        await Until(() => engine.ForPrefix('{') is { } scope && engine.Info(scope).Name == "VS Code");
+    }
+
+    [Fact]
+    public async Task Misbehaving_plugins_are_disconnected()
+    {
+        await using var silent = await FakePlugin.ConnectAsync(_pipe);
+        await using var noisy = await FakePlugin.ConnectAsync(_pipe);
+        await using var invalid = await FakePlugin.ConnectAsync(_pipe);
+        await using var old = await FakePlugin.ConnectAsync(_pipe);
+
+        var refused = await invalid.InitializeAsync("""{"protocolVersion":1,"plugin":{"id":"x"}}""");
+        Assert.Equal(-32602, refused.GetProperty("error").GetProperty("code").GetInt32());
+        var tooOld = await old.InitializeAsync("""{"protocolVersion":0,"plugin":{"id":"xx","name":"x"}}""");
+        Assert.Equal(-32003, tooOld.GetProperty("error").GetProperty("code").GetInt32());
+        await noisy.InitializeAsync(VsCode);
+        for (int i = 0; i < 10; i++) await noisy.SendRawAsync("{\"no\":\"rpc\"}");
+
+        await Until(() => silent.Closed && noisy.Closed && invalid.Closed && old.Closed);
+        await Until(() => _host.Providers.Count == 0);
+    }
+
+    [Fact]
+    public async Task Too_many_items_are_cut_off_and_lists_are_applied_at_most_every_100_ms()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(VsCode);
+        int changed = 0;
+        _host.ResultsChanged += () => Interlocked.Increment(ref changed);
+        var many = Tabs([.. Enumerable.Range(0, PluginParser.MaxItems + 10).Select(i => $"f{i}")]);
+        await plugin.PushAsync("tabs", many);
+        for (int i = 0; i < 20; i++) await plugin.PushAsync("tabs", Tabs($"burst{i}"));
+        await Until(() => _host.Rows("vscode", "tabs") is [{ Item.Title: "burst19" }]);
+        Assert.InRange(changed, 1, 4);
+    }
+
+    // ---- manifests and stdio ----
+
+    [Fact]
+    public void Manifest_resolves_relative_commands_and_defaults()
+    {
+        var file = _dir.File("plugin.json");
+        var problems = new PluginProblems();
+        var manifest = PluginParser.ParseManifest(file, """
+            {"protocolVersion":1,"plugin":{"id":"tool","name":"Tool"},
+             "run":{"command":"bin\\tool.exe","args":["--stdio"],"idleSeconds":5},
+             "searches":[{"id":"main","title":"X","mode":"push"}]}
+            """, problems);
+        Assert.Empty(problems.Errors);
+        Assert.NotNull(manifest);
+        Assert.Equal(Path.Combine(_dir.Path, "bin", "tool.exe"), manifest.Command);
+        Assert.Equal(_dir.Path, manifest.WorkingDirectory);
+        Assert.Equal(30, manifest.IdleSeconds);
+        Assert.False(manifest.Resident);
+        Assert.Null(PluginParser.ParseManifest(file, "{ not json", new PluginProblems()));
+    }
+
+    /// <summary>The sample plugin in docs/plugins/projects, run by the host as a stdio plugin (needs PowerShell 7).</summary>
+    [Fact]
+    public async Task The_sample_stdio_plugin_runs_from_its_manifest()
+    {
+        if (FindOnPath("pwsh.exe") is null) return;
+        var sample = Path.Combine(RepoRoot(), "docs", "plugins", "projects");
+        var plugins = Path.Combine(_dir.Path, "plugins");
+        var folder = Path.Combine(plugins, "projects");
+        Directory.CreateDirectory(folder);
+        File.Copy(Path.Combine(sample, "projects.ps1"), Path.Combine(folder, "projects.ps1"));
+        var roots = Path.Combine(_dir.Path, "roots");
+        Directory.CreateDirectory(Path.Combine(roots, "alpha"));
+        Directory.CreateDirectory(Path.Combine(roots, "beta"));
+        var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(sample, "plugin.json")))!;
+        manifest["run"]!["env"]!["PROJECT_ROOTS"] = roots;
+        File.WriteAllText(Path.Combine(folder, "plugin.json"), manifest.ToJsonString());
+
+        using var host = new PluginHost(_settings, pipeName: null, manifestDir: plugins);
+        host.Start();
+        Assert.Single(host.Providers);                      // the chip is there before it runs
+        Assert.Contains(host.Statuses(), s => s.Id == "projects" && s.State == "not running");
+
+        var engine = new SearchEngine([], new UsageStore(_dir.File("usage.json")), TestData.Aliases(_settings), _settings, () => host.Providers);
+        engine.Search(Query.Parse("alp"), TestData.Snapshot());   // starts it
+        await Until(() => host.Rows("projects", "projects").Count == 2, 20_000);
+        var row = Assert.Single(engine.Search(Query.Parse("alp"), TestData.Snapshot()), r => r.Title == "alpha");
+        Assert.Equal(Path.Combine(roots, "alpha"), row.BrowsePath);
+        var actions = row.Actions(new ActionContext(TestData.Snapshot(), null));
+        Assert.Equal("Open in VS Code", actions[0].Title);
+        Assert.Equal(new KeyChord(Key.E, ModifierKeys.Control), actions[0].Shortcut);
+        Assert.Contains(actions, a => a.Title == "Open shell here");
+
+        await Assert.ThrowsAsync<ActionFailedException>(() =>
+            host.InvokeAsync(host.Rows("projects", "projects")[0], "projects", "nope", false, ""));
+    }
+
+    private static string RepoRoot()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "docs", "plugins"))) dir = Path.GetDirectoryName(dir);
+        return dir ?? throw new DirectoryNotFoundException("repo root");
+    }
+
+    private static string? FindOnPath(string exe) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => Path.Combine(d.Trim(), exe)).FirstOrDefault(File.Exists);
+}

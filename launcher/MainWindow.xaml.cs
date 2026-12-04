@@ -142,7 +142,7 @@ public partial class MainWindow : Window
         _wm = snapshot.WithTarget(WorkspaceGroups.TargetMonitor(snapshot, _previousForeground));
         ApplySettings();
         _scope = scope is { } wanted && _available.Contains(wanted) ? wanted : SearchScope.All;
-        Placeholder.Text = Scopes.Placeholder(_scope);
+        Placeholder.Text = PlaceholderText;
         QueryBox.Text = "";
         Refresh(keepSelection: false);
 

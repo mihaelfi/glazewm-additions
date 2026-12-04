@@ -120,7 +120,7 @@ public partial class MainWindow
         if (Browsing) ShowBrowseChrome();
     }
 
-    private string PlaceholderText => Scopes.Placeholder(_scope);
+    private string PlaceholderText => _search.Info(_scope).Placeholder;
 
     private void SetQueryText(string text)
     {
@@ -249,6 +249,11 @@ public partial class MainWindow
         }
 
         var wm = _wm;
+        if (action.Flags.HasFlag(ActionFlags.WaitForReply))
+        {
+            await ExecuteWaiting(item, action, wm);
+            return;
+        }
         if (action.Flags.HasFlag(ActionFlags.KeepOpen))
         {
             await _actions.Run(item, action, wm);
@@ -257,6 +262,74 @@ public partial class MainWindow
         }
         HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus));
         await _actions.Run(item, action, wm);
+    }
+
+    /// <summary>A plugin's action: the launcher stays open until the plugin answers (at most 1.5 s, see PluginHost). Then it
+    /// closes and runs <see cref="ResultAction.Then"/> (focus the plugin's window), or stays open; a failure is shown on
+    /// the row for a few seconds. Closing the launcher meanwhile (Esc) stops waiting.</summary>
+    private async Task ExecuteWaiting(ResultItem item, ResultAction action, WmSnapshot wm)
+    {
+        item.EnterHint = "working…";
+        long version = _openVersion;
+        var error = await _actions.RunWaiting(item, action, wm);
+        bool same = IsVisible && version == _openVersion;
+        if (error is not null)
+        {
+            if (same) ShowRowError(item.Id, error);
+            return;
+        }
+        if (action.Flags.HasFlag(ActionFlags.KeepOpen))
+        {
+            if (same) AfterKeepOpen(action);
+            return;
+        }
+        if (!same) return;
+        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus));
+        if (action.Then is { } then)
+        {
+            try { await then(); }
+            catch (Exception e) { Log.Error($"after '{action.Title}'", e); }
+        }
+    }
+
+    private (string Id, string Text)? _rowError;
+    private DispatcherTimer? _rowErrorTimer;
+
+    /// <summary>Shows a failed action's message on its result row, in the danger colour, for 4 s (from the action list,
+    /// the results come back first).</summary>
+    private void ShowRowError(string id, string text)
+    {
+        _rowError = (id, text);
+        if (InActionMode)
+        {
+            CloseActions();
+            SetQueryText(_savedQuery);
+        }
+        Refresh(keepSelection: true);
+        if (Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == id) is >= 0 and var index)
+            Results.SelectedIndex = index;
+        _rowErrorTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _rowErrorTimer.Stop();
+        _rowErrorTimer.Tick -= ClearRowError;
+        _rowErrorTimer.Tick += ClearRowError;
+        _rowErrorTimer.Start();
+    }
+
+    private void ClearRowError(object? sender, EventArgs e)
+    {
+        _rowErrorTimer?.Stop();
+        if (_rowError is not { } shown) return;
+        _rowError = null;
+        if (Results.ItemsSource is List<ResultItem> items)
+            foreach (var item in items.Where(i => i.Id == shown.Id && i.ArmedTitle == shown.Text)) item.ArmedTitle = null;
+        UpdateFooter();
+    }
+
+    /// <summary>Puts a pending row error back on the rebuilt rows.</summary>
+    private void ApplyRowError(List<ResultItem> items)
+    {
+        if (_rowError is not { } shown) return;
+        foreach (var item in items) if (item.Id == shown.Id) item.ArmedTitle = shown.Text;
     }
 
     /// <summary>After an action that keeps the launcher open: search its follow-up query (e.g. a new alias, to show
