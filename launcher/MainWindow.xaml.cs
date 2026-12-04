@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _browser.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible && Browsing) Refresh(keepSelection: true); });
         BuildScopeChips();
+        SetUpChipScrolling();
 
         Deactivated += (_, _) => HideLauncher(restoreFocus: false);
         PreviewKeyDown += OnPreviewKeyDown;

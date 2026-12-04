@@ -244,8 +244,37 @@
       <Rectangle Width="2" Margin="0,8" HorizontalAlignment="Left" Fill="{StaticResource AccentBrush}" IsHitTestVisible="False"/>
     </Grid>
 
-    <!-- Scope chips (built in code): the always-visible legend of the prefixes; Ctrl+Tab or a click switches. -->
-    <StackPanel x:Name="ScopeStrip" Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0"/>
+    <!-- Scope chips (built in code): the always-visible legend of the prefixes; Ctrl+Tab or a click switches. When they
+         don't fit, the row scrolls sideways (mouse wheel; the selected chip is always brought into view) and a fade with
+         ‹ or › shows on a side where chips are hidden. No scrollbar, never focused: keys stay in the search box. -->
+    <Grid x:Name="ScopeRow" Grid.Row="1" Margin="0,10,0,0">
+      <ScrollViewer x:Name="ScopeScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                    Focusable="False" IsTabStop="False" CanContentScroll="False" PanningMode="HorizontalOnly">
+        <StackPanel x:Name="ScopeStrip" Orientation="Horizontal"/>
+      </ScrollViewer>
+      <Border x:Name="ScopeHintLeft" HorizontalAlignment="Left" Width="34" Visibility="Collapsed" Cursor="Hand"
+              ToolTip="More scopes (mouse wheel or Ctrl+Tab)">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#FF0A111B" Offset="0.45"/>
+            <GradientStop Color="#000A111B" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <TextBlock Text="‹" FontSize="16" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Left"
+                   VerticalAlignment="Center" Margin="3,0,0,2"/>
+      </Border>
+      <Border x:Name="ScopeHintRight" HorizontalAlignment="Right" Width="34" Visibility="Collapsed" Cursor="Hand"
+              ToolTip="More scopes (mouse wheel or Ctrl+Tab)">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#000A111B" Offset="0"/>
+            <GradientStop Color="#FF0A111B" Offset="0.55"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <TextBlock Text="›" FontSize="16" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Right"
+                   VerticalAlignment="Center" Margin="0,0,3,2"/>
+      </Border>
+    </Grid>
 
     <ListBox x:Name="Results" Grid.Row="2" Margin="0,6,0,0" MaxHeight="468"
              Background="Transparent" BorderThickness="0" Focusable="False" Foreground="{StaticResource TextBrush}"

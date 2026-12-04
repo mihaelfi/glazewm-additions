@@ -53,7 +53,7 @@ public partial class MainWindow
 
     private void UpdateScopeStrip()
     {
-        ScopeStrip.Visibility = InActionMode || Browsing ? Visibility.Collapsed : Visibility.Visible;
+        ScopeRow.Visibility = InActionMode || Browsing ? Visibility.Collapsed : Visibility.Visible;
         foreach (var (scope, chip, name) in _chips)
         {
             bool on = scope == _scope;
@@ -63,6 +63,59 @@ public partial class MainWindow
             name.Foreground = (Brush)FindResource(on ? "FocusTextBrush" : "MutedBrush");
             name.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
         }
+        // After layout: a chip just shown or rebuilt has no position yet.
+        if (!_chipScrollQueued)
+        {
+            _chipScrollQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => { _chipScrollQueued = false; ShowActiveChip(); });
+        }
+    }
+
+    // ---- the chip row's scrolling (when the chips don't fit) ----
+
+    private bool _chipScrollQueued;
+
+    /// <summary>Wires the row: the wheel scrolls it sideways, the edge hints page it, and size changes keep the selected
+    /// chip in view.</summary>
+    private void SetUpChipScrolling()
+    {
+        ScopeRow.PreviewMouseWheel += (_, e) =>
+        {
+            if (ScopeScroller.ScrollableWidth <= 0) return;
+            ScopeScroller.ScrollToHorizontalOffset(ChipScroll.AfterWheel(ScopeScroller.HorizontalOffset, e.Delta,
+                ScopeScroller.ViewportWidth, ScopeScroller.ExtentWidth));
+            e.Handled = true;
+        };
+        ScopeHintLeft.MouseLeftButtonUp += (_, e) => { PageChips(-1); e.Handled = true; };
+        ScopeHintRight.MouseLeftButtonUp += (_, e) => { PageChips(1); e.Handled = true; };
+        ScopeScroller.ScrollChanged += (_, e) =>
+        {
+            UpdateChipHints();
+            if (e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0) ShowActiveChip();
+        };
+    }
+
+    private void PageChips(int direction) =>
+        ScopeScroller.ScrollToHorizontalOffset(Math.Clamp(ScopeScroller.HorizontalOffset + direction * ScopeScroller.ViewportWidth * 0.8,
+            0, ScopeScroller.ScrollableWidth));
+
+    /// <summary>Scrolls just enough to show the selected scope's chip (back to the start for All).</summary>
+    private void ShowActiveChip()
+    {
+        var chip = _chips.FirstOrDefault(c => c.Scope == _scope).Chip;
+        if (chip is null || !chip.IsVisible || ScopeStrip.ActualWidth <= 0) { UpdateChipHints(); return; }
+        double left = chip.TranslatePoint(new Point(0, 0), ScopeStrip).X;
+        double offset = ChipScroll.OffsetToShow(left, chip.ActualWidth, ScopeScroller.HorizontalOffset,
+            ScopeScroller.ViewportWidth, ScopeScroller.ExtentWidth);
+        if (Math.Abs(offset - ScopeScroller.HorizontalOffset) > 0.5) ScopeScroller.ScrollToHorizontalOffset(offset);
+        UpdateChipHints();
+    }
+
+    private void UpdateChipHints()
+    {
+        var (left, right) = ChipScroll.Hidden(ScopeScroller.HorizontalOffset, ScopeScroller.ViewportWidth, ScopeScroller.ExtentWidth);
+        ScopeHintLeft.Visibility = left ? Visibility.Visible : Visibility.Collapsed;
+        ScopeHintRight.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Switches scope; <paramref name="text"/> replaces the query (what followed a typed prefix).</summary>

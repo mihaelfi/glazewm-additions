@@ -81,7 +81,11 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
   `>` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
   lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
-  on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. Windows (`<`) covers
+  on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. **When the chips don't
+  fit** (plugin chips added), the row scrolls sideways (`ChipScroll.cs`, `MainWindow.Scopes.cs`): the mouse wheel over it
+  scrolls it, the selected chip (Ctrl+Tab, a typed prefix, a click, opening in a scope) is always brought into view with a
+  little room from the edge, and a fade with `‹` or `›` shows only on a side where chips are hidden (a click on it pages
+  that way). No scrollbar, and the row never takes focus. When everything fits, the row is as before. Windows (`<`) covers
   windows, browser tabs and Explorer tabs; Tabs (`^`) covers both kinds of tab and browser favorites; Files (`?`) covers
   files, folders and the shortcut folders' contents. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
   apps, all commands, all windows and tabs; Files lists recent files, the known folders and every shortcut). The Files scope asks the index
@@ -771,6 +775,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
+| `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
@@ -968,6 +973,13 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-04
+- **The scope chip row scrolls when the chips don't fit** (user request: with the VS Code plugin connected, "VS Code
+  recent" was cut off). A scrolling row rather than a virtualized list (a few dozen chips at most). `MainWindow.xaml`
+  (`ScopeRow`: a `ScrollViewer` with no scrollbar around `ScopeStrip`, and two edge hints), `MainWindow.Scopes.cs` (wheel,
+  bring the selected chip into view after layout, hints, paging on a hint click), new `ChipScroll.cs` (the pure offset,
+  hint and wheel math) and `ChipScrollTests.cs`. Checked live with a stand-in for the VS Code plugin (VS Code is not
+  running on this PC): opens at the start with `›`, Ctrl+Shift+Tab to the last chip scrolls to the end with `‹`, `{`
+  shows the VS Code chip, reopening returns to the start. Not checked: the mouse wheel and hint clicks with a real mouse.
 - **Plugin protocol and host** (user request; design agreed with the user, spec reviewed before the code). New
   [`plugins.md`](plugins.md): JSON-RPC 2.0, one message per line, the same over the pipe `\\.\pipe\GlazeLauncher.Plugins`
   (live plugins announce themselves) and over stdio (plugins described by a manifest in `%LOCALAPPDATA%\GlazeLauncher\plugins\`,
