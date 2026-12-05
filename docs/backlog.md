@@ -62,6 +62,9 @@ verification after deployment.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
+- **Single-drive Storage graph** · `verify` · 2026-12-05. Apply the widget-only 1.0.3 update on the offline
+  Windows 10 1809 VM and open Storage Activity with one drive. The graph should be about 67 logical px high.
+  Headless Edge matched the six-drive reference and verified two-drive, narrow, and scrolling layouts.
 - **Screen profiles:** dock to three screens and back (a new setup starts as a copy of the current one, the switch
   timing), and Delete in the live Settings popup.
 - **Graph / Compact:** the Settings selects in the live popup, mixed modes, a second monitor.

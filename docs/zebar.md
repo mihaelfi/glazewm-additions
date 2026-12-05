@@ -18,7 +18,7 @@ pack `cpu-activity`, widget `bar`, preset `default` (backup: `settings.before-cp
 | `ram-activity` | `dist/ram.html` | 576 × 620, top-right, `top_most`, focused | RAM details pop-up |
 | `gpu-activity` | `dist/gpu.html` | 576 × 700, top-right, `top_most`, focused | GPU details pop-up |
 | `settings` | `dist/settings.html` | 576 × 660, top-right, `top_most`, focused | Settings pop-up, opened from the gear in any popup |
-| `storage-activity` | `dist/storage.html` | 576 × 470 (taller for 4–6 drives), top-right, `top_most`, focused | Storage details pop-up; may launch `explorer.exe` with a drive root |
+| `storage-activity` | `dist/storage.html` | 576 × 470 by default (272 px high for one drive, taller for 4–6), top-right, `top_most`, focused | Storage details pop-up; may launch `explorer.exe` with a drive root |
 | `network-activity` | `dist/network.html` | 576 × 470 (taller for 2–3 adapters), top-right, `top_most`, focused | Network rates and adapter history |
 | `clock` | `dist/clock.html` | 384 × 492, top-right, `top_most`, focused | Month calendar and persistent timer |
 
@@ -27,8 +27,9 @@ The bar opens the panels with `startWidget` on the bar's own monitor
 heights in code come from `panelHeights` in `activity-panel.ts`, not from the zpack
 presets, so change both together. Storage and Network open taller than their 470 px default when they have
 more tiles to show (`storagePanelHeight`, `networkPanelHeight`): one 80 px tile per drive up to six, one 160 px
-tile per active adapter up to three; more scroll. The zpack presets keep the 470 px default. A panel closes on Esc, on blur, with its × button,
-or when its bar button is clicked again.
+tile per active adapter up to three; more scroll. For one visible drive, the bar opens Storage at 272 px high,
+or 336 px when the popup is 440 px wide or narrower. The zpack presets use the 470 px default. A panel closes on Esc,
+on blur, with its × button, or when its bar button is clicked again.
 
 **Toggle behaviour** (`usePanelToggle` / `useCloseActivityPanel` in `activity-panel.ts`):
 - The bar and its panels share an origin, so they talk over a `BroadcastChannel('cpu-activity-panels')`.
@@ -203,9 +204,10 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   - a mirrored read/write graph with its scale in the corner, and `idle` when the drive had no traffic in the window;
   - Busy % on the heat ramp with a 10-segment meter, then Read and Write.
   - A drive ≥ 90 % full shows a **Low space** flag and a red frame; a drive ≥ 60 % busy gets a warm frame.
-  Tiles share the height, so three drives fill the default window; the bar opens the popup taller for up to six
-  drives, and more scroll. At narrow widths the graph moves under the numbers. **Clicking a tile opens that drive in
-  File Explorer** and closes the popup.
+  A single tile is capped at 83 px high in the side-by-side layout, giving it the same graph height as the six-drive
+  view. Multiple tiles share the height, and the bar opens the popup taller for up to six drives. More drives scroll.
+  At narrow widths the graph moves under the numbers and uses 56 px. **Clicking a tile opens that drive in File
+  Explorer** and closes the popup.
 - **Busy %** is the collector's disk active time (100 − `% Idle Time`). With an older collector, Busy is hidden and
   the callout shows fullness only.
 - **History of this design:** the first version (2026-11-27) put six loose `C | 947 GB` items on the bar.
@@ -346,6 +348,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- The single-drive Storage layout passed headless Edge checks. Installing the 1.0.3 widget update on the
+  Windows 10 1809 guest and checking the actual popup are pending. Hyper-V denied VM access from this session.
 - **Home rollout:** the imported widget pack and collector build successfully. Home deployment and the screen profile,
   battery and popup checks in the backlog are pending.
 - **Review fixes (2026-12-02)** were deployed and checked live on the one-screen laptop. The new collector loaded the
@@ -395,6 +399,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-single-drive-height-20261205-134220` holds the widget assets from before
+  the compact Storage popup was deployed.
 - `.glzr\zebar\cpu-activity\dist.before-network-arrow-colours-20261202-165501`: installed assets before the network
   arrows were coloured.
 - `.glzr\zebar\cpu-activity\dist.before-network-rates-20261202-163205`: installed assets before the Network card
@@ -467,6 +473,13 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-05
+- **Fixed the single-drive Storage graph height** in `src/storage.css`, `src/activity-panel.ts`, and `src/bar.tsx`.
+  Updated the popup sizing test in `tests/formats.test.ts`. The build, 16 tests, and headless layouts passed.
+  Edge measured a 67 px single-drive graph and the same two- and six-drive layouts as 1.0.2. Deployed the assets
+  and restarted the local bar. Verified the offline update from `installer/out/vm-media/GlazeDesktop-Widgets-1.0.3-Transfer.iso`
+  with the installer plan. The guest install and live popup check are pending.
 
 ### 2026-12-04
 - **Imported the office Zebar pack** in `zebar-cpu/`. The frontend build and all 16 tests passed. Back up the installed

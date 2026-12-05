@@ -12,6 +12,7 @@ export const panelHeights = {
   settings: 660,
 };
 export type PanelName = keyof typeof panelHeights;
+export type PanelHeight = number | ((width: number) => number);
 
 // Storage and Network list one tile per drive or adapter below a fixed header and summary row.
 const TILE_LIST_CHROME = 197;
@@ -22,7 +23,11 @@ const tileListHeight = (name: PanelName, count: number, tile: number, max: numbe
   Math.max(panelHeights[name], TILE_LIST_CHROME + Math.min(Math.max(count, 1), max) * (tile + TILE_GAP));
 
 /** Fits up to six drive tiles; more drives scroll. */
-export const storagePanelHeight = (drives: number) => tileListHeight('storage-activity', drives, 80, 6);
+export function storagePanelHeight(drives: number, width: number) {
+  if (drives !== 1) return tileListHeight('storage-activity', drives, 80, 6);
+  // The graph moves below the drive details at the breakpoint in storage.css.
+  return width <= 440 ? 336 : 272;
+}
 
 /** Fits up to three adapter tiles; more adapters scroll. */
 export const networkPanelHeight = (adapters: number) => tileListHeight('network-activity', adapters, 160, 3);
@@ -47,7 +52,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string) {
 }
 
 /** Opens a popup at the top right of the monitor this widget is on. */
-export async function openActivityPanel(name: PanelName, barOffset?: number, preferredHeight = panelHeights[name]) {
+export async function openActivityPanel(name: PanelName, barOffset?: number, preferredHeight: PanelHeight = panelHeights[name]) {
   const [monitor, monitors, position] = await Promise.all([
     currentMonitor(),
     availableMonitors(),
@@ -61,9 +66,10 @@ export async function openActivityPanel(name: PanelName, barOffset?: number, pre
   );
   const preferredWidth = name === 'clock' ? 384 : 576;
   const width = monitor ? Math.min(preferredWidth, Math.floor(monitor.size.width / monitor.scaleFactor) - 24) : preferredWidth;
+  const requestedHeight = typeof preferredHeight === 'function' ? preferredHeight(width) : preferredHeight;
   const height = monitor
-    ? Math.min(preferredHeight, Math.floor(monitor.size.height / monitor.scaleFactor) - offset - 18)
-    : preferredHeight;
+    ? Math.min(requestedHeight, Math.floor(monitor.size.height / monitor.scaleFactor) - offset - 18)
+    : requestedHeight;
 
   return startWidget(name, {
     anchor: 'top_right',
@@ -122,7 +128,7 @@ export function usePanelToggle() {
     });
   }
 
-  async function toggle(name: PanelName, height?: number) {
+  async function toggle(name: PanelName, height?: PanelHeight) {
     // Keyboard activation has no pointerdown, so fall back to the current state.
     const wasOpen = pressed?.name === name ? pressed.wasOpen : open.has(name);
     pressed = undefined;

@@ -14,6 +14,8 @@
 }
 .drive-tiles:focus-visible { outline: 1px solid var(--activity-accent); outline-offset: -1px; }
 .drive-tiles > li { display: flex; min-width: 0; }
+/* Match the six-drive layout even when an already-open popup has room to spare. */
+.drive-tiles:has(> li:only-child) { grid-auto-rows: minmax(76px, 83px); }
 .storage-panel .activity-scroll-card .panel-section-body { padding: 8px; }
 
 .drive-tile {
@@ -87,6 +89,7 @@
 .drive-tile.idle .drive-tile-rates .quantity { color: var(--text-faint); }
 
 @media (max-width: 440px) {
+  .drive-tiles:has(> li:only-child) { grid-auto-rows: max-content; }
   .drive-tile { grid-template-columns: minmax(0, 1fr) 92px; grid-template-rows: auto 56px; gap: 8px 10px; }
   .drive-tile-graph { grid-column: 1 / -1; grid-row: 2; }
   .activity-stats > div { padding-inline: 8px; }

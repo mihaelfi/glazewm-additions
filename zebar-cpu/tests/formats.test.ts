@@ -102,9 +102,12 @@ test('clock formats need an even number of quotes, no control characters and at 
 });
 
 test('Storage and Network popups grow to fit their tiles, up to a limit', () => {
-  assert.equal(storagePanelHeight(1), panelHeights['storage-activity']);
-  assert.ok(storagePanelHeight(6) > storagePanelHeight(5));
-  assert.equal(storagePanelHeight(9), storagePanelHeight(6), 'more drives scroll');
+  assert.equal(storagePanelHeight(1, 576), 272, 'one drive opens a compact popup');
+  assert.equal(storagePanelHeight(1, 440), 336, 'the stacked graph has more room');
+  assert.equal(storagePanelHeight(0, 576), panelHeights['storage-activity'], 'default while drives are loading');
+  assert.equal(storagePanelHeight(2, 576), panelHeights['storage-activity']);
+  assert.ok(storagePanelHeight(6, 576) > storagePanelHeight(5, 576));
+  assert.equal(storagePanelHeight(9, 576), storagePanelHeight(6, 576), 'more drives scroll');
   assert.equal(networkPanelHeight(0), panelHeights['network-activity']);
   assert.equal(networkPanelHeight(5), networkPanelHeight(3));
 });

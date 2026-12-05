@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import { createProvider } from 'zebar';
-import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelName } from './activity-panel';
+import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelHeight, type PanelName } from './activity-panel';
 import { BatteryCard, LanguageCard, MetricCard, metricTitle, WeatherCard } from './bar-cards';
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
@@ -112,7 +112,7 @@ function Bar() {
       `${name}${temperature === undefined ? '' : ` · ${Math.round(temperature)}°C`}, ${windowLabel()}.`);
   };
 
-  async function togglePanel(name: PanelName, height?: number) {
+  async function togglePanel(name: PanelName, height?: PanelHeight) {
     setPanelError(undefined);
     try {
       await panels.toggle(name, height);
@@ -176,7 +176,7 @@ function Bar() {
             : `${drives().map(describeDrive).join('\n')}${!compact('storage') && drives().some(drive => activityMode(drive.letter) === 'marks')
               ? '\nActivity marks: reads above the line, writes below.' : ''}\nClick for details.`}
           onPointerDown={() => panels.press('storage-activity')}
-          onClick={() => void togglePanel('storage-activity', storagePanelHeight(drives().length))}
+          onClick={() => void togglePanel('storage-activity', width => storagePanelHeight(drives().length, width))}
         >
           <BarIcon name="storage" />
           <Show when={!compact('storage')} fallback={<DriveUsage drives={drives()} rates={driveRates()} />}>
