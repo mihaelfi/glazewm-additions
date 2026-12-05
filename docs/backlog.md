@@ -241,18 +241,52 @@ What already adapts:
 - The launcher fits the monitor it opens on (`LauncherFit.cs`), and the bar keeps a layout per screen setup.
 
 Items:
-- **Install script for a new PC** · `idea` · M. One script that builds and installs the widget pack, collector and launcher,
-  points Zebar's `settings.json` at the pack, and adds the required pieces to the GlazeWM config (keybindings, startup commands,
-  the launcher ignore rule) or offers a full config to start from. Today every step is manual, and the live config isn't in Git
-  at all. Probably keep a template of the GlazeWM config in the repository.
-  - **Collector path (the only hard-coded path that matters).** The source `zpack.json` keeps a placeholder for the collector
-    privilege, and the install script writes the real pack path into the installed copy. Nothing changes at runtime.
-    Why: the bar already builds the collector path at runtime from the pack folder (`metrics-feed.ts`), but Zebar 3.3.1
-    compares the requested program with the zpack `program` as an **exact string** (`check_shell_privilege` in Zebar's
-    `shell_state.rs`): no path resolution and no `%VAR%` expansion. A zpack can't express "this pack's folder".
-  - The storage popup's `C:\Windows\explorer.exe` could become a bare `explorer.exe` if Zebar's spawn searches the Windows
-    folder (test first).
-  - Already portable: the GlazeWM config uses `%USERPROFILE%`, and the launcher has no hard-coded paths.
+- **Air-gapped installer for a new PC** · `verify` · L · updated 2026-12-05. Use one x64 installer for Windows 10
+  1809 (build 17763) and later, including Windows 11.
+  Build and assemble the release on a connected PC. On the target, the installer consumes local full-install or
+  component-update bundles. The existing manual build and deploy steps can produce the payloads.
+  The installer and packager are in [`installer/`](../installer/README.md). The first-run wizard sets optional
+  modules and preferences, and staged rollback passed with a simulated startup failure. On the disconnected
+  1809 guest (build 17763.107), full 1.0.2 repaired the GlazeWM certificate chain. GlazeWM, the custom Zebar
+  bar and GlazeLauncher came up after retrying in Basic Session with `-ReplaceGlazeConfig`. End-to-end
+  verification is still pending.
+  - **Windows compatibility.** Use Windows 10 1809 as the minimum target and first test guest. Confirm the edition
+    and cumulative update level on the oldest air-gapped machine so the guest matches it. GlazeLauncher already
+    declares build 17763 as its minimum, and the collector's `SetProcessDpiAwarenessContext` import is available
+    from 1703 onward. Verify the pinned WebView2 and VC++ installers and GlazeWM's workspace switching on 1809.
+    Window border colors and corner effects are optional on Windows 10.
+  - **Full bundle.** Include pinned GlazeWM and Zebar installers, Microsoft's x64 WebView2 Evergreen Standalone
+    Installer and Visual C++ v14 Redistributable, the self-contained GlazeLauncher publish folder and GlazeSupervisor,
+    GlazeIndex, the prebuilt Zebar widget pack and collector, and checked-in config templates. Keep any optional
+    app or plugin installers separate, for example a VS Code VSIX for a machine with VS Code already installed.
+    The collector, supervisor, GlazeIndex and installed GlazeWM binary import `VCRUNTIME140.dll`.
+    Full 1.0.2 includes the pinned CA certificates GlazeWM's signature may need on older offline Windows images.
+  - **Durable update format.** A versioned manifest declares architecture, component versions, compatibility and
+    hashes. The same installer should handle a launcher-only bundle, stage and verify its complete payload, stop the
+    supervised launcher cleanly, swap the payload at the stable install path, and restore the prior files if startup
+    fails. Keep settings, usage, snapshots, timer state and local config out of the package and preserve them on update.
+    Maintain an upgrade test from the first supported release. Refresh the installer when it needs a new capability.
+  - **Zebar widget updates.** Give the widget pack its own version. Build on the release PC from the lockfile. A UI-only
+    bundle contains the complete built `dist/` and declares the compatible Zebar and collector versions. If the build
+    changes widget entries, include the matching `zpack.json` template and resolve its target paths during install.
+    If the UI needs a new collector API, include the matching collector in the same update. Stage and back up the
+    affected files together, restart Zebar after the swap, and restore the previous set if its startup check fails.
+  - **Target configuration.** Generate the GlazeWM workspace anchors, startup commands, launcher hotkey and ignore
+    rule from templates and set the Zebar startup pack. On existing installs, back up live configs before applying
+    installer-owned changes. In the installed `zpack.json`, resolve the collector path for that user. Zebar 3.3.1
+    compares the requested path with the privilege as an exact string. Setup uses the detected Windows directory
+    to write an identical Explorer path into `dist/shell-paths.json` and both popup permissions, preserving their
+    argument restrictions. A staged drive D install passed. Check both actions in the offline guests.
+  - **Offline VM verification.** Run the same clean-install, logon startup, launcher-only upgrade and widget-only
+    upgrade checks on Windows 10 1809 and Windows 11 guests with their virtual NICs disconnected. Transfer bundles via ISO or
+    PowerShell Direct. Check data preservation, repeat install, rollback, and prerequisite installation on an image
+    where the runtime is missing or too old. The host's Hyper-V service is running. The last access check found
+    that the session's Windows token lacked Hyper-V Administrators membership. The Microsoft Windows 10 1809
+    x64 evaluation ISO and the Glaze Desktop 1.0.2 transfer ISO are available and verified. Use Basic Session
+    for the 1809 guest. Enhanced Session hit a GlazeWM monitor initialization error, and the display check ISO
+    can compare its monitor-device counts and DPI results with Basic Session. Verify a clean 1809 install,
+    then sign-in startup, workspace switching, the Storage and Network popups, optional indexing and both
+    component upgrades. Windows 11 media and testing are pending.
 - **Monitors: open questions** · `idea` · S. How GlazeWM itself places existing workspaces on `monitor_added` before the
   workspace manager acts; whether the config must declare every group's workspaces up front; whether a monitor should
   keep its group by `hardwareId` across docking.
