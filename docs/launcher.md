@@ -828,7 +828,6 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   palette. A crashed launcher leaves its icon until the pointer passes over it (Windows removes it then).
 - The 1.0.2 self-contained launcher opened in the Windows 10 1809 guest after the installer retry in Hyper-V
   Basic Session. Clean installation, sign-in startup, component upgrades, and Windows 11 verification are pending.
-- The tray icon rendering tests passed. Tray menu actions and recovery after Explorer restarts still need live checks.
 - **Home rollout:** the launcher and supervisor are installed. The manual workflows in the backlog still need checks.
 - **Plugins (2026-12-04): VS Code 0.1.1 connected at home and published tabs and recent folders.** Multi-window focus,
   action shortcuts, and Restricted Mode still need hands-on checks. Office checks through the pipe included
@@ -1014,9 +1013,6 @@ Newest first.
   (no WinForms); the icon is drawn at runtime at the taskbar's size, so no image file was added. Tests:
   `TrayIconTests.cs` (5; 614 in all). Published and installed through the supervisor; the icon is registered. The clicks
   and menu still need a check by hand (Known issues). No setting to hide it: Windows' own taskbar settings do that.
-- **Added a notification-area icon** in `launcher/TrayIcon.cs` with launcher, Settings, keyboard shortcuts and quit
-  actions. Startup and shutdown wire it up in `App.Composition.cs` and `App.xaml.cs`. All 614 launcher tests passed,
-  including icon rendering and creation. Live tray behavior is pending.
 - **Checked air-gapped launcher packaging.** Published x64 self-contained from the local NuGet cache and inspected
   the runtime and native dependencies. Recorded the full and launcher-only bundle design and VM checks in
   `docs/backlog.md`. The user chose Windows 10 1809 as the minimum installer target, matching the launcher's
