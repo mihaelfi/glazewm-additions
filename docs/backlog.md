@@ -58,6 +58,11 @@ items below track additional desktop verification.
 - **Supervisor:** a launcher that `--ensure` started during a restart wait is replaced (exit code 3).
 - **Windows:** Enter restores a minimized floating window; the window rescue when a new GlazeWM starts within 3 s of the
   old one dying.
+- **Focus border (2026-12-05):** by eye on the Windows 10 1809 guest and here: a focus
+  change, a drag and a resize, a workspace switch, closing the window, a floating window over tiled ones, fullscreen and
+  maximized, 125/150 % and mixed-DPI monitors, a DPI-unaware app; the rounded corners on Windows 10's square windows;
+  Settings › General's on/off, thickness, corner radius and colour fields. On an existing install, the installer only
+  turns GlazeWM's own borders off with `-ReplaceGlazeConfig`: check the office PC doesn't show both.
 - **Tray icon (2026-12-05):** left click opens Settings; the right-click menu's Open launcher, Settings…, Keyboard
   shortcuts and Quit; the icon at 100/125/150 % and after an Explorer restart; on the Windows 10 1809 guest.
 - **Workspace manager** with three or more monitors, and a merge onto a slot that already has windows.
@@ -290,7 +295,10 @@ Items:
     can compare its monitor-device counts and DPI results with Basic Session. Verify a clean 1809 install,
     then sign-in startup, workspace switching, the Storage and Network popups, optional indexing and both
     component upgrades. Windows 11 media and testing are pending.
-- **Focused-window indicator on Windows 10** · `idea` · M · added 2026-12-05. GlazeWM's `window_effects` border uses
+- **Focused-window indicator on Windows 10** · `verify` · M · added 2026-12-05; the overlay is built (2026-12-05, see
+  `launcher.md`: Focus border) and, by the user's choice, is the one border on Windows 10 and 11 (GlazeWM's own borders
+  are off in its config and the installer template). Still to do: check it on the 1809 guest (Check by hand). The other
+  options below are no longer needed. GlazeWM's `window_effects` border uses
   `DwmSetWindowAttribute(DWMWA_BORDER_COLOR)`, which needs Windows 11 (build 22000+). On the 1809 test guest nothing
   shows which window has focus, which makes keyboard navigation hard to follow. Options, cheapest first:
   - **Accent-coloured title bars (installer, no code).** On Windows 10, set `HKCU\Software\Microsoft\Windows\DWM`
@@ -301,7 +309,7 @@ Items:
     works on Windows 10. An opacity around `85%` makes the focused window stand out. The setting is global, so the
     installer would write it only into the Windows 10 config. Layered windows can upset some games and GPU-heavy apps,
     which then need `ignore` rules.
-  - **Own border overlay in GlazeLauncher (the real fix).** The launcher is resident and already gets GlazeWM focus events,
+  - **Own border overlay in GlazeLauncher (the real fix; built 2026-12-05).** The launcher is resident and already gets GlazeWM focus events,
     so no polling. It would show a click-through, no-activate, tool window frame around the focused window, sized from
     `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` (not `GetWindowRect`, which includes Win10's invisible resize
     borders), drawn in the inner gap and placed just above the target in Z-order so floating windows still cover it.

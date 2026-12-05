@@ -43,6 +43,7 @@ public partial class App : Application
     private AliasBook? _aliases;
     private SettingsWindow? _settingsWindow;
     private TrayIcon? _tray;
+    private FocusBorder? _focusBorder;
     private readonly CancellationTokenSource _cts = new();
 
     protected override void OnStartup(StartupEventArgs e)
@@ -398,6 +399,8 @@ public partial class App : Application
         _keysHotkey?.Release();
         _tray?.Dispose();
         _tray = null;
+        _focusBorder?.Dispose();
+        _focusBorder = null;
         Shutdown();
     }
 
@@ -407,6 +410,7 @@ public partial class App : Application
         _clipboard?.SaveNow();
         _settings?.Dispose();
         _tray?.Dispose();
+        _focusBorder?.Dispose();
         DeleteBrowserCopies();
         _mutex?.Dispose();
         base.OnExit(e);

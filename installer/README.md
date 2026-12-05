@@ -142,6 +142,9 @@ Check that profiles, timer and user settings survive and that a failed startup r
 ## Change log
 
 ### 2026-12-05
+- The GlazeWM template (`glazewm.yaml`) now has a `window_effects` section with GlazeWM's own borders off: GlazeLauncher
+  draws the focused-window border itself on Windows 10 and 11 (see `docs/launcher.md`, Focus border). The generated
+  config contains it; `Test-Setup.ps1` passes. Existing installs get it only with `-ReplaceGlazeConfig`. Not in a bundle yet.
 
 - Documented how to assemble the full ZIP and reuse the same four vendor installers on another build PC.
 - Recorded the 1809 guest successfully running GlazeWM, the custom Zebar bar and GlazeLauncher in Basic

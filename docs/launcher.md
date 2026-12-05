@@ -28,6 +28,13 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   shortcuts (the Keys cheat sheet) and Quit GlazeLauncher. Quit stops the supervisor too (exit code 0), so the workspace
   keys stop until GlazeWM starts it again. Windows 11 puts a new icon in the overflow (^) at first; drag it onto the
   taskbar to keep it in view.
+- **Focus border:** the launcher draws the focused window's border itself, the same on Windows 10 and 11: a ring in
+  GlazeWM's border colour, 3 px at 100 % scaling, with smooth rounded corners (8 px, like Windows 11's windows), in the gap
+  around the window GlazeWM focuses. GlazeWM's own borders use a Windows 11 API (nothing shows on Windows 10), so its config
+  turns them off (`window_effects`, see glazewm.md). The ring follows moves, resizes, closing and workspace switches at
+  once, and stays away from maximized and fullscreen windows (they have no gap). On by default; Settings › General, "Focus
+  border", turns it on or off and sets its thickness, corner radius (0 = square) and colour. While the launcher isn't
+  running there is no border.
 - **Opening it through GlazeWM** (optional, from the older launcher): GlazeWM can own the launcher key without starting
   a process per press. A keybinding turns a GlazeWM binding mode on and straight off again; the launcher, already
   subscribed to GlazeWM's events, sees the mode turn on and toggles at once. The mode's name is the `glazeSignalMode`
@@ -423,9 +430,20 @@ is the launcher's behaviour from before the key existed.
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true },
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
-  "navigation": { "emacsKeys": true }
+  "navigation": { "emacsKeys": true },
+  "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 }
 }
 ```
+
+- `focusBorder` (`FocusBorder.cs`): the focused-window border (see Using it). `enabled` (default `true`, on
+  Windows 10 and 11 alike; GlazeWM's own borders are off in its config). `color`:
+  `#rrggbb`, or `#rrggbbaa` for a see-through border; empty (the default) takes GlazeWM's
+  `window_effects.focused_window.border.color` (read at start and on GlazeWM's `user_config_changed`), then `#8dbcff`.
+  `width`: pixels at 100 % scaling, 1–12 (default 3), scaled by the monitor's DPI; keep it under half of GlazeWM's
+  `inner_gap`, or the ring reaches over the next window. `cornerRadius`: pixels at 100 % scaling, 0–24 (default 8, Windows
+  11's window corner; 0 is square): the ring's inner edge has this radius and its outer edge this plus the width. On
+  Windows 10 the windows are square, so only the outer edge shows rounded (the window covers the rest). A change applies
+  at once.
 
 - `hotkey` (`Hotkey.cs`): Ctrl, Alt or Win (Shift optional) with one key, any case: `Ctrl+Alt+K`, `Win+Space`,
   `Ctrl+Shift+F2`. The launcher's workspace keys (Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R) are refused. At start a key
@@ -544,7 +562,11 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
   launcher is open" (`switchToEnglish`) and "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up"
   (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`).
-  Window width, the three home-screen sizes, and "Open windows first".
+  Window width. Focus border: "Draw a border around the focused window" (`focusBorder.enabled`), its thickness and
+  corner radius, and its colour: a field with a swatch showing the colour in use (`#rrggbb` or `#rrggbbaa`; saved on
+  leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps following GlazeWM) and "Use GlazeWM's
+  colour".
+  The three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
   Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
@@ -621,9 +643,10 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 |---|---|
 | `App.xaml.cs` | The process's lifetime: single instance (mutex `Local\GlazeLauncher.Instance`), named-pipe server `GlazeLauncher` (current user only; a client that sends nothing within 2 s is dropped; a pipe that can't be served is logged once and retried with back-off), the pipe's commands, the detached relaunch, crash recovery and quitting |
 | `App.Composition.cs` | The composition root (`Compose`): the parts and how they're wired, in order (settings, providers, window, hotkeys, pipe), with named settings reactions; the launcher hotkey and the optional Keys hotkey through two `HotkeyService`s (each refuses the other's key, but a hand edit may swap them: `Partner`) |
+| `FocusBorder.cs` | The focused-window border. `FocusBorderLayout.For` (pure, tested): the ring around the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`, not `GetWindowRect`, which has Windows 10's invisible resize borders), cut to its monitor, none for a maximized or monitor-filling window. `FocusBorder`: one raw Win32 popup (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions off), Four strips (`Pieces`: top and bottom, `width + radius` tall, hold the corners; the sides are straight), each cut to the monitor. `Paint` fills a strip's premultiplied BGRA pixels from the signed distance to the outer (radius + width) and inner (radius) rounded rectangles at each pixel's centre, so the curves are anti-aliased. `FocusBorder`: four raw Win32 popups (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions and rounding off), each showing its strip with `UpdateLayeredWindow` (per-pixel alpha) from a DIB kept in a memory DC: a strip is repainted only when its size, the width, the radius or the colour change, so a move only moves it. Around a 2560×1440 window the four bitmaps are about 250 KB in all (a full-window bitmap would be about 14 MB). It goes right below the target (`hWndInsertAfter` = target): the ring shows in the gap and windows above the target still cover it. `Track` takes GlazeWM's focused window; out-of-context WinEvent hooks on the target's process (location change, show/hide/destroy, cloak/uncloak, minimize) update or hide it. Thickness and radius from `GetDpiForMonitor`. `GlazeBorderColor` reads GlazeWM's config. Wired in `App.StartFocusBorder` |
 | `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`). `App.OnTrayCommand` runs the choices |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager). Writes the config GlazeWM reads (`KeyCatalog.ConfigPath`: `GLAZEWM_CONFIG_PATH` when set); only a reload GlazeWM refuses reverts it, one it doesn't answer keeps the file and the sync retries in 2 s; Ctrl+Alt+R goes ahead when Windows and GlazeWM never agree on the monitor count |
-| `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
+| `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `focus_changed` also raises `FocusChanged` with the focused window's handle straight from the event (0 for a workspace), for the focus border. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
 | `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
@@ -800,6 +823,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
+| `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
@@ -821,6 +845,18 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
+- **Focus border (2026-12-05): deployed and on at home (Windows 11), with GlazeWM's own borders off.** Checked: the
+  first build, with the border forced on for the test (the real `settings.json`, backed up): the log said "focus border: on", and the ring window sat 3 px around Chrome's visible frame
+  at 100 %, directly below it in the Z-order, not managed by GlazeWM. After the rounded corners: the four strips sat
+  around Chrome's frame (top and bottom 11 px tall), and a screen capture of the top-left corner showed the smooth 8 px
+  curve hugging Chrome's own rounded corner. With GlazeWM's borders off, a capture of the focused window's corner showed
+  only the ring (GlazeWM's thin inner line gone). Not checked yet: following a focus change,
+  a drag, a resize, a workspace switch and a closed window; a floating window over tiled ones; fullscreen and maximized;
+  125/150 % and mixed-DPI monitors; a DPI-unaware app; the Settings › General controls with the real mouse; and on
+  Windows 10 1809, where it matters. Windows 11 doesn't round every window (some apps opt out, and maximized windows have
+  no border): around a square window the ring's inner curve is hidden by the window, so only the outer edge is round.
+  A window that isn't GlazeWM's (the launcher, a tray menu) taking the foreground leaves the ring on GlazeWM's focused
+  window, as GlazeWM's own border does.
 - **Tray icon (2026-12-05): deployed; the real launcher's icon is registered** (`Shell_NotifyIconGetRect` found it at the
   right of the primary taskbar). Not checked by hand: the left click opening Settings, the right-click menu and each of
   its items, Enter on the focused icon, the icon's look at 100/125/150 % and on a secondary-monitor taskbar, re-adding
@@ -975,6 +1011,12 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- `.glzr\launcher\before-rounded-border-20261205-144203\`: before the rounded, anti-aliased border (top-level files).
+- `.glzr\launcher\before-focus-border-20261205-143109\`: before the focus border (top-level files). The launcher settings
+  backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-focus-border-20261205-143127` (before `focusBorder.mode`
+  was set to `on` for the live check). `settings.json.before-border-cleanup-20261205-145033`: before that test key was
+  removed again (the border is now on by default everywhere).
+- `.glzr\launcher\before-border-everywhere-20261205-145024\`: before the border became on by default on Windows 11 too.
 - `.glzr\launcher\before-tray-icon-20261205-135712\`: before the tray icon (top-level files of the installed folder).
 - `.glzr\launcher\before-office-release-20261204-232804\` holds the previous launcher and supervisor. The launcher
   settings backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-office-release-20261204-232804`.
@@ -1007,6 +1049,19 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-05
+- **Added the focused-window border for Windows 10** (`FocusBorder.cs`; the `focusBorder` settings in `Settings.cs`;
+  `GlazeClient.FocusChanged` from `focus_changed` events; `App.StartFocusBorder` in `App.Composition.cs`; the "Focus border"
+  section on Settings › General). GlazeWM's own border is Windows 11 only, so on the Windows 10 1809 guest nothing showed
+  which window had focus. Chosen by the user over bundling tacky-borders: no third-party binary, and it follows GlazeWM's
+  own focus. A click-through ring right below the focused window, in GlazeWM's border colour. The first version was one
+  window shaped by a region (square corners only); at the user's request it became four layered strips with per-pixel
+  alpha, so the corners are rounded and anti-aliased (`cornerRadius`, default 8), and the settings page gained the corner
+  radius and a colour field (`#rrggbbaa` allowed) next to on/off and the thickness. Then, also at the user's request, one
+  border strategy for Windows 10 and 11: `focusBorder.enabled` (default on everywhere) replaced the `auto` / `on` / `off`
+  mode, and GlazeWM's own borders were turned off in the live config and the installer template (glazewm.md). Tests:
+  `FocusBorderTests.cs` (30).
+  Published and installed through the supervisor, and checked live on Windows 11 (Known issues lists what isn't checked
+  yet).
 - **Added a tray icon** (`TrayIcon.cs`, wired in `App.Composition.cs`; `App.xaml.cs` removes it on Quit and exit), so a
   user who doesn't know the hotkey can find Settings and see that the launcher is running, as with GlazeWM and Zebar.
   Left click opens Settings; the right-click menu has Open launcher, Settings…, Keyboard shortcuts and Quit. Plain Win32

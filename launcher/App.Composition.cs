@@ -126,6 +126,7 @@ public partial class App
         // The notification-area icon: shows the launcher is running and opens Settings without knowing the hotkey.
         _tray = new TrayIcon(OnTrayCommand, () => _hotkey?.Text ?? "");
         _hotkey.StatusChanged += () => _tray?.Refresh();
+        StartFocusBorder(_glaze, _settings);
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
         _glaze.BindingModesChanged += OnBindingModesChanged;
@@ -141,6 +142,42 @@ public partial class App
         });
         _ = Task.Run(() => PipeServer(_cts.Token));
     }
+
+    /// <summary>
+    /// The focused-window border (<see cref="FocusBorder"/>), the same on Windows 10 and 11 (GlazeWM's own border is off in
+    /// its config). GlazeWM's focus events say which window; its config's border colour is the default colour.
+    /// </summary>
+    private void StartFocusBorder(GlazeClient glaze, SettingsStore settings)
+    {
+        var border = _focusBorder = new FocusBorder();
+        string? glazeColor = GlazeBorderColor = FocusBorder.GlazeBorderColor(KeyCatalog.ConfigPath);
+        bool? wasOn = null;
+        void Apply(LauncherSettings s)
+        {
+            bool on = s.FocusBorder.Enabled;
+            if (on != wasOn) Log.Info($"focus border: {(on ? "on" : "off")}");
+            wasOn = on;
+            border.Configure(on, s.FocusBorder.Argb(glazeColor), s.FocusBorder.Width, s.FocusBorder.CornerRadius);
+            if (on) border.Track(FocusedWindow(glaze));
+        }
+        Apply(settings.Current);
+        settings.Changed += s => Dispatcher.BeginInvoke(() => Apply(s));
+        glaze.FocusChanged += handle => Dispatcher.BeginInvoke(() => border.Track((IntPtr)handle));
+        // Connected: the snapshot says what has focus. Disconnected: GlazeWM isn't managing anything, so no border.
+        glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => border.Track(connected ? FocusedWindow(glaze) : IntPtr.Zero));
+        glaze.EventReceived += type =>
+        {
+            if (type != "user_config_changed") return;
+            var color = FocusBorder.GlazeBorderColor(KeyCatalog.ConfigPath);
+            Dispatcher.BeginInvoke(() => { glazeColor = GlazeBorderColor = color; Apply(settings.Current); });
+        };
+    }
+
+    /// <summary>GlazeWM's focused border colour as its config has it (the settings window shows it as the default).</summary>
+    internal static string? GlazeBorderColor { get; private set; }
+
+    private static IntPtr FocusedWindow(GlazeClient glaze) =>
+        (IntPtr)(glaze.Snapshot.Windows.FirstOrDefault(w => w.HasFocus)?.Handle ?? 0);
 
     /// <summary>A tray icon click or menu choice (UI thread).</summary>
     private void OnTrayCommand(TrayIcon.Command command)

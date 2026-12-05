@@ -73,6 +73,9 @@ internal sealed class LauncherSettings
     /// <summary>Clipboard history: how much is kept and whether it survives a restart.</summary>
     public ClipboardSettings Clipboard { get; set; } = new();
 
+    /// <summary>The launcher's own focused-window border, for Windows 10 (<see cref="FocusBorder"/>).</summary>
+    public FocusBorderSettings FocusBorder { get; set; } = new();
+
     /// <summary>Plugins by id (docs/plugins.md): on or off, and each search's rows in All and prefix. A plugin without an
     /// entry is on, with its own defaults.</summary>
     public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
@@ -120,6 +123,54 @@ internal sealed class ClipboardSettings
     public bool Persist { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>
+/// The focused-window border the launcher draws (<see cref="GlazeLauncher.FocusBorder"/>), the same on Windows 10 and 11.
+/// GlazeWM's own border uses a Windows 11 API, so it can't be the one border for both; its config turns it off
+/// (<c>window_effects</c>, see docs/glazewm.md).
+/// </summary>
+internal sealed class FocusBorderSettings
+{
+    public const int DefaultWidth = 3, MinWidth = 1, MaxWidth = 12;
+    /// <summary>Windows 11 rounds window corners by 8 px at 100 %; the border follows that by default.</summary>
+    public const int DefaultRadius = 8, MaxRadius = 24;
+    /// <summary>GlazeWM's default focused border colour, #8dbcff, opaque (<c>0xAARRGGBB</c>).</summary>
+    public const uint DefaultColor = 0xFF8DBCFF;
+
+    /// <summary>Draw the border (on by default, on Windows 10 and 11 alike).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary><c>#rrggbb</c>, or <c>#rrggbbaa</c> to make it see-through; empty (the default) takes GlazeWM's
+    /// <c>window_effects.focused_window.border.color</c>, then #8dbcff.</summary>
+    public string Color { get; set; } = "";
+
+    /// <summary>The border's width in pixels at 100 % scaling (1–12). Keep it under half of GlazeWM's <c>inner_gap</c>,
+    /// or it reaches over the next window.</summary>
+    public int Width { get; set; } = DefaultWidth;
+
+    /// <summary>How round the corners are, in pixels at 100 % scaling (0–24): the inner edge's radius (the window's own
+    /// corner); the outer edge adds the width. 0 is square. 8 (the default) matches Windows 11's windows.</summary>
+    public int CornerRadius { get; set; } = DefaultRadius;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary><c>#rrggbb</c> or <c>#rrggbbaa</c> (the <c>#</c> optional) as <c>0xAARRGGBB</c> (opaque without alpha);
+    /// null if it isn't one.</summary>
+    public static uint? ParseColor(string? text)
+    {
+        var hex = text?.Trim().TrimStart('#');
+        if (hex is null || (hex.Length != 6 && hex.Length != 8)
+            || !uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out uint value)) return null;
+        return hex.Length == 6 ? 0xFF000000 | value : (value >> 8) | (value << 24);
+    }
+
+    /// <summary><c>0xAARRGGBB</c> as <c>#rrggbb</c>, with <c>aa</c> only when it isn't opaque.</summary>
+    public static string FormatColor(uint argb) =>
+        (argb >> 24) == 0xFF ? $"#{argb & 0xFFFFFF:x6}" : $"#{argb & 0xFFFFFF:x6}{argb >> 24:x2}";
+
+    /// <summary>The colour to draw (<c>0xAARRGGBB</c>): this setting's, else GlazeWM's, else the default.</summary>
+    public uint Argb(string? glazeColor) => ParseColor(Color) ?? ParseColor(glazeColor) ?? DefaultColor;
 }
 
 /// <summary>GlazeIndex (no admin), started by the launcher. See <see cref="IndexStarter"/>.</summary>
@@ -612,6 +663,10 @@ internal sealed class SettingsStore : IDisposable
         var favorites = s.Favorites ??= new();
         favorites.Folders = FavoriteSettings.CleanFolders(favorites.Folders);
         s.Navigation ??= new();
+        var border = s.FocusBorder ??= new();
+        border.Color = border.Color?.Trim() ?? "";
+        border.Width = Math.Clamp(border.Width, FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth);
+        border.CornerRadius = Math.Clamp(border.CornerRadius, 0, FocusBorderSettings.MaxRadius);
         var clipboard = s.Clipboard ??= new();
         clipboard.MaxEntries = Math.Clamp(clipboard.MaxEntries, 1, ClipboardSettings.MaxEntriesLimit);
         clipboard.MaxAgeDays = Math.Clamp(clipboard.MaxAgeDays, 0, ClipboardSettings.MaxAgeDaysLimit);

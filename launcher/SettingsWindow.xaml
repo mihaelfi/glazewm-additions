@@ -321,6 +321,39 @@
                        Text="Width, in pixels at 100 % scaling (560–1200; 720 by default)"/>
           </Grid>
 
+          <ContentControl Style="{StaticResource Section}" Content="FOCUS BORDER"/>
+          <CheckBox x:Name="FocusBorderOn" Click="FocusBorderOn_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Draw a border around the focused window, the same on Windows 10 and 11 (GlazeWM's own border only works on Windows 11, so the GlazeWM config turns it off). It shows in the gap around the window, not on maximized or fullscreen windows."/>
+          </CheckBox>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBox x:Name="FocusBorderWidthBox" Width="80" Margin="0,0,0,6" Tag="focusBorder.width" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Thickness, in pixels at 100 % scaling (1–12; 3 by default). Keep it under half of GlazeWM's inner gap."/>
+            <TextBox Grid.Row="1" x:Name="FocusBorderRadiusBox" Width="80" Margin="0,0,0,6" Tag="focusBorder.cornerRadius" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Corner radius, in pixels at 100 % scaling (0–24; 0 is square; 8, the default, matches Windows 11's windows)"/>
+            <StackPanel Grid.Row="2" Orientation="Horizontal">
+              <Border x:Name="FocusBorderSwatch" Width="22" Height="22" CornerRadius="4" Margin="0,0,8,0"
+                      BorderBrush="{StaticResource EdgeStrongBrush}" BorderThickness="1"/>
+              <TextBox x:Name="FocusBorderColorBox" Width="100" FontFamily="Cascadia Mono, Consolas"
+                       LostKeyboardFocus="FocusBorderColor_LostFocus" KeyDown="Field_KeyDown"/>
+            </StackPanel>
+            <DockPanel Grid.Row="2" Grid.Column="1" Margin="12,0,0,0">
+              <Button DockPanel.Dock="Right" Content="Use GlazeWM's colour" Margin="8,0,0,0" Click="FocusBorderColorReset_Click"/>
+              <TextBlock x:Name="FocusBorderColorNote" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
+          </Grid>
+
           <ContentControl Style="{StaticResource Section}" Content="HOME SCREEN"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" Text="What an empty search shows, in rows per part. 0 hides that part."/>
           <Grid>

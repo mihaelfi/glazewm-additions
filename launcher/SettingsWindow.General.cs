@@ -28,7 +28,54 @@ public partial class SettingsWindow
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
         HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
+        FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
+        FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
+        FocusBorderRadiusBox.Text = s.FocusBorder.CornerRadius.ToString();
+        ShowFocusBorderColor(s.FocusBorder);
     }
+
+    /// <summary>The colour field shows the setting, or GlazeWM's colour (the one in use) when the setting is empty.</summary>
+    private void ShowFocusBorderColor(FocusBorderSettings border)
+    {
+        uint argb = border.Argb(App.GlazeBorderColor);
+        bool own = FocusBorderSettings.ParseColor(border.Color) is not null;
+        FocusBorderColorBox.Text = FocusBorderSettings.FormatColor(argb);
+        FocusBorderSwatch.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
+            (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+        FocusBorderColorNote.Text = own
+            ? "Your colour: #rrggbb, or #rrggbbaa to make it see-through."
+            : App.GlazeBorderColor is null ? "The default colour (GlazeWM's config has none)." : "GlazeWM's focused border colour, from its config.";
+    }
+
+    /// <summary>Saves the colour when the field loses focus (or on Enter): <c>#rrggbb</c> or <c>#rrggbbaa</c>; empty goes
+    /// back to GlazeWM's. Anything else is refused and the field shows the colour in use again.</summary>
+    private void FocusBorderColor_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var border = _settings.Current.FocusBorder;
+        var text = FocusBorderColorBox.Text.Trim();
+        if (text.Length > 0 && FocusBorderSettings.ParseColor(text) is null)
+        {
+            ShowFocusBorderColor(border);
+            GeneralStatus.Text = "Enter a colour as #rrggbb (or #rrggbbaa); empty uses GlazeWM's.";
+            return;
+        }
+        // Empty follows GlazeWM again. Leaving GlazeWM's colour as shown keeps following it (no copy of it is saved).
+        string color = FocusBorderSettings.ParseColor(text) is not { } argb ? ""
+            : border.Color.Length == 0 && argb == border.Argb(App.GlazeBorderColor) ? ""
+            : FocusBorderSettings.FormatColor(argb);
+        if (color == border.Color) { ShowFocusBorderColor(border); return; }
+        if (!_settings.Update(s => s.FocusBorder.Color = color)) GeneralStatus.Text = NotSaved;
+        else GeneralStatus.Text = "";
+        ShowFocusBorderColor(_settings.Current.FocusBorder);
+    }
+
+    private void FocusBorderColorReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settings.Current.FocusBorder.Color.Length > 0 && !_settings.Update(s => s.FocusBorder.Color = ""))
+            GeneralStatus.Text = NotSaved;
+        ShowFocusBorderColor(_settings.Current.FocusBorder);
+    }
+
 
     private string KeysHotkeyText => _keysHotkey.Current is null ? "None" : _keysHotkey.Text;
 
@@ -129,6 +176,8 @@ public partial class SettingsWindow
         ["size.keys"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Keys, (s, v) => s.Search.SectionSizes.Keys = v),
         ["size.clipboard"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Clipboard, (s, v) => s.Search.SectionSizes.Clipboard = v),
         ["clipboard.maxEntries"] = (1, ClipboardSettings.MaxEntriesLimit, s => s.Clipboard.MaxEntries, (s, v) => s.Clipboard.MaxEntries = v),
+        ["focusBorder.width"] = (FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth, s => s.FocusBorder.Width, (s, v) => s.FocusBorder.Width = v),
+        ["focusBorder.cornerRadius"] = (0, FocusBorderSettings.MaxRadius, s => s.FocusBorder.CornerRadius, (s, v) => s.FocusBorder.CornerRadius = v),
         ["clipboard.maxAgeDays"] = (0, ClipboardSettings.MaxAgeDaysLimit, s => s.Clipboard.MaxAgeDays, (s, v) => s.Clipboard.MaxAgeDays = v),
     };
 
@@ -183,6 +232,9 @@ public partial class SettingsWindow
 
     private void OpenFoldersInTab_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(OpenFoldersInTab, (s, on) => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window, GeneralStatus);
+
+    private void FocusBorderOn_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(FocusBorderOn, (s, on) => s.FocusBorder.Enabled = on, GeneralStatus);
 
     private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(OpenWindowsFirst, (s, on) => s.Search.OpenWindowsFirst = on, GeneralStatus);

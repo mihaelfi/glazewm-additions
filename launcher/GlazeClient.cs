@@ -104,6 +104,10 @@ public sealed class GlazeClient
     /// turned off). The launcher's GlazeWM keybinding turns a mode on and straight off again to signal "open".</summary>
     public event Action<IReadOnlyList<string>>? BindingModesChanged;
 
+    /// <summary>Raised on a thread-pool thread with the handle of the window GlazeWM now focuses, straight from its
+    /// <c>focus_changed</c> event (no re-query); 0 when it focuses something else (an empty workspace).</summary>
+    public event Action<long>? FocusChanged;
+
     /// <summary>Raised on a thread-pool thread: true once connected and the first snapshot is in, false when the connection drops.</summary>
     public event Action<bool>? ConnectionChanged;
 
@@ -199,6 +203,7 @@ public sealed class GlazeClient
                 Raise(EventReceived, eventType);
                 return;
             }
+            if (eventType == "focus_changed") Raise(FocusChanged, FocusedHandle(data));
             if (eventType == "window_managed" && data.TryGetProperty("managedWindow", out var w))
             {
                 var win = ParseWindow(w, null);
@@ -208,6 +213,12 @@ public sealed class GlazeClient
             _refreshTimer.Change(80, Timeout.Infinite);
         }
     }
+
+    /// <summary>The focused window's handle in a <c>focus_changed</c> event; 0 when the focus is on a workspace.</summary>
+    internal static long FocusedHandle(JsonElement data) =>
+        data.TryGetProperty("focusedContainer", out var focused) && Str(focused, "type") == "window"
+        && focused.TryGetProperty("handle", out var h) && h.ValueKind == JsonValueKind.Number && h.TryGetInt64(out long handle)
+            ? handle : 0;
 
     private static void Raise<T>(Action<T>? handler, T value)
     {

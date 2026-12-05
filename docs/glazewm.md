@@ -15,7 +15,11 @@ It is not used now.
 
 The gaps are 20px inside and on the outer left, right and bottom. The outer top gap is
 54px for the default 38px Zebar bar and a 16px margin. The top gap can be changed separately
-from Zebar's height setting. Border colours and `hide_method: cloak` follow the defaults.
+from Zebar's height setting. `hide_method: cloak` follows the default. GlazeWM's own borders (`window_effects`, focused
+and other windows) are **off**: they use a Windows 11 API and show nothing on Windows 10, so GlazeLauncher draws the
+focused-window border itself, the same on both (launcher.md, Focus border). The focused colour `#8dbcff` stays in the
+config because the launcher reads it as its border colour. The installer template (`installer/glazewm.yaml`) has the
+same `window_effects` section.
 
 ### Workspace groups, one per monitor (up to six)
 
@@ -145,6 +149,7 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Backups
 
+- `.glzr\glazewm\config.yaml.before-launcher-border-20261205-144956`: before GlazeWM's own borders were turned off.
 - `.glzr\glazewm\config.yaml.before-office-release-20261204-232804` captures the home configuration before adding the
   `N0` workspaces and `glazelauncher-open` binding.
 - `.glzr\glazewm\config.yaml.before-borderlands-2-20261204-162511`: before adding the Borderlands 2 ignore rule.
@@ -161,6 +166,11 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 Newest first.
 
 ### 2026-12-05
+- **Turned off GlazeWM's own window borders** (`window_effects.focused_window.border` and `other_windows.border`,
+  `enabled: false`) in the live `config.yaml` and added the same `window_effects` section to `installer/glazewm.yaml`
+  (it had none, so new installs got GlazeWM's borders). GlazeLauncher's focus border replaces them on Windows 10 and 11
+  alike, the user's choice. The focused colour stays as the launcher border's colour. GlazeWM accepted the reload.
+  An existing install keeps its own GlazeWM config unless the installer runs with `-ReplaceGlazeConfig`.
 - **Added an offline setup template** in `installer/glazewm.yaml`. Setup generates the monitor anchors, Alt+Space
   signal, and top gap from the chosen bar height. The generated profile started on the offline Windows 10 1809
   guest in Hyper-V Basic Session.

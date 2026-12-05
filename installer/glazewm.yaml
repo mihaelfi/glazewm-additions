@@ -17,6 +17,35 @@ gaps:
     bottom: '20px'
     left: '20px'
 
+# GlazeLauncher draws the focused-window border itself, the same on Windows 10 and 11 (Settings > General > Focus
+# border). GlazeWM's own borders work only on Windows 11, so they stay off. The focused colour below is still the
+# launcher border's colour unless its settings choose another.
+window_effects:
+  focused_window:
+    border:
+      enabled: false
+      color: '#8dbcff'
+    hide_title_bar:
+      enabled: false
+    corner_style:
+      enabled: false
+      style: 'square'
+    transparency:
+      enabled: false
+      opacity: '95%'
+  other_windows:
+    border:
+      enabled: false
+      color: '#a1a1a1'
+    hide_title_bar:
+      enabled: false
+    corner_style:
+      enabled: false
+      style: 'square'
+    transparency:
+      enabled: false
+      opacity: '0%'
+
 window_behavior:
   initial_state: 'tiling'
   state_defaults:
