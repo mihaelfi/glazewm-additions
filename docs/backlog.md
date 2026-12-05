@@ -17,13 +17,13 @@ keyboard, mouse, apps or screens. Most of it can only be checked on the home PC 
 VS Code, a laptop battery). Each area doc's **Known issues** says exactly what is unchecked. Delete a line once it's
 checked; turn a failure into a `bug` in its area.
 
-The 2026-12-04 office import passed its builds and automated tests at home. The checks below track the remaining live
-verification after deployment.
+The 2026-12-04 office release is deployed at home and passed its builds, automated tests, and startup checks. The
+items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
-- **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): add the binding from `launcher.md` (Using it), then check
-  focus when opened from the event, the cold start, and Esc out of a mode left on.
+- **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): the home mode signal opened the launcher in the
+  foreground. Check the physical Alt+Space key, cold start, and Esc out of a mode left on.
 - **English keyboard while open** (`switchToEnglish`): Hebrew → open → close with Esc and by clicking elsewhere; changing
   the language while open; the setting off.
 - **Look and size:** the Refined Steel cut corners and the tab badge at 125/150 % scaling and on monitors with different
@@ -45,10 +45,9 @@ verification after deployment.
   manager's private copy; `clipboard.persist` across a restart.
 - **Windows actions**, each for real: Lock, Sleep (on a Modern Standby PC: does Windows enter standby as after the power
   button?), Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin; and the supervisor at sign-out.
-- **Plugins:** install the VS Code extension from
-  [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins) and check `{` tabs across several
-  VS Code windows (the right window for folders whose names share a suffix), Focus tab, Close tab, recent folders, a
-  window in Restricted Mode, and the plugin's switch on Settings › Search.
+- **Plugins:** the installed VS Code 0.1.1 extension connected and published tabs and recent folders. Check `{` tabs
+  across several windows (including folder names sharing a suffix), Focus tab, Close tab, opening a recent folder,
+  Restricted Mode, and the plugin switch in Settings › Search.
 - **The 2026-12-04 fixes:** fast typing then Enter runs the row shown first; the launcher no longer closes right after
   opening over the windows where it did (`launcher.log` says "deactivated while still in front; staying open"). The cause
   of that spurious deactivation is still unknown; if real apps still close it, it becomes a `bug` again.
@@ -77,11 +76,6 @@ verification after deployment.
   another is unplugged.
 - **Small and narrow screens:** what should drop out first on an even narrower screen; popups clamped shorter than their
   design height (the CPU popup wants 780 px); the CPU heatmap with many logical CPUs.
-
-### GlazeIndex (`indexer.md`)
-
-- **Move the home PC off the service** · `ready` · S, needs admin once. Steps in `indexer.md`, "Moving from the service";
-  then check the imported drives and the first walk times of C, D and E.
 
 ## Launcher
 
@@ -225,7 +219,12 @@ and actions around it.
 
 ## GlazeWM
 
-No open items. The workspace keys and monitor handling live in the launcher's workspace manager (`launcher.md`).
+- **Dwindle-style automatic splits** · `idea` · M · 2026-12-05. Start with one opt-in workspace. Reuse GlazeLauncher's
+  event connection to prepare the next split from the focused tile's aspect ratio. Check rapid opens, same-axis splits,
+  `Alt+V`, moves, and monitor changes before expanding the trial. See [Tiling behavior](glazewm.md#tiling-behavior)
+  for engine limits and other layouts.
+- **Borderlands 2 fullscreen compatibility** · `verify` 2026-12-04. The live config ignores `Borderlands2`, and
+  GlazeWM accepted the reload. Check a fresh game launch.
 
 ## Portability: other screens and a new PC
 
@@ -254,7 +253,8 @@ Items:
     and cumulative update level on the oldest air-gapped machine so the guest matches it. GlazeLauncher already
     declares build 17763 as its minimum, and the collector's `SetProcessDpiAwarenessContext` import is available
     from 1703 onward. Verify the pinned WebView2 and VC++ installers and GlazeWM's workspace switching on 1809.
-    Window border colors and corner effects are optional on Windows 10.
+    Window border colors and corner effects are Windows 11 only; for a Windows 10 focus indicator see
+    "Focused-window indicator on Windows 10" below.
   - **Full bundle.** Include pinned GlazeWM and Zebar installers, Microsoft's x64 WebView2 Evergreen Standalone
     Installer and Visual C++ v14 Redistributable, the self-contained GlazeLauncher publish folder and GlazeSupervisor,
     GlazeIndex, the prebuilt Zebar widget pack and collector, and checked-in config templates. Keep any optional
@@ -287,6 +287,26 @@ Items:
     can compare its monitor-device counts and DPI results with Basic Session. Verify a clean 1809 install,
     then sign-in startup, workspace switching, the Storage and Network popups, optional indexing and both
     component upgrades. Windows 11 media and testing are pending.
+- **Focused-window indicator on Windows 10** · `idea` · M · added 2026-12-05. GlazeWM's `window_effects` border uses
+  `DwmSetWindowAttribute(DWMWA_BORDER_COLOR)`, which needs Windows 11 (build 22000+). On the 1809 test guest nothing
+  shows which window has focus, which makes keyboard navigation hard to follow. Options, cheapest first:
+  - **Accent-coloured title bars (installer, no code).** On Windows 10, set `HKCU\Software\Microsoft\Windows\DWM`
+    `ColorPrevalence = 1` (Settings › Colors › "Title bars and window borders"), so the active window's title bar and
+    1 px edge take the accent colour. Apps that draw their own title bar (VS Code, some Electron apps) ignore it, and the
+    1 px edge is faint.
+  - **Dim unfocused windows (config only).** GlazeWM's `other_windows.transparency` uses layered-window opacity, which
+    works on Windows 10. An opacity around `85%` makes the focused window stand out. The setting is global, so the
+    installer would write it only into the Windows 10 config. Layered windows can upset some games and GPU-heavy apps,
+    which then need `ignore` rules.
+  - **Own border overlay in GlazeLauncher (the real fix).** The launcher is resident and already gets GlazeWM focus events,
+    so no polling. It would show a click-through, no-activate, tool window frame around the focused window, sized from
+    `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` (not `GetWindowRect`, which includes Win10's invisible resize
+    borders), drawn in the inner gap and placed just above the target in Z-order so floating windows still cover it.
+    Follow moves and resizes with `SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE)` on that one window. Hide it for
+    fullscreen windows, during workspace switches and while the launcher popup is open. Enable it only below build
+    22000 (Windows 11 keeps GlazeWM's border), with a setting and the colour from GlazeWM's `focused_window.border`.
+    Hard parts: Z-order with floating windows, DPI on mixed-scale monitors, flicker during GlazeWM's animations.
+  - Suggested order: ship the first two in the installer for Windows 10 targets, then build the overlay.
 - **Monitors: open questions** · `idea` · S. How GlazeWM itself places existing workspaces on `monitor_added` before the
   workspace manager acts; whether the config must declare every group's workspaces up front; whether a monitor should
   keep its group by `hardwareId` across docking.
@@ -300,6 +320,11 @@ Items:
 
 ## Zebar: storage
 
+- **Top 10 disk processes** · `idea` · 2026-12-05. Add a table to Storage Activity with Process, PID, Read/s and
+  Write/s, sorted by combined throughput. The existing `LogicalDisk` counters measure whole volumes. Windows' normal
+  per-process I/O counters include network and device traffic. For a disk-specific list, test an on-demand Windows
+  ETW session in the shared collector, including attribution, permissions, and overhead. Resource Monitor's Disk tab
+  can provide a reference for live checks.
 - **Space map, TreeSize-style** · `ready` · M. The backend is done in GlazeIndex ([`indexer.md`](indexer.md), Requests):
   `children` (a folder's items with size and file count, biggest first), `largest`, `types`, `stat`, all in about
   15 ms. What's left is the Zebar view: the collector asks the pipe and passes it to the storage popup; no scan, no
