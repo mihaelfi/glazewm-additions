@@ -84,6 +84,20 @@ files' previous versions and prints any backup that could not be restored. Vendo
 separate, as are user data written by the applications. If setup loses power during a swap, retain its backups
 and staged files for manual recovery.
 
+## Full release 1.0.5
+
+`installer/out/GlazeDesktop-1.0.5-x64.zip` uses the same application payloads as 1.0.4, including the launcher
+focus border and workspace actions and Zebar's Processes tabs and matching collector. Setup starts Zebar and
+GlazeSupervisor independently of its console, waits for each vendor installer's own exit, and starts GlazeWM
+if it is closed during a full upgrade. Setup verifies the local WebView2 runtime before telling Zebar's
+MSI to use it.
+
+Extract the ZIP and run `Install.cmd` for a fresh installation or to upgrade an installer-managed profile.
+Fresh profiles use the template that disables GlazeWM's own borders so the launcher draws the focus border.
+Existing GlazeWM profiles are preserved on upgrade. Use `-ReplaceGlazeConfig` only if you want to install the full
+new template with a backup. To keep a customized profile and use the launcher border, disable GlazeWM's own
+border effects in that profile.
+
 ## VM acceptance
 
 The Windows 10 baseline media is the English x64 Enterprise LTSC 2019 evaluation ISO, build 17763.107, stored
@@ -93,10 +107,16 @@ locally at `installer/out/vm-media/Windows-10-1809-LTSC-2019-eval-x64-en-US.iso`
 
 For the 1809 test, create a Generation 2 VM with 4 GiB RAM, two virtual processors and a 64 GiB dynamic disk.
 Leave the network adapter disconnected and boot from the Windows ISO. After Windows setup, take a clean checkpoint.
-Use **Basic Session** in VMConnect for the 1809 test. For a fresh run attach
-`installer/out/vm-media/GlazeDesktop-1.0.2-Transfer.iso`, copy the ZIP to the guest, extract it, and run
-`Install.cmd` before starting GlazeWM manually. The existing
-`installer/out/vm-media/GlazeDesktop-1.0.1-Transfer.iso` carries the original 1.0.1 ZIP.
+Use **Basic Session** in VMConnect for the 1809 test. Attach
+`installer/out/vm-media/GlazeDesktop-1.0.5-Transfer.iso` to the guest's DVD drive. Copy the ZIP to the guest's
+disk, extract it to a new folder, and run `Install.cmd` as the same Windows user. On a clean guest, run setup
+before starting GlazeWM manually. For an existing installation, setup reads that user's saved state and upgrades
+the enabled components. The 1.0.1, 1.0.2 and 1.0.4 transfer ISOs remain available to reproduce earlier tests.
+
+During the 1.0.4 VM upgrade, the user reported that setup did not finish while Zebar was running. The desktop
+came up after closing the blocked run and starting GlazeWM manually. The user reported that setup worked on
+the 1.0.5 retry in the existing Windows 10 1809 VM. If a startup check times out on another run, capture the
+last `Waiting for...` line and the error in that console.
 
 On the disconnected Windows 10 1809 guest (build 17763.107), 1.0.2 brought up GlazeWM, the custom Zebar bar
 and GlazeLauncher in Basic Session. The retry used `Install.cmd -ReplaceGlazeConfig` because a GlazeWM YAML
@@ -142,9 +162,18 @@ Check that profiles, timer and user settings survive and that a failed startup r
 ## Change log
 
 ### 2026-12-05
+- Updated `Install.ps1` and `Setup.psm1` for 1.0.5. Resident launch avoids inheriting console handles,
+  GlazeWM CLI checks have a timeout, and the installer prints the current wait step. The host console-detachment
+  fixture and bundle plan passed. The user reported success on the Hyper-V Windows 10 1809 retry. Clean-checkpoint
+  installation, component-only upgrades, and Windows 11 acceptance remain pending.
+- Created the 1.0.4 VM transfer ISO and verified that the SHA-256 of its embedded ZIP matches the release ZIP.
+  The 1.0.2 to 1.0.4 upgrade plan passed on the host. A live upgrade inside the VM is pending.
+- Built the full 1.0.4 ZIP from source through `031561e`. The update bundles the new launcher and GlazeWM
+  template with the matching Zebar widgets and collector. The offline vendor installers are the same as 1.0.2.
+  Offline guest acceptance is pending.
 - The GlazeWM template (`glazewm.yaml`) now has a `window_effects` section with GlazeWM's own borders off: GlazeLauncher
   draws the focused-window border itself on Windows 10 and 11 (see `docs/launcher.md`, Focus border). The generated
-  config contains it; `Test-Setup.ps1` passes. Existing installs get it only with `-ReplaceGlazeConfig`. Not in a bundle yet.
+  config contains it; `Test-Setup.ps1` passes. Existing installs get the new template only with `-ReplaceGlazeConfig`.
 
 - Documented how to assemble the full ZIP and reuse the same four vendor installers on another build PC.
 - Recorded the 1809 guest successfully running GlazeWM, the custom Zebar bar and GlazeLauncher in Basic

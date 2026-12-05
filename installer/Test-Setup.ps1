@@ -10,6 +10,39 @@ function Assert($Passed, $Message) {
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('glazedesk-test-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($root)
+
+# Setup must return while a resident process is up, and the child must not attach to the setup console.
+$fixture = Join-Path $root 'test detached console.exe'
+Add-Type -OutputAssembly $fixture -OutputType ConsoleApplication -TypeDefinition @'
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class DetachedConsoleFixture {
+    [DllImport("kernel32.dll")]
+    private static extern uint GetConsoleProcessList([Out] uint[] processes, uint count);
+
+    public static void Main() {
+        File.WriteAllText("console-count.tmp", GetConsoleProcessList(new uint[1], 1).ToString());
+        File.Move("console-count.tmp", "console-count.txt");
+        for (int i = 0; i < 150 && !File.Exists("finish"); i++) Thread.Sleep(100);
+    }
+}
+'@
+$child = [Diagnostics.Process]::GetProcessById((Start-SetupAppDetached $fixture))
+try {
+    $result = Join-Path $root 'console-count.txt'
+    for ($i = 0; $i -lt 100 -and !(Test-Path -LiteralPath $result) -and !$child.HasExited; $i++) {
+        Start-Sleep -Milliseconds 50
+    }
+    Assert (!$child.HasExited) 'The detached fixture must still run after setup proceeds.'
+    Assert ((Get-Content -LiteralPath $result -Raw) -eq '0') 'The detached fixture must have no console.'
+} finally {
+    [IO.File]::WriteAllText((Join-Path $root 'finish'), '')
+    if (!$child.WaitForExit(5000)) { $child.Kill() }
+    $child.Dispose()
+}
+
 $options = Get-SetupOptions -Defaults
 $options.barStyle = 'compact'
 $options.barHeight = 42
@@ -97,4 +130,4 @@ try {
 } catch {
     if ($_.Exception.Message -notlike 'SHA-256 mismatch*') { throw }
 }
-Write-Host 'Verified setup configuration, widget entry points, rollback, preference preservation and hash rejection.'
+Write-Host 'Verified detached startup, setup configuration, widget entry points, rollback, preference preservation and hash rejection.'

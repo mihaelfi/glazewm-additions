@@ -2,6 +2,58 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\Bundle.psm1" -Force
 
+function Start-SetupAppDetached([string] $Path) {
+    if (!('GlazeSetupProcess' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class GlazeSetupProcess {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StartupInfo {
+        public uint Size;
+        public IntPtr Reserved, Desktop, Title;
+        public uint X, Y, Width, Height, Columns, Rows, Fill, Flags;
+        public ushort ShowWindow, ReservedSize;
+        public IntPtr ReservedData, Input, Output, Error;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInfo {
+        public IntPtr ProcessHandle, ThreadHandle;
+        public int ProcessId, ThreadId;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcess(string path, StringBuilder commandLine, IntPtr processAttributes,
+        IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string directory,
+        ref StartupInfo startup, out ProcessInfo process);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    public static int Start(string path) {
+        const uint DetachedProcess = 0x00000008;
+        var startup = new StartupInfo { Size = (uint)Marshal.SizeOf(typeof(StartupInfo)) };
+        var commandLine = new StringBuilder("\"" + path + "\"");
+        ProcessInfo process;
+        if (!CreateProcess(path, commandLine, IntPtr.Zero, IntPtr.Zero, false, DetachedProcess,
+            IntPtr.Zero, Path.GetDirectoryName(path), ref startup, out process)) {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        CloseHandle(process.ThreadHandle);
+        CloseHandle(process.ProcessHandle);
+        return process.ProcessId;
+    }
+}
+'@
+    }
+    [GlazeSetupProcess]::Start($Path)
+}
+
 function Read-SetupChoice([string] $Label, [string[]] $Choices, [string] $Default) {
     do {
         $answer = (Read-Host ("$Label (" + ($Choices -join '/') + ") [$Default]")).Trim()
@@ -174,4 +226,4 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
     }
 }
 
-Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap
+Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached

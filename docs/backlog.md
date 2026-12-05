@@ -265,8 +265,9 @@ Items:
   The installer and packager are in [`installer/`](../installer/README.md). The first-run wizard sets optional
   modules and preferences, and staged rollback passed with a simulated startup failure. On the disconnected
   1809 guest (build 17763.107), full 1.0.2 repaired the GlazeWM certificate chain. GlazeWM, the custom Zebar
-  bar and GlazeLauncher came up after retrying in Basic Session with `-ReplaceGlazeConfig`. End-to-end
-  verification is still pending.
+  bar and GlazeLauncher came up after retrying in Basic Session with `-ReplaceGlazeConfig`. Setup appeared to
+  stall during the 1.0.4 upgrade, and the desktop came up after manually starting GlazeWM. The user reported
+  that setup worked on the 1.0.5 retry. Clean-install, component-only upgrade, and Windows 11 checks are pending.
   - **Windows compatibility.** Use Windows 10 1809 as the minimum target and first test guest. Confirm the edition
     and cumulative update level on the oldest air-gapped machine so the guest matches it. GlazeLauncher already
     declares build 17763 as its minimum, and the collector's `SetProcessDpiAwarenessContext` import is available
@@ -300,7 +301,7 @@ Items:
     PowerShell Direct. Check data preservation, repeat install, rollback, and prerequisite installation on an image
     where the runtime is missing or too old. The host's Hyper-V service is running. The last access check found
     that the session's Windows token lacked Hyper-V Administrators membership. The Microsoft Windows 10 1809
-    x64 evaluation ISO and the Glaze Desktop 1.0.2 transfer ISO are available and verified. Use Basic Session
+    x64 evaluation ISO and the Glaze Desktop 1.0.5 transfer ISO are available. Use Basic Session
     for the 1809 guest. Enhanced Session hit a GlazeWM monitor initialization error, and the display check ISO
     can compare its monitor-device counts and DPI results with Basic Session. Verify a clean 1809 install,
     then sign-in startup, workspace switching, the Storage and Network popups, optional indexing and both

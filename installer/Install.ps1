@@ -54,14 +54,26 @@ function Install-VendorPackage($Component) {
     if ($id -in @('glazewm', 'zebar')) {
         $exe = Join-Path $env:SystemRoot 'System32\msiexec.exe'
         $arguments = '/i "' + (Join-Path $payload 'setup.msi') + '" /qn /norestart'
+        if ($id -eq 'zebar') {
+            # The pinned MSI otherwise tries to download WebView2 if its own registry search misses it.
+            if (!(Get-VendorVersion 'webview2' | Where-Object { $_ -ge [version] $release.Components['webview2'].version })) {
+                throw 'Install the bundled WebView2 runtime before installing Zebar.'
+            }
+            $arguments += ' WVRTINSTALLED=1'
+        }
     } else {
         $exe = Join-Path $payload 'setup.exe'
         $arguments = if ($id -eq 'vcredist') { '/install /quiet /norestart' } else { '/silent /install' }
     }
     Write-Host "Installing $id $($Component.version) from the local bundle."
-    $process = Start-Process -FilePath $exe -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -Wait -PassThru
-    if ($process.ExitCode -in @(1641, 3010)) { throw "$id requires a reboot. Restart Windows and run the installer again." }
-    if ($process.ExitCode -ne 0) { throw "$id installer returned exit code $($process.ExitCode)." }
+    $process = Start-Process -FilePath $exe -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -PassThru
+    try {
+        # Wait for setup's result even if Windows Installer restarts an application afterward.
+        $process.WaitForExit()
+        $exitCode = $process.ExitCode
+    } finally { $process.Dispose() }
+    if ($exitCode -in @(1641, 3010)) { throw "$id requires a reboot. Restart Windows and run the installer again." }
+    if ($exitCode -ne 0) { throw "$id installer returned exit code $exitCode." }
     if ($id -in @('vcredist', 'webview2') -and !(Get-VendorVersion $id | Where-Object { $_ -ge [version] $Component.version })) {
         throw "$id did not register the expected runtime version ($($Component.version))."
     }
@@ -73,6 +85,7 @@ function Get-AppProcess([string] $Path) {
 }
 
 function Wait-Setup([scriptblock] $Condition, [string] $Description) {
+    Write-Host "Waiting for $Description."
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
         if (& $Condition) { return }
@@ -81,21 +94,30 @@ function Wait-Setup([scriptblock] $Condition, [string] $Description) {
     throw "Timed out waiting for $Description."
 }
 
+function Invoke-SetupCommand([string] $Path, [string] $Arguments, [int] $Timeout) {
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+    try {
+        if (!$process.WaitForExit($Timeout)) {
+            if (!$process.HasExited) { $process.Kill() }
+            throw "Timed out running $([IO.Path]::GetFileName($Path)) $Arguments."
+        }
+        return $process.ExitCode
+    } finally { $process.Dispose() }
+}
+
 function Test-Glaze {
     try {
-        $null = & $glazeCli query app-metadata 2>&1
-        return $LASTEXITCODE -eq 0
+        return (Invoke-SetupCommand $glazeCli 'query app-metadata' 2000) -eq 0
     } catch { return $false }
 }
 
 function Stop-SetupApps {
     if ($restartGlaze -and (Test-Glaze)) {
-        $null = & $glazeCli command wm-exit 2>&1
-        if ($LASTEXITCODE -ne 0) { throw 'GlazeWM did not accept a clean exit.' }
+        if ((Invoke-SetupCommand $glazeCli 'command wm-exit' 5000) -ne 0) { throw 'GlazeWM did not accept a clean exit.' }
         Wait-Setup { !(Get-AppProcess $glazeExe) } 'GlazeWM to exit'
     }
     if ($updateLauncher -and ((Get-AppProcess $launcherExe) -or (Get-AppProcess $supervisorExe))) {
-        $null = Start-Process -FilePath $launcherExe -ArgumentList '--quit' -WindowStyle Hidden -Wait -PassThru
+        $null = Invoke-SetupCommand $launcherExe '--quit' 5000
         Wait-Setup { !(Get-AppProcess $launcherExe) -and !(Get-AppProcess $supervisorExe) } 'the supervised launcher to exit'
     }
     if ($updateIndex -and (Get-AppProcess $indexExe)) {
@@ -114,8 +136,12 @@ function Stop-SetupApps {
 }
 
 function Start-SetupApps {
-    if ($restartGlaze -and !(Test-Glaze)) {
-        Start-Process -FilePath $glazeExe -WindowStyle Hidden
+    if ($isFull -and !(Test-Glaze)) {
+        if (!(Get-AppProcess $glazeExe)) {
+            Write-Host 'Starting GlazeWM.'
+            # UIAccess requires the shell to launch GlazeWM.
+            Start-Process -FilePath $glazeExe -WindowStyle Hidden
+        }
         try {
             Wait-Setup { Test-Glaze } 'GlazeWM IPC'
         } catch {
@@ -129,11 +155,17 @@ function Start-SetupApps {
         }
     }
     if ($updateLauncher) {
-        if (!(Get-AppProcess $supervisorExe)) { Start-Process -FilePath $supervisorExe -WindowStyle Hidden }
+        if (!(Get-AppProcess $supervisorExe)) {
+            Write-Host 'Starting GlazeSupervisor.'
+            $null = Start-SetupAppDetached $supervisorExe
+        }
         Wait-Setup { Get-AppProcess $launcherExe } 'GlazeLauncher to start'
     }
     if ($restartBar) {
-        if (!(Get-AppProcess $zebarExe)) { Start-Process -FilePath $zebarExe -WindowStyle Hidden }
+        if (!(Get-AppProcess $zebarExe)) {
+            Write-Host 'Starting Zebar.'
+            $null = Start-SetupAppDetached $zebarExe
+        }
         Wait-Setup {
             if (!(Get-AppProcess $zebarExe) -or !(Get-AppProcess $collectorExe)) { return $false }
             try {
