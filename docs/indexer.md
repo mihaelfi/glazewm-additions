@@ -39,7 +39,8 @@ To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then s
 
 ## Current state
 
-The imported per-user build passed verification at home. Moving the home PC off the legacy Windows service is pending.
+The home PC runs the per-user build. The old Windows service is stopped and disabled. GlazeIndex imported its settings,
+and C:, D:, and E: are ready and return search results.
 
 | What | Where |
 |---|---|
@@ -264,6 +265,7 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Known issues
 
+- The disabled service registration and its data remain in place for rollback.
 - **Only NTFS.** exFAT/FAT drives (no journal) and ReFS, including Windows 11 Dev Drives, are skipped. The folder walk would
   work there; changes would need `ReadDirectoryChangesW`.
 - **Folders the user can't list are missing** and their sizes aren't counted (see "Limits of running as the user").
@@ -300,13 +302,19 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 - **First build: pipe close.** The server ended connections with `DisconnectNamedPipe`, which Rust clients read as error 233
   instead of end of data (.NET treats it as the end). Fixed (it closes the handle); `--status` and `--search` work (checked).
 
+## Backups
+
+- The previous GlazeIndex executable under `%ProgramFiles%\GlazeIndex` and settings and snapshots under
+  `%ProgramData%\GlazeIndex` were retained. Its previous startup mode was Automatic (Delayed Start).
+
 ## Change log
 
 Newest first.
 
 ### 2026-12-04
-- **Imported the office per-user indexer** in `indexer/`. The Release build and all 32 tests passed. The home service
-  migration and first-drive-walk checks are pending.
+- **Migrated the home GlazeIndex** to `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe`. The Release build and all
+  32 tests passed. Stopped and disabled the old service, retained its files, and verified the settings import and a
+  live search. First walks took 77.4 s on C:, 0.82 s on D:, and 2.26 s on E:.
 
 ### 2026-12-02
 - **Review fixes; the Windows service mode is removed** (the user's decision). Commits:

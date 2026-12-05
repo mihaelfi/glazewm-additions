@@ -64,7 +64,9 @@ launcher starts it. Details: [`docs/indexer.md`](docs/indexer.md).
 
 ## Building and installing
 
-There's no installer yet; each part is built and deployed by hand. The steps are in each part's doc:
+The [air-gapped installer](installer/README.md) packages a complete installation or component updates for Windows
+10 1809 x64 and Windows 11. The 1.0.2 desktop stack started in an offline Windows 10 1809 VM. Windows 11 and
+component upgrades still need VM verification. Manual deployment steps are in each part's doc:
 
 - Bar and popups: [`docs/zebar.md`](docs/zebar.md#build-and-deploy) (`npm ci`, `npm run build`, then the collector
   with `cargo build --release`).

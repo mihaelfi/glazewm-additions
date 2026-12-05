@@ -123,6 +123,9 @@ public partial class App
         plugins.PluginsChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPlugins());
         plugins.Start();
         StartHotkeys(hwnd, _settings);
+        // The notification-area icon: shows the launcher is running and opens Settings without knowing the hotkey.
+        _tray = new TrayIcon(OnTrayCommand, () => _hotkey?.Text ?? "");
+        _hotkey.StatusChanged += () => _tray?.Refresh();
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
         _glaze.BindingModesChanged += OnBindingModesChanged;
@@ -137,6 +140,19 @@ public partial class App
             foreach (var app in shellIndex.Apps) icons.Request(app.IconPath);
         });
         _ = Task.Run(() => PipeServer(_cts.Token));
+    }
+
+    /// <summary>A tray icon click or menu choice (UI thread).</summary>
+    private void OnTrayCommand(TrayIcon.Command command)
+    {
+        Log.Info($"tray: {command}");
+        switch (command)
+        {
+            case TrayIcon.Command.OpenLauncher: _window?.ShowLauncher(); break;
+            case TrayIcon.Command.Settings: OpenSettings(null); break;
+            case TrayIcon.Command.Keys: _window?.ShowLauncher(SearchScope.Keys); break;
+            case TrayIcon.Command.Quit: Quit(); break;
+        }
     }
 
     /// <summary>The <c>workspaceOrder</c> setting changed (UI thread, like the workspace keys that read it).</summary>

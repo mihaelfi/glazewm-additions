@@ -10,3 +10,4 @@
 /zebar-cpu/target/
 /zebar-cpu/node_modules/
 /zebar-cpu/dist/
+/installer/out/

@@ -5,6 +5,7 @@ If the change also touches the Rust collector (`zebar-cpu/native/`), read
 [`zebar-collector.md`](zebar-collector.md) too. Ideas and bugs are in [`backlog.md`](backlog.md).
 
 Source: `zebar-cpu\` in this repository (Solid + TypeScript + Vite). Installed: `%USERPROFILE%\.glzr\zebar\cpu-activity\`.
+The home installation runs the office release. The collector has an active profile for the two 2560×1440 displays.
 
 `%USERPROFILE%\.glzr\zebar\settings.json` startup changed from `glzr-io.starter` / `with-glazewm` to
 pack `cpu-activity`, widget `bar`, preset `default` (backup: `settings.before-cpu-activity-20261127-111335.json`).
@@ -219,8 +220,9 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - **Data:** both views get capacity from Zebar's built-in `disk` provider every 60 s. Rates and busy time come
   from the one-second collector feed: the bar from `view=bar`, the popup from `view=drives` for the selected
   history window. Graphs plot gaps when a reading is missing.
-- **Opening Explorer:** the popup calls `shellSpawn('C:\Windows\explorer.exe', ['D:\'])`. The
-  widget's zpack privilege allows only that program with `argsRegex` `^[A-Z]:\\$` (JSON: `"^[A-Z]:\\\\$"`) (one drive
+- **Opening Explorer:** Storage uses the executable in `dist/shell-paths.json` and sends one drive root to
+  `shellSpawn`. Setup writes the path detected on the target to the JSON and to the Storage and Network privileges.
+  The Storage privilege allows only that program with `argsRegex` `^[A-Z]:\\$` (JSON: `"^[A-Z]:\\\\$"`) (one drive
   root). Checked: the `explorer.exe` that Zebar starts hands off to Windows' COM Explorer
   factory (`explorer.exe /factory,… -Embedding`, parent svchost) and exits. So unlike the
   collector, it does **not** keep a copy of Zebar's port, and Zebar restarted cleanly with a
@@ -336,6 +338,12 @@ and any `zpack.json` change need a Zebar restart:
 Stop-Process -Name zebar -Force; Start-Sleep -Seconds 3; Start-Process zebar
 ```
 
+The [air-gapped installer](../installer/README.md) takes Zebar widget updates
+as local bundles. A UI-only release carries the full Vite `dist/` and declares its required Zebar and collector
+versions. A new widget entry needs the matching `zpack.json`, rendered with the destination paths. A change to the
+collector API needs both the UI and the matching collector in one bundle. The installer should back up the release
+files together, restart Zebar after swapping them, and preserve the user's settings, profiles and timer.
+
 **If the bar is ever a grey strip after a restart**, Zebar couldn't start its widget server
 on `127.0.0.1:6124`. Check which PID owns it with
 `netstat -ano | findstr "LISTENING" | findstr "127.0.0.1:6124"`. The known cause (the collector
@@ -348,10 +356,11 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- Offline installation and widget-only upgrades still need clean Windows 10 and 11 VM tests.
 - The single-drive Storage layout passed headless Edge checks. Installing the 1.0.3 widget update on the
   Windows 10 1809 guest and checking the actual popup are pending. Hyper-V denied VM access from this session.
-- **Home rollout:** the imported widget pack and collector build successfully. Home deployment and the screen profile,
-  battery and popup checks in the backlog are pending.
+- **Home rollout:** the new pack and collector are running and serving the profile and live metrics. Docking, battery,
+  and popup interaction checks remain in the backlog.
 - **Review fixes (2026-12-02)** were deployed and checked live on the one-screen laptop. The new collector loaded the
   existing `settings.json` without repair (only the active profile's `lastUsed` changed, as on every start). Live
   endpoints: the bar view, the preflight with `Content-Type`, 403 for a foreign Origin, process lists, the timer. By the
@@ -394,13 +403,19 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 - Clock shows the full month grid at its default size and scrolls on shorter viewports in the
   browser check. Native popup placement and dismissal on both monitors and the desktop
   chime still need verification.
-- **Not yet portable:** the installed `zpack.json` uses the absolute collector path `C:\Users\<you>\...`. Zebar matches the program as an exact string, so a relative path can't work; the planned install script writes the real path (see the backlog's install script item).
+- The installer uses the exact Explorer path on the target. The raw Vite build and source manifest default to
+  `C:\Windows\explorer.exe` for manual installs. A manual install on another drive needs matching paths in
+  `dist/shell-paths.json` and `zpack.json`. Setup's alternate-drive test passed. Opening both actions on a live
+  alternate-drive guest still needs verification.
 - The panel toggle has only been tested with the bar on the primary monitor. The other monitor's bar should behave the same way (each bar tracks its own panels), but that hasn't been checked.
 
 ## Backups
 
 - `.glzr\zebar\cpu-activity\dist.before-single-drive-height-20261205-134220` holds the widget assets from before
   the compact Storage popup was deployed.
+- `.glzr\zebar\cpu-activity\dist.before-office-release-20261204-232749` holds the previous widget build. Before the
+  upgrade, the collector, both Zebar settings files, `timer.json`, and `zpack.json` were copied next to their originals
+  with the suffix `.before-office-release-20261204-232749`.
 - `.glzr\zebar\cpu-activity\dist.before-network-arrow-colours-20261202-165501`: installed assets before the network
   arrows were coloured.
 - `.glzr\zebar\cpu-activity\dist.before-network-rates-20261202-163205`: installed assets before the Network card
@@ -480,10 +495,17 @@ Newest first. Covers the whole pack, front end and collector.
   Edge measured a 67 px single-drive graph and the same two- and six-drive layouts as 1.0.2. Deployed the assets
   and restarted the local bar. Verified the offline update from `installer/out/vm-media/GlazeDesktop-Widgets-1.0.3-Transfer.iso`
   with the installer plan. The guest install and live popup check are pending.
+- **Resolved Explorer during offline setup** in `installer/Setup.psm1` and shared the local path reader in
+  `zebar-cpu/src/explorer.ts` between Storage and Network. Setup replaces the path config and manifest together,
+  using the existing bundle backup and rollback. Alternate-drive staging passed. Live actions are pending.
+- **Added Zebar widget-only bundles** in `installer/`, with a full `dist` swap and version checks. Setup seeds the
+  height, metric style and weather setting. The bar creates the weather provider only while the saved setting
+  enables it. The widget build, tests and bundle plan passed. Windows 10 and 11 offline upgrade checks are pending.
 
 ### 2026-12-04
-- **Imported the office Zebar pack** in `zebar-cpu/`. The frontend build and all 16 tests passed. Back up the installed
-  pack and settings when deploying the new assets and collector together at home.
+- **Deployed the office Zebar pack at home** from `zebar-cpu/dist/` with the matching collector. The frontend build and
+  all 16 tests passed. Verified that Zebar and the collector were listening, the active profile and bar metrics were
+  available, and the installed `zpack.json` matched its backup.
 
 ### 2026-12-02 (coloured network arrows)
 - **The Network card's arrows have colours** (user request): `↓` download green (`#9bd76f`, the GPU and charging

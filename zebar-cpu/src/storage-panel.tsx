@@ -1,8 +1,8 @@
 import { createEffect, createMemo, For, Show } from 'solid-js';
 import { render } from 'solid-js/web';
-import { shellSpawn } from 'zebar';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
+import { openInExplorer } from './explorer';
 import { heatColor, STRESS_BUSY, STRESS_FULL } from './heat';
 import { Quantity, SegmentMeter } from './meters';
 import { useDriveHistoryFeed } from './metrics-feed';
@@ -16,9 +16,6 @@ import { MirrorGraph } from './throughput-graph';
 import './widget.css';
 import './activity-popup.css';
 import './storage.css';
-
-// Must match the program allowed for this widget in zpack.json.
-const EXPLORER = 'C:\\Windows\\explorer.exe';
 
 function sum(values: (number | null | undefined)[]) {
   return values.some(value => value != null) ? values.reduce<number>((total, value) => total + (value ?? 0), 0) : undefined;
@@ -42,7 +39,7 @@ function StoragePanel() {
   const stressed = createMemo(() => mostStressed(drives(), driveRates()));
 
   function openDrive(drive: Drive) {
-    void shellSpawn(EXPLORER, [drive.root])
+    void openInExplorer(drive.root)
       .then(close)
       .catch(error => console.error(`Could not open ${drive.root}`, error));
   }

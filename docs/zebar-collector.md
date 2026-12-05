@@ -8,6 +8,8 @@ happens here, not in the webviews. Files: `main.rs` (start-up and the sampling l
 routing and responses; `route` is unit tested apart from the socket), `processes.rs`,
 `gpu.rs`, `drive_io.rs`, `network.rs`, `pdh.rs`, `screens.rs`, `settings.rs`, `timer.rs`, `state_file.rs`, `log.rs`.
 
+The home collector runs the office release and answers the bar's `/settings` and `/history?view=bar` requests.
+
 Tests: `cargo test` covers settings (loading, repair, profiles, the shared schema), screen keys, the timer (with a
 fake clock), the HTTP routing (Origin and Host checks, methods, body limit, status codes, history views) and process
 name upkeep.
@@ -184,7 +186,8 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
-- Home deployment of the collector is pending. Back up the installed executable and settings with the Zebar pack.
+- The previous home executable and settings have the suffix `.before-office-release-20261204-232749`. The shared
+  backup paths are listed in [Zebar](zebar.md#backups).
 - Disk history is in memory and starts filling after each collector restart.
 - Volumes with no usable Windows logical disk counter show unavailable rates.
 - Live collector backups are listed in [Zebar](zebar.md#backups).
@@ -192,8 +195,8 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 ## Change log
 
 ### 2026-12-04
-- **Imported the office collector changes** in `zebar-cpu/native/` and the shared settings schema. The Release build
-  and all 33 tests passed. The new executable is ready for deployment alongside the widgets.
+- **Deployed the office collector executable** alongside the widgets. The Release build and all 33 tests passed.
+  Verified live CPU, RAM, GPU, disk, and network fields and the detected two-display profile.
 
 ### 2026-12-02 (review fixes: tests and structure)
 - **`server.rs`** takes the request handling out of `main.rs`: `route` decides everything and `serve` only talks to

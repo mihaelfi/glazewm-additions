@@ -22,6 +22,7 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Notification-area icon:** check Settings on click, all context menu actions, and the icon after restarting Explorer.
 - **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): the home mode signal opened the launcher in the
   foreground. Check the physical Alt+Space key, cold start, and Esc out of a mode left on.
 - **English keyboard while open** (`switchToEnglish`): Hebrew → open → close with Esc and by clicking elsewhere; changing
@@ -57,6 +58,8 @@ items below track additional desktop verification.
 - **Supervisor:** a launcher that `--ensure` started during a restart wait is replaced (exit code 3).
 - **Windows:** Enter restores a minimized floating window; the window rescue when a new GlazeWM starts within 3 s of the
   old one dying.
+- **Tray icon (2026-12-05):** left click opens Settings; the right-click menu's Open launcher, Settings…, Keyboard
+  shortcuts and Quit; the icon at 100/125/150 % and after an Explorer restart; on the Windows 10 1809 guest.
 - **Workspace manager** with three or more monitors, and a merge onto a slot that already has windows.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)

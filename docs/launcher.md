@@ -11,12 +11,23 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 ## Using it
 
+The home PC runs the office release under the updated GlazeSupervisor. Its Alt+Space binding signals GlazeLauncher from
+GlazeWM, and the VS Code extension is installed at version 0.1.1.
+
+- **Notification-area icon** opens Settings on click. The context menu opens the launcher, Settings, or Keyboard
+  shortcuts, or quits GlazeLauncher.
 - **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
   It fits that monitor's work area (`LauncherFit.cs`): `windowWidth` is the most it gets, and on a small screen it takes
   at most half the work area's width (not under 560 DIP while there's room) and 65 % of its height, the list scrolling
   instead. A 1080p screen at 100 % keeps 720 DIP and the full nine rows; a 1920×1200 laptop at 150 % gets 640×520 DIP.
   When the monitors change while it's open, it fits itself again once they settle (1.2 s).
   The content fades and slides into place over 125 ms. Typing, navigation, closing and opening a result respond immediately.
+- **Tray icon:** while the launcher runs it has an icon in the notification area (a steel tile with a lens; the tooltip
+  names the hotkey), so you can see it's running and reach it without knowing the hotkey. A left click (or Enter on the
+  focused icon) opens **Settings**. A right click opens a menu: Open launcher, Settings… (the default), Keyboard
+  shortcuts (the Keys cheat sheet) and Quit GlazeLauncher. Quit stops the supervisor too (exit code 0), so the workspace
+  keys stop until GlazeWM starts it again. Windows 11 puts a new icon in the overflow (^) at first; drag it onto the
+  taskbar to keep it in view.
 - **Opening it through GlazeWM** (optional, from the older launcher): GlazeWM can own the launcher key without starting
   a process per press. A keybinding turns a GlazeWM binding mode on and straight off again; the launcher, already
   subscribed to GlazeWM's events, sees the mode turn on and toggles at once. The mode's name is the `glazeSignalMode`
@@ -610,6 +621,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 |---|---|
 | `App.xaml.cs` | The process's lifetime: single instance (mutex `Local\GlazeLauncher.Instance`), named-pipe server `GlazeLauncher` (current user only; a client that sends nothing within 2 s is dropped; a pipe that can't be served is logged once and retried with back-off), the pipe's commands, the detached relaunch, crash recovery and quitting |
 | `App.Composition.cs` | The composition root (`Compose`): the parts and how they're wired, in order (settings, providers, window, hotkeys, pipe), with named settings reactions; the launcher hotkey and the optional Keys hotkey through two `HotkeyService`s (each refuses the other's key, but a hand edit may swap them: `Partner`) |
+| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`). `App.OnTrayCommand` runs the choices |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager). Writes the config GlazeWM reads (`KeyCatalog.ConfigPath`: `GLAZEWM_CONFIG_PATH` when set); only a reload GlazeWM refuses reverts it, one it doesn't answer keeps the file and the sync retries in 2 s; Ctrl+Alt+R goes ahead when Windows and GlazeWM never agree on the monitor count |
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
@@ -743,6 +755,12 @@ Back up the installed folder first as `.glzr\launcher\before-<change>-<timestamp
 send `command shell-exec %USERPROFILE%/.glzr/launcher/GlazeSupervisor.exe` over GlazeWM IPC. Don't use `Stop-Process`
 on the launcher to deploy: a non-zero exit makes the supervisor restart it straight away, with the exe still locked.
 
+For the air-gapped bundle, the x64 launcher publishes with `--self-contained true`. The 2026-12-05
+local-cache publish produced a 191 MiB folder with .NET and WPF 10.0.15 and native SQLite. Ship the whole publish
+folder. GlazeSupervisor still needs the Visual C++ v14 runtime. See the [installer backlog](backlog.md#portability-other-screens-and-a-new-pc).
+The project compiles against the Windows 10 build 19041 API surface and declares build 17763 (1809) as its minimum.
+The offline installer targets that same minimum. Test the complete bundle on Windows 10 1809 and Windows 11.
+
 **Testing gotcha (agents):** the Claude desktop app is an MSIX package. Processes started from its shell
 run inside that package, so their writes to `%LOCALAPPDATA%` are redirected to
 `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\…`, and reads from that shell see the
@@ -782,6 +800,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
+| `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
@@ -802,9 +821,17 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
-- **Home rollout:** the office launcher and supervisor builds passed verification. The home installation and the
-  desktop checks in the backlog are pending.
-- **Plugins (2026-12-04): the VS Code extension is packaged and awaits an end-to-end check at home.** Checked live through the pipe
+- **Tray icon (2026-12-05): deployed; the real launcher's icon is registered** (`Shell_NotifyIconGetRect` found it at the
+  right of the primary taskbar). Not checked by hand: the left click opening Settings, the right-click menu and each of
+  its items, Enter on the focused icon, the icon's look at 100/125/150 % and on a secondary-monitor taskbar, re-adding
+  after Explorer restarts, and on Windows 10 1809. The menu is the plain Windows menu (light), not the launcher's
+  palette. A crashed launcher leaves its icon until the pointer passes over it (Windows removes it then).
+- The 1.0.2 self-contained launcher opened in the Windows 10 1809 guest after the installer retry in Hyper-V
+  Basic Session. Clean installation, sign-in startup, component upgrades, and Windows 11 verification are pending.
+- The tray icon rendering tests passed. Tray menu actions and recovery after Explorer restarts still need live checks.
+- **Home rollout:** the launcher and supervisor are installed. The manual workflows in the backlog still need checks.
+- **Plugins (2026-12-04): VS Code 0.1.1 connected at home and published tabs and recent folders.** Multi-window focus,
+  action shortcuts, and Restricted Mode still need hands-on checks. Office checks through the pipe included
   commands: the sample stdio plugin from its manifest (added to the plugins folder → picked up within a second; started on
   `#alp`; its chip, row, folder icon, ↵ Open in VS Code, browse and Terminal shortcuts; started again by `refreshOnOpen`
   when the launcher opened; ended with the old launcher by the job object; stopped when its manifest was removed); a
@@ -893,10 +920,8 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   opening a file through a Windows handler (`IAssocHandler.Invoke`) and through a rule with a real app.
 - **Choose an app… lists every indexed copy of an exe** (`notepad` lists eight Wine `notepad.exe` files from Steam's
   Proton folders). Ranking or grouping by folder is in the backlog.
-- **Opening through GlazeWM (`glazeSignalMode`, `--ensure`; 2026-11-30) is not deployed or checked live.** Checked:
-  unit tests on recorded GlazeWM messages. Not yet checked: that the window takes focus when opened from the IPC event
-  (no key press reached the launcher, so it relies on `ForceForeground`'s thread-input attach, as the older launcher
-  did), the cold start through `--ensure`, and Esc ending a mode left on. `--ensure` while the launcher is down starts
+- **Opening through GlazeWM (`glazeSignalMode`, `--ensure`):** the home launcher took focus from the GlazeWM mode
+  event. Cold start through `--ensure` and Esc ending a mode left on still need checks. `--ensure` while the launcher is down starts
   an unsupervised copy (as `--show` does); a supervisor restarting the launcher at the same moment replaces that copy
   (exit code 3, 2026-12-02; before, its copy exited with 0 and ended the supervisor). Checked by unit tests only.
 - **The English keyboard switch (`switchToEnglish`, 2026-11-30) is not deployed or checked live.** It is the older
@@ -951,6 +976,9 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- `.glzr\launcher\before-tray-icon-20261205-135712\`: before the tray icon (top-level files of the installed folder).
+- `.glzr\launcher\before-office-release-20261204-232804\` holds the previous launcher and supervisor. The launcher
+  settings backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-office-release-20261204-232804`.
 - `.glzr\launcher\before-workspace-focus-20261127-150241\`: before the workspace focus fix
 - `.glzr\launcher\before-motion-and-matches-20261127-152447\`: before the animation and highlight update
 - `.glzr\launcher\before-provider-ranking-20261127-154402\`: before the provider and ranking update
@@ -979,10 +1007,29 @@ agent's shell only sees its redirected copy.
 
 Newest first.
 
+### 2026-12-05
+- **Added a tray icon** (`TrayIcon.cs`, wired in `App.Composition.cs`; `App.xaml.cs` removes it on Quit and exit), so a
+  user who doesn't know the hotkey can find Settings and see that the launcher is running, as with GlazeWM and Zebar.
+  Left click opens Settings; the right-click menu has Open launcher, Settings…, Keyboard shortcuts and Quit. Plain Win32
+  (no WinForms); the icon is drawn at runtime at the taskbar's size, so no image file was added. Tests:
+  `TrayIconTests.cs` (5; 614 in all). Published and installed through the supervisor; the icon is registered. The clicks
+  and menu still need a check by hand (Known issues). No setting to hide it: Windows' own taskbar settings do that.
+- **Added a notification-area icon** in `launcher/TrayIcon.cs` with launcher, Settings, keyboard shortcuts and quit
+  actions. Startup and shutdown wire it up in `App.Composition.cs` and `App.xaml.cs`. All 614 launcher tests passed,
+  including icon rendering and creation. Live tray behavior is pending.
+- **Checked air-gapped launcher packaging.** Published x64 self-contained from the local NuGet cache and inspected
+  the runtime and native dependencies. Recorded the full and launcher-only bundle design and VM checks in
+  `docs/backlog.md`. The user chose Windows 10 1809 as the minimum installer target, matching the launcher's
+  declared minimum. Setup seeds launcher settings on first install and replaces the launcher and supervisor
+  together on upgrade. The launcher-only bundle passed plan validation.
+
 ### 2026-12-04
+- **Deployed the office launcher and supervisor at home** from `launcher/publish/` and `supervisor/target/release/`.
+  All 609 launcher tests passed. Verified supervised startup, the GlazeWM mode signal and foreground activation.
+  Installed the rebuilt VS Code 0.1.1 VSIX (25 tests passed) and verified that it published tabs and recent folders.
 - **Imported the office launcher and supervisor changes** in `launcher/`, `launcher.Tests/` and `supervisor/`.
   Release builds passed, and all 609 launcher tests passed using standalone PowerShell 7 for the sample plugin.
-  The separate VS Code plugin passed 25 tests and built a 0.1.1 VSIX. Home deployment, backups and live checks are pending.
+  The separate VS Code plugin passed 25 tests and built a 0.1.1 VSIX.
 - **Two bug fixes before the handoff** (user decisions after the investigation).
   - **Wrong item on Enter** (reported by the VS Code plugin session): not a timing race. `{app-notes` matched
     `app-notes.txt` and `my-app-notes.txt` equally well (both `Strong`), and on a tie "open windows first" put the tab whose

@@ -48,6 +48,45 @@ The default `focus --workspace N` and `move --workspace N` bindings were removed
 on 2026-11-27: with the merge rule, `21`–`29` don't exist without a second monitor. The workspace keys only work while
 GlazeLauncher runs; the launcher releases them while GlazeWM isn't running.
 
+The home setup uses the GlazeWM `alt+space` binding and has all six `N0` workspaces declared.
+
+The [air-gapped installer](../installer/README.md) can generate the same workspace groups, launcher signal, and
+startup commands for a fresh profile. If a config already exists, the explicit `-ReplaceGlazeConfig` option saves
+it next to the new file with a `.before-install-<id>-<timestamp>` suffix.
+
+### Tiling behavior
+
+GlazeWM 3.10.1 inserts a new tiled window beside the focused tile, in the direction of its parent container.
+`Alt+V` changes the direction for the focused tile. With tiled siblings, it wraps that tile in a new split in the
+other direction, so the next window can form a nested split. The installed YAML schema provides no layout selector
+or geometry-based window rule. [Window insertion](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/manage_window.rs#L289),
+[split commands](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/container/toggle_tiling_direction.rs#L35),
+[config schema](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm-common/src/parsed_config.rs).
+
+#### Dynamic layout options
+
+- **Dwindle / binary space partitioning** splits a selected tile along its longer side. On a 16:9 screen the second
+  window normally goes to the right, and if that window stays focused the third goes below it. Hyprland can also
+  recalculate the direction of existing splits after their parent changes shape. [Hyprland Dwindle](https://wiki.hypr.land/configuring/layouts/dwindle-layout/).
+- **Master and stack** keeps a main window in a fixed share of the screen and arranges the others in a secondary area.
+  **Grid** reflows windows into rows or columns as their count changes. GlazeWM can represent many of those shapes with
+  its split tree, but keeping a shape after arbitrary opens, closes and moves means rearranging the tree.
+  [Hyprland Master](https://wiki.hypr.land/configuring/layouts/master-layout/), [dwm Grid](https://dwm.suckless.org/patches/gridmode/).
+- **Scrolling** puts columns on a horizontal strip and brings the focused column into view. It requires viewport
+  and clipping behavior that the installed tiling commands do not expose. [Hyprland Scrolling](https://wiki.hypr.land/configuring/layouts/scrolling-layout/).
+
+The smallest trial is opt-in Dwindle-style automatic splitting on one workspace. GlazeLauncher's existing
+[`GlazeClient`](../launcher/GlazeClient.cs) already receives GlazeWM events and sends commands over IPC. On focus or a
+layout change, it could read the focused tiled window's rectangle and send `command --id <uuid> set-tiling-direction horizontal`
+or `vertical` to prepare the next insertion. Skip commands when the direction already matches. Keep `Alt+V` available
+as a manual override and leave floating and fullscreen windows alone. A community helper demonstrates this approach.
+[glzr-dots autotile](https://github.com/BrettKinny/glzr-dots/blob/main/glazewm/autotile.py).
+
+For native placement at insertion time, the aspect-ratio decision belongs in GlazeWM's Rust insertion path.
+Reliable master-and-stack or grid modes also fit there. IPC can resize tiled windows within the existing tree, while
+`position` places floating windows only. [Tiled and floating sizing](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/set_window_size.rs),
+[floating positioning](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/set_window_position.rs).
+
 ### What GlazeLauncher needs from `config.yaml`
 
 The launcher reads and rewrites parts of the live config; without these pieces the matching feature quietly does nothing:
@@ -77,8 +116,8 @@ The cheat sheet (`!`) reads `keybindings` and `binding_modes` and never writes t
 starts the launcher and restarts it after a crash or hang (see [`launcher.md`](launcher.md)). The launcher syncs the
 workspaces when it connects (this replaced `workspace.ps1 -Action Initialize`).
 
-The `ignore` rules cover the GlazeLauncher popup and the exact `MassEffect2` process. The game rule
-lets Mass Effect 2 manage its own fullscreen window when launched through Legendary Edition.
+The `ignore` rules cover the GlazeLauncher popup and the exact `MassEffect2` and `Borderlands2`
+processes. The game rules let each game manage its own fullscreen window.
 
 ### `scripts/workspace.ps1` (no longer used)
 
@@ -88,6 +127,15 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Known issues
 
+- A Dwindle-style IPC trial still needs live checks for rapid opens, ultrawide screens, and manual overrides.
+  `window_managed` arrives after insertion, so the next window can arrive before the helper sets the split. Setting
+  the existing direction is a no-op. On a 32:9 screen, the right half of the first split is still wide, so a third
+  window can make three columns where native Dwindle would split only the right half.
+  [Window management event order](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/manage_window.rs#L29),
+  [setting the split direction](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/container/toggle_tiling_direction.rs#L77).
+- The Alt+Space mode signal opens the live launcher in the foreground. The physical workspace keys and docking behavior
+  still need hands-on checks.
+- Borderlands 2 had trouble under GlazeWM. The process exception is active, and a fresh launch still needs verification.
 - The workspace keys depend on GlazeLauncher running (see its doc).
 - **GlazeWM 3.10.1 leaves windows hidden when it dies.** Hidden workspaces are shell-cloaked; its watcher re-shows the
   windows after a crash or kill but doesn't uncloak them, and a new GlazeWM skips cloaked windows. GlazeLauncher now
@@ -97,6 +145,9 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Backups
 
+- `.glzr\glazewm\config.yaml.before-office-release-20261204-232804` captures the home configuration before adding the
+  `N0` workspaces and `glazelauncher-open` binding.
+- `.glzr\glazewm\config.yaml.before-borderlands-2-20261204-162511`: before adding the Borderlands 2 ignore rule.
 - `.glzr\glazewm\config.yaml.before-bar-height-20261128-123443`: before reducing the top gap.
 - `.glzr\glazewm\config.yaml.before-mass-effect-2-20261127-213510`: before adding the game ignore rule.
 - `.glzr\glazewm\config.before-monitor-workspaces-20261127-105357.yaml`: default config before the workspace groups
@@ -108,6 +159,19 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-05
+- **Added an offline setup template** in `installer/glazewm.yaml`. Setup generates the monitor anchors, Alt+Space
+  signal, and top gap from the chosen bar height. The generated profile started on the offline Windows 10 1809
+  guest in Hyper-V Basic Session.
+- **Researched dynamic tiling** in `docs/glazewm.md` and recorded a Dwindle-style trial in `docs/backlog.md`.
+  Checked the installed 3.10.1 CLI and tagged source. A live trial and implementation are pending.
+
+### 2026-12-04
+- **Updated the live home `config.yaml`** with the six `N0` workspaces and the GlazeWM Alt+Space launcher signal.
+  GlazeWM accepted the reload and the launcher opened in the foreground from the mode signal.
+- **Ignored the Borderlands 2 game window** in the live `config.yaml` using an exact `Borderlands2`
+  process match, like the Mass Effect 2 rule. GlazeWM accepted the reload. A fresh game launch is pending verification.
 
 ### 2026-12-02
 - **Docs caught up with the launcher** (no config change): ten workspaces per monitor (`N0` on Alt+0), the optional

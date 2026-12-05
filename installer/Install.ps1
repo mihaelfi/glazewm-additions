@@ -1,0 +1,335 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param(
+    [string] $BundleDirectory,
+    [switch] $Defaults,
+    [switch] $PlanOnly,
+    [switch] $ReplaceGlazeConfig
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Import-Module "$PSScriptRoot\Setup.psm1" -Force
+Import-Module "$PSScriptRoot\Bundle.psm1" -Force
+if (!$BundleDirectory) { $BundleDirectory = Join-Path $PSScriptRoot 'Bundle' }
+
+function Get-RegistryValue($Path, $Name) {
+    Get-ItemPropertyValue -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
+}
+
+function Get-VendorVersion($Id) {
+    switch ($Id) {
+        'vcredist' {
+            $value = Get-RegistryValue 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' 'Version'
+            if ($value) { ([string] $value).TrimStart('v') -as [version] }
+        }
+        'webview2' {
+            $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+            foreach ($key in @("HKLM:\SOFTWARE\WOW6432Node\$client", "HKCU:\SOFTWARE\$client")) {
+                $value = Get-RegistryValue $key 'pv'
+                if ($value -and $value -as [version]) { [version] $value }
+            }
+        }
+        default {
+            $uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            foreach ($product in Get-ItemProperty -Path $uninstall -ErrorAction SilentlyContinue) {
+                if ($product.PSObject.Properties['DisplayName'] -and $product.DisplayName -like "$Id*" -and
+                    $product.PSObject.Properties['DisplayVersion']) {
+                    $product.DisplayVersion -as [version]
+                }
+            }
+        }
+    }
+}
+
+function Install-VendorPackage($Component) {
+    $id = $Component.id
+    $installed = @(Get-VendorVersion $id | Sort-Object -Descending | Select-Object -First 1)
+    $appPresent = switch ($id) {
+        'glazewm' { Test-Path -LiteralPath $glazeCli -PathType Leaf }
+        'zebar' { Test-Path -LiteralPath $zebarExe -PathType Leaf }
+        default { $true }
+    }
+    if ($installed.Count -and $installed[0] -ge [version] $Component.version -and $appPresent) { return }
+    $payload = Join-Path $bundleRoot "payload\$id"
+    if ($id -in @('glazewm', 'zebar')) {
+        $exe = Join-Path $env:SystemRoot 'System32\msiexec.exe'
+        $arguments = '/i "' + (Join-Path $payload 'setup.msi') + '" /qn /norestart'
+    } else {
+        $exe = Join-Path $payload 'setup.exe'
+        $arguments = if ($id -eq 'vcredist') { '/install /quiet /norestart' } else { '/silent /install' }
+    }
+    Write-Host "Installing $id $($Component.version) from the local bundle."
+    $process = Start-Process -FilePath $exe -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+    if ($process.ExitCode -in @(1641, 3010)) { throw "$id requires a reboot. Restart Windows and run the installer again." }
+    if ($process.ExitCode -ne 0) { throw "$id installer returned exit code $($process.ExitCode)." }
+    if ($id -in @('vcredist', 'webview2') -and !(Get-VendorVersion $id | Where-Object { $_ -ge [version] $Component.version })) {
+        throw "$id did not register the expected runtime version ($($Component.version))."
+    }
+}
+
+function Get-AppProcess([string] $Path) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($Path)
+    Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.Path -eq $Path }
+}
+
+function Wait-Setup([scriptblock] $Condition, [string] $Description) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Timed out waiting for $Description."
+}
+
+function Test-Glaze {
+    try {
+        $null = & $glazeCli query app-metadata 2>&1
+        return $LASTEXITCODE -eq 0
+    } catch { return $false }
+}
+
+function Stop-SetupApps {
+    if ($restartGlaze -and (Test-Glaze)) {
+        $null = & $glazeCli command wm-exit 2>&1
+        if ($LASTEXITCODE -ne 0) { throw 'GlazeWM did not accept a clean exit.' }
+        Wait-Setup { !(Get-AppProcess $glazeExe) } 'GlazeWM to exit'
+    }
+    if ($updateLauncher -and ((Get-AppProcess $launcherExe) -or (Get-AppProcess $supervisorExe))) {
+        $null = Start-Process -FilePath $launcherExe -ArgumentList '--quit' -WindowStyle Hidden -Wait -PassThru
+        Wait-Setup { !(Get-AppProcess $launcherExe) -and !(Get-AppProcess $supervisorExe) } 'the supervised launcher to exit'
+    }
+    if ($updateIndex -and (Get-AppProcess $indexExe)) {
+        $null = & $indexExe --stop
+        if ($LASTEXITCODE -ne 0) { throw 'GlazeIndex did not stop cleanly.' }
+        Wait-Setup { !(Get-AppProcess $indexExe) } 'GlazeIndex to exit'
+    }
+    if ($restartBar) {
+        Get-AppProcess $zebarExe | Stop-Process -Force
+        Wait-Setup { !(Get-AppProcess $zebarExe) } 'Zebar to exit'
+    }
+    if ($updateCollector) {
+        Get-AppProcess $collectorExe | Stop-Process -Force
+        Wait-Setup { !(Get-AppProcess $collectorExe) } 'the collector to exit'
+    }
+}
+
+function Start-SetupApps {
+    if ($restartGlaze -and !(Test-Glaze)) {
+        Start-Process -FilePath $glazeExe -WindowStyle Hidden
+        try {
+            Wait-Setup { Test-Glaze } 'GlazeWM IPC'
+        } catch {
+            try {
+                & (Join-Path $PSScriptRoot 'diagnostics\Check-GlazeDisplay.ps1')
+            } catch {
+                Write-Warning "Could not check the Windows display devices. $_"
+            }
+            Write-Warning ('GlazeWM error log: ' + (Join-Path $glzr 'glazewm\errors.log'))
+            throw
+        }
+    }
+    if ($updateLauncher) {
+        if (!(Get-AppProcess $supervisorExe)) { Start-Process -FilePath $supervisorExe -WindowStyle Hidden }
+        Wait-Setup { Get-AppProcess $launcherExe } 'GlazeLauncher to start'
+    }
+    if ($restartBar) {
+        if (!(Get-AppProcess $zebarExe)) { Start-Process -FilePath $zebarExe -WindowStyle Hidden }
+        Wait-Setup {
+            if (!(Get-AppProcess $zebarExe) -or !(Get-AppProcess $collectorExe)) { return $false }
+            try {
+                $response = Invoke-RestMethod -Uri 'http://127.0.0.1:6128/settings' -Method Post -Headers @{
+                    Origin = 'http://127.0.0.1:6124'
+                } -TimeoutSec 2 -UseBasicParsing
+                return $null -ne $response.settings
+            } catch { return $false }
+        } 'Zebar and its collector'
+    }
+    if ($updateIndex) {
+        if (!(Get-AppProcess $indexExe)) {
+            $null = & $indexExe --user
+            if ($LASTEXITCODE -ne 0) { throw 'GlazeIndex could not start.' }
+        }
+        Wait-Setup { Get-AppProcess $indexExe } 'GlazeIndex to start'
+        if ($enableSystemDrive) {
+            $reply = & $indexExe --enable $env:SystemDrive | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $reply.ok -ne $true) { throw "Could not enable indexing on $env:SystemDrive." }
+        }
+    }
+}
+
+$bundleRoot = (Get-Item -LiteralPath $BundleDirectory).FullName
+$release = Read-SetupBundle $bundleRoot
+$isFull = $release.Manifest.kind -eq 'full'
+$trustRepair = Join-Path $PSScriptRoot 'trust\Repair-GlazeTrust.ps1'
+$sessionId = (Get-Process -Id $PID).SessionId
+$glzr = Join-Path $env:USERPROFILE '.glzr'
+$statePath = Join-Path $env:LOCALAPPDATA 'GlazeDesktop\installation.json'
+$glazeConfig = Join-Path $glzr 'glazewm\config.yaml'
+$launcherDir = Join-Path $glzr 'launcher'
+$packDir = Join-Path $glzr 'zebar\cpu-activity'
+$zebarSettings = Join-Path $glzr 'zebar\settings.json'
+$launcherSettings = Join-Path $env:LOCALAPPDATA 'GlazeLauncher\settings.json'
+$indexSettings = Join-Path $env:LOCALAPPDATA 'GlazeIndex\settings.json'
+$barPreferences = Join-Path $packDir 'settings.json'
+$widgetManifestPath = Join-Path $packDir 'zpack.json'
+$collectorExe = Join-Path $packDir 'zebar-cpu-collector.exe'
+$launcherExe = Join-Path $launcherDir 'GlazeLauncher.exe'
+$supervisorExe = Join-Path $launcherDir 'GlazeSupervisor.exe'
+$indexExe = Join-Path $env:LOCALAPPDATA 'Programs\GlazeIndex\GlazeIndex.exe'
+$glazeExe = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\glazewm.exe'
+$glazeCli = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\cli\glazewm.exe'
+$zebarExe = Join-Path $env:ProgramFiles 'glzr.io\Zebar\zebar.exe'
+$first = !(Test-Path -LiteralPath $statePath)
+
+if (!$isFull -and $ReplaceGlazeConfig) { throw 'Replacing the GlazeWM config requires a full bundle.' }
+if (!$PlanOnly -and (!$isFull -and $first)) { throw 'Install a full bundle before applying a component update.' }
+if ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE') -ne 'AMD64' -or
+    [Environment]::OSVersion.Version.Build -lt 17763) {
+    throw 'The offline installer requires x64 Windows 10 build 17763 (1809) or later.'
+}
+$identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if (!$PlanOnly -and $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run Install.cmd as the desktop user. Setup will request elevation for shared prerequisites.'
+}
+if (!$PlanOnly -and $env:GLAZEWM_CONFIG_PATH -and
+    [IO.Path]::GetFullPath($env:GLAZEWM_CONFIG_PATH) -ne $glazeConfig) {
+    throw 'GLAZEWM_CONFIG_PATH points to a custom file. Run setup with the default GlazeWM config path.'
+}
+if (!$PlanOnly -and ($first -or $ReplaceGlazeConfig) -and
+    (Test-Path -LiteralPath $glazeConfig) -and !$ReplaceGlazeConfig) {
+    throw "A GlazeWM config already exists at '$glazeConfig'. To install the generated config with a backup, pass -ReplaceGlazeConfig."
+}
+
+$versions = @{}
+$widgetRequires = [pscustomobject] @{}
+if ($first) { $options = Get-SetupOptions -Defaults:($Defaults -or $PlanOnly) }
+else {
+    $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    if ($state.format -ne 1) { throw 'This installer does not recognize the existing setup state.' }
+    $options = $state.options
+    $widgetRequires = $state.widgetRequires
+    foreach ($component in $state.versions.PSObject.Properties) { $versions[$component.Name] = $component.Value }
+}
+$active = @(
+    foreach ($component in $release.Manifest.components) {
+        $disabled = (!$options.zebar -and $component.id -in @('zebar', 'collector', 'widgets', 'webview2')) -or
+            (!$options.index -and $component.id -eq 'index')
+        if ($disabled -and !$isFull -and !$PlanOnly) { throw "Component '$($component.id)' was disabled during setup." }
+        if (!$disabled -or (!$isFull -and $PlanOnly)) {
+            $oldVersion = $versions[$component.id]
+            if ($oldVersion -and [version] $oldVersion -gt [version] $component.version) {
+                throw "Bundle would downgrade '$($component.id)' from $oldVersion to $($component.version)."
+            }
+            $versions[$component.id] = $component.version
+            if ($component.id -eq 'widgets') { $widgetRequires = $component.requires }
+            $component
+        }
+    }
+)
+if (!$PlanOnly -or !$first -or $isFull) {
+    Assert-SetupDependencies ($active + @([pscustomobject] @{ id = 'installed widgets'; requires = $widgetRequires })) $versions
+}
+if ($isFull) { & $trustRepair -CheckOnly }
+Write-Host "$($release.Manifest.kind) bundle $($release.Manifest.version) verified."
+Write-Host ('Components: ' + ($active.id -join ', '))
+if ($PlanOnly) { return }
+
+$null = [IO.Directory]::CreateDirectory((Split-Path -Parent $statePath))
+$lock = [IO.File]::Open("$statePath.lock", 'OpenOrCreate', 'ReadWrite', 'None')
+try {
+    # The state may have changed while a second installer was planning or prompting.
+    if ($first -eq (Test-Path -LiteralPath $statePath) -or
+        (!$first -and (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).runId -ne $state.runId)) {
+        throw 'Another installation changed the setup state. Run this installer again.'
+    }
+    foreach ($id in @('vcredist', 'webview2', 'glazewm', 'zebar')) {
+        if ($id -in $active.id) { Install-VendorPackage $release.Components[$id] }
+    }
+    if (!(Test-Path -LiteralPath $glazeExe) -or !(Test-Path -LiteralPath $glazeCli) -or
+        ($options.zebar -and !(Test-Path -LiteralPath $zebarExe))) {
+        throw 'Expected the GlazeWM and selected Zebar apps in their default Program Files locations.'
+    }
+    if ($isFull) { & $trustRepair -RequireTrusted:$Defaults }
+
+    $runId = [guid]::NewGuid().ToString('N').Substring(0, 6) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $updateLauncher = 'launcher' -in $active.id
+    $updateIndex = 'index' -in $active.id
+    $updateCollector = 'collector' -in $active.id
+    $restartBar = $options.zebar -and ($first -or 'widgets' -in $active.id -or $updateCollector -or $ReplaceGlazeConfig)
+    $restartGlaze = $first -or $ReplaceGlazeConfig
+    $enableSystemDrive = $first -and $options.index -and !(Test-Path -LiteralPath $indexSettings)
+    $changes = @()
+    if ($restartGlaze) {
+        $change = New-ChangeStage $glazeConfig $runId
+        [IO.File]::WriteAllText($change.Stage, (Get-GlazeConfig $options $zebarExe), [Text.UTF8Encoding]::new($false))
+        $changes += $change
+    }
+    if ($first -and !(Test-Path -LiteralPath $launcherSettings)) {
+        $change = New-ChangeStage $launcherSettings $runId
+        Write-SetupJson $change.Stage (Get-LauncherPreferences $options)
+        $changes += $change
+    } elseif ($first -and (Test-Path -LiteralPath $launcherSettings)) {
+        Write-Warning 'Existing launcher preferences take precedence over the wizard preferences.'
+    }
+    if ($first -and $options.zebar) {
+        $change = New-ChangeStage $zebarSettings $runId
+        $settings = if (Test-Path -LiteralPath $zebarSettings) { Get-Content -LiteralPath $zebarSettings -Raw | ConvertFrom-Json }
+                    else { [pscustomobject] @{} }
+        $startup = @([pscustomobject] @{ pack = 'cpu-activity'; widget = 'bar'; preset = 'default' })
+        if ($settings.PSObject.Properties['startupConfigs']) {
+            $startup += @($settings.startupConfigs | Where-Object {
+                $_.pack -ne 'glzr-io.starter' -and ($_.pack -ne 'cpu-activity' -or $_.widget -ne 'bar')
+            })
+        }
+        $settings | Add-Member -NotePropertyName startupConfigs -NotePropertyValue $startup -Force
+        Write-SetupJson $change.Stage $settings
+        $changes += $change
+        if (!(Test-Path -LiteralPath $barPreferences)) {
+            $change = New-ChangeStage $barPreferences $runId
+            Write-SetupJson $change.Stage (Get-BarPreferences $options)
+            $changes += $change
+        }
+    }
+    if ($updateLauncher) { $changes += New-ChangeStage $launcherDir $runId (Join-Path $bundleRoot 'payload\launcher') }
+    if ($updateIndex) { $changes += New-ChangeStage $indexExe $runId (Join-Path $bundleRoot 'payload\index\GlazeIndex.exe') }
+    if ($updateCollector) { $changes += New-ChangeStage $collectorExe $runId (Join-Path $bundleRoot 'payload\collector\zebar-cpu-collector.exe') }
+    if ('widgets' -in $active.id) {
+        $dist = Join-Path $bundleRoot 'payload\widgets\dist'
+        $template = Join-Path $bundleRoot 'payload\widgets\zpack.json'
+        if (!(Test-Path -LiteralPath $template)) { $template = $widgetManifestPath }
+        $widgetChange = New-ChangeStage (Join-Path $packDir 'dist') $runId $dist
+        $explorerPath = Set-WidgetExplorerPath $widgetChange.Stage (Get-WindowsExplorer)
+        $widgetManifest = Get-InstalledWidgetManifest $template $packDir $explorerPath $versions.widgets
+        Assert-WidgetEntries $widgetManifest $dist
+        $change = New-ChangeStage $widgetManifestPath $runId
+        Write-SetupJson $change.Stage $widgetManifest
+        $changes += $change
+        $changes += $widgetChange
+    }
+    $change = New-ChangeStage $statePath $runId
+    Write-SetupJson $change.Stage @{
+        format = 1; runId = $runId; options = $options; versions = $versions; widgetRequires = $widgetRequires
+    }
+    $changes += $change
+
+    try {
+        Stop-SetupApps
+        Invoke-SetupSwap $changes {
+            Start-SetupApps
+            if ($first -and $options.autostart) {
+                $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+                if (!(Test-Path -LiteralPath $runKey)) { $null = New-Item -Path $runKey }
+                $null = New-ItemProperty -Path $runKey -Name 'GlazeDesktop' -Value ('"' + $glazeExe + '"') -PropertyType String -Force
+            }
+        } { Stop-SetupApps }
+    } catch {
+        if (!$first) {
+            $enableSystemDrive = $false
+            try { Start-SetupApps } catch { Write-Warning "Could not restart restored applications. $_" }
+        }
+        throw
+    }
+    Write-Host 'Glaze desktop setup finished.'
+} finally {
+    $lock.Dispose()
+}

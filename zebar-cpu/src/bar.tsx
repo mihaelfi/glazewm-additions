@@ -30,12 +30,19 @@ function networkTotal(sample: BarSample, direction: 'download' | 'upload') {
   return total;
 }
 
+function LiveWeather() {
+  const weather = createProvider({ type: 'weather' });
+  const [forecast, setForecast] = createSignal(weather.output);
+  weather.onOutput(setForecast);
+  onCleanup(() => { void weather.stop().catch(() => {}); });
+  return <Show when={forecast()}>{value => <WeatherCard forecast={value()} />}</Show>;
+}
+
 function Bar() {
   const glazewm = createProvider({ type: 'glazewm' });
   const keyboard = createProvider({ type: 'keyboard', refreshInterval: 1000 });
   const connection = useNetworkDetails();
   const battery = createProvider({ type: 'battery' });
-  const weather = createProvider({ type: 'weather' });
   const [wm, setWm] = createSignal(glazewm.output);
   const [workspaceApps, setWorkspaceApps] = createSignal<Map<string, WorkspaceApp[]> | null>(null);
   const now = useClockTime();
@@ -43,11 +50,10 @@ function Bar() {
   // Zebar on Windows includes the locale's terminating NUL.
   const keyboardLayout = createMemo(() => inputLanguage()?.layout.split('\0', 1)[0].trim().replaceAll('_', '-'));
   const [charge, setCharge] = createSignal(battery.output);
-  const [forecast, setForecast] = createSignal(weather.output);
   const [panelError, setPanelError] = createSignal<PanelName>();
   const [timerError, setTimerError] = createSignal(false);
   const [acknowledging, setAcknowledging] = createSignal(false);
-  const { settings, ready: settingsReady, sync } = useSettings();
+  const { settings, ready: settingsReady, loaded: settingsLoaded, sync } = useSettings();
   useBarWindowHeight(() => settings().barHeight);
   const historySeconds = () => settings().historyMinutes * 60;
   const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useBarFeed(historySeconds);
@@ -81,7 +87,6 @@ function Bar() {
   onCleanup(watchWorkspaceApps(setWorkspaceApps));
   keyboard.onOutput(setInputLanguage);
   battery.onOutput(setCharge);
-  weather.onOutput(setForecast);
 
   const latest = () => samples().at(-1);
   const cpuLabel = () => status() === 'live' ? `${latest()?.total}%` : '—';
@@ -233,9 +238,7 @@ function Bar() {
       </Show>
     ),
     weather: () => (
-      <Show when={shows('weather') && forecast()}>
-        {value => <WeatherCard forecast={value()} />}
-      </Show>
+      <Show when={settingsLoaded() && shows('weather')}><LiveWeather /></Show>
     ),
     language: () => (
       <Show when={shows('language') && keyboardLayout()}>

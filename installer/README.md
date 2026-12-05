@@ -44,8 +44,11 @@ Place these inputs in `installer/out/dependencies`:
 | `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` | [WebView2 Evergreen Standalone Installer, x64](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) |
 | `vc_redist.x64.exe` | [Visual C++ v14 x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) |
 
-Pass the WebView2 **runtime** version and VC++ version of the offline media to the packager. Import the same pinned
-media when rebuilding a release. Check the vendor redistributable terms before distributing the finished folder.
+Pass the WebView2 **runtime** version and VC++ version of the offline media to the packager. Release 1.0.2 used
+WebView2 `158.0.4370.61` and VC++ `14.52.37029.0`. Its ZIP contains the four vendor installers under
+`Bundle/payload/<component>/`. To reuse that exact media on another build PC, copy those files to
+`installer/out/dependencies` using the names in the table. Check the vendor redistributable terms before
+distributing the finished folder.
 The builder verifies the two upstream MSI hashes and records SHA-256 for every payload file. Full bundles also
 carry the pinned GlazeWM trust certificates in `trust/`. When updating the pinned GlazeWM MSI, verify the new
 executable hash, signer and timestamp chain against the CA sources in `trust/README.txt` and update the repair
@@ -56,6 +59,7 @@ against that source.
 # Set these to the actual versions in the runtime media above.
 .\installer\New-Bundle.ps1 -ReleaseVersion 1.0.0 -OutputDirectory installer/out/full-1.0.0 `
     -WebViewVersion $webViewRuntimeVersion -VcRuntimeVersion $vcRuntimeVersion
+Compress-Archive -Path installer/out/full-1.0.0/* -DestinationPath installer/out/GlazeDesktop-1.0.0-x64.zip
 ```
 
 ## Package an update
@@ -139,6 +143,7 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ### 2026-12-05
 
+- Documented how to assemble the full ZIP and reuse the same four vendor installers on another build PC.
 - Recorded the 1809 guest successfully running GlazeWM, the custom Zebar bar and GlazeLauncher in Basic
   Session after a retry with `-ReplaceGlazeConfig`. Clean-checkpoint installation, sign-in startup,
   feature checks and component upgrades on 1809 are pending, along with Windows 11 acceptance.

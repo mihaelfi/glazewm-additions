@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 ## Goal
 
@@ -24,6 +24,7 @@ workspace-aware launcher (**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space, 
 | GlazeLauncher | [`docs/launcher.md`](docs/launcher.md) |
 | Launcher plugins: the protocol other programs implement, and the sample plugin | [`docs/plugins.md`](docs/plugins.md) (plus `launcher.md`) |
 | The file index (`indexer/`, GlazeIndex): file search and folder sizes | [`docs/indexer.md`](docs/indexer.md) |
+| Offline installation, release bundles and component updates | [`installer/README.md`](installer/README.md) |
 | Picking new work, or an idea or bug report from the user | [`docs/backlog.md`](docs/backlog.md) |
 
 Each area doc has its current state, known issues, backups and its own change log.
@@ -99,6 +100,10 @@ The repository is public, so keep personal paths and data out of new commits.
 ## Cross-cutting change log
 
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
+
+### 2026-12-05
+- **Added the air-gapped installer** in `installer/`. One installer handles full and component bundles for the
+  Windows 10 1809 x64 baseline and Windows 11. See [installer setup and packaging](installer/README.md).
 
 ### 2026-12-04
 - **Release polish:** new `README.md` (public overview) and `LICENSE` (MIT); source paths in this file are relative to the

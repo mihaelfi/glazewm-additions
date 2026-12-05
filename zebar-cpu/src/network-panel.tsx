@@ -1,8 +1,8 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { render } from 'solid-js/web';
-import { shellSpawn } from 'zebar';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
+import { openInExplorer } from './explorer';
 import { heatColor } from './heat';
 import { Quantity, SegmentMeter, shareText } from './meters';
 import { type NetworkAdapter, type NetworkHistorySample, useNetworkHistoryFeed } from './metrics-feed';
@@ -18,7 +18,6 @@ import './widget.css';
 import './activity-popup.css';
 import './network.css';
 
-const EXPLORER = 'C:\\Windows\\explorer.exe';
 const adapterSettings = {
   wifi: { page: 'Wi-Fi Settings', uri: 'ms-settings:network-wifi' },
   ethernet: { page: 'Ethernet Settings', uri: 'ms-settings:network-ethernet' },
@@ -139,7 +138,7 @@ function NetworkPanel() {
 
                 async function openAdapterSettings() {
                   try {
-                    await shellSpawn(EXPLORER, [target().uri]);
+                    await openInExplorer(target().uri);
                   } catch {
                     report('Couldn’t open Settings');
                   }

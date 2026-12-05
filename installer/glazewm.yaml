@@ -1,0 +1,117 @@
+general:
+  startup_commands:
+__STARTUP__
+  shutdown_commands: __SHUTDOWN__
+  focus_follows_cursor: false
+  hide_method: 'cloak'
+  cursor_jump:
+    enabled: true
+    trigger: 'monitor_focus'
+
+gaps:
+  scale_with_dpi: true
+  inner_gap: '20px'
+  outer_gap:
+    top: '__TOP_GAP__px'
+    right: '20px'
+    bottom: '20px'
+    left: '20px'
+
+window_behavior:
+  initial_state: 'tiling'
+  state_defaults:
+    floating:
+      centered: true
+      shown_on_top: false
+    fullscreen:
+      maximized: true
+      shown_on_top: false
+
+workspaces:
+__WORKSPACES__
+
+window_rules:
+  - commands: ['ignore']
+    match:
+      - window_process: { equals: 'GlazeLauncher' }
+
+binding_modes:
+  - name: 'glazelauncher-open'
+    keybindings:
+      - commands: ['wm-disable-binding-mode --name glazelauncher-open']
+        bindings: ['escape']
+  - name: 'resize'
+    keybindings:
+      - commands: ['resize --width -2%']
+        bindings: ['h', 'left']
+      - commands: ['resize --width +2%']
+        bindings: ['l', 'right']
+      - commands: ['resize --height +2%']
+        bindings: ['k', 'up']
+      - commands: ['resize --height -2%']
+        bindings: ['j', 'down']
+      - commands: ['wm-disable-binding-mode --name resize']
+        bindings: ['escape', 'enter']
+
+keybindings:
+  - commands:
+      - 'wm-enable-binding-mode --name glazelauncher-open'
+      - 'wm-disable-binding-mode --name glazelauncher-open'
+      - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeLauncher.exe --ensure'
+    bindings: ['alt+space']
+  - commands: ['focus --direction left']
+    bindings: ['alt+h', 'alt+left']
+  - commands: ['focus --direction up']
+    bindings: ['alt+k', 'alt+up']
+  - commands: ['focus --direction right']
+    bindings: ['alt+l', 'alt+right']
+  - commands: ['focus --direction down']
+    bindings: ['alt+j', 'alt+down']
+  - commands: ['move --direction left']
+    bindings: ['alt+shift+h', 'alt+shift+left']
+  - commands: ['move --direction up']
+    bindings: ['alt+shift+k', 'alt+shift+up']
+  - commands: ['move --direction right']
+    bindings: ['alt+shift+l', 'alt+shift+right']
+  - commands: ['move --direction down']
+    bindings: ['alt+shift+j', 'alt+shift+down']
+  - commands: ['resize --width -2%']
+    bindings: ['alt+u']
+  - commands: ['resize --width +2%']
+    bindings: ['alt+p']
+  - commands: ['resize --height +2%']
+    bindings: ['alt+o']
+  - commands: ['resize --height -2%']
+    bindings: ['alt+i']
+  - commands: ['wm-enable-binding-mode --name resize']
+    bindings: ['alt+r']
+  - commands: ['wm-toggle-pause']
+    bindings: ['alt+shift+p']
+  - commands: ['toggle-tiling-direction']
+    bindings: ['alt+v']
+  - commands: ['wm-cycle-focus']
+    bindings: ['alt+c']
+  - commands: ['toggle-floating --centered']
+    bindings: ['alt+shift+space']
+  - commands: ['toggle-tiling']
+    bindings: ['alt+t']
+  - commands: ['toggle-fullscreen']
+    bindings: ['alt+f']
+  - commands: ['toggle-minimized']
+    bindings: ['alt+m']
+  - commands: ['close']
+    bindings: ['alt+shift+q']
+  - commands: ['wm-exit']
+    bindings: ['alt+shift+e']
+  - commands: ['wm-reload-config']
+    bindings: ['alt+shift+r']
+  - commands: ['wm-redraw']
+    bindings: ['alt+shift+w']
+  - commands: ['shell-exec cmd']
+    bindings: ['alt+enter']
+  - commands: ['focus --next-active-workspace-on-monitor']
+    bindings: ['alt+s']
+  - commands: ['focus --prev-active-workspace-on-monitor']
+    bindings: ['alt+a']
+  - commands: ['focus --recent-workspace']
+    bindings: ['alt+d']

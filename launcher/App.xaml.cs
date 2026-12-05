@@ -42,6 +42,7 @@ public partial class App : Application
     private ShellIndex? _shellIndex;
     private AliasBook? _aliases;
     private SettingsWindow? _settingsWindow;
+    private TrayIcon? _tray;
     private readonly CancellationTokenSource _cts = new();
 
     protected override void OnStartup(StartupEventArgs e)
@@ -395,6 +396,8 @@ public partial class App : Application
         _clipboard?.SaveNow();
         _hotkey?.Release();
         _keysHotkey?.Release();
+        _tray?.Dispose();
+        _tray = null;
         Shutdown();
     }
 
@@ -403,6 +406,7 @@ public partial class App : Application
         _usage?.Save();
         _clipboard?.SaveNow();
         _settings?.Dispose();
+        _tray?.Dispose();
         DeleteBrowserCopies();
         _mutex?.Dispose();
         base.OnExit(e);
