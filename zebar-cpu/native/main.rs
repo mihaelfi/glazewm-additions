@@ -11,6 +11,7 @@ mod server;
 mod settings;
 mod state_file;
 mod timer;
+mod window;
 
 use std::{
     collections::VecDeque,
@@ -30,7 +31,6 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const HISTORY_LENGTH: usize = settings::MAX_HISTORY_SECONDS;
 const PROCESS_INTERVAL: Duration = Duration::from_secs(3);
-const PROCESS_LIMIT: usize = 10;
 const SAMPLER_RETRY: Duration = Duration::from_secs(30);
 const DETACHED_FLAG: &str = "--detached";
 
@@ -256,24 +256,30 @@ fn watch_screens(state: &mut State) {
 }
 
 /// `zebar-cpu-collector.exe --probe > probe.json` prints what the GPU sampler
-/// sees, for checking a machine without the bar.
+/// sees and the I/O processes over one second, for checking a machine without the bar.
 fn probe() -> Result<(), Box<dyn Error + Send + Sync>> {
-    let Some(mut gpu) = gpu::GpuSampler::new() else {
-        println!("null");
-        return Ok(());
-    };
+    let mut processes = processes::ProcessSampler::new(2, 1);
+    processes.sample();
+    let mut gpu = gpu::GpuSampler::new();
     let started = Instant::now();
     std::thread::sleep(SAMPLE_INTERVAL);
+    processes.sample();
+    let io_processes = serde_json::to_value(processes.io_summary(1))?;
+    let Some(gpu) = gpu.as_mut() else {
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "gpu": null, "ioProcesses": io_processes }))?);
+        return Ok(());
+    };
     let sample = gpu.sample();
     let sample_time = started.elapsed() - SAMPLE_INTERVAL;
-    let processes = serde_json::to_value(gpu.processes())?;
+    let gpu_processes = serde_json::to_value(gpu.processes(1))?;
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "sampleMillis": sample_time.as_secs_f64() * 1000.0,
             "adapters": gpu.adapters,
             "sample": &sample,
-            "processes": processes,
+            "processes": gpu_processes,
+            "ioProcesses": io_processes,
         }))?
     );
     Ok(())

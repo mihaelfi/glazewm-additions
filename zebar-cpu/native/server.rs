@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tiny_http::{Header, Request, Response};
 
-use crate::{ADDRESS, HISTORY_LENGTH, PROCESS_LIMIT, Sample, State, drive_io, gpu, network, now_millis, settings, timer};
+use crate::{ADDRESS, HISTORY_LENGTH, Sample, State, drive_io, gpu, network, now_millis, processes, settings, timer};
 
 /// Zebar serves its widgets from this origin; nothing else may use the collector.
 const ZEBAR_ORIGIN: &str = "http://127.0.0.1:6124";
@@ -129,7 +129,7 @@ pub fn route(
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
     if !matches!(
         path,
-        "/history" | "/memory/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save"
+        "/history" | "/memory/processes" | "/io/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save"
             | "/settings/profile/delete" | "/timer" | "/timer/start" | "/timer/clear"
     ) {
         return Ok(Reply::bare(404));
@@ -160,9 +160,13 @@ pub fn route(
     let seconds = |name| read_parameter(name).map_or(DEFAULT_LIMIT, |seconds| seconds as usize).min(HISTORY_LENGTH);
 
     let json = match path {
-        "/memory/processes" => serde_json::to_vec(&state.processes.top_memory(PROCESS_LIMIT))?,
+        "/memory/processes" => serde_json::to_vec(&state.processes.memory_summary(seconds("window")))?,
+        "/io/processes" => serde_json::to_vec(&state.processes.io_summary(seconds("window")))?,
         "/cpu/processes" => serde_json::to_vec(&state.processes.cpu_summary(seconds("window")))?,
-        "/gpu/processes" => serde_json::to_vec(state.gpu.as_mut().map_or(&[][..], gpu::GpuSampler::processes))?,
+        "/gpu/processes" => match state.gpu.as_mut() {
+            Some(gpu) => serde_json::to_vec(&gpu.processes(seconds("window")))?,
+            None => serde_json::to_vec(&processes::Processes::<()> { window: 0, processes: Vec::new() })?,
+        },
         "/settings" => serde_json::to_vec(&state.settings.snapshot())?,
         "/settings/save" | "/settings/profile/delete" => {
             if let Err(status) = change_settings(path, body, state) {

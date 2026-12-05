@@ -69,6 +69,11 @@ items below track additional desktop verification.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
+- **Shared process tables and the Storage / Network tabs** · `verify` · 2026-12-05. In Storage and Network: the
+  Drives / Adapters and Processes tabs, the popup resizing when switching (and reopening on the last tab at the right
+  height, one drive included), Total / Read / Write, sorting, the Read / Write tooltips, the ⓘ caveat. In CPU, RAM and
+  GPU: Now / Avg / Peak and sorting (GPU's Dedicated column too). Clock's tabs after the move to the shared component.
+  Checked only in Edge mockups and on the live endpoints.
 - **Single-drive Storage graph** · `verify` · 2026-12-05. Apply the widget-only 1.0.3 update on the offline
   Windows 10 1809 VM and open Storage Activity with one drive. The graph should be about 67 logical px high.
   Headless Edge matched the six-drive reference and verified two-drive, narrow, and scrolling layouts.
@@ -331,11 +336,11 @@ Items:
 
 ## Zebar: storage
 
-- **Top 10 disk processes** · `idea` · 2026-12-05. Add a table to Storage Activity with Process, PID, Read/s and
-  Write/s, sorted by combined throughput. The existing `LogicalDisk` counters measure whole volumes. Windows' normal
-  per-process I/O counters include network and device traffic. For a disk-specific list, test an on-demand Windows
-  ETW session in the shared collector, including attribution, permissions, and overhead. Resource Monitor's Disk tab
-  can provide a reference for live checks.
+- **Disk-only and network-only process lists** · `idea` · L. The Top I/O Processes card (built 2026-12-05, see
+  `zebar.md`) uses Task Manager's all-I/O counters, which mix disk, network, pipe and device traffic. A true split
+  needs a real-time ETW session (kernel disk events; `Microsoft-Windows-Kernel-Network`), which needs admin rights or
+  the Performance Log Users group, a stream of events, and gives `System` the cached writes. Test whether an unelevated
+  collector can start one before designing it. The user found the I/O list enough for now.
 - **Space map, TreeSize-style** · `ready` · M. The backend is done in GlazeIndex ([`indexer.md`](indexer.md), Requests):
   `children` (a folder's items with size and file count, biggest first), `largest`, `types`, `stat`, all in about
   15 ms. What's left is the Zebar view: the collector asks the pipe and passes it to the storage popup; no scan, no

@@ -126,6 +126,41 @@
 .activity-scroll-card .panel-section-heading { flex: none; }
 .activity-scroll-card .panel-section-body { display: flex; min-height: 0; flex: 1; }
 .activity-scroll-card .panel-section-body[hidden] { display: none; }
+/* Icon tabs under the header (`panel-tabs.tsx`): Clock, Storage, Network. */
+.popup-tabs {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(var(--tab-count, 2), minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+}
+.popup-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.popup-tabs button:hover { border-color: #4f7898; background: #1f3a52; }
+.popup-tabs button[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--hue) 70%, var(--edge));
+  background: #17334c;
+  color: #f0f7ff;
+}
+.popup-tabs button:focus-visible { outline-color: var(--activity-accent); }
+.popup-tabs .bar-icon { flex: none; width: 14px; height: 14px; }
+/* A tab's content fills the popup below the tabs. */
+.activity-popup [role='tabpanel'] { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; min-height: 0; }
+.activity-popup [role='tabpanel'][hidden] { display: none; }
+/* Now / Avg / Peak process tables take the popup's hue for the sorted column. */
+.activity-popup .history-process-table td.sorted,
+.activity-popup .history-process-table .sort-button.active { color: var(--activity-accent); }
 .panel-section-heading button {
   display: flex;
   align-items: center;

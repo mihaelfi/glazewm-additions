@@ -23,11 +23,18 @@ use windows::{
     core::w,
 };
 
-use crate::pdh::{Query, for_each_value};
+use crate::{
+    pdh::{Query, for_each_value},
+    processes::Processes,
+    window::{Window, hundredths},
+};
 
 /// Engine groups shown in the panel, in display order.
 pub const ENGINE_GROUPS: [&str; 5] = ["3D", "Copy", "Video Decode", "Video Encode", "Compute"];
-const PROCESS_LIMIT: usize = 10;
+/// Processes per adapter in a summary; the panel sorts them by column and shows the top few.
+const PROCESS_LIMIT: usize = 20;
+/// Processes below this engine load (percent) are left out of a sample.
+const MIN_LOAD: f64 = 0.5;
 const MICROSOFT_VENDOR: u32 = 0x1414;
 
 #[derive(Serialize)]
@@ -55,7 +62,12 @@ pub struct GpuProcess {
     adapter: usize,
     pid: u32,
     name: String,
-    usage: u8,
+    /// Busiest engine in percent: the latest second, the mean over the window (idle seconds count as zero)
+    /// and the highest second.
+    current: f32,
+    average: f32,
+    peak: f32,
+    /// Dedicated memory in bytes, refreshed at most every `PROCESS_INTERVAL`.
     dedicated: u64,
 }
 
@@ -75,9 +87,11 @@ pub struct GpuSampler {
     process_query: Query,
     process_dedicated: PDH_HCOUNTER,
     process_refreshed_at: Option<Instant>,
-    /// Engine load per (adapter, pid), from the latest sample.
-    process_load: HashMap<(usize, u32), f64>,
-    process_cache: Vec<GpuProcess>,
+    /// Busiest engine per (adapter, pid) each second, in hundredths of a percent.
+    process_history: Window<(usize, u32), u16>,
+    /// Dedicated memory per (adapter, pid) and process names, from the last refresh.
+    process_memory: HashMap<(usize, u32), u64>,
+    process_names: HashMap<u32, String>,
     buffer: Vec<u64>,
     /// Samples in a row where engine counters reported instances but none matched an adapter.
     unmatched_samples: u32,
@@ -129,8 +143,9 @@ impl GpuSampler {
             process_query,
             process_dedicated,
             process_refreshed_at: None,
-            process_load: HashMap::new(),
-            process_cache: Vec::new(),
+            process_history: Window::new(super::HISTORY_LENGTH),
+            process_memory: HashMap::new(),
+            process_names: HashMap::new(),
             buffer,
             unmatched_samples: 0,
         })
@@ -187,7 +202,13 @@ impl GpuSampler {
                 sample.engines[group] = sample.engines[group].max(load);
             }
         }
-        self.process_load = process_load;
+        self.process_history.push(
+            process_load
+                .into_iter()
+                .filter(|((_, pid), load)| *pid != 0 && *load >= MIN_LOAD)
+                .map(|(key, load)| (key, (load.min(100.0) * 100.0).round() as u16))
+                .collect(),
+        );
         self.unmatched_samples = if instances > 0 && matched == 0 { self.unmatched_samples + 1 } else { 0 };
 
         for (counter, shared) in [(self.dedicated, false), (self.shared, true)] {
@@ -209,14 +230,49 @@ impl GpuSampler {
         samples
     }
 
-    /// Processes using the GPU, from the latest engine sample plus their
-    /// dedicated memory. Refreshed at most every `PROCESS_INTERVAL`.
-    pub fn processes(&mut self) -> &[GpuProcess] {
-        if self
-            .process_refreshed_at
-            .is_some_and(|last| last.elapsed() < super::PROCESS_INTERVAL)
-        {
-            return &self.process_cache;
+    /// Processes using the GPU over the last `window` seconds, plus any holding dedicated memory, the top
+    /// `PROCESS_LIMIT` per adapter by average load.
+    pub fn processes(&mut self, window: usize) -> Processes<GpuProcess> {
+        self.refresh_process_memory();
+        let (window, summaries) = self.process_history.summarize(window, u64::from);
+        let mut loads: HashMap<(usize, u32), (u64, u64, u64)> =
+            summaries.into_iter().map(|summary| (summary.key, (summary.current, summary.average, summary.peak))).collect();
+        for (key, bytes) in &self.process_memory {
+            if *bytes > 0 && key.1 != 0 {
+                loads.entry(*key).or_default();
+            }
+        }
+        let mut ranked: Vec<_> = loads.into_iter().collect();
+        let dedicated = |key: &(usize, u32)| self.process_memory.get(key).copied().unwrap_or(0);
+        ranked.sort_unstable_by(|(a_key, a), (b_key, b)| {
+            b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(dedicated(b_key).cmp(&dedicated(a_key))).then(a_key.cmp(b_key))
+        });
+
+        // Keep the top entries for each adapter, so the panel can show any of them.
+        let mut kept = vec![0; self.adapters.len()];
+        ranked.retain(|((adapter, _), _)| {
+            kept[*adapter] += 1;
+            kept[*adapter] <= PROCESS_LIMIT
+        });
+        let processes = ranked
+            .into_iter()
+            .map(|(key @ (adapter, pid), (current, average, peak))| GpuProcess {
+                adapter,
+                pid,
+                name: self.process_names.get(&pid).cloned().unwrap_or_else(|| format!("PID {pid}")),
+                current: hundredths(current),
+                average: hundredths(average),
+                peak: hundredths(peak),
+                dedicated: dedicated(&key),
+            })
+            .collect();
+        Processes { window, processes }
+    }
+
+    /// Reads dedicated memory per process and the process names, at most every `PROCESS_INTERVAL`.
+    fn refresh_process_memory(&mut self) {
+        if self.process_refreshed_at.is_some_and(|last| last.elapsed() < super::PROCESS_INTERVAL) {
+            return;
         }
         self.process_refreshed_at = Some(Instant::now());
 
@@ -235,44 +291,19 @@ impl GpuSampler {
             });
             self.buffer = buffer;
         }
-
-        let mut keys: Vec<_> = self
-            .process_load
-            .iter()
-            .filter(|(_, load)| **load >= 0.5)
-            .map(|(key, _)| *key)
-            .chain(memory.iter().filter(|(_, bytes)| **bytes > 0).map(|(key, _)| *key))
-            .filter(|(_, pid)| *pid != 0)
-            .collect();
-        keys.sort_unstable();
-        keys.dedup();
-        let mut ranked: Vec<_> = keys
-            .into_iter()
-            .map(|key| {
-                let usage = percent(self.process_load.get(&key).copied().unwrap_or(0.0));
-                (key, usage, memory.get(&key).copied().unwrap_or(0))
-            })
-            .collect();
-        ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
-
-        // Keep the top entries for each adapter, so the panel can show any of them.
-        let mut kept = vec![0; self.adapters.len()];
-        ranked.retain(|((adapter, _), _, _)| {
-            kept[*adapter] += 1;
-            kept[*adapter] <= PROCESS_LIMIT
+        self.process_memory = memory;
+        // Keep names of processes that exited but are still in the window.
+        let mut names = process_names();
+        for (pid, name) in self.process_names.drain() {
+            names.entry(pid).or_insert(name);
+        }
+        let history = &self.process_history;
+        let memory = &self.process_memory;
+        let adapters = self.adapters.len();
+        names.retain(|pid, _| {
+            (0..adapters).any(|adapter| history.contains(&(adapter, *pid)) || memory.contains_key(&(adapter, *pid)))
         });
-        let names = process_names();
-        self.process_cache = ranked
-            .into_iter()
-            .map(|((adapter, pid), usage, dedicated)| GpuProcess {
-                adapter,
-                pid,
-                name: names.get(&pid).cloned().unwrap_or_else(|| format!("PID {pid}")),
-                usage,
-                dedicated,
-            })
-            .collect();
-        &self.process_cache
+        self.process_names = names;
     }
 }
 

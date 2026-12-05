@@ -3,6 +3,7 @@ import { render } from 'solid-js/web';
 import { createProvider } from 'zebar';
 import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelHeight, type PanelName } from './activity-panel';
 import { BatteryCard, LanguageCard, MetricCard, metricTitle, WeatherCard } from './bar-cards';
+import { savedPanelTab } from './panel-tabs';
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
 import { formatClock, useClockTime } from './clock';
@@ -181,7 +182,7 @@ function Bar() {
             : `${drives().map(describeDrive).join('\n')}${!compact('storage') && drives().some(drive => activityMode(drive.letter) === 'marks')
               ? '\nActivity marks: reads above the line, writes below.' : ''}\nClick for details.`}
           onPointerDown={() => panels.press('storage-activity')}
-          onClick={() => void togglePanel('storage-activity', width => storagePanelHeight(drives().length, width))}
+          onClick={() => void togglePanel('storage-activity', width => storagePanelHeight(drives().length, width, savedPanelTab('storage')))}
         >
           <BarIcon name="storage" />
           <Show when={!compact('storage')} fallback={<DriveUsage drives={drives()} rates={driveRates()} />}>
@@ -255,7 +256,7 @@ function Bar() {
           title={panelError() === 'network-activity' ? 'Network Activity could not open. Click to retry.'
             : `${networkTitle()}\nDownload ${formatNetworkRate(network()?.total.download)} · Upload ${formatNetworkRate(network()?.total.upload)}\n${compact('network') ? '' : 'Graph: download above the line, upload below. '}Click for details.`}
           onPointerDown={() => panels.press('network-activity')}
-          onClick={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1))}
+          onClick={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1, savedPanelTab('network')))}
         >
           <NetworkIcon kind={networkAdapter()?.kind} />
           <Show when={!compact('network')}>

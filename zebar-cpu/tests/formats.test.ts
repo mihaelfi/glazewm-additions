@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { networkPanelHeight, panelHeights, storagePanelHeight } from '../src/activity-panel';
+import {
+  networkPanelHeight, PANEL_TABS, panelHeights, PROCESS_TAB_HEIGHT, storagePanelHeight,
+} from '../src/activity-panel';
 import { validClockFormat } from '../src/clock';
 import { driveCeiling, driveRateParts, driveSizeParts, formatDriveSize, mostStressed, type Drive } from '../src/drives';
 import { HEAT_RAMP, heatColor, withAlpha } from '../src/heat';
@@ -101,15 +103,18 @@ test('clock formats need an even number of quotes, no control characters and at 
   assert.ok(!validClockFormat('H'.repeat(81)));
 });
 
-test('Storage and Network popups grow to fit their tiles, up to a limit', () => {
-  assert.equal(storagePanelHeight(1, 576), 272, 'one drive opens a compact popup');
-  assert.equal(storagePanelHeight(1, 440), 336, 'the stacked graph has more room');
+test('Storage and Network popups fit their tiles or their Processes tab', () => {
+  assert.equal(storagePanelHeight(1, 576), 272 + PANEL_TABS, 'one drive opens a compact popup');
+  assert.equal(storagePanelHeight(1, 440), 336 + PANEL_TABS, 'the stacked graph has more room');
   assert.equal(storagePanelHeight(0, 576), panelHeights['storage-activity'], 'default while drives are loading');
   assert.equal(storagePanelHeight(2, 576), panelHeights['storage-activity']);
   assert.ok(storagePanelHeight(6, 576) > storagePanelHeight(5, 576));
   assert.equal(storagePanelHeight(9, 576), storagePanelHeight(6, 576), 'more drives scroll');
+  assert.equal(storagePanelHeight(1, 576, 'processes'), PROCESS_TAB_HEIGHT, 'the tab shown last decides');
+  assert.equal(storagePanelHeight(6, 576, 'drives'), storagePanelHeight(6, 576));
   assert.equal(networkPanelHeight(0), panelHeights['network-activity']);
   assert.equal(networkPanelHeight(5), networkPanelHeight(3));
+  assert.equal(networkPanelHeight(3, 'processes'), PROCESS_TAB_HEIGHT);
 });
 
 test('workspace apps: known apps by process, initials for the rest', () => {

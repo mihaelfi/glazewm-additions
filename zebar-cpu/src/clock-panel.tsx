@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show, type Accessor 
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
+import { PanelTabs, type PanelTab } from './panel-tabs';
 import { useClockTime } from './clock';
 import { PanelHeader } from './panel-header';
 import {
@@ -173,12 +174,15 @@ function TimerPanel(props: { now: Accessor<number> }) {
   );
 }
 
-const tabs = ['Calendar', 'Timer'] as const;
+const tabs: readonly PanelTab<'Calendar' | 'Timer'>[] = [
+  { id: 'Calendar', label: 'Calendar', icon: 'calendar' },
+  { id: 'Timer', label: 'Timer', icon: 'timer' },
+];
 
 function ClockPanel() {
   const close = useCloseActivityPanel();
   const now = useClockTime();
-  const [tab, setTab] = createSignal<(typeof tabs)[number]>('Calendar');
+  const [tab, setTab] = createSignal<'Calendar' | 'Timer'>('Calendar');
 
   return (
     <main class="panel popup-frame activity-popup clock-panel tone-clock" aria-labelledby="clock-title">
@@ -187,21 +191,7 @@ function ClockPanel() {
         <time dateTime={new Date(now()).toISOString()}>{timeFormat.format(now())}</time>
         <p>{dateFormat.format(now())}</p>
       </div>
-      <div class="clock-tabs popup-frame activity-card" role="tablist" aria-label="Clock views" onKeyDown={event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault();
-        const next = event.key === 'Home' || (event.key !== 'End' && tab() === 'Timer') ? 'Calendar' : 'Timer';
-        setTab(next);
-        document.getElementById(`clock-tab-${next}`)?.focus();
-      }}>
-        <For each={tabs}>{name => (
-          <button class="clock-control" role="tab" id={`clock-tab-${name}`} aria-controls={`clock-view-${name}`}
-            aria-selected={tab() === name} tabIndex={tab() === name ? 0 : -1} onClick={() => setTab(name)}>
-            <BarIcon name={name === 'Calendar' ? 'calendar' : 'timer'} />
-            {name}
-          </button>
-        )}</For>
-      </div>
+      <PanelTabs scope="clock" label="Clock views" tabs={tabs} selected={tab()} onSelect={setTab} />
       <section id="clock-view-Calendar" role="tabpanel" aria-labelledby="clock-tab-Calendar" hidden={tab() !== 'Calendar'}>
         <Calendar now={now} />
       </section>

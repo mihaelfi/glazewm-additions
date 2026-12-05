@@ -13,6 +13,7 @@ const paths = {
   copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
   check: 'm4 12 5 5L20 6',
   external: 'M14 4h6v6m0-6-9 9m9 1v6H4V4h6',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   thermometer: 'M9 14.5V5a3 3 0 1 1 6 0v9.5a5 5 0 1 1-6 0ZM12 8v9m0 2v.01',
 };
 

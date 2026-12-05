@@ -29,7 +29,11 @@ heights in code come from `panelHeights` in `activity-panel.ts`, not from the zp
 presets, so change both together. Storage and Network open taller than their 470 px default when they have
 more tiles to show (`storagePanelHeight`, `networkPanelHeight`): one 80 px tile per drive up to six, one 160 px
 tile per active adapter up to three; more scroll. For one visible drive, the bar opens Storage at 272 px high,
-or 336 px when the popup is 440 px wide or narrower. The zpack presets use the 470 px default. A panel closes on Esc,
+or 336 px when the popup is 440 px wide or narrower. Both popups have two tabs; the tile heights above get 46 px for
+the tab bar (`PANEL_TABS`). On the Processes tab both open 482 px high (`PROCESS_TAB_HEIGHT`, ten rows; measured in
+Edge). The bar opens them for the tab shown last (`savedPanelTab`, from the shared local storage), and switching tabs
+resizes the popup's own window (`resizeActivityPanel`, keeping its top edge and stopping 18 px above the monitor's
+bottom). The zpack presets use the 470 px default. A panel closes on Esc,
 on blur, with its × button, or when its bar button is clicked again.
 
 **Toggle behaviour** (`usePanelToggle` / `useCloseActivityPanel` in `activity-panel.ts`):
@@ -162,28 +166,35 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   processor, with oldest samples at left. The Logical processors card shows one history tile
   per processor and highlights the busiest. The history traces use the heat ramp
   on a fixed 0–100% scale. Each tile shows current usage and its history peak in the tooltip.
-  Overall CPU, Heatmap, Logical processors, and Top processes collapse independently and
-  restore their state from the Zebar webview's local storage when reopened. The **Top processes**
+  Overall CPU, Heatmap, Logical processors, and Top Processes collapse independently and
+  restore their state from the Zebar webview's local storage when reopened. The **Top Processes**
   table shows Process, PID, **Now**, **Avg**, and **Peak** for the top eight. It defaults to Avg,
   sorts by column, and refreshes every 2 s while open.
+- **One process table everywhere** (`src/process-history.tsx`: `ProcessHistoryTable`, `useProcessHistory`,
+  `formatShare`; CSS `.history-process-table` in `widget.css`, sorted-column hue in `activity-popup.css`). CPU, RAM,
+  GPU, Storage and Network all show Process, PID, **Now**, **Avg** and **Peak** over the history window (the header
+  says `Last 1 min`), default to Avg, sort by any column with a meter in the sorted one, and refresh every 2 s.
+  Per popup: the row count (eight; RAM ten; the I/O tab ten), the value format, and an optional extra sortable column
+  for what only that popup has (GPU's Dedicated memory). Each endpoint returns `{ window, processes }` with the top 40
+  (GPU: 20 per adapter), so any column can be sorted on the client.
   Use this popup as the design reference for the remaining panels, including title case,
   stepped headers, and chamfered frames that group related information.
 - **RAM Activity** (`src/ram-panel.tsx`, `src/ram-panel.css`): a teal stepped header and two
   framed cards. **Memory Usage** groups Used, Available, and Total with current and peak usage,
-  a 20-segment heat meter of used memory and a 0–100% heat-coloured history graph. **Top 10 Processes** shows the current working set for each process
-  and refreshes every 3 s while open. Both sections remember their collapse state.
+  a 20-segment heat meter of used memory and a 0–100% heat-coloured history graph. **Top Processes** shows the
+  working set Now / Avg / Peak for the top ten (shared table). Both sections remember their collapse state.
 - **GPU Activity** (`src/gpu-panel.tsx`, `src/gpu-panel.css`): green stepped header, adapter
   selection when there are multiple GPUs, and three framed cards with remembered collapse states.
   **GPU Usage** groups dedicated memory and its segmented heat meter, shared memory, temperature, and a 0–100%
   heat-coloured history chart with the peak. **Engines** shows a mini-graph for each engine. Clicking one
   displays its history in the larger chart, and clicking it again returns to overall load.
-  **Top Processes** shows the selected adapter's top eight processes by GPU activity, with
-  dedicated memory usage and a 3 s refresh while open.
+  **Top Processes** shows the selected adapter's top eight processes with the busiest engine's Now / Avg / Peak and
+  their **Dedicated** memory (current, also sortable; the collector reads it at most every 3 s).
 - CPU, RAM, GPU, Storage, Network, Clock and Settings share the steel frame, stepped header and chamfered card
   styles in `src/activity-popup.css`. Each popup only sets its hue (see Visual language). The activity
   popups share collapse controls in `src/panel-section.tsx`.
 - **History length:** widgets ask for just their window with `/history?…&limit=<seconds>` and
-  `/cpu/processes?window=<seconds>`. When the window grows, the feed refetches it (`session = 0`).
+  `/cpu|memory|gpu|io/processes?window=<seconds>`. When the window grows, the feed refetches it (`session = 0`).
   The bar heatmap and the popup matrix merge time buckets to fit their available width. Each
   bucket keeps its **peak** so short spikes stay visible. The popup preserves each processor row.
 
@@ -209,6 +220,18 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   view. Multiple tiles share the height, and the bar opens the popup taller for up to six drives. More drives scroll.
   At narrow widths the graph moves under the numbers and uses 56 px. **Clicking a tile opens that drive in File
   Explorer** and closes the popup.
+- **Tabs** (`src/panel-tabs.tsx`, shared with Clock; styles `.popup-tabs` in `activity-popup.css`): **Drives** and
+  **Processes** under the summary row, which stays on both. The popup reopens on the tab shown last
+  (`storage-popup:tab` in local storage) and resizes itself when the tab changes (see the sizing note at the top).
+- **Processes tab: Top I/O Processes** (`src/io-processes.tsx` and `.css`; shared with Network): the shared process
+  table, ten rows, with a **Total / Read / Write** switch in the card heading (remembered, `storage-popup:io-metric`).
+  Total is reads plus writes; Read and Write show only that direction's Now / Avg / Peak. Hovering a value shows its
+  Read / Write split (for Peak, each direction's busiest second). The data polls only while the tab is shown. These
+  are Task Manager's "I/O read/write bytes" counters: every read and write a process makes, so file, socket, pipe and
+  device traffic together. The heading says so in short (`All I/O, incl. network · Last 1 min` in Storage,
+  `All I/O, incl. disk` in Network; only the ⓘ below 440 px) and its tooltip explains it. Windows has no cheap
+  disk-only or network-only list (see the [collector](zebar-collector.md#sampling)). The table scrolls when the screen
+  is too short for the whole tab.
 - **Busy %** is the collector's disk active time (100 − `% Idle Time`). With an older collector, Busy is hidden and
   the callout shows fullness only.
 - **History of this design:** the first version (2026-11-27) put six loose `C | 947 GB` items on the bar.
@@ -246,6 +269,8 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   IP and Settings buttons, a mirrored download/upload graph with a time axis, and Down, Up, **Link use** (the busier
   direction as a share of its link speed, on the heat ramp with a 10-segment meter) and the adapter's Peak.
   Download and upload are two tones of the violet hue. The bar opens the popup taller for two or three adapters.
+  **Adapters** and **Processes** tabs, as in Storage: the Processes tab is the same Top I/O Processes list (see
+  Storage), with its own remembered tab and Total / Read / Write choice (`network-popup:…`).
 - The collector reports only active (up, connected) Wi-Fi and Ethernet adapters, so disconnected adapters are not
   shown. Link speed and link use are hidden when the driver reports no speed or the collector is older.
 - Each adapter has a **Copy IP** button for the displayed address and a Windows Settings shortcut.
@@ -261,7 +286,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
 - The far-right clock button opens the 384 × 492 Clock popup on the bar's monitor with Calendar selected.
   A slate-blue stepped header has the shared Settings and close buttons. Below it, a framed
   card centers the local time with seconds above the full date. Calendar and Timer use
-  icon tabs and chamfered cards. Calendar shows six weeks with Today highlighted and
+  the shared icon tabs (`panel-tabs.tsx`; Clock always opens on Calendar) and chamfered cards. Calendar shows six weeks with Today highlighted and
   month controls above the grid.
 - The default ISO date is centered above the time on the bar. Timer progress sits under the separate countdown.
 - Timer offers immediate 5, 10 and 15 minute presets and a custom duration in hours/minutes (up to 999 h 59 min). There is one active timer across all bars. The digits count down while the progress line fills from left to right as time elapses. Cancel from the Timer tab.
@@ -356,6 +381,10 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **The shared process tables and the Storage / Network tabs** were checked by tests, an Edge mockup of the
+  Processes tab at 576 and 420 px (482 px high, nothing cut but long names), `tsc`, and all four live process
+  endpoints. Not yet seen in the live popups (the desktop tool can't see Zebar windows): the tabs and the window
+  resizing on a tab switch, the RAM and GPU tables, and the Clock tabs after moving onto the shared component.
 - Offline installation and widget-only upgrades still need clean Windows 10 and 11 VM tests.
 - The single-drive Storage layout passed headless Edge checks. Installing the 1.0.3 widget update on the
   Windows 10 1809 guest and checking the actual popup are pending. Hyper-V denied VM access from this session.
@@ -411,6 +440,15 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-process-tables-20261205-153932` and
+  `zebar-cpu-collector.exe.before-process-tables-20261205-153932`: installed assets and collector before the shared
+  process tables and the Storage / Network tabs.
+- `.glzr\zebar\cpu-activity\dist.before-io-history-20261205-152613` and
+  `zebar-cpu-collector.exe.before-io-history-20261205-152613`: installed assets and collector before the I/O lists
+  got Now / Avg / Peak.
+- `.glzr\zebar\cpu-activity\dist.before-io-processes-20261205-151853` and
+  `zebar-cpu-collector.exe.before-io-processes-20261205-151853`: installed assets and collector before the Top I/O
+  Processes card.
 - `.glzr\zebar\cpu-activity\dist.before-single-drive-height-20261205-134220` holds the widget assets from before
   the compact Storage popup was deployed.
 - `.glzr\zebar\cpu-activity\dist.before-office-release-20261204-232749` holds the previous widget build. Before the
@@ -488,6 +526,38 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-05 (one process table, Storage and Network tabs)
+- **Every process list is the same table** (user request: add the I/O list's features to all process lists unless
+  specific to a popup). RAM (`ram-panel.tsx`) and GPU (`gpu-panel.tsx`) now use `ProcessHistoryTable`: Now / Avg /
+  Peak over the history window, sortable, with GPU's Dedicated memory as an extra sortable column. RAM's section is
+  "Top Processes" (was "Top 10 Processes"). The table got `rows`, `empty` and `extra`; `formatShare` and
+  `memory-format.ts` are shared; the sorted-column hue is one rule in `activity-popup.css`.
+- **Storage and Network have tabs** (user request: read and write separately, with a tab like the Clock's for room):
+  new `panel-tabs.tsx` (also used by Clock now; its tab CSS moved from `clock.css` to `activity-popup.css`), a `list`
+  icon in `bar-icon.tsx`. The I/O list moved to a Processes tab with a Total / Read / Write switch and ten rows
+  (`io-processes.tsx` and `.css` rewritten; the card no longer collapses). `activity-panel.ts` sizes the popups per
+  tab (`PANEL_TABS`, `PROCESS_TAB_HEIGHT`, replacing the I/O card constants) and adds `resizeActivityPanel`;
+  `bar.tsx` passes the saved tab. Collector side: [zebar-collector.md](zebar-collector.md#change-log). 16 front-end
+  and 39 collector tests pass. Deployed `dist\` and the collector, restarted Zebar; live popup check pending.
+
+### 2026-12-05 (I/O lists with history)
+- **The I/O lists work like CPU's** (user request: "as though it all from the same whole"): Now, Avg and Peak over the
+  history window, sortable, PID, top eight, with the Read / Write split in the value tooltips. New
+  `src/process-history.tsx` holds the table and polling for CPU, Storage and Network; `panel.tsx` uses it (its section
+  is now "Top Processes", title case like the others) and `io-processes.tsx` was rewritten on it. `.cpu-process-table`
+  rules in `widget.css` became `.history-process-table`; `io-processes.css` sets the wider rate columns. The card's
+  height is unchanged (246 px measured). Collector side: I/O history window
+  ([zebar-collector.md](zebar-collector.md#change-log)). 16 front-end and 35 collector tests pass. Deployed `dist\` and
+  the collector, restarted Zebar; live popup check pending.
+
+### 2026-12-05 (top I/O processes)
+- **Added Top I/O Processes to Storage and Network** (user request, from the backlog's "Top 10 disk processes"):
+  new `src/io-processes.tsx` and `src/io-processes.css`, used by `storage-panel.tsx` and `network-panel.tsx`;
+  `activity-panel.ts` and `bar.tsx` open both popups taller for it; collector side in
+  [zebar-collector.md](zebar-collector.md#change-log). The user chose Task Manager's all-I/O counters over a
+  disk-only or network-only list, shown in both popups with a tooltip on the caveat. Updated the popup height test;
+  16 front-end and 35 collector tests pass. Deployed `dist\` and the collector, restarted Zebar. Live popup check pending.
 
 ### 2026-12-05
 - **Fixed the single-drive Storage graph height** in `src/storage.css`, `src/activity-panel.ts`, and `src/bar.tsx`.

@@ -1,3 +1,4 @@
+import { PhysicalSize } from '@tauri-apps/api/dpi';
 import { availableMonitors, currentMonitor } from '@tauri-apps/api/window';
 import { onCleanup, onMount } from 'solid-js';
 import { currentWidget, startWidget } from 'zebar';
@@ -18,19 +19,41 @@ export type PanelHeight = number | ((width: number) => number);
 const TILE_LIST_CHROME = 197;
 const TILE_GAP = 7;
 
-/** At least the default height; taller so `count` tiles of `tile` px fit without scrolling, up to `max` tiles. */
-const tileListHeight = (name: PanelName, count: number, tile: number, max: number) =>
-  Math.max(panelHeights[name], TILE_LIST_CHROME + Math.min(Math.max(count, 1), max) * (tile + TILE_GAP));
+// Storage and Network have two tabs: their drive or adapter tiles, and the Top I/O Processes list. The bar opens
+// them at the height of the tab shown last, and the popup resizes itself when the tab changes. Measured in Edge.
+/** The tab bar and the gap below it. */
+export const PANEL_TABS = 46;
+/** The whole popup on its Processes tab: header, summary row, tabs and ten process rows. */
+export const PROCESS_TAB_HEIGHT = 482;
 
-/** Fits up to six drive tiles; more drives scroll. */
-export function storagePanelHeight(drives: number, width: number) {
+/**
+ * At least the default height; taller so `count` tiles of `tile` px (up to `max` tiles) fit without scrolling.
+ */
+const tileListHeight = (name: PanelName, count: number, tile: number, max: number) =>
+  Math.max(panelHeights[name], TILE_LIST_CHROME + PANEL_TABS + Math.min(Math.max(count, 1), max) * (tile + TILE_GAP));
+
+/** Storage: fits up to six drive tiles (more drives scroll), or the process list on the Processes tab. */
+export function storagePanelHeight(drives: number, width: number, tab?: string) {
+  if (tab === 'processes') return PROCESS_TAB_HEIGHT;
   if (drives !== 1) return tileListHeight('storage-activity', drives, 80, 6);
   // The graph moves below the drive details at the breakpoint in storage.css.
-  return width <= 440 ? 336 : 272;
+  return (width <= 440 ? 336 : 272) + PANEL_TABS;
 }
 
-/** Fits up to three adapter tiles; more adapters scroll. */
-export const networkPanelHeight = (adapters: number) => tileListHeight('network-activity', adapters, 160, 3);
+/** Network: fits up to three adapter tiles (more adapters scroll), or the process list on the Processes tab. */
+export const networkPanelHeight = (adapters: number, tab?: string) =>
+  tab === 'processes' ? PROCESS_TAB_HEIGHT : tileListHeight('network-activity', adapters, 160, 3);
+
+/** Popup side: resizes this popup's window, keeping its width and top edge, and stopping above the monitor's bottom. */
+export async function resizeActivityPanel(height: number) {
+  const panel = currentWidget().tauriWindow;
+  const [monitor, position, size, scale] = await Promise.all([
+    currentMonitor(), panel.outerPosition(), panel.innerSize(), panel.scaleFactor(),
+  ]);
+  let pixels = Math.round(height * scale);
+  if (monitor) pixels = Math.min(pixels, monitor.position.y + monitor.size.height - position.y - Math.round(18 * scale));
+  if (pixels > 0 && size.height !== pixels) await panel.setSize(new PhysicalSize(size.width, pixels));
+}
 
 // Widgets share an origin, so the bar and its panels can talk over a channel.
 type PanelMessage = { type: 'closed' | 'close'; name: string };

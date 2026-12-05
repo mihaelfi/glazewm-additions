@@ -1,0 +1,65 @@
+/* Top I/O processes: the Processes tab of Storage and Network. The card fills the tab; the table scrolls when the
+   screen is too short for all its rows. */
+.io-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  padding: 3px 6px 3px 9px;
+  background: var(--activity-section-face);
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%, 0 7px);
+}
+.io-heading h2 { font-size: 13px; font-weight: 650; white-space: nowrap; }
+.io-metrics { display: flex; flex: none; gap: 3px; }
+.io-metrics button {
+  min-width: 46px;
+  padding: 1px 7px;
+  border: 1px solid var(--activity-button-line);
+  border-radius: 3px;
+  background: var(--activity-button-face);
+  color: var(--muted);
+  font-size: 11px;
+}
+.io-metrics button:hover { background: var(--activity-button-hover); }
+.io-metrics button[aria-pressed='true'] {
+  border-color: var(--hue);
+  background: color-mix(in srgb, var(--hue) 14%, #101d2c);
+  color: var(--text);
+}
+.io-metrics button:focus-visible { outline-color: var(--activity-accent); }
+.io-body {
+  flex: 1;
+  min-height: 0;
+  padding: 5px 7px 6px;
+  border-top: 1px solid var(--border);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.io-caveat { display: inline-flex; align-items: center; gap: 5px; cursor: help; }
+.io-info {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--text-faint);
+  border-radius: 50%;
+  color: var(--text-dim);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+.io-process-table :is(th, td) { padding-block: 3px; }
+.io-process-table tbody tr:last-child td { border-bottom: 0; }
+.io-process-table th:nth-child(n+3) { width: 88px; }
+.io-process-table td:nth-child(n+3) { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 440px) {
+  .io-process-table th:nth-child(2) { width: 50px; }
+  .io-process-table th:nth-child(n+3) { width: 74px; }
+  .io-process-table .process-meter { display: none; }
+  .io-caveat-text { display: none; }
+  .io-metrics button { min-width: 0; }
+}

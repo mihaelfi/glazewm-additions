@@ -28,7 +28,8 @@ name upkeep.
   serve its widgets: the bar showed as a grey strip with a scrollbar. Now, when started with no arguments, the collector
   starts a copy of itself with `--detached` (via `CreateProcessW`, inheritance off) and exits. Only the `--detached` copy
   serves. `--detached` and `--probe` are the only accepted arguments.
-- **Debugging:** `zebar-cpu-collector.exe --probe > probe.json` prints the adapters, one sample and the process list without needing the bar.
+- **Debugging:** `zebar-cpu-collector.exe --probe > probe.json` prints the GPU adapters, one sample, the GPU process list
+  and the top I/O processes over one second (`ioProcesses`) without needing the bar.
 - **Log:** `collector.log` beside the exe (`log.rs`), capped at 256 KB with the previous part kept as `collector.log.1`.
   It records settings files that needed repair, failed saves, samplers that had to start again and screen setup switches.
 - **Cost:** the whole collector uses about 0.2% of one core and 18 MB without process sampling, about 0.7% of one core with it.
@@ -41,10 +42,18 @@ name upkeep.
   the regular CPU, memory, and GPU sample shape, or `{ sequence, rates }` for `view=network`.
   `view=bar` (the bar) returns the regular sample plus `driveRates` and `networkRates` (per-adapter rates)
   for each second, for the bar's mini graphs.
-- `/memory/processes` → top 10 processes by working set, from the latest 1 s sample.
+- `/memory/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak }] }` in bytes: the
+  top 40 by average working set. `current` is exact; average and peak come from the memory history (see Sampling).
+- `/io/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak, currentRead,
+  currentWrite, averageRead, averageWrite }] }`: the top 40 by average, like `/cpu/processes`. Values are reads plus
+  writes in bytes per second (`peak` is the busiest one-second total); the `…Read` / `…Write` fields split the latest
+  second and the average. These are all of a process's reads and writes (files, sockets, pipes, devices), the counters
+  behind Task Manager's "I/O read/write bytes", not disk-only or network-only traffic.
 - `/cpu/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak }] }`: the top 40 by average.
   Values are % of **total** CPU (Task Manager style); `window` is the number of seconds covered.
-- `/gpu/processes` → top 10 GPU processes per adapter, refreshed at most every 3 s.
+- `/gpu/processes?window=<seconds>` → `{ window, processes: [{ adapter, pid, name, current, average, peak, dedicated }] }`:
+  the busiest engine's load in percent over the window, and dedicated memory in bytes (read at most every 3 s); the top
+  20 per adapter by average, plus processes holding dedicated memory. `{ window: 0, processes: [] }` without a GPU.
 - `/settings` → `{ version, settings, profile, profiles }`; `/settings/save` (JSON body, ≤ 8 KB) → the same.
   `profile` is the active screen profile `{ key, name, lastUsed }` (`null` before the screens are read) and `profiles`
   lists every remembered one, most recently used first. A save body may carry `"profile": "<key>"`, the profile the
@@ -59,11 +68,25 @@ name upkeep.
   15 min (900 samples, and the same for per-process CPU); widgets ask for just their window.
 - **Per-process sampling** (`processes.rs`): once a second, a single
   `NtQuerySystemInformation(SystemProcessInformation)` call (the one Task Manager uses) reads
-  CPU time, working set and image name for every process. The struct is read at fixed
-  x64 offsets (see the constants). The CPU share is the change in CPU time divided by wall time × logical CPUs.
+  CPU time, working set, I/O read and write byte totals (`ReadTransferCount` / `WriteTransferCount`) and image name
+  for every process. The struct is read at fixed x64 offsets (see the constants; the I/O offsets were checked against
+  WMI's `Win32_Process` counters). The CPU share is the change in CPU time divided by wall time × logical CPUs.
   Each second stores the processes that used at least 0.05%. Processes are keyed by (PID, creation time), so a
   reused PID isn't merged. Names are kept while a process runs or is still in the window; a count per process of the
   samples that mention it decides that, instead of rescanning the 15-minute window every second.
+  I/O rates are the change in the byte totals since the previous second. Each second stores the processes that read
+  plus wrote at least 1 KiB, as two `u32` rates (capped at 4 GB/s), in the same 15-minute window as CPU (a shared
+  `Window` type that also counts samples per process for name keeping). No extra system call; the window is a few
+  hundred KB at most.
+- **Memory history:** each second keeps the 40 largest working sets of at least 32 MiB, in KiB (`MEMORY_KEPT`,
+  `MIN_MEMORY`). Every process over 32 MiB was about 200 here, about 4 MB for 15 minutes; the 40 largest are about
+  0.9 MB, and the RAM popup shows ten.
+- **One window type** (`window.rs`): `Window<K, T>` keeps one value per active process per second for 15 minutes,
+  counts the samples per process (for keeping names) and `summarize`s Now / Avg / Peak. CPU, memory, I/O and GPU use it.
+- **Why I/O and not disk or network per process:** Windows has no cheap per-process disk-only or network-only
+  counter. Both would need a real-time ETW session (kernel disk events, `Microsoft-Windows-Kernel-Network`), which
+  needs admin rights or the Performance Log Users group, and a stream of events to process. The user chose the I/O
+  counters, shown in both Storage and Network with the caveat (2026-12-05).
 - **Why not sysinfo for processes:** sysinfo opens every process and calls `GetProcessTimes` /
   `GetProcessMemoryInfo` on each (about 360 processes here). That took the collector from 0.2% to
   1.3% of one core. The single call costs 0.7% of one core (about 0.03% of this 24-thread
@@ -77,7 +100,11 @@ Uses the same sources as Task Manager, so it works for any vendor:
 - **Load:** the `\GPU Engine(*)\Utilization Percentage` counter is summed over processes for each engine. Adapter load is the busiest engine, as in Task Manager. Engines are grouped into 3D / Copy / Video Decode / Video Encode / Compute (`Compute*` and `Cuda`).
 - **Memory:** `\GPU Adapter Memory(*)\Dedicated Usage` and `Shared Usage`.
 - **Temperature:** `D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERPERFDATA)`, reported in tenths of a degree.
-- **Per process:** the busiest engine for each PID plus `\GPU Process Memory(*)\Dedicated Usage`. Names come from a Toolhelp snapshot, which also names protected processes such as dwm.exe.
+- **Per process:** the busiest engine for each PID, every second into a history window (loads of at least 0.5 %, in
+  hundredths of a percent), plus `\GPU Process Memory(*)\Dedicated Usage`, read at most every 3 s when the popup asks.
+  Names come from a Toolhelp snapshot at that refresh, which also names protected processes such as dwm.exe; names of
+  processes that exited stay while they're in the window. Rebuilding the GPU sampler (driver reset) starts the
+  window again.
 - **Gotcha:** counter instance names use **upper-case** hex LUIDs (`luid_0x00000000_0x000160AD`). PowerShell's `Get-Counter` shows them in lower case, which is misleading.
 - **dwm.exe** reports about 17 GB of "dedicated" memory. That is the real counter value (Task Manager shows the same), not a bug.
 - **Cost:** about 2 ms per sample.
@@ -193,6 +220,28 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-05 (history for every process list)
+- **RAM and GPU process lists cover the history window**, like CPU and I/O. New `window.rs` (generic `Window` and
+  `summarize`, moved out of `processes.rs`). `processes.rs`: memory history (40 largest of at least 32 MiB per
+  second), `memory_summary` replaces `top_memory`, shared `HistoryProcess` / `Processes` response types, I/O
+  `peakRead` / `peakWrite`. `gpu.rs`: per-process load history, `processes(window)` with current / average / peak, 20
+  per adapter. `server.rs`: `window=` on `/memory/processes` and `/gpu/processes` (both response shapes changed, so
+  the widgets and collector must be deployed together); `PROCESS_LIMIT` removed from `main.rs`. 39 tests pass.
+  Deployed; all four endpoints answered live.
+
+### 2026-12-05 (I/O history)
+- **`/io/processes` covers the history window** like `/cpu/processes`: `processes.rs` keeps an I/O window next to the
+  CPU one (new generic `Window`, which replaced `cpu_history` + `in_window`), and `io_summary` returns current, average
+  and peak with the read/write split; `top_io` is gone. `server.rs` takes `window=`; `--probe` prints a one-second
+  summary. Tests: I/O rates (noise floor, 4 GB/s cap), the summary, and name keeping across both windows; 35 pass.
+  Deployed; the live endpoint returned 40 processes over the window since the restart.
+
+### 2026-12-05
+- **Per-process I/O rates** in `processes.rs` (`top_io`, two more fixed offsets), served at `/io/processes`
+  (`server.rs`) and printed by `--probe` (`main.rs`). Two new tests; 35 pass. Checked the offsets against WMI and the
+  live endpoint after deploying. The widgets show the list in Storage and Network ([Zebar](zebar.md#change-log)).
+  Seen while testing: the collector itself reads about 0.7 MB/s by this counter (probably the PDH reads); not looked into.
 
 ### 2026-12-04
 - **Deployed the office collector executable** alongside the widgets. The Release build and all 33 tests passed.

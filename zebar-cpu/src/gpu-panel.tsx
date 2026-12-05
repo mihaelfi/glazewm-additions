@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
@@ -7,29 +7,30 @@ import { PanelSection } from './panel-section';
 import { formatWindow, gpuIndex, useSettings } from './settings';
 import { HistoryGraph } from './history-graph';
 import { SegmentMeter } from './meters';
-import { GPU_ENGINES, requestMetrics, useMetricsFeed, type GpuSample } from './metrics-feed';
+import { formatMemory } from './memory-format';
+import { GPU_ENGINES, useMetricsFeed, type GpuSample } from './metrics-feed';
+import { formatShare, ProcessHistoryTable, useProcessHistory, type HistoryProcess } from './process-history';
 import './widget.css';
 import './activity-popup.css';
 import './gpu-panel.css';
 
-interface GpuProcess {
+/** Busiest engine in percent (Now, Avg, Peak over the window) and dedicated memory, per adapter. */
+interface GpuProcess extends HistoryProcess {
   adapter: number;
-  pid: number;
-  name: string;
-  usage: number;
   dedicated: number;
 }
 
-const PROCESS_ROWS = 8;
-const mebibyte = 1024 ** 2;
-const gibibyte = 1024 ** 3;
-const formatCapacity = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-
-function formatMemory(bytes: number | undefined) {
-  if (bytes === undefined) return '—';
-  if (bytes >= gibibyte) return `${formatCapacity.format(bytes / gibibyte)} GiB`;
-  return `${formatCapacity.format(bytes / mebibyte)} MiB`;
-}
+const processTitles = {
+  current: 'Busiest engine in the last second',
+  average: 'Average of the busiest engine over the history window',
+  peak: 'Highest one-second load in the history window',
+};
+const dedicatedColumn = {
+  label: 'Dedicated',
+  title: 'Dedicated GPU memory now',
+  value: (process: GpuProcess) => process.dedicated,
+  format: formatMemory,
+};
 
 const formatUsage = (value: number | undefined) => value === undefined ? '—' : `${value}%`;
 
@@ -52,8 +53,8 @@ function GpuPanel() {
     }
   });
   const [engine, setEngine] = createSignal<number>();
-  const [processes, setProcesses] = createSignal<GpuProcess[]>([]);
-  const [processStatus, setProcessStatus] = createSignal<'loading' | 'live' | 'unavailable'>('loading');
+  const { processes, window: processWindow, status: processStatus } =
+    useProcessHistory<GpuProcess>('/gpu/processes', historySeconds);
 
   const info = () => gpus()[adapter()];
   const current = () => status() === 'live' ? samples().at(-1)?.gpu?.[adapter()] : undefined;
@@ -79,34 +80,7 @@ function GpuPanel() {
     const used = current()?.dedicatedUsed;
     return total && used !== undefined ? Math.min(100, used / total * 100) : 0;
   };
-  const visibleProcesses = createMemo(() =>
-    processes().filter(process => process.adapter === adapter()).slice(0, PROCESS_ROWS),
-  );
-  const largestProcess = () => Math.max(1, ...visibleProcesses().map(process => process.dedicated));
-
-  onMount(() => {
-    let timer: number | undefined;
-    let stopped = false;
-
-    async function refreshProcesses() {
-      try {
-        const latest = await requestMetrics<GpuProcess[]>('/gpu/processes');
-        if (stopped) return;
-        setProcesses(latest);
-        setProcessStatus('live');
-      } catch {
-        if (!stopped) setProcessStatus('unavailable');
-      } finally {
-        if (!stopped) timer = window.setTimeout(refreshProcesses, 3000);
-      }
-    }
-
-    void refreshProcesses();
-    onCleanup(() => {
-      stopped = true;
-      window.clearTimeout(timer);
-    });
-  });
+  const adapterProcesses = createMemo(() => processes().filter(process => process.adapter === adapter()));
 
   return (
     <main class="panel popup-frame activity-popup gpu-panel tone-gpu" aria-labelledby="gpu-title">
@@ -193,40 +167,20 @@ function GpuPanel() {
         </div>
       </PanelSection>
 
-      <PanelSection scope="gpu" id="processes" label="Top Processes" class="popup-frame activity-card gpu-processes">
-        <Show
-          when={processStatus() === 'live' && visibleProcesses().length}
-          fallback={<p class="process-status" role="status">
-            {processStatus() === 'loading' ? 'Loading processes…'
-              : processStatus() === 'live' ? 'No processes are using this GPU'
-              : 'GPU process data unavailable'}
-          </p>}
-        >
-          <table class="process-table gpu-process-table">
-            <thead>
-              <tr><th scope="col">Process</th><th scope="col">PID</th><th scope="col">GPU</th><th scope="col">Dedicated</th></tr>
-            </thead>
-            <tbody>
-              <Index each={visibleProcesses()}>
-                {process => (
-                  <tr>
-                    <td title={process().name}>{process().name}</td>
-                    <td>{process().pid}</td>
-                    <td>{process().usage}%</td>
-                    <td>
-                      <span
-                        class="process-meter"
-                        aria-hidden="true"
-                        style={{ '--share': `${100 * process().dedicated / largestProcess()}%` }}
-                      />
-                      {formatMemory(process().dedicated)}
-                    </td>
-                  </tr>
-                )}
-              </Index>
-            </tbody>
-          </table>
-        </Show>
+      <PanelSection scope="gpu" id="processes" label="Top Processes" class="popup-frame activity-card gpu-processes" detail={
+        <span class="panel-section-detail">{processWindow() ? `Last ${formatWindow(processWindow())}` : ''}</span>
+      }>
+        <ProcessHistoryTable
+          class="gpu-process-table"
+          processes={adapterProcesses()}
+          status={processStatus()}
+          unavailable="GPU process data unavailable"
+          empty="No processes are using this GPU"
+          titles={processTitles}
+          format={formatShare}
+          meterFloor={0.1}
+          extra={dedicatedColumn}
+        />
       </PanelSection>
     </main>
   );

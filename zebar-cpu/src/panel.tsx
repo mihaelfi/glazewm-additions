@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from 'solid-js';
+import { createMemo, For, Index, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
@@ -7,30 +7,19 @@ import { PanelSection } from './panel-section';
 import { formatWindow, useSettings } from './settings';
 import { CPU_HEATMAP_ROW_HEIGHT, ThermalHeatmap } from './heatmap';
 import { HistoryGraph } from './history-graph';
-import { requestMetrics, useMetricsFeed } from './metrics-feed';
+import { useMetricsFeed } from './metrics-feed';
+import { formatShare, ProcessHistoryTable, useProcessHistory } from './process-history';
 import './widget.css';
 import './activity-popup.css';
 import './cpu-panel.css';
 
 const processorLabel = (index: number) => `CPU ${String(index).padStart(2, '0')}`;
 
-interface CpuProcess {
-  name: string;
-  pid: number;
-  /** Shares of total CPU, in percent. */
-  current: number;
-  average: number;
-  peak: number;
-}
-
-type SortKey = 'current' | 'average' | 'peak';
-const sortColumns: { key: SortKey; label: string; title: string }[] = [
-  { key: 'current', label: 'Now', title: 'CPU in the last second' },
-  { key: 'average', label: 'Avg', title: 'Average CPU over the history window' },
-  { key: 'peak', label: 'Peak', title: 'Highest one-second CPU in the history window' },
-];
-const PROCESS_ROWS = 8;
-const formatShare = (value: number) => value >= 10 ? `${Math.round(value)}%` : `${value.toFixed(1)}%`;
+const titles = {
+  current: 'CPU in the last second',
+  average: 'Average CPU over the history window',
+  peak: 'Highest one-second CPU in the history window',
+};
 const usageLabel = (value: number | undefined) => value === undefined ? '—' : `${value}%`;
 
 function Panel() {
@@ -45,42 +34,7 @@ function Panel() {
   const heatmapLabels = createMemo(() =>
     Array.from({ length: Math.ceil(usage().length / 8) }, (_, index) => index * 8),
   );
-  const [processes, setProcesses] = createSignal<CpuProcess[]>([]);
-  const [historyWindow, setHistoryWindow] = createSignal(0);
-  const [processStatus, setProcessStatus] = createSignal<'loading' | 'live' | 'unavailable'>('loading');
-  const [sortKey, setSortKey] = createSignal<SortKey>('average');
-  const sortedProcesses = createMemo(() => {
-    const key = sortKey();
-    return [...processes()].sort((a, b) => b[key] - a[key] || b.average - a.average).slice(0, PROCESS_ROWS);
-  });
-  const largestShare = () => Math.max(0.1, ...sortedProcesses().map(process => process[sortKey()]));
-
-  onMount(() => {
-    let timer: number | undefined;
-    let stopped = false;
-
-    async function refreshProcesses() {
-      try {
-        const latest = await requestMetrics<{ window: number; processes: CpuProcess[] }>(
-          `/cpu/processes?window=${historySeconds()}`,
-        );
-        if (stopped) return;
-        setProcesses(latest.processes);
-        setHistoryWindow(latest.window);
-        setProcessStatus('live');
-      } catch {
-        if (!stopped) setProcessStatus('unavailable');
-      } finally {
-        if (!stopped) timer = window.setTimeout(refreshProcesses, 2000);
-      }
-    }
-
-    void refreshProcesses();
-    onCleanup(() => {
-      stopped = true;
-      window.clearTimeout(timer);
-    });
-  });
+  const { processes, window: historyWindow, status: processStatus } = useProcessHistory('/cpu/processes', historySeconds);
 
   const busiest = createMemo(() => {
     const loads = usage();
@@ -165,64 +119,18 @@ function Panel() {
         </Show>
       </PanelSection>
 
-      <PanelSection scope="cpu" id="processes" label="Top processes" class="popup-frame activity-card cpu-processes" detail={
+      <PanelSection scope="cpu" id="processes" label="Top Processes" class="popup-frame activity-card cpu-processes" detail={
         <span class="panel-section-detail">{historyWindow() ? `Last ${formatWindow(historyWindow())}` : ''}</span>
       }>
-        <Show
-          when={processStatus() === 'live' && sortedProcesses().length}
-          fallback={<p class="process-status" role="status">
-            {processStatus() === 'loading' ? 'Loading processes…'
-              : processStatus() === 'live' ? 'Collecting process samples…'
-              : 'Process CPU data unavailable'}
-          </p>}
-        >
-          <table class="process-table cpu-process-table">
-            <thead>
-              <tr>
-                <th scope="col">Process</th>
-                <th scope="col">PID</th>
-                <For each={sortColumns}>
-                  {column => (
-                    <th scope="col" aria-sort={sortKey() === column.key ? 'descending' : 'none'}>
-                      <button
-                        class="sort-button"
-                        classList={{ active: sortKey() === column.key }}
-                        title={`${column.title}. Click to sort.`}
-                        onClick={() => setSortKey(column.key)}
-                      >
-                        {column.label}
-                      </button>
-                    </th>
-                  )}
-                </For>
-              </tr>
-            </thead>
-            <tbody>
-              <Index each={sortedProcesses()}>
-                {process => (
-                  <tr>
-                    <td title={process().name}>{process().name}</td>
-                    <td>{process().pid}</td>
-                    <For each={sortColumns}>
-                      {column => (
-                        <td classList={{ sorted: sortKey() === column.key }}>
-                          <Show when={sortKey() === column.key}>
-                            <span
-                              class="process-meter"
-                              aria-hidden="true"
-                              style={{ '--share': `${100 * process()[column.key] / largestShare()}%` }}
-                            />
-                          </Show>
-                          {formatShare(process()[column.key])}
-                        </td>
-                      )}
-                    </For>
-                  </tr>
-                )}
-              </Index>
-            </tbody>
-          </table>
-        </Show>
+        <ProcessHistoryTable
+          class="cpu-process-table"
+          processes={processes()}
+          status={processStatus()}
+          unavailable="Process CPU data unavailable"
+          titles={titles}
+          format={formatShare}
+          meterFloor={0.1}
+        />
       </PanelSection>
     </main>
   );

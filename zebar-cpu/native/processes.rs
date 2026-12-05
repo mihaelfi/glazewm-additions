@@ -1,23 +1,29 @@
-//! Per-process CPU and memory, read for all processes at once with
+//! Per-process CPU, memory and I/O, read for all processes at once with
 //! `NtQuerySystemInformation(SystemProcessInformation)`, the call Task Manager
 //! uses. One system call per second replaces opening every process.
 //!
-//! Every sample records which processes used CPU, so the CPU panel can show each
-//! process's current, average and peak load over the history window, including
-//! spikes that already ended.
+//! Every second goes into a history window per measure, so the CPU, RAM, Storage and
+//! Network panels can show each process's current, average and peak over the history
+//! window, including spikes that already ended.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    ptr,
-    time::Instant,
-};
+use std::{collections::HashMap, ptr, time::Instant};
 
 use serde::Serialize;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 
+use crate::window::{Summary, Window, hundredths};
+
 /// Processes below this share of total CPU are left out of a sample.
 const MIN_USAGE: f64 = 0.05;
-const CPU_RESPONSE_LIMIT: usize = 40;
+/// Processes below this many bytes per second of reads plus writes are left out of a sample.
+const MIN_IO: u64 = 1024;
+/// Processes with a smaller working set are left out of the memory history; none of them make a top list.
+const MIN_MEMORY: u64 = 32 * 1024 * 1024;
+/// The memory history keeps only this many of the largest working sets each second (about 0.9 MB for 15 minutes;
+/// every process over `MIN_MEMORY` would be about 4 MB on a busy PC). The panel shows the top ten.
+const MEMORY_KEPT: usize = 40;
+/// Processes in a summary; the panels sort them by column and show the top few.
+pub const RESPONSE_LIMIT: usize = 40;
 const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
 
 // Byte offsets in SYSTEM_PROCESS_INFORMATION on 64-bit Windows.
@@ -29,64 +35,79 @@ const IMAGE_NAME_LENGTH: usize = 56;
 const IMAGE_NAME_BUFFER: usize = 64;
 const PROCESS_ID: usize = 80;
 const WORKING_SET: usize = 144;
+const READ_TRANSFER: usize = 232;
+const WRITE_TRANSFER: usize = 240;
 
 /// A process instance: the PID plus its creation time, so a reused PID isn't merged with an old process.
 type Key = (u32, i64);
 
+/// One process over the history window: the latest second, the mean (seconds it was idle count as zero)
+/// and the highest second. CPU and GPU values are percent of the whole, with one decimal.
 #[derive(Serialize)]
-pub struct CpuProcess {
-    name: String,
-    pid: u32,
-    /// Share of total CPU in the latest sample, in percent.
-    current: f32,
-    /// Mean share of total CPU over the window, counting idle seconds as zero.
-    average: f32,
-    /// Highest one-second share in the window.
-    peak: f32,
+pub struct HistoryProcess<V> {
+    pub name: String,
+    pub pid: u32,
+    pub current: V,
+    pub average: V,
+    pub peak: V,
 }
 
 #[derive(Serialize)]
-pub struct CpuProcesses {
+pub struct Processes<P> {
     /// Seconds of history the averages cover.
-    window: usize,
-    processes: Vec<CpuProcess>,
+    pub window: usize,
+    pub processes: Vec<P>,
 }
 
+/// Reads plus writes in bytes per second, with each split into read and write. These are the counters behind
+/// Task Manager's "I/O read/write bytes": every read and write call, so files, but also sockets, pipes and devices.
 #[derive(Serialize)]
-pub struct ProcessMemory {
+#[serde(rename_all = "camelCase")]
+pub struct IoProcess {
     name: String,
     pid: u32,
-    bytes: u64,
+    current: u64,
+    average: u64,
+    peak: u64,
+    current_read: u64,
+    current_write: u64,
+    average_read: u64,
+    average_write: u64,
+    peak_read: u64,
+    peak_write: u64,
 }
 
 pub struct ProcessSampler {
-    capacity: usize,
     cores: f64,
     buffer: Vec<u64>,
     /// CPU time (100 ns units) per process at the previous sample.
     cpu_times: HashMap<Key, u64>,
     sampled_at: Option<Instant>,
-    /// Working set per process at the latest sample.
-    memory: Vec<(Key, u64)>,
-    /// One entry per sample: processes that used CPU, in hundredths of a percent of total CPU.
-    cpu_history: VecDeque<Vec<(Key, u16)>>,
-    /// How many samples in `cpu_history` mention each process, so names can be kept
-    /// without scanning the whole window every second.
-    in_window: HashMap<Key, u32>,
+    /// Working set per process at the latest sample, every process.
+    memory: HashMap<Key, u64>,
+    /// Bytes read and written so far per process at the previous sample.
+    io_totals: HashMap<Key, (u64, u64)>,
+    /// Processes that used CPU each second, in hundredths of a percent of total CPU.
+    cpu_history: Window<Key, u16>,
+    /// The `MEMORY_KEPT` largest working sets of at least `MIN_MEMORY` each second, in KiB.
+    memory_history: Window<Key, u32>,
+    /// Processes that read or wrote each second: bytes per second read and written.
+    io_history: Window<Key, (u32, u32)>,
     names: HashMap<Key, String>,
 }
 
 impl ProcessSampler {
     pub fn new(capacity: usize, cores: usize) -> Self {
         Self {
-            capacity,
             cores: cores.max(1) as f64,
             buffer: Vec::new(),
             cpu_times: HashMap::new(),
             sampled_at: None,
-            memory: Vec::new(),
-            cpu_history: VecDeque::with_capacity(capacity),
-            in_window: HashMap::new(),
+            memory: HashMap::new(),
+            io_totals: HashMap::new(),
+            cpu_history: Window::new(capacity),
+            memory_history: Window::new(capacity),
+            io_history: Window::new(capacity),
             names: HashMap::new(),
         }
     }
@@ -101,8 +122,12 @@ impl ProcessSampler {
         self.sampled_at = Some(now);
 
         let mut cpu_times = HashMap::with_capacity(self.cpu_times.len());
-        let mut memory = Vec::with_capacity(self.memory.len());
+        let mut memory = HashMap::with_capacity(self.memory.len());
         let mut usage = Vec::new();
+        let mut large = Vec::new();
+        let mut io_totals = HashMap::with_capacity(self.io_totals.len());
+        let mut io_rates = Vec::new();
+        let seconds = elapsed.map(|elapsed| elapsed / 10_000_000.0);
         let bytes = buffer_bytes(&self.buffer);
         let mut offset = 0;
         loop {
@@ -116,7 +141,11 @@ impl ProcessSampler {
                 if !self.names.contains_key(&key) {
                     self.names.insert(key, image_name(entry));
                 }
-                memory.push((key, read::<usize>(entry, WORKING_SET) as u64));
+                let working_set = read::<usize>(entry, WORKING_SET) as u64;
+                memory.insert(key, working_set);
+                if working_set >= MIN_MEMORY {
+                    large.push((key, u32::try_from(working_set / 1024).unwrap_or(u32::MAX)));
+                }
                 if let (Some(elapsed), Some(previous)) = (elapsed, self.cpu_times.get(&key)) {
                     let share = cpu_time.saturating_sub(*previous) as f64 / (elapsed * self.cores) * 100.0;
                     if share >= MIN_USAGE {
@@ -124,6 +153,14 @@ impl ProcessSampler {
                     }
                 }
                 cpu_times.insert(key, cpu_time);
+
+                let io = (read::<u64>(entry, READ_TRANSFER), read::<u64>(entry, WRITE_TRANSFER));
+                if let (Some(seconds), Some(previous)) = (seconds, self.io_totals.get(&key))
+                    && let Some(rates) = io_rates_between(*previous, io, seconds)
+                {
+                    io_rates.push((key, rates));
+                }
+                io_totals.insert(key, io);
             }
 
             let next = read::<u32>(entry, NEXT_ENTRY) as usize;
@@ -135,76 +172,86 @@ impl ProcessSampler {
 
         self.cpu_times = cpu_times;
         self.memory = memory;
+        self.io_totals = io_totals;
+        self.memory_history.push(largest(large, MEMORY_KEPT));
         if elapsed.is_some() {
-            self.record(usage);
+            self.cpu_history.push(usage);
+            self.io_history.push(io_rates);
         }
         self.forget_names();
     }
 
-    /// Adds one second of CPU use to the window, dropping the oldest when it's full.
-    fn record(&mut self, usage: Vec<(Key, u16)>) {
-        if self.cpu_history.len() == self.capacity
-            && let Some(oldest) = self.cpu_history.pop_front()
-        {
-            for (key, _) in oldest {
-                if let Some(count) = self.in_window.get_mut(&key) {
-                    *count -= 1;
-                    if *count == 0 {
-                        self.in_window.remove(&key);
-                    }
-                }
-            }
-        }
-        for (key, _) in &usage {
-            *self.in_window.entry(*key).or_default() += 1;
-        }
-        self.cpu_history.push_back(usage);
-    }
-
-    /// Keeps names for running processes and for any still in the CPU window.
+    /// Keeps names for running processes and for any still in a window.
     fn forget_names(&mut self) {
-        let (cpu_times, in_window) = (&self.cpu_times, &self.in_window);
-        self.names.retain(|key, _| cpu_times.contains_key(key) || in_window.contains_key(key));
-    }
-
-    /// Current, average and peak CPU per process over the last `window` seconds.
-    pub fn cpu_summary(&self, window: usize) -> CpuProcesses {
-        let window = window.min(self.cpu_history.len());
-        let mut totals: HashMap<Key, (u32, u16)> = HashMap::new();
-        for sample in self.cpu_history.iter().rev().take(window) {
-            for (key, usage) in sample {
-                let entry = totals.entry(*key).or_default();
-                entry.0 += u32::from(*usage);
-                entry.1 = entry.1.max(*usage);
-            }
-        }
-        let latest: HashMap<Key, u16> = self.cpu_history.back().into_iter().flatten().copied().collect();
-
-        let mut processes: Vec<_> = totals
-            .into_iter()
-            .map(|(key, (sum, peak))| CpuProcess {
-                name: self.name(key),
-                pid: key.0,
-                current: hundredths(latest.get(&key).copied().unwrap_or(0).into()),
-                average: hundredths(sum / window.max(1) as u32),
-                peak: hundredths(peak.into()),
-            })
-            .collect();
-        processes.sort_unstable_by(|a, b| {
-            b.average.total_cmp(&a.average).then(b.peak.total_cmp(&a.peak)).then(a.pid.cmp(&b.pid))
+        let (running, cpu, memory, io) = (&self.cpu_times, &self.cpu_history, &self.memory_history, &self.io_history);
+        self.names.retain(|key, _| {
+            running.contains_key(key) || cpu.contains(key) || memory.contains(key) || io.contains(key)
         });
-        processes.truncate(CPU_RESPONSE_LIMIT);
-        CpuProcesses { window, processes }
     }
 
-    pub fn top_memory(&self, limit: usize) -> Vec<ProcessMemory> {
-        let mut ranked: Vec<_> = self.memory.iter().filter(|(_, bytes)| *bytes > 0).collect();
-        ranked.sort_unstable_by_key(|((pid, _), bytes)| (std::cmp::Reverse(*bytes), *pid));
-        ranked
-            .into_iter()
-            .take(limit)
-            .map(|(key, bytes)| ProcessMemory { name: self.name(*key), pid: key.0, bytes: *bytes })
-            .collect()
+    /// The top processes from per-process summaries, ranked by average, then peak.
+    fn rank<P>(&self, summaries: Vec<Summary<Key>>, make: impl Fn(&Summary<Key>, String) -> P) -> Vec<P> {
+        let mut summaries = summaries;
+        summaries.sort_unstable_by(|a, b| {
+            b.average.cmp(&a.average).then(b.peak.cmp(&a.peak)).then(a.key.0.cmp(&b.key.0))
+        });
+        summaries.truncate(RESPONSE_LIMIT);
+        summaries.iter().map(|summary| make(summary, self.name(summary.key))).collect()
+    }
+
+    /// Current, average and peak share of total CPU per process over the last `window` seconds.
+    pub fn cpu_summary(&self, window: usize) -> Processes<HistoryProcess<f32>> {
+        let (window, summaries) = self.cpu_history.summarize(window, u64::from);
+        let processes = self.rank(summaries, |summary, name| HistoryProcess {
+            name,
+            pid: summary.key.0,
+            current: hundredths(summary.current),
+            average: hundredths(summary.average),
+            peak: hundredths(summary.peak),
+        });
+        Processes { window, processes }
+    }
+
+    /// Current, average and peak working set per process over the last `window` seconds, in bytes.
+    /// The current value is exact; the history holds working sets of at least `MIN_MEMORY`.
+    pub fn memory_summary(&self, window: usize) -> Processes<HistoryProcess<u64>> {
+        let (window, summaries) = self.memory_history.summarize(window, |kib| u64::from(kib) * 1024);
+        let processes = self.rank(summaries, |summary, name| HistoryProcess {
+            name,
+            pid: summary.key.0,
+            current: self.memory.get(&summary.key).copied().unwrap_or(0),
+            average: summary.average,
+            peak: summary.peak,
+        });
+        Processes { window, processes }
+    }
+
+    /// Current, average and peak reads plus writes per process over the last `window` seconds, each also split.
+    pub fn io_summary(&self, window: usize) -> Processes<IoProcess> {
+        let (window, totals) = self.io_history.summarize(window, |(read, write)| u64::from(read) + u64::from(write));
+        let (_, reads) = self.io_history.summarize(window, |(read, _)| u64::from(read));
+        let (_, writes) = self.io_history.summarize(window, |(_, write)| u64::from(write));
+        let reads: HashMap<Key, Summary<Key>> = reads.into_iter().map(|summary| (summary.key, summary)).collect();
+        let writes: HashMap<Key, Summary<Key>> = writes.into_iter().map(|summary| (summary.key, summary)).collect();
+        let zero = |key| Summary { key, current: 0, average: 0, peak: 0 };
+        let processes = self.rank(totals, |total, name| {
+            let read = reads.get(&total.key).map_or_else(|| zero(total.key), |summary| *summary);
+            let write = writes.get(&total.key).map_or_else(|| zero(total.key), |summary| *summary);
+            IoProcess {
+                name,
+                pid: total.key.0,
+                current: total.current,
+                average: total.average,
+                peak: total.peak,
+                current_read: read.current,
+                current_write: write.current,
+                average_read: read.average,
+                average_write: write.average,
+                peak_read: read.peak,
+                peak_write: write.peak,
+            }
+        });
+        Processes { window, processes }
     }
 
     fn name(&self, key: Key) -> String {
@@ -255,9 +302,22 @@ fn image_name(entry: &[u8]) -> String {
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(buffer, length) })
 }
 
-fn hundredths(value: u32) -> f32 {
-    // One decimal is enough for display.
-    (value as f32 / 10.0).round() / 10.0
+/// The `limit` entries with the largest values.
+fn largest<K>(mut entries: Vec<(K, u32)>, limit: usize) -> Vec<(K, u32)> {
+    if entries.len() > limit {
+        entries.select_nth_unstable_by(limit - 1, |a, b| b.1.cmp(&a.1));
+        entries.truncate(limit);
+    }
+    entries
+}
+
+/// Read and write bytes per second between two counter readings, or `None` below `MIN_IO`.
+/// A rate above 4 GB/s is stored as 4 GB/s.
+fn io_rates_between(previous: (u64, u64), current: (u64, u64), seconds: f64) -> Option<(u32, u32)> {
+    let rate = |before: u64, after: u64| (after.saturating_sub(before) as f64 / seconds.max(0.001)).round() as u64;
+    let (read, write) = (rate(previous.0, current.0), rate(previous.1, current.1));
+    let clamp = |rate: u64| u32::try_from(rate).unwrap_or(u32::MAX);
+    (read + write >= MIN_IO).then(|| (clamp(read), clamp(write)))
 }
 
 #[cfg(test)]
@@ -265,27 +325,94 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_stay_while_a_process_is_running_or_in_the_window() {
+    fn io_rates_are_per_second_and_skip_idle_processes() {
+        assert_eq!(io_rates_between((100, 50), (100, 50), 1.0), None);
+        assert_eq!(io_rates_between((0, 0), (500, 500), 1.0), None, "below the noise floor");
+        assert_eq!(io_rates_between((0, 0), (3_000, 1_000), 2.0), Some((1_500, 500)));
+        assert_eq!(io_rates_between((5_000, 0), (1_000, 2_000), 1.0), Some((0, 2_000)), "a smaller counter counts as zero");
+        assert_eq!(io_rates_between((0, 0), (10_000_000_000, 0), 1.0), Some((u32::MAX, 0)));
+    }
+
+    #[test]
+    fn io_summary_has_current_average_and_peak_with_the_split() {
+        let mut sampler = ProcessSampler::new(3, 1);
+        let (copy, gone) = ((7, 0), (9, 0));
+        sampler.names.insert(copy, "copy.exe".into());
+        sampler.io_history.push(vec![(gone, (6_000, 0))]);
+        sampler.io_history.push(vec![(copy, (4_000, 2_000))]);
+        sampler.io_history.push(vec![(copy, (0, 3_000))]);
+
+        let summary = sampler.io_summary(2);
+        assert_eq!(summary.window, 2);
+        assert_eq!(summary.processes.len(), 1, "the older second is outside the window");
+        let process = &summary.processes[0];
+        assert_eq!((process.name.as_str(), process.pid), ("copy.exe", 7));
+        assert_eq!((process.current, process.current_read, process.current_write), (3_000, 0, 3_000));
+        assert_eq!((process.average, process.average_read, process.average_write), (4_500, 2_000, 2_500));
+        assert_eq!((process.peak, process.peak_read, process.peak_write), (6_000, 4_000, 3_000));
+
+        let summary = sampler.io_summary(900);
+        assert_eq!(summary.window, 3, "capped at the samples kept");
+        assert_eq!(summary.processes.iter().map(|process| process.pid).collect::<Vec<_>>(), [7, 9]);
+        assert_eq!((summary.processes[1].name.as_str(), summary.processes[1].current), ("PID 9", 0));
+    }
+
+    #[test]
+    fn memory_summary_reports_the_exact_current_working_set() {
         let mut sampler = ProcessSampler::new(2, 1);
-        let (gone_early, gone_late, running) = ((1, 0), (2, 0), (3, 0));
-        for key in [gone_early, gone_late, running] {
+        let browser = (4, 0);
+        sampler.memory_history.push(vec![(browser, 300 * 1024)]);
+        sampler.memory_history.push(vec![(browser, 100 * 1024)]);
+        sampler.memory.insert(browser, 20 * 1024 * 1024);
+        let process = &sampler.memory_summary(60).processes[0];
+        assert_eq!(process.current, 20 * 1024 * 1024, "below the history floor, still reported");
+        assert_eq!((process.average, process.peak), (200 * 1024 * 1024, 300 * 1024 * 1024));
+    }
+
+    #[test]
+    fn memory_history_keeps_the_largest() {
+        let kept = largest((0..100_u32).map(|value| (value, value)).collect(), 3);
+        let mut values: Vec<_> = kept.into_iter().map(|(_, value)| value).collect();
+        values.sort_unstable();
+        assert_eq!(values, [97, 98, 99]);
+        assert_eq!(largest(vec![(1, 5)], 3).len(), 1);
+    }
+
+    #[test]
+    fn cpu_summary_is_in_percent_with_one_decimal() {
+        let mut sampler = ProcessSampler::new(4, 1);
+        sampler.cpu_history.push(vec![((3, 0), 1_250)]);
+        sampler.cpu_history.push(vec![((3, 0), 50)]);
+        let process = &sampler.cpu_summary(2).processes[0];
+        assert_eq!((process.current, process.average, process.peak), (0.5, 6.5, 12.5));
+    }
+
+    #[test]
+    fn names_stay_while_a_process_is_running_or_in_a_window() {
+        let mut sampler = ProcessSampler::new(2, 1);
+        let (gone_early, gone_late, running, io_only) = ((1, 0), (2, 0), (3, 0), (4, 0));
+        for key in [gone_early, gone_late, running, io_only] {
             sampler.names.insert(key, format!("{}.exe", key.0));
         }
         sampler.cpu_times.insert(running, 0);
-        sampler.record(vec![(gone_early, 100), (gone_late, 100)]);
-        sampler.record(vec![(gone_late, 100)]);
+        sampler.cpu_history.push(vec![(gone_early, 100), (gone_late, 100)]);
+        sampler.cpu_history.push(vec![(gone_late, 100)]);
+        sampler.io_history.push(vec![(io_only, (2_000, 0))]);
         sampler.forget_names();
-        assert_eq!(sampler.names.len(), 3, "both exited processes are still in the window");
+        assert_eq!(sampler.names.len(), 4, "the exited processes are still in a window");
 
-        sampler.record(vec![]);
+        sampler.cpu_history.push(vec![]);
         sampler.forget_names();
         assert!(!sampler.names.contains_key(&gone_early), "it left the window");
         assert!(sampler.names.contains_key(&gone_late) && sampler.names.contains_key(&running));
-        assert_eq!(sampler.in_window.get(&gone_late), Some(&1));
+        assert!(sampler.names.contains_key(&io_only), "still in the I/O window");
+        assert_eq!(sampler.cpu_history.count(&gone_late), Some(1));
 
-        sampler.record(vec![]);
+        sampler.cpu_history.push(vec![]);
+        sampler.io_history.push(vec![]);
+        sampler.io_history.push(vec![]);
         sampler.forget_names();
         assert_eq!(sampler.names.keys().copied().collect::<Vec<_>>(), [running]);
-        assert!(sampler.in_window.is_empty());
+        assert!(sampler.cpu_history.is_empty() && sampler.io_history.is_empty());
     }
 }

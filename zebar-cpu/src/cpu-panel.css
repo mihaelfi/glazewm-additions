@@ -78,7 +78,6 @@
 .cpu-processes .process-table th,
 .cpu-processes .process-table td { padding-block: 2px; }
 .cpu-processes .process-table tbody tr:last-child td { border-bottom: 0; }
-.cpu-processes .cpu-process-table td.sorted, .cpu-processes .sort-button.active { color: var(--activity-accent); }
 
 @media (max-width: 440px) {
   .cpu-processor-grid { --tile-width: 103px; }

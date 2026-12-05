@@ -9,7 +9,6 @@
   font-variant-numeric: tabular-nums;
 }
 .clock-hero p { margin-top: 3px; color: var(--muted); font-size: 13px; }
-.clock-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; }
 .clock-control {
   min-height: 30px;
   padding: 4px 10px;
@@ -23,21 +22,11 @@
 .clock-control:disabled, .clock-control[aria-disabled='true'] { opacity: .55; cursor: default; }
 .clock-primary { border-color: var(--accent); background: #17334c; color: #f0f7ff; }
 .clock-panel .clock-control:focus-visible { outline-color: var(--activity-accent); }
-.clock-panel .clock-tabs button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-}
-.clock-panel .clock-tabs button[aria-selected='true'], .clock-panel .clock-primary {
+.clock-panel .clock-primary {
   border-color: color-mix(in srgb, var(--hue) 70%, var(--edge));
   background: #17334c;
   color: #f0f7ff;
 }
-.clock-tabs .bar-icon { flex: none; width: 14px; height: 14px; }
 .calendar-card { padding: 8px 10px 7px; }
 .calendar-head {
   display: flex;

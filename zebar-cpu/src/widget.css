@@ -297,12 +297,13 @@ h1, h2, p { margin: 0; }
   .settings-drive small, .settings-profile small { display: none; }
 }
 
-.cpu-process-table th:nth-child(2) { width: 58px; }
-.cpu-process-table th:nth-child(n+3) { width: 78px; }
-.cpu-process-table td:nth-child(n+3) { text-align: right; color: var(--muted); }
-.cpu-process-table th:nth-child(n+3) { text-align: right; }
-.cpu-process-table td.sorted { color: var(--hue, var(--accent)); }
-.cpu-process-table .process-meter { width: 22px; margin-right: 6px; }
+/* Now / Avg / Peak tables (`process-history.tsx`): CPU, and I/O in Storage and Network. */
+.history-process-table th:nth-child(2) { width: 58px; }
+.history-process-table th:nth-child(n+3) { width: 78px; }
+.history-process-table td:nth-child(n+3) { text-align: right; color: var(--muted); }
+.history-process-table th:nth-child(n+3) { text-align: right; }
+.history-process-table td.sorted { color: var(--hue, var(--accent)); }
+.history-process-table .process-meter { width: 22px; margin-right: 6px; }
 .sort-button {
   padding: 0;
   border: 0;
