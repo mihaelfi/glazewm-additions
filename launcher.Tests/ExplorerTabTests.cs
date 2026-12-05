@@ -145,11 +145,13 @@ public sealed class ExplorerTabTests : IDisposable
         var network = Assert.Single(provider.Search(Context("public", wm))).Item;
         Assert.Null(network.IconPath);
         Assert.Null(network.BrowsePath);
-        Assert.Equal(["Switch to tab", "Copy path"], network.Actions(new ActionContext(wm, null)).Select(a => a.Title));
+        Assert.Equal(["Switch to tab", "Bring window to this workspace", "Move window to workspace", "Copy path"],
+            network.Actions(new ActionContext(wm, null)).Select(a => a.Title));
 
         var thisPc = Assert.Single(provider.Search(Context("this pc", wm))).Item;
         Assert.Null(thisPc.BrowsePath);
-        Assert.Equal(["Switch to tab"], thisPc.Actions(new ActionContext(wm, null)).Select(a => a.Title));
+        Assert.Equal(["Switch to tab", "Bring window to this workspace", "Move window to workspace"],
+            thisPc.Actions(new ActionContext(wm, null)).Select(a => a.Title));
     }
 
     [Fact]
@@ -159,13 +161,15 @@ public sealed class ExplorerTabTests : IDisposable
         var wm = TestData.Snapshot(_work, _home);
 
         var elsewhere = Assert.Single(provider.Search(Context("launcher", wm))).Item.Actions(new ActionContext(wm, null));
-        Assert.Equal(["Switch to tab", "Open shell here", "Copy path"], elsewhere.Select(a => a.Title));
+        Assert.Equal(["Switch to tab", "Bring window to this workspace", "Move window to workspace", "Open shell here", "Copy path"],
+            elsewhere.Select(a => a.Title));
         Assert.Equal("Switch to tab · ws 12", elsewhere[0].Glance);
         Assert.Null(elsewhere[0].Shifted);
         Assert.Equal(KeyChord.CtrlEnter, ResultAction.Find(elsewhere, KeyChord.CtrlEnter, allowConfirm: false)?.Shortcut);
 
         var here = Assert.Single(provider.Search(Context("downloads", wm))).Item.Actions(new ActionContext(wm, null));
         Assert.Null(here[0].Glance);
+        Assert.DoesNotContain(here, action => action.Title == "Bring window to this workspace");
     }
 
     [Fact]

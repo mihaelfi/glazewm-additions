@@ -140,24 +140,32 @@ internal static class ActionKits
 {
     private const string StayHere = ", stay here";
     private const string AdminGlyph = ""; // Admin (shield)
+    private static readonly int[] Slots = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
-    /// <summary>Slots 1‒9 and then 0 of the monitor the user is on, each with Ctrl+N and a Shift "stay here" variant.
-    /// Slot 0 is the tenth row, so Ctrl+0 (the action list's tenth row) and its own shortcut agree.</summary>
+    /// <summary>Slots 1‒9 and then 0 for each connected monitor, with the target monitor first. Only its slots
+    /// get direct Ctrl+N shortcuts. Include empty slots that GlazeWM leaves out of its active workspace list.</summary>
     public static IReadOnlyList<ResultAction> WorkspaceSlots(WmSnapshot wm, string verb, string? current,
-        Func<string, bool, Task> run)
+        Func<string, bool, Task> run, bool shortcuts = true, bool allowStay = true)
     {
-        int group = WorkspaceGroups.GroupOf(wm, wm.TargetMonitor ?? wm.FocusedMonitor);
-        var list = new List<ResultAction>(10);
-        foreach (int slot in (int[])[1, 2, 3, 4, 5, 6, 7, 8, 9, 0])
+        int localGroup = WorkspaceGroups.GroupOf(wm, wm.TargetMonitor ?? wm.FocusedMonitor);
+        int groupCount = Math.Clamp(wm.Monitors.Count, 1, WorkspaceGroups.MaxGroups);
+        var groups = Enumerable.Range(1, groupCount).Where(group => group != localGroup).Prepend(localGroup);
+        var slots = groups.SelectMany(group => Slots.Select(slot => (Name: $"{group}{slot}",
+            Shortcut: shortcuts && group == localGroup ? KeyChord.CtrlDigit(slot) : (KeyChord?)null)));
+        var destinations = slots.Concat(wm.Workspaces.Select(ws => (Name: ws.Name, Shortcut: (KeyChord?)null)))
+            .DistinctBy(ws => ws.Name, StringComparer.Ordinal);
+        var list = new List<ResultAction>(groupCount * Slots.Length);
+        foreach (var (name, shortcut) in destinations)
         {
-            var name = $"{group}{slot}";
             var label = wm.LabelFor(name);
             var apps = wm.Windows.Where(w => w.WorkspaceName == name)
                 .Select(w => w.ProcessName).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
             var detail = name == current ? "current" : apps.Count == 0 ? "empty" : string.Join(", ", apps);
             list.Add(new ResultAction($"{verb} {label}", "\uE7C4", () => run(name, true),
-                Shortcut: KeyChord.CtrlDigit(slot), Detail: detail, UsageWorkspace: name,
-                Shifted: new ResultAction($"{verb} {label}{StayHere}", "\uE7C4", () => run(name, false), UsageWorkspace: name)));
+                Shortcut: shortcut, Detail: detail, UsageWorkspace: name,
+                Shifted: allowStay
+                    ? new ResultAction($"{verb} {label}{StayHere}", "\uE7C4", () => run(name, false), UsageWorkspace: name)
+                    : null));
         }
         return list;
     }
@@ -166,6 +174,10 @@ internal static class ActionKits
     /// workspaces are unknown), otherwise "Switch to ws 31".</summary>
     private static string FocusGlance(WmSnapshot wm, WmWindow window, string? here) =>
         here is null || window.WorkspaceName is null || window.WorkspaceName == here ? "Focus" : $"Switch to ws {wm.LabelFor(window.WorkspaceName)}";
+
+    private static ResultAction BringHere(Actions actions, WmWindow window, string here, KeyChord? shortcut = null,
+        string? detail = null) => new("Bring to this workspace", "\uE896", () => actions.MoveWindow(window, here, follow: true),
+            Shortcut: shortcut, Detail: detail, UsageWorkspace: here);
 
     /// <summary>Actions for an application. <paramref name="running"/> are its open windows.</summary>
     public static IReadOnlyList<ResultAction> App(Actions actions, AppEntry app, IReadOnlyList<WmWindow> running, ActionContext ctx)
@@ -196,6 +208,22 @@ internal static class ActionKits
         list.Add(new ResultAction("Open on workspace", "\uE7C4", null, Hint: "Ctrl+1‒9",
             Children: () => WorkspaceSlots(ctx.Wm, "Open on workspace", null,
                 (ws, follow) => actions.LaunchOn(app, ws, follow))));
+
+        if (running.Count > 0)
+        {
+            var window = Actions.NextAppWindow(running, ctx.Wm);
+            if (here is not null)
+            {
+                var remote = window.WorkspaceName is { } source && source != here ? window
+                    : running.FirstOrDefault(w => w.WorkspaceName is not null && w.WorkspaceName != here);
+                if (remote is not null)
+                    list.Add(BringHere(actions, remote, here, detail: running.Count > 1 ? remote.Title : null));
+            }
+            list.Add(new ResultAction("Move to workspace", "\uE7C4", null, Flags: ActionFlags.NoShortcuts,
+                Detail: running.Count > 1 ? window.Title : null,
+                Children: () => WorkspaceSlots(ctx.Wm, "Move to workspace", window.WorkspaceName,
+                    (ws, follow) => actions.MoveWindow(window, ws, follow), shortcuts: false)));
+        }
 
         // Programs and desktop-bridge packaged apps. UWP apps can't be elevated: an inert row says so, and keeps
         // Ctrl+Shift+Enter from falling back to an ordinary launch. Documents and links (.url, .pdf) don't get it.
@@ -232,8 +260,7 @@ internal static class ActionKits
         }
 
         if (here is not null && window.WorkspaceName != here)
-            list.Add(new ResultAction("Bring to this workspace", "\uE896", () => actions.MoveWindow(window, here, follow: true),
-                Shortcut: KeyChord.CtrlEnter, UsageWorkspace: here));
+            list.Add(BringHere(actions, window, here, KeyChord.CtrlEnter));
 
         list.Add(new ResultAction("Move to workspace", "\uE7C4", null, Hint: "Ctrl+1‒9",
             Children: () => WorkspaceSlots(ctx.Wm, "Move to workspace", window.WorkspaceName,
@@ -314,11 +341,33 @@ internal static class ActionKits
     public static string ShiftHint(ResultAction shifted) =>
         shifted.Title.EndsWith(StayHere, StringComparison.Ordinal) ? "+ ⇧ stay" : "Shift+↵ " + shifted.Title;
 
-    /// <summary>Actions for an open Explorer tab: switch to it (↵), a shell in its folder (Ctrl+Enter, elevated with
-    /// Ctrl+Shift+Enter) and Copy path, for folders with a file system path on this PC.</summary>
-    public static IReadOnlyList<ResultAction> ExplorerTab(Func<Task> switchTo, ExplorerTab tab, string? glance)
+    /// <summary>Switch to the tab, or move its containing window and then switch to the tab.</summary>
+    public static List<ResultAction> Tab(Actions actions, WmWindow host, ActionContext ctx, string glyph,
+        Func<Task> switchTo, Func<Task> selectTab)
     {
-        var list = new List<ResultAction>(3) { new("Switch to tab", "\uE8A7", switchTo, Glance: glance) };
+        const string moveTitle = "Move window to workspace";
+        const string detail = "Switch to this tab after moving the window";
+        var here = ctx.Wm.FocusedWorkspace?.Name;
+        var bringHere = host.WorkspaceName is { } ws && ws != here ? here : null;
+        var list = new List<ResultAction>(3)
+        {
+            new("Switch to tab", glyph, switchTo,
+                Glance: bringHere is not null ? $"Switch to tab · ws {ctx.Wm.LabelFor(host.WorkspaceName)}" : null),
+        };
+        if (bringHere is not null)
+            list.Add(new ResultAction("Bring window to this workspace", "\uE896", () => actions.MoveTab(host, bringHere, selectTab),
+                Detail: detail, UsageWorkspace: bringHere));
+        list.Add(new ResultAction(moveTitle, "\uE7C4", null, Detail: detail, Flags: ActionFlags.NoShortcuts,
+            Children: () => WorkspaceSlots(ctx.Wm, moveTitle, host.WorkspaceName,
+                (workspace, _) => actions.MoveTab(host, workspace, selectTab), shortcuts: false, allowStay: false)));
+        return list;
+    }
+
+    /// <summary>An Explorer tab also has shell and Copy path actions for its folder.</summary>
+    public static IReadOnlyList<ResultAction> ExplorerTab(Actions actions, WmWindow host, ActionContext ctx, ExplorerTab tab,
+        Func<Task> switchTo, Func<Task> selectTab)
+    {
+        var list = Tab(actions, host, ctx, "\uE8A7", switchTo, selectTab);
         if (!tab.IsShellOnly && !tab.IsNetwork && Path.IsPathFullyQualified(tab.Path))
             list.Add(ShellMenu(tab.Path, "Open shell here", mainShortcuts: true));
         if (!tab.IsShellOnly) list.Add(CopyPath(tab.Path));

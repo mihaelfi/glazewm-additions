@@ -90,9 +90,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                     ? new ResultIcon(() => icons.Cached(browserProfile, tab.Url, tab.Title),
                         loaded => icons.Request(browserProfile, tab.Url, tab.Title, loaded))
                     : null,
-                Actions = ctx => [new ResultAction("Switch to tab", "\uE774", () => ActivateTabAsync(tab),
-                    Glance: ctx.Wm.FocusedWorkspace is { } here && host.WorkspaceName is { } ws && ws != here.Name
-                        ? $"Switch to tab · ws {ctx.Wm.LabelFor(ws)}" : null)],
+                Actions = ctx => ActionKits.Tab(actions, host, ctx, "\uE774", () => ActivateTabAsync(tab), () => SelectTabAsync(tab)),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             }, match, host);
         }
@@ -104,6 +102,11 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         if (host is null) return;
 
         await actions.FocusWindow(host);
+        await SelectTabAsync(tab);
+    }
+
+    private async Task SelectTabAsync(BrowserTab tab)
+    {
         if (!await Task.Run(() => _reader.Select(tab))) Log.Info("browser tab is no longer available");
     }
 }

@@ -79,9 +79,7 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
                 IconPath = tab.IsNetwork ? null : tab.Path,
                 SourceIconPath = identity.ExePath(host),
                 BrowsePath = !tab.IsNetwork && !tab.IsShellOnly && Path.IsPathFullyQualified(tab.Path) ? tab.Path : null,
-                Actions = ctx => ActionKits.ExplorerTab(() => ActivateTabAsync(tab, host), tab,
-                    ctx.Wm.FocusedWorkspace is { } focused && host.WorkspaceName is { } ws && ws != focused.Name
-                        ? $"Switch to tab · ws {ctx.Wm.LabelFor(ws)}" : null),
+                Actions = ctx => ActionKits.ExplorerTab(actions, host, ctx, tab, () => ActivateTabAsync(tab, host), () => SelectTabAsync(tab)),
             }, match, host);
         }
     }
@@ -91,6 +89,11 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
         // The window may have moved to another workspace since the launcher opened.
         var current = glaze.Snapshot.Windows.FirstOrDefault(window => window.Id == host.Id && window.Handle == host.Handle) ?? host;
         await actions.FocusWindow(current);
+        await SelectTabAsync(tab);
+    }
+
+    private async Task SelectTabAsync(ExplorerTab tab)
+    {
         if (!await explorer.SelectAsync(tab)) Log.Info($"Explorer tab {tab.Path} is no longer available");
     }
 }

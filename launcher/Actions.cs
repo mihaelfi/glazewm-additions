@@ -62,13 +62,17 @@ internal sealed class Actions
 
     /// <summary>Focuses an app's open window; repeated use cycles through its windows,
     /// starting with the ones on the current workspace.</summary>
-    public Task FocusOrCycle(IReadOnlyList<WmWindow> runningWindows, WmSnapshot wm)
+    public Task FocusOrCycle(IReadOnlyList<WmWindow> runningWindows, WmSnapshot wm) =>
+        FocusWindow(NextAppWindow(runningWindows, wm));
+
+    internal static WmWindow NextAppWindow(IReadOnlyList<WmWindow> runningWindows, WmSnapshot wm)
     {
+        if (runningWindows.Count == 1) return runningWindows[0];
         var windows = runningWindows
             .OrderBy(w => w.WorkspaceName == wm.FocusedWorkspace?.Name ? 0 : 1)
             .ToList();
         int focused = windows.FindIndex(w => w.HasFocus);
-        return FocusWindow(windows[(focused + 1) % windows.Count]);
+        return windows[(focused + 1) % windows.Count];
     }
 
     /// <summary>Starts the app and sends its next new window to a workspace.</summary>
@@ -219,12 +223,28 @@ internal sealed class Actions
         }
     }
 
-    /// <summary>Moves a window to a workspace; following switches there and focuses it.</summary>
-    public async Task MoveWindow(WmWindow w, string workspace, bool follow)
+    /// <summary>Moves a window to a workspace; following switches there and focuses it.
+    /// Returns true if the move succeeds or the window is already there.</summary>
+    public async Task<bool> MoveWindow(WmWindow w, string workspace, bool follow)
     {
         bool moved = false;
         if (workspace != w.WorkspaceName) moved = await TryCommand($"move --workspace {workspace}", w.Id);
         if (follow) await FocusWindow(w, moved ? workspace : null);
+        return moved || workspace == w.WorkspaceName;
+    }
+
+    /// <summary>Moves the tab's original managed window, follows it, then selects the tab inside it.</summary>
+    public async Task MoveTab(WmWindow host, string workspace, Func<Task> selectTab)
+    {
+        var current = _glaze.Snapshot.Windows.FirstOrDefault(w => w.Id == host.Id && w.Handle == host.Handle);
+        if (!_glaze.IsConnected || current is null)
+        {
+            Log.Info($"move tab: window {host.Id} is no longer managed");
+            return;
+        }
+        if (!await MoveWindow(current, workspace, follow: false)) return;
+        await FocusWindow(current, workspace);
+        await selectTab();
     }
 
     /// <summary>Asks the window to close, as its close button would (the app may ask to save).</summary>

@@ -208,7 +208,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   refreshes keep a row you moved to, as before.
   The matching characters are highlighted in result titles, including non-adjacent fuzzy matches. When a window only matches by process name, the highlight is in its subtitle. The `@N` workspace token is separate from the text match.
 - **Apps:** Enter opens it. If it is already open, Enter focuses its window instead; pressing it again cycles through that app's windows.
-  Ctrl+Enter always opens a new window. The badge `● 12 21` shows the workspaces where it's open.
+  Ctrl+Enter opens a new window. The badge `● 12 21` shows the workspaces where it's open. For an existing window, use
+  Ctrl+K and choose **Bring to this workspace** or **Move to workspace**.
 - **Windows:** Enter switches to the window's workspace if hidden and focuses the selected window. A minimized window is restored first, to the state it had before (tiling or floating). Ctrl+Enter brings it to the current workspace.
 - **Go to a workspace:** a query that is only `@N` shows **Go to workspace N** at the top; Enter switches to it. The same one-digit/two-digit rule as below applies. The usual list stays below it, so ↓ still picks a window or app to send there.
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
@@ -248,7 +249,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   the corner chip (the generic tab badge), `Explorer tab (active) · <path>` and the workspace chip. Enter switches to the
   window's workspace, selects the tab and focuses the window; Ctrl+K adds Open shell here › and Copy path, and → browses
   the folder. They have their own "Explorer tabs" section after "Browser tabs" and show in `^` and `<`. Network folders
-  never get a shell icon lookup (an unreachable server would stall it); `::{…}` locations (This PC) only switch.
+  never get a shell icon lookup (an unreachable server would stall it). `::{…}` locations (This PC) have the tab's
+  switch and workspace actions.
 - **Folders:** Search for Home, Desktop, Downloads, Documents, Pictures, Music, or Videos and press Enter to open the folder in File Explorer. Results show the Windows icon and the current user's registered path, including redirected locations. Used folders can appear in recents.
 - **Folders in Explorer tabs** (optional, from the older launcher; `folders.openIn`, Settings › General › Folders). By
   default (`window`) Enter on a folder opens a new Explorer window, as before. With `tab`, Enter on any folder result
@@ -330,7 +332,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 
 | Result | Actions (shortcut) |
 |---|---|
-| App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
+| App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
 | Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
 | Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
@@ -338,10 +340,11 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
 | App, folder, favorite, shortcut, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
-| Explorer tab | Switch to tab (↵) · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
+| Browser tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › |
+| Explorer tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
 | Browser favorite | Open (↵: the tab where it's open, else a new tab; Shift+↵ Open in new window) · Open in new tab (Ctrl+↵, even when open) · Open in new window · Copy URL |
 | Shortcut (shortcut folders) | Folder target: Open (↵, `folders.openIn`, Shift+↵ new window in `tab` mode) · Open shell here › (local only, Ctrl+↵) · Open file location · Copy path · Open shortcut location. File or app target: Open (↵, the `.lnk`) · for a local target the indexed file's other actions on the target (Open file location Ctrl+↵, Open with ›, Run as administrator Ctrl+Shift+↵ for programs, Open shell in its folder ›, Copy path); for a network target Open file location (Ctrl+↵) and Copy path · Open shortcut location. Web link: Open (↵) · Copy URL · Open file location (Ctrl+↵, the `.url`). Plain file: as an indexed file. All: aliases |
-| Go to workspace, browser tab | One default action each |
+| Go to workspace | Switch to the workspace (↵) |
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
 | Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history (↵ twice) |
 | Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
@@ -349,8 +352,16 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
-- **Move / Open on workspace ›** lists slots 1–9 and then 0 (the tenth row, so Ctrl+0 matches) of the monitor you're on, with what's on each (`chrome, Signal`, `empty`,
-  `current`).
+- **Move / Open on workspace ›** lists the slots on all connected monitors, including empty workspaces. The monitor
+  you're on comes first, in slot order 1–9 and then 0. Rows show what is on each workspace (`chrome, Signal`, `empty`,
+  `current`) and can be filtered by workspace label. Enter follows the window, and Shift+Enter stays on this workspace.
+  From the results, Ctrl+digits still use the current monitor: Open on workspace for apps, Move to workspace for windows.
+- On an **App** result with several open windows, **Move to workspace** moves the window Enter would focus.
+  **Bring to this workspace** uses that window if it is elsewhere, or the first open window elsewhere in the snapshot.
+  The two action rows show the chosen window's title. To move a particular window, select its **Window** result.
+- On a **browser or Explorer tab**, **Bring window to this workspace** and **Move window to workspace ›** move the
+  entire containing window, follow it, and select the tab from the result. The picker includes all connected monitors.
+  Enter on the tab result still switches to the tab in place, and Explorer keeps Ctrl+Enter for its shell action.
 - **Close window** asks the window to close (GlazeWM `close`, or `WM_CLOSE` without GlazeWM), so the app may ask to save.
 - **End task** kills the window's process. It has no shortcut: the first Enter in the list turns the row into "Press ↵
   again to end X.exe (unsaved work is lost)" in red, the second runs it, and any other key cancels. It refuses the launcher's own
@@ -845,6 +856,13 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
+- **Tab workspace actions (2026-12-05):** both actions passed live with two tabs in disposable Chrome, Edge, and File
+  Explorer windows. Each test moved the same window between monitors and activated the tab selected in the launcher.
+  Browser tab moves on the Windows 10 1809 guest are pending.
+- **Workspace actions (2026-12-05):** verified at home with a disposable Notepad window across two monitors. App Enter
+  focused the existing window, Bring moved it to the current workspace, and Shift+Move sent it back while keeping
+  workspace focus. The Window result moved that same window back and followed it. The original ChatGPT scenario still
+  needs a check by hand.
 - **Focus border (2026-12-05): deployed and on at home (Windows 11), with GlazeWM's own borders off.** Checked: the
   first build, with the border forced on for the test (the real `settings.json`, backed up): the log said "focus border: on", and the ring window sat 3 px around Chrome's visible frame
   at 100 %, directly below it in the Z-order, not managed by GlazeWM. After the rounded corners: the four strips sat
@@ -1011,6 +1029,8 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- `.glzr\launcher\before-tab-workspace-actions-20261205-150914\`: top-level installed files before the tab actions update.
+- `.glzr\launcher\before-workspace-actions-20261205-143243\`: top-level installed files before the workspace actions update.
 - `.glzr\launcher\before-rounded-border-20261205-144203\`: before the rounded, anti-aliased border (top-level files).
 - `.glzr\launcher\before-focus-border-20261205-143109\`: before the focus border (top-level files). The launcher settings
   backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-focus-border-20261205-143127` (before `focusBorder.mode`
@@ -1049,6 +1069,15 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-05
+- **Added workspace moves to browser and Explorer tab results** in `ResultActions.cs`, `Actions.cs`,
+  `BrowserTabSearchProvider.cs`, and `ExplorerTabSearchProvider.cs`. The action follows the containing window and
+  selects the original tab. Updated `ActionTests.cs`, `BrowserTabTests.cs`, and `ExplorerTabTests.cs`. Published and
+  installed through the supervisor. All 650 tests passed. Both commands also passed live across two monitors in
+  Chrome, Edge, and File Explorer.
+- **Expanded workspace actions for apps and windows** in `ResultActions.cs` and `Actions.cs`. Running apps gained
+  Bring to this workspace and Move to workspace. The Open and Move pickers list all connected monitor groups and
+  retain the current monitor's number shortcuts. Added cross-monitor and existing-window cases to `ActionTests.cs`.
+  Published and installed through the supervisor. The full suite and the disposable-window smoke test passed.
 - **Added the focused-window border for Windows 10** (`FocusBorder.cs`; the `focusBorder` settings in `Settings.cs`;
   `GlazeClient.FocusChanged` from `focus_changed` events; `App.StartFocusBorder` in `App.Composition.cs`; the "Focus border"
   section on Settings › General). GlazeWM's own border is Windows 11 only, so on the Windows 10 1809 guest nothing showed

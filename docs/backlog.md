@@ -22,6 +22,11 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
+  Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.
+- **Workspace actions (2026-12-05)** · `verify`. On the existing ChatGPT App and Window results, try Bring to this
+  workspace and Move to workspace from Ctrl+K. The picker includes both monitor groups. The same flows passed with a
+  disposable Notepad window on the two-monitor setup, including Shift+Move staying on the source workspace.
 - **Notification-area icon:** check Settings on click, all context menu actions, and the icon after restarting Explorer.
 - **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): the home mode signal opened the launcher in the
   foreground. Check the physical Alt+Space key, cold start, and Esc out of a mode left on.

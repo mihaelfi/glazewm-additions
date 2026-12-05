@@ -193,7 +193,14 @@ public sealed class BrowserTabTests : IDisposable
         Assert.Equal($"tab:{_edge.Id}:2.1", item.Id);
         Assert.Equal("browser-tabs:msedge", item.UsageKey);
         Assert.Equal("\uE774", item.Glyph);
-        Assert.Equal(["Switch to tab"], item.Actions(new ActionContext(TestData.Snapshot(_chrome, _edge), null)).Select(a => a.Title));
+        var wm = TestData.TwoMonitors(_chrome, _edge);
+        Assert.Equal(["Switch to tab", "Move window to workspace"], item.Actions(new(wm, null)).Select(a => a.Title));
+        var remote = Assert.Single(provider.Search(Context("wiki"))).Item.Actions(new(wm, null));
+        Assert.Equal(["Switch to tab", "Bring window to this workspace", "Move window to workspace"], remote.Select(a => a.Title));
+        Assert.Equal("11", remote[1].UsageWorkspace);
+        var destination = Assert.Single(remote[2].Children!(), action => action.UsageWorkspace == "23");
+        Assert.Equal("Move window to workspace 23", destination.Title);
+        Assert.Null(destination.Shifted);
         Assert.Empty(provider.Search(Context("")));
         Assert.Equal(3, provider.Search(Context("", SearchScope.Tabs)).Count());
         Assert.Empty(provider.Search(Context("inbox @3")));

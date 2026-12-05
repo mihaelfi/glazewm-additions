@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows.Input;
 
 namespace GlazeLauncher.Tests;
@@ -49,11 +50,14 @@ public sealed class ActionTests : IDisposable
         var one = ActionKits.App(_actions, App(), [TestData.Window("e", "editor", "12")], Context());
         var two = ActionKits.App(_actions, App(), [TestData.Window("e", "editor"), TestData.Window("f", "editor")], Context());
 
-        Assert.Equal(["Focus open window", "Open new window", "Open on workspace", "Run as administrator", "Open file location"], Titles(one));
+        Assert.Equal(["Focus open window", "Open new window", "Open on workspace", "Bring to this workspace",
+            "Move to workspace", "Run as administrator", "Open file location"], Titles(one));
         Assert.Equal("Switch to ws 12", one[0].Glance);
         Assert.Null(one[0].Shortcut);
         Assert.Equal(KeyChord.CtrlEnter, one[1].Shortcut);
+        Assert.Null(one[3].Shortcut);
         Assert.Equal("Focus next open window", two[0].Title);
+        Assert.DoesNotContain(two, action => action.Title == "Bring to this workspace");
     }
 
     [Fact]
@@ -113,6 +117,68 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public async Task Running_app_actions_bring_the_remote_window_and_move_the_window_Enter_would_focus()
+    {
+        var commands = new List<string>();
+        var client = new GlazeClient { SendOverride = message => { commands.Add(message); return Task.FromResult(default(JsonElement)); } };
+        var actions = new Actions(client, new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        var here = TestData.Window("Local document", "editor", "11");
+        var hidden = TestData.Window("Remote document", "editor", "22");
+        var wm = TestData.TwoMonitors(hidden, here);
+        var list = ActionKits.App(actions, App(), [hidden, here], new(wm, null));
+
+        var bring = list.Single(a => a.Title == "Bring to this workspace");
+        Assert.Equal(hidden.Title, bring.Detail);
+        await bring.Run!();
+        Assert.Equal([$"command --id {hidden.Id} move --workspace 11", "command focus --workspace 11",
+            $"command focus --container-id {hidden.Id}"], commands);
+
+        commands.Clear();
+        var move = list.Single(a => a.Title == "Move to workspace");
+        Assert.Equal(here.Title, move.Detail);
+        var target = move.Children!().Single(a => a.UsageWorkspace == "23");
+        await target.Shifted!.Run!();
+        Assert.Equal([$"command --id {here.Id} move --workspace 23"], commands);
+        Assert.Equal("Open on workspace 13", ResultAction.Find(list, KeyChord.CtrlDigit(3), allowConfirm: false)?.Title);
+    }
+
+    [Theory]
+    [InlineData("12", true, true)]
+    [InlineData("23", true, true)]
+    [InlineData("23", true, false)]
+    [InlineData("23", false, true)]
+    public async Task Tab_moves_the_live_host_then_focuses_and_selects_it(string destination, bool hostMatches, bool moveSucceeds)
+    {
+        var host = TestData.Window("Browser", "chrome", "11"); // The tab was found before its window moved to 12.
+        long handle = hostMatches ? host.Handle : host.Handle + 1;
+        using var tree = JsonDocument.Parse($$"""
+            {"monitors":[{"children":[{"type":"workspace","name":"12","children":[
+              {"type":"window","id":"{{host.Id}}","handle":{{handle}}}]}]}]}
+            """);
+        var commands = new List<string>();
+        var client = new GlazeClient
+        {
+            SendOverride = message =>
+            {
+                if (message == "query monitors") return Task.FromResult(tree.RootElement);
+                commands.Add(message);
+                return !moveSucceeds && message.Contains("move --workspace", StringComparison.Ordinal)
+                    ? Task.FromException<JsonElement>(new GlazeException("Workspace is unavailable"))
+                    : Task.FromResult(default(JsonElement));
+            },
+        };
+        await client.RefreshAsync();
+        var actions = new Actions(client, new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        await actions.MoveTab(host, destination, () => { commands.Add("select tab"); return Task.CompletedTask; });
+
+        var expected = new List<string>();
+        if (hostMatches && destination != "12") expected.Add($"command --id {host.Id} move --workspace {destination}");
+        if (hostMatches && moveSucceeds)
+            expected.AddRange([$"command focus --workspace {destination}", $"command focus --container-id {host.Id}", "select tab"]);
+        Assert.Equal(expected, commands);
+    }
+
+    [Fact]
     public void Window_elsewhere_focuses_brings_here_moves_closes_and_ends()
     {
         var window = TestData.Window("Doc", "editor", "12");
@@ -158,6 +224,30 @@ public sealed class ActionTests : IDisposable
         Assert.Equal(["11", "12", "13", "14", "15", "16", "17", "18", "19", "10"], slots.Select(s => s.UsageWorkspace));
         Assert.Equal(["current", "chrome, signal", "empty"], slots.Take(3).Select(s => s.Detail));
         Assert.Equal(KeyChord.CtrlDigit(0), slots[9].Shortcut);
+    }
+
+    [Fact]
+    public void Open_and_move_pickers_list_all_connected_groups_with_the_local_slots_first()
+    {
+        var window = TestData.Window("Doc", "editor", "22");
+        var wm = TestData.TwoMonitors(window);
+        wm = new WmSnapshot(wm.Monitors, [.. wm.Workspaces, TestData.Workspace("scratch", label: "Scratch")], wm.Windows)
+            .WithTarget(wm.Monitors[1]);
+        var context = new ActionContext(wm, null);
+        var app = ActionKits.App(_actions, App(), [window], context);
+        var windowActions = ActionKits.Window(_actions, window, null, context);
+        string[] expected = ["21", "22", "23", "24", "25", "26", "27", "28", "29", "20",
+            "11", "12", "13", "14", "15", "16", "17", "18", "19", "10", "scratch"];
+
+        foreach (var (actions, title) in new[] { (app, "Open on workspace"), (app, "Move to workspace"), (windowActions, "Move to workspace") })
+        {
+            var rows = actions.Single(a => a.Title == title).Children!();
+            Assert.Equal(expected, rows.Select(a => a.UsageWorkspace));
+            Assert.All(rows.Skip(10), row => Assert.Null(row.Shortcut));
+            Assert.Equal($"{title} Scratch", rows[^1].Title);
+            Assert.Equal("empty", rows.Single(a => a.UsageWorkspace == "13").Detail);
+        }
+        Assert.Equal("Move to workspace 20", ResultAction.Find(windowActions, KeyChord.CtrlDigit(0), allowConfirm: false)?.Title);
     }
 
     [Fact]
