@@ -154,6 +154,10 @@ function Start-SetupApps {
             throw
         }
     }
+    if ($reloadGlaze -and (Test-Glaze)) {
+        Write-Host 'Reloading the GlazeWM config.'
+        if ((Invoke-SetupCommand $glazeCli 'command wm-reload-config' 5000) -ne 0) { throw 'GlazeWM did not reload its config.' }
+    }
     if ($updateLauncher) {
         if (!(Get-AppProcess $supervisorExe)) {
             Write-Host 'Starting GlazeSupervisor.'
@@ -264,6 +268,16 @@ if (!$PlanOnly -or !$first -or $isFull) {
 if ($isFull) { & $trustRepair -CheckOnly }
 Write-Host "$($release.Manifest.kind) bundle $($release.Manifest.version) verified."
 Write-Host ('Components: ' + ($active.id -join ', '))
+# An existing GlazeWM config keeps its content on updates; only missing standard ignore rules are added.
+$patchGlaze = !$first -and !$ReplaceGlazeConfig -and (Test-Path -LiteralPath $glazeConfig -PathType Leaf)
+if ($patchGlaze) {
+    $glazePatch = Update-GlazeIgnoreRules $glazeConfig
+    if ($glazePatch.Warning) {
+        Write-Warning "$($glazePatch.Warning) Add the ignore rules from glazewm.yaml by hand (see README.md)."
+    } elseif ($glazePatch.Added.Count) {
+        Write-Host ('GlazeWM config: will add ignore rules for ' + ($glazePatch.Added -join ', ') + '.')
+    }
+}
 if ($PlanOnly) { return }
 
 $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $statePath))
@@ -287,10 +301,19 @@ try {
     $updateLauncher = 'launcher' -in $active.id
     $updateIndex = 'index' -in $active.id
     $updateCollector = 'collector' -in $active.id
-    $restartBar = $options.zebar -and ($first -or 'widgets' -in $active.id -or $updateCollector -or $ReplaceGlazeConfig)
+    $changes = @()
+    $reloadGlaze = $false
+    if ($patchGlaze) {
+        $change = New-ChangeStage $glazeConfig $runId
+        if ((Update-GlazeIgnoreRules $glazeConfig $change.Stage).Added.Count) {
+            $changes += $change
+            $reloadGlaze = $true
+        }
+    }
+    # Restarting Zebar after the reload recreates a bar that GlazeWM had already moved.
+    $restartBar = $options.zebar -and ($first -or 'widgets' -in $active.id -or $updateCollector -or $ReplaceGlazeConfig -or $reloadGlaze)
     $restartGlaze = $first -or $ReplaceGlazeConfig
     $enableSystemDrive = $first -and $options.index -and !(Test-Path -LiteralPath $indexSettings)
-    $changes = @()
     if ($restartGlaze) {
         $change = New-ChangeStage $glazeConfig $runId
         [IO.File]::WriteAllText($change.Stage, (Get-GlazeConfig $options $zebarExe), [Text.UTF8Encoding]::new($false))

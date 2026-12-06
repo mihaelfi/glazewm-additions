@@ -109,7 +109,8 @@ The launcher reads and rewrites parts of the live config; without these pieces t
   ```
   (`wm-enable-binding-mode`, `wm-disable-binding-mode`, `shell-exec … --ensure` on `alt+space`; the full snippet is in
   `docs/launcher.md`, "Opening it through GlazeWM").
-- An `ignore` window rule for the `GlazeLauncher` process, and a startup command for GlazeSupervisor (or the launcher).
+- An `ignore` window rule for the `GlazeLauncher` process (and one for `zebar`, see "Startup and window rules"), and a
+  startup command for GlazeSupervisor (or the launcher).
 - No GlazeWM bindings on Alt+0…9, Alt+Shift+0…9 or Ctrl+Alt+R (the launcher registers those).
 
 The cheat sheet (`!`) reads `keybindings` and `binding_modes` and never writes the file. Details: `docs/launcher.md`.
@@ -121,7 +122,10 @@ starts the launcher and restarts it after a crash or hang (see [`launcher.md`](l
 workspaces when it connects (this replaced `workspace.ps1 -Action Initialize`).
 
 The `ignore` rules cover the GlazeLauncher popup and the exact `MassEffect2` and `Borderlands2`
-processes. The game rules let each game manage its own fullscreen window.
+processes. The game rules let each game manage its own fullscreen window. The live config also keeps GlazeWM's standard
+ignore rules, Zebar included. Without the Zebar rule, GlazeWM can manage the bar as a floating window and centre it
+(installer/README.md, "Known issue"). The installer template (`installer/glazewm.yaml`) has the same standard rules
+since 2026-12-06, and installer updates add any that an existing config lacks.
 
 ### `scripts/workspace.ps1` (no longer used)
 
@@ -164,6 +168,14 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-06
+- **The installer's GlazeWM template now ignores Zebar** (and GlazeWM's other standard ignore rules: browser
+  picture-in-picture, and PowerToys, Command Palette, Lively and Office popups). On the air-gapped PC, the bar sometimes slid
+  to the middle of the screen. Zebar 3.3.1 shows a widget window before it marks it as a tool window. GlazeWM 3.10.1 can
+  manage it in between, treat the non-resizable bar as floating, and centre it (`floating.centered: true`). Installer
+  updates add the missing rules to existing configs. Details are in `installer/README.md`. This PC's live config already had
+  them, and it wasn't changed.
 
 ### 2026-12-05
 - **Turned off GlazeWM's own window borders** (`window_effects.focused_window.border` and `other_windows.border`,

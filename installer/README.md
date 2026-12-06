@@ -10,6 +10,11 @@ clipboard history off. Setup launches the desktop stack after installing it.
 GlazeWM config, `-ReplaceGlazeConfig` explicitly selects the generated profile and saves the previous YAML next to
 it. Existing launcher preferences and bar preferences take precedence over initial wizard choices. On updates,
 the installer reads the previous installation's choices and leaves application data in its original locations.
+Updates keep an existing GlazeWM config except for one addition: GlazeWM's standard `ignore` window rules that the config
+lacks (Zebar, browser picture-in-picture, and PowerToys, Command Palette, Lively and Office popups) are added as one new
+rule at the top of `window_rules`. The rest of the file, comments included, stays as it is. `-PlanOnly` lists the rules
+it would add. Setup saves the previous YAML as `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM and restarts
+Zebar. An entry the config already has, in any quoting or style, isn't added again, nor is one covered by a broader entry.
 
 The shared prerequisite installers request UAC elevation. If a prerequisite needs a reboot, restart and rerun
 setup. Full bundles use the upstream default installation directories under `Program Files\glzr.io`.
@@ -78,6 +83,11 @@ A widget release always ships the complete `dist` directory. Use `-WithWidgetMan
 presets or shell permissions. If the collector version changes, package the widget build tested with that collector
 in the same bundle. Version and compatibility checks run before any target files change.
 
+Every bundle carries the installer scripts and `glazewm.yaml`, so an update can also deliver installer fixes. Release
+1.0.6 changes only those, the Zebar ignore rule above. Its smallest carrier on a 1.0.5 installation is a widget-only update
+of the current widgets (`-Include Widgets -CollectorVersion 1.0.5`). The collector alone doesn't work, because the
+installed widgets require collector 1.0.5. An index-only update fails where indexing was turned off.
+
 Setup stages its per-user changes, saves replaced files or directories with a `.before-install-<id>-<timestamp>`
 suffix, and checks whether the affected apps start. A handled install or startup failure restores the staged
 files' previous versions and prints any backup that could not be restored. Vendor MSI/runtime installations are
@@ -97,6 +107,26 @@ Fresh profiles use the template that disables GlazeWM's own borders so the launc
 Existing GlazeWM profiles are preserved on upgrade. Use `-ReplaceGlazeConfig` only if you want to install the full
 new template with a backup. To keep a customized profile and use the launcher border, disable GlazeWM's own
 border effects in that profile.
+
+## Known issue: the Zebar bar moves to the middle of the screen (fixed in 1.0.6)
+
+Up to 1.0.5, the GlazeWM template ignored only GlazeLauncher. Zebar 3.3.1 shows each widget window first and only then
+marks it as a tool window, which GlazeWM skips. When GlazeWM 3.10.1 catches the bar in between, which is likelier on a
+busy or slow PC at sign-in, it manages the bar. The bar can't be resized, so GlazeWM makes it floating, and
+`floating.centered: true` centres it. GlazeWM's own default config has an `ignore` rule for the `zebar` process to prevent this.
+[GlazeWM window management](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/manage_window.rs),
+[Zebar widget windows](https://github.com/glzr-io/zebar/blob/v3.3.1/packages/desktop/src/widget_factory.rs).
+
+The 1.0.6 template has the rule, and any 1.0.6 or later update adds it to an existing config (see above). To fix a PC by
+hand, add this line under the `GlazeLauncher` entry in `%USERPROFILE%\.glzr\glazewm\config.yaml`, keeping its indentation:
+
+```yaml
+      - window_process: { equals: 'zebar' }
+```
+
+Then press Alt+Shift+R to reload the config, and restart Zebar so the bar returns to the top: in Task Manager, end
+`zebar.exe`, then run `C:\Program Files\glzr.io\Zebar\zebar.exe`. Restarting GlazeWM (Alt+Shift+E, then start it again)
+also works, because its startup commands start Zebar.
 
 ## VM acceptance
 
@@ -160,6 +190,15 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-06
+- **GlazeWM now ignores Zebar's windows** (the user's report from the air-gapped PC: the bar sometimes slid to the middle
+  of the screen). `glazewm.yaml` adds GlazeWM 3.10.1's standard ignore entries next to GlazeLauncher: Zebar, browser
+  picture-in-picture, and PowerToys, Command Palette, Lively and Office popups. `Setup.psm1`'s `Update-GlazeIgnoreRules`
+  adds missing ones to an existing config on updates; `Install.ps1` stages it like other changes (backup and rollback),
+  reports it in `-PlanOnly`, reloads GlazeWM and restarts Zebar. New cases in `Test-Setup.ps1` (Windows PowerShell 5.1)
+  pass; the patched configs parse as YAML with the rules in place. The cause matches GlazeWM's and Zebar's source; it
+  could not be confirmed from logs on the air-gapped PC. Ship it as release 1.0.6; a live update there is pending.
 
 ### 2026-12-05
 - Updated `Install.ps1` and `Setup.psm1` for 1.0.5. Resident launch avoids inheriting console handles,

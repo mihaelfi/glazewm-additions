@@ -109,6 +109,265 @@ function Get-GlazeConfig($Options, [string] $ZebarPath) {
         Replace('__TOP_GAP__', [string] $topGap).Replace('__WORKSPACES__', ($workspaces -join "`r`n"))
 }
 
+function New-GlazeCondition([string] $Key, [string] $Op, [string] $Value) {
+    [pscustomobject] @{ Key = $Key; Op = $Op; Value = $Value }
+}
+
+# GlazeWM 3.10.1's standard ignore entries, also in glazewm.yaml. Updates add any that an existing config lacks.
+$script:GlazeIgnoreEntries = @(
+    [pscustomobject] @{ Label = 'Zebar'; Conditions = @(New-GlazeCondition window_process equals 'zebar') }
+    [pscustomobject] @{ Label = 'browser picture-in-picture'; Conditions = @(
+        New-GlazeCondition window_title regex '[Pp]icture.in.[Pp]icture'
+        New-GlazeCondition window_class regex 'Chrome_WidgetWin_1|MozillaDialogClass') }
+    [pscustomobject] @{ Label = 'PowerToys Quick Accent'; Conditions = @(
+        New-GlazeCondition window_process equals 'PowerToys'
+        New-GlazeCondition window_class regex 'HwndWrapper\[PowerToys\.PowerAccent.*?\]') }
+    [pscustomobject] @{ Label = 'Command Palette'; Conditions = @(
+        New-GlazeCondition window_title equals 'Command Palette'
+        New-GlazeCondition window_class equals 'WinUIDesktopWin32WindowClass') }
+    [pscustomobject] @{ Label = 'PowerToys Peek'; Conditions = @(
+        New-GlazeCondition window_process equals 'PowerToys'
+        New-GlazeCondition window_title regex '.*? - Peek') }
+    [pscustomobject] @{ Label = 'Lively'; Conditions = @(
+        New-GlazeCondition window_process equals 'Lively'
+        New-GlazeCondition window_class regex 'HwndWrapper') }
+    [pscustomobject] @{ Label = 'Excel popups'; Conditions = @(
+        New-GlazeCondition window_process equals 'EXCEL'
+        New-GlazeCondition window_class not_regex 'XLMAIN') }
+    [pscustomobject] @{ Label = 'Word popups'; Conditions = @(
+        New-GlazeCondition window_process equals 'WINWORD'
+        New-GlazeCondition window_class not_regex 'OpusApp') }
+    [pscustomobject] @{ Label = 'PowerPoint popups'; Conditions = @(
+        New-GlazeCondition window_process equals 'POWERPNT'
+        New-GlazeCondition window_class not_regex 'PPTFrameClass') }
+)
+
+function Remove-YamlComment([string] $Line) {
+    $quote = [char] 0
+    $last = [char] 0
+    for ($i = 0; $i -lt $Line.Length; $i++) {
+        $c = $Line[$i]
+        if ($quote -eq [char] "'") {
+            if ($c -eq "'") {
+                if ($i + 1 -lt $Line.Length -and $Line[$i + 1] -eq "'") { $i++ } else { $quote = [char] 0; $last = $c }
+            }
+        } elseif ($quote -eq [char] '"') {
+            if ($c -eq '\') { $i++ } elseif ($c -eq '"') { $quote = [char] 0; $last = $c }
+        } elseif ($c -eq '#' -and ($i -eq 0 -or [char]::IsWhiteSpace($Line[$i - 1]))) {
+            return $Line.Substring(0, $i).TrimEnd()
+        } elseif (($c -eq "'" -or $c -eq '"') -and ($last -eq [char] 0 -or ':{[,-'.Contains([string] $last))) {
+            $quote = $c
+        } elseif (![char]::IsWhiteSpace($c)) {
+            $last = $c
+        }
+    }
+    return $Line.TrimEnd()
+}
+
+function ConvertFrom-YamlScalar([string] $Text) {
+    $value = $Text.Trim()
+    if ($value.Length -ge 2 -and $value[0] -eq "'" -and $value[-1] -eq "'") {
+        return $value.Substring(1, $value.Length - 2).Replace("''", "'")
+    }
+    if ($value.Length -ge 2 -and $value[0] -eq '"' -and $value[-1] -eq '"') {
+        $evaluator = [Text.RegularExpressions.MatchEvaluator] {
+            param($match)
+            switch -CaseSensitive ($match.Groups[1].Value) { 'n' { "`n" } 't' { "`t" } default { $match.Groups[1].Value } }
+        }
+        return [regex]::Replace($value.Substring(1, $value.Length - 2), '\\(.)', $evaluator)
+    }
+    return $value
+}
+
+function Get-YamlLineInfo([string] $Text) {
+    # Each line keeps its offset and terminator so edits can splice the original text unchanged.
+    foreach ($match in [regex]::Matches($Text, '[^\n]*\n|[^\n]+$')) {
+        $raw = $match.Value.TrimEnd("`r", "`n")
+        $content = Remove-YamlComment $raw
+        [pscustomobject] @{
+            Index = $match.Index; Length = $match.Length; Raw = $raw; Content = $content
+            Indent = $raw.Length - $raw.TrimStart(' ').Length; Blank = $content.Trim().Length -eq 0
+        }
+    }
+}
+
+function ConvertTo-YamlItemLines($Lines) {
+    # Turn '- key: value' into 'key: value' two columns deeper, so a sequence item reads like a mapping.
+    $first = $true
+    foreach ($line in $Lines) {
+        $text = $line.Content.Trim()
+        $indent = $line.Indent
+        if ($first -and $text.StartsWith('-')) {
+            $rest = $text.Substring(1).TrimStart()
+            $indent += $text.Length - $rest.Length
+            $text = $rest
+        }
+        $first = $false
+        [pscustomobject] @{ Indent = $indent; Text = $text }
+    }
+}
+
+function Get-YamlConditions($Lines) {
+    $key = 'window_process|window_class|window_title'
+    $op = 'equals|includes|regex|not_equals|not_regex'
+    $scalar = "'(?:[^']|'')*'|`"(?:[^`"\\]|\\.)*`"|[^,}]+?"
+    $joined = ($Lines | ForEach-Object { $_.Text }) -join "`n"
+    foreach ($match in [regex]::Matches($joined, "(?<key>$key)\s*:\s*\{\s*(?<op>$op)\s*:\s*(?<value>$scalar)\s*\}")) {
+        New-GlazeCondition $match.Groups['key'].Value $match.Groups['op'].Value (ConvertFrom-YamlScalar $match.Groups['value'].Value)
+    }
+    for ($i = 0; $i -lt $Lines.Count - 1; $i++) {
+        if ($Lines[$i].Text -match "^(?<key>$key)\s*:$" -and $Lines[$i + 1].Indent -gt $Lines[$i].Indent -and
+            $Lines[$i + 1].Text -match "^(?<op>$op)\s*:\s*(?<value>.+)$") {
+            $name = $Lines[$i].Text.TrimEnd(':', ' ')
+            New-GlazeCondition $name $Matches['op'] (ConvertFrom-YamlScalar $Matches['value'])
+        }
+    }
+}
+
+function Get-YamlRuleIgnoreEntries($RuleLines) {
+    $lines = @(ConvertTo-YamlItemLines $RuleLines)
+    if (!$lines[0].Text -and $lines.Count -gt 1) { $lines = @($lines | Select-Object -Skip 1) }
+    $keyIndent = $lines[0].Indent
+    $commands = $null
+    $matchAt = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line.Indent -ne $keyIndent -or $line.Text.StartsWith('-')) { continue }
+        if ($line.Text -match '^commands\s*:\s*(.*)$') {
+            $inline = $Matches[1].Trim()
+            if ($inline -match '^\[(.*)\]$') {
+                $commands = @($Matches[1].Split(',') | Where-Object { $_.Trim() } | ForEach-Object { ConvertFrom-YamlScalar $_ })
+            } elseif (!$inline) {
+                $commands = @(for ($j = $i + 1; $j -lt $lines.Count -and $lines[$j].Indent -ge $keyIndent -and
+                        !($lines[$j].Indent -eq $keyIndent -and !$lines[$j].Text.StartsWith('-')); $j++) {
+                    if ($lines[$j].Text -match '^-\s*(.+)$') { ConvertFrom-YamlScalar $Matches[1] }
+                })
+            }
+        } elseif ($line.Text -match '^match\s*:\s*$') {
+            $matchAt = $i
+        }
+    }
+    if (!$commands -or $commands.Count -ne 1 -or $commands[0] -cne 'ignore' -or $matchAt -lt 0) { return }
+    $entry = $null
+    $entryIndent = -1
+    for ($j = $matchAt + 1; $j -lt $lines.Count; $j++) {
+        $line = $lines[$j]
+        if ($line.Indent -lt $keyIndent -or ($line.Indent -eq $keyIndent -and !$line.Text.StartsWith('-'))) { break }
+        if ($line.Text.StartsWith('-') -and ($entryIndent -lt 0 -or $line.Indent -eq $entryIndent)) {
+            if ($null -ne $entry) { , @(Get-YamlConditions @(ConvertTo-YamlItemLines $entry)) }
+            $entryIndent = $line.Indent
+            $entry = [Collections.Generic.List[object]]::new()
+        }
+        if ($null -ne $entry) { $entry.Add([pscustomobject] @{ Indent = $line.Indent; Content = $line.Text }) }
+    }
+    if ($null -ne $entry) { , @(Get-YamlConditions @(ConvertTo-YamlItemLines $entry)) }
+}
+
+function Test-GlazeIgnoreCovered($Entry, $Existing) {
+    foreach ($conditions in $Existing) {
+        if (!$conditions.Count) { continue }
+        $covered = $true
+        foreach ($condition in $conditions) {
+            if (!($Entry.Conditions | Where-Object {
+                $_.Key -ceq $condition.Key -and $_.Op -ceq $condition.Op -and $_.Value -ceq $condition.Value
+            })) { $covered = $false; break }
+        }
+        # An existing entry with the same or fewer conditions ignores at least the same windows.
+        if ($covered) { return $true }
+    }
+    return $false
+}
+
+function Add-GlazeIgnoreRules([string] $Yaml) {
+    $newline = if ($Yaml.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $lines = @(Get-YamlLineInfo $Yaml)
+    $header = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].Indent -eq 0 -and $lines[$i].Content -match '^window_rules\s*:(.*)$') { $header = $i; break }
+    }
+    $existing = @()
+    $itemIndent = 2
+    $layout = 'append'
+    if ($header -ge 0) {
+        $inline = $lines[$header].Content.Substring($lines[$header].Content.IndexOf(':') + 1).Trim()
+        if ($inline -match '^\[\s*\]$') { $layout = 'replace' }
+        elseif ($inline) {
+            return [pscustomobject] @{ Text = $Yaml; Added = @(); Warning = 'window_rules uses a layout setup cannot edit.' }
+        } else {
+            $layout = 'insert'
+            $section = @(for ($i = $header + 1; $i -lt $lines.Count; $i++) {
+                $line = $lines[$i]
+                if (!$line.Blank -and $line.Indent -eq 0 -and !$line.Content.StartsWith('-')) { break }
+                if (!$line.Blank) { $line }
+            })
+            if ($section.Count) {
+                $itemIndent = $section[0].Indent
+                if (!$section[0].Content.TrimStart().StartsWith('-')) {
+                    return [pscustomobject] @{ Text = $Yaml; Added = @(); Warning = 'window_rules is not a list setup can edit.' }
+                }
+                $rule = $null
+                foreach ($line in $section + @($null)) {
+                    if (!$line -or ($line.Indent -eq $itemIndent -and $line.Content.TrimStart().StartsWith('-'))) {
+                        if ($null -ne $rule) { $existing += @(Get-YamlRuleIgnoreEntries $rule) }
+                        $rule = [Collections.Generic.List[object]]::new()
+                    }
+                    if ($null -ne $line) { $rule.Add($line) }
+                }
+            }
+        }
+    }
+    $missing = @($script:GlazeIgnoreEntries | Where-Object { !(Test-GlazeIgnoreCovered $_ $existing) })
+    if (!$missing.Count) { return [pscustomobject] @{ Text = $Yaml; Added = @(); Warning = $null } }
+
+    $pad = ' ' * $itemIndent
+    $rule = @(
+        "$pad# Added by setup: GlazeWM's standard ignore rules that this config lacked (see the installer README)."
+        "$pad- commands: ['ignore']"
+        "$pad  match:"
+        foreach ($entry in $missing) {
+            $prefix = "$pad    - "
+            foreach ($condition in $entry.Conditions) {
+                $prefix + $condition.Key + ': { ' + $condition.Op + ": '" + $condition.Value.Replace("'", "''") + "' }"
+                $prefix = "$pad      "
+            }
+        }
+    )
+    $block = ($rule -join $newline) + $newline
+    $text = switch ($layout) {
+        'append' {
+            $separator = if ($Yaml.Length -and !$Yaml.EndsWith("`n")) { $newline } else { '' }
+            $Yaml + $separator + 'window_rules:' + $newline + $block
+        }
+        'replace' {
+            $line = $lines[$header]
+            $Yaml.Substring(0, $line.Index) + 'window_rules:' + $newline + $block + $Yaml.Substring($line.Index + $line.Length)
+        }
+        'insert' {
+            $line = $lines[$header]
+            $end = $line.Index + $line.Length
+            $separator = if ($Yaml.Substring($line.Index, $line.Length).EndsWith("`n")) { '' } else { $newline }
+            $Yaml.Substring(0, $end) + $separator + $block + $Yaml.Substring($end)
+        }
+    }
+    return [pscustomobject] @{ Text = $text; Added = @($missing.Label); Warning = $null }
+}
+
+function Update-GlazeIgnoreRules([string] $Path, [string] $Destination) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $offset = if ($bom) { 3 } else { 0 }
+    try {
+        $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes, $offset, $bytes.Length - $offset)
+    } catch {
+        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.' }
+    }
+    $result = Add-GlazeIgnoreRules $text
+    if ($Destination -and $result.Added.Count) {
+        [IO.File]::WriteAllText($Destination, $result.Text, [Text.UTF8Encoding]::new($bom))
+    }
+    return $result
+}
+
 function Get-LauncherPreferences($Options) {
     @{
         version = 1; hotkey = 'Alt+Space'; glazeSignalMode = 'glazelauncher-open'
@@ -226,4 +485,4 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
     }
 }
 
-Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached
+Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached

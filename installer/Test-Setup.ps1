@@ -57,6 +57,47 @@ $config = Get-GlazeConfig $options ''
 Assert (!$config.Contains('zebar.exe')) 'Disabled Zebar must stay out of GlazeWM startup.'
 Assert ($config.Contains("top: '20px'")) 'Without the bar, use regular gaps.'
 
+# Updates add GlazeWM's standard ignore rules (Zebar first of all) to existing configs, and nothing else.
+Assert (!(Add-GlazeIgnoreRules $config).Added.Count) 'The template must already contain every standard ignore rule.'
+$standard = @('Zebar', 'browser picture-in-picture', 'PowerToys Quick Accent', 'Command Palette', 'PowerToys Peek',
+    'Lively', 'Excel popups', 'Word popups', 'PowerPoint popups')
+$older = "gaps:`r`n  inner_gap: '20px' # kept`r`nwindow_rules:`r`n  - commands: ['ignore']`r`n    match:`r`n" +
+    "      - window_process: { equals: 'GlazeLauncher' }`r`n`r`nkeybindings:`r`n  - commands: ['close']`r`n"
+$patched = Add-GlazeIgnoreRules $older
+Assert (($patched.Added -join '|') -eq ($standard -join '|')) 'An older config must receive every standard ignore rule.'
+Assert ($patched.Text.Contains("inner_gap: '20px' # kept`r`n")) 'Patching must keep comments.'
+Assert (!($patched.Text -match '[^\r]\n')) 'Patching must keep CRLF line endings.'
+$zebarAt = $patched.Text.IndexOf("- window_process: { equals: 'zebar' }")
+Assert ($zebarAt -gt $patched.Text.IndexOf('window_rules:') -and $zebarAt -lt $patched.Text.IndexOf('keybindings:')) 'Zebar must be ignored inside window_rules.'
+Assert ($patched.Text.Contains("window_class: { regex: 'HwndWrapper\[PowerToys\.PowerAccent.*?\]' }")) 'Regex values must stay literal.'
+Assert ($patched.Text.EndsWith($older.Substring($older.IndexOf("  - commands: ['ignore']")))) 'Existing rules must stay unchanged.'
+Assert (!(Add-GlazeIgnoreRules $patched.Text).Added.Count) 'A second update must not add the rules again.'
+$appended = Add-GlazeIgnoreRules "gaps:`n  inner_gap: '20px'"
+Assert ($appended.Text.StartsWith("gaps:`n  inner_gap: '20px'`nwindow_rules:`n  # Added by setup")) 'A config without window_rules gets the section.'
+Assert (!(Add-GlazeIgnoreRules $appended.Text).Added.Count) 'An appended section must be recognised.'
+$empty = Add-GlazeIgnoreRules "window_rules: [] # none`nkeybindings: []`n"
+Assert ($empty.Text.StartsWith("window_rules:`n  #") -and $empty.Text.EndsWith("`nkeybindings: []`n")) 'An empty rule list is replaced.'
+$block = "window_rules:`n- commands:`n    - `"ignore`"`n  match:`n    - window_process:`n        equals: `"zebar`"`n" +
+    "    - window_title: { regex: `"[Pp]icture.in.[Pp]icture`" } # PiP`n      window_class:`n" +
+    "        regex: 'Chrome_WidgetWin_1|MozillaDialogClass'`n"
+Assert ((($standard | Select-Object -Skip 2) -join '|') -eq ((Add-GlazeIgnoreRules $block).Added -join '|')) 'Block style and other quoting must count.'
+$narrower = "window_rules:`n  - commands: ['set-floating']`n    match:`n      - window_process: { equals: 'zebar' }`n" +
+    "  - commands: ['ignore']`n    match:`n      - window_process: { equals: 'Zebar' }`n" +
+    "      - window_process: { equals: 'zebar' }`n        window_title: { equals: 'bar' }`n"
+Assert ((Add-GlazeIgnoreRules $narrower).Added -contains 'Zebar') 'Only an ignore entry at least as broad, with the exact value, counts.'
+$broader = "window_rules:`n  - commands: ['ignore']`n    match:`n      - window_process: { equals: 'PowerToys' }`n"
+Assert (@((Add-GlazeIgnoreRules $broader).Added | Where-Object { $_ -like 'PowerToys*' }).Count -eq 0) 'A broader entry covers the standard ones.'
+$unknown = Add-GlazeIgnoreRules "window_rules: [{ commands: ['ignore'] }]`n"
+Assert ($unknown.Warning -and !$unknown.Added.Count -and $unknown.Text -eq "window_rules: [{ commands: ['ignore'] }]`n") 'Unknown layouts stay unchanged.'
+$glazeFile = Join-Path $root 'config.yaml'
+[IO.File]::WriteAllText($glazeFile, $older, [Text.UTF8Encoding]::new($true))
+Assert ((Update-GlazeIgnoreRules $glazeFile).Added.Count -eq $standard.Count) 'Planning must report the missing rules.'
+Assert (!(Test-Path -LiteralPath "$glazeFile.out")) 'Planning must not write.'
+$null = Update-GlazeIgnoreRules $glazeFile "$glazeFile.out"
+$bytes = [IO.File]::ReadAllBytes("$glazeFile.out")
+Assert ($bytes[0] -eq 0xEF -and $bytes[3] -eq [byte][char]'g') 'Patching must keep a UTF-8 BOM exactly once.'
+Assert ([IO.File]::ReadAllText($glazeFile) -eq $older) 'Patching writes only the staged copy.'
+
 $repo = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $repo 'zebar-cpu\dist'
 $widgetStage = New-ChangeStage (Join-Path $root 'staged-widgets') 'explorer' $build
@@ -130,4 +171,4 @@ try {
 } catch {
     if ($_.Exception.Message -notlike 'SHA-256 mismatch*') { throw }
 }
-Write-Host 'Verified detached startup, setup configuration, widget entry points, rollback, preference preservation and hash rejection.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule updates, widget entry points, rollback, preference preservation and hash rejection.'

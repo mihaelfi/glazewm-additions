@@ -64,6 +64,29 @@ window_rules:
     match:
       - window_process: { equals: 'GlazeLauncher' }
 
+      # Zebar shows each widget window before it marks it as a tool window. If GlazeWM catches the bar in between, it
+      # manages it as a floating window and centres it, so ignore Zebar explicitly (GlazeWM's own default config does).
+      - window_process: { equals: 'zebar' }
+
+      # The remaining entries are GlazeWM 3.10.1's standard ignore rules: browser picture-in-picture windows, then
+      # popups of other apps that should not tile.
+      - window_title: { regex: '[Pp]icture.in.[Pp]icture' }
+        window_class: { regex: 'Chrome_WidgetWin_1|MozillaDialogClass' }
+      - window_process: { equals: 'PowerToys' }
+        window_class: { regex: 'HwndWrapper\[PowerToys\.PowerAccent.*?\]' }
+      - window_title: { equals: 'Command Palette' }
+        window_class: { equals: 'WinUIDesktopWin32WindowClass' }
+      - window_process: { equals: 'PowerToys' }
+        window_title: { regex: '.*? - Peek' }
+      - window_process: { equals: 'Lively' }
+        window_class: { regex: 'HwndWrapper' }
+      - window_process: { equals: 'EXCEL' }
+        window_class: { not_regex: 'XLMAIN' }
+      - window_process: { equals: 'WINWORD' }
+        window_class: { not_regex: 'OpusApp' }
+      - window_process: { equals: 'POWERPNT' }
+        window_class: { not_regex: 'PPTFrameClass' }
+
 binding_modes:
   - name: 'glazelauncher-open'
     keybindings:

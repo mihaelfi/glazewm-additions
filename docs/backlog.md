@@ -243,6 +243,10 @@ and actions around it.
   for engine limits and other layouts.
 - **Borderlands 2 fullscreen compatibility** · `verify` 2026-12-04. The live config ignores `Borderlands2`, and
   GlazeWM accepted the reload. Check a fresh game launch.
+- **Zebar bar centred on the air-gapped PC** · `verify` · 2026-12-06. GlazeWM managed the bar because the installer's
+  template lacked the `zebar` ignore rule (`glazewm.md`, change log). Installer 1.0.6 adds it. On the air-gapped PC, apply
+  a 1.0.6 update and check that `-PlanOnly` lists the rules and the backup appears. Then sign out and back in several
+  times: the bar should stay at the top.
 
 ## Portability: other screens and a new PC
 
