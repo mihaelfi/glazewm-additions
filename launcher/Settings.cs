@@ -131,8 +131,9 @@ internal sealed class ClipboardSettings
     public const int KeepEntriesLimit = 10_000_000, KeepDaysLimit = 36_500;
     /// <summary>Password managers: their copies are usually marked private already; these make sure.</summary>
     public static readonly string[] DefaultExcludedApps = ["KeePass", "KeePassXC", "1Password", "Bitwarden"];
-    /// <summary>Keys of the older text-only history (memory or <c>clipboard.dat</c>), dropped on the next save.</summary>
-    internal static readonly string[] RetiredKeys = ["persist", "maxEntries", "maxAgeDays"];
+    /// <summary>Keys of the older text-only history (memory or <c>clipboard.dat</c>), and <c>maxSizeBytes</c>, which was
+    /// written to the file by mistake until 2026-12-07: dropped on the next save.</summary>
+    internal static readonly string[] RetiredKeys = ["persist", "maxEntries", "maxAgeDays", "maxSizeBytes"];
 
     /// <summary>Keep the history (<c>clipboard.db</c> and <c>clipboard-images\</c> in the launcher's data folder) after the
     /// launcher or the PC restarts. Off: it is on disk only while the launcher runs, and deleted at start and quit.</summary>
@@ -167,7 +168,7 @@ internal sealed class ClipboardSettings
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
-    public long MaxSizeBytes => (long)MaxSizeMB * 1024 * 1024;
+    [JsonIgnore] public long MaxSizeBytes => (long)MaxSizeMB * 1024 * 1024;
 
     public bool IsExcluded(string? app) => app is { Length: > 0 }
         && ExcludedApps.Any(a => string.Equals(a, app, StringComparison.OrdinalIgnoreCase));
@@ -281,7 +282,7 @@ internal sealed class PresentModeSettings
     public TimeSpan? IdleDelay(bool onlyNotices) => KeepUntilNextKey && !onlyNotices ? null : TimeSpan.FromSeconds(IdleSeconds);
 
     /// <summary>The overlay's scale for <see cref="Size"/>.</summary>
-    public double Scale => Size switch { Small => 0.85, Large => 1.25, _ => 1.0 };
+    [JsonIgnore] public double Scale => Size switch { Small => 0.85, Large => 1.25, _ => 1.0 };
 
     /// <summary>Known values only, numbers in range (a hand edit may leave anything).</summary>
     public void Clean()

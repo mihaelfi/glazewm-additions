@@ -244,6 +244,8 @@ internal sealed class SettingsStore : IDisposable
         clipboard.ExcludedApps = ClipboardSettings.CleanApps(clipboard.ExcludedApps);
         // The text-only history's keys (100 entries, 7 days, memory only) don't carry over: the new defaults apply.
         foreach (var key in ClipboardSettings.RetiredKeys) clipboard.Unknown?.Remove(key);
+        // Written by mistake until 2026-12-07 (a computed value, never read).
+        s.PresentMode?.Unknown?.Remove("scale");
         var fileIndex = s.FileIndex ??= new();
         fileIndex.ExePath = string.IsNullOrWhiteSpace(fileIndex.ExePath) ? null : fileIndex.ExePath.Trim().Trim('"');
         var plugins = new Dictionary<string, PluginSettings>(StringComparer.Ordinal);

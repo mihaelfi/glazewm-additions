@@ -224,4 +224,19 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal([700], seen); // never the older 600 after the newer 700
         Assert.Equal(700, store.Current.WindowWidth);
     }
+
+    [Fact]
+    public void Computed_values_are_not_written_and_old_copies_of_them_are_dropped()
+    {
+        using var dir = new TempDir();
+        Assert.DoesNotContain("maxSizeBytes", File.ReadAllText(TestData.Settings(dir).FilePath));
+        Assert.DoesNotContain("\"scale\"", File.ReadAllText(TestData.Settings(dir).FilePath));
+
+        var store = TestData.Settings(dir, """{ "clipboard": { "maxSizeBytes": 5 }, "presentMode": { "scale": 1.25, "size": "large" } }""");
+        Assert.True(store.Update(s => s.WindowWidth = 800));
+        var saved = File.ReadAllText(store.FilePath);
+        Assert.DoesNotContain("maxSizeBytes", saved);
+        Assert.DoesNotContain("\"scale\"", saved);
+        Assert.Equal(1.25, store.Current.PresentMode.Scale);
+    }
 }
