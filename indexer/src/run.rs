@@ -46,8 +46,10 @@ pub fn start() -> Result<(), String> {
     let (pid, process) = win::start_detached("--user --detached")?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
+        // SAFETY: `process` is our open process handle; `code` is a valid out value.
         if unsafe { win::WaitForSingleObject(process.0, 100) } == win::WAIT_OBJECT_0 {
             let mut code = 0u32;
+            // SAFETY: as above.
             unsafe { win::GetExitCodeProcess(process.0, &mut code) };
             return match code {
                 EXIT_ALREADY_RUNNING => { println!("GlazeIndex is already running for this user."); Ok(()) }
@@ -74,6 +76,7 @@ pub fn run(console: bool) -> Result<(), String> {
     };
     // One per user and session; the handle stays open for the life of the process.
     let name = win::wide("Local\\GlazeIndex.User");
+    // SAFETY: `name` is NUL-terminated; no security attributes. The handle is never closed (see above).
     let _mutex = unsafe { win::CreateMutexW(null(), 0, name.as_ptr()) };
     if win::last_error() == win::ERROR_ALREADY_EXISTS {
         return refuse(EXIT_ALREADY_RUNNING, "already running for this user (GlazeIndex --stop ends it)".into());
@@ -143,6 +146,8 @@ static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
 /// (WM_DEVICECHANGE) and Windows asking before it removes an indexed drive.
 fn session_window() -> isize {
     let (tx, rx) = mpsc::channel();
+    // SAFETY: the class and window names are NUL-terminated and outlive the window (this thread runs its message loop
+    // until the process ends); `session_proc` has the window procedure's signature; `message` is a valid MSG.
     let spawned = std::thread::Builder::new().name("session".into()).spawn(move || unsafe {
         let class_name = win::wide(SESSION_WINDOW_CLASS);
         let instance = win::GetModuleHandleW(null());
@@ -234,6 +239,7 @@ unsafe extern "system" fn session_proc(hwnd: isize, message: u32, wparam: usize,
             }
             1
         }
+        // SAFETY: passes Windows' own message on unchanged.
         _ => unsafe { win::DefWindowProcW(hwnd, message, wparam, lparam) },
     }
 }
@@ -254,6 +260,7 @@ mod tests {
         // DEV_BROADCAST_VOLUME: the header, then the drive letter mask and flags.
         let volume: [u32; 5] = [20, win::DBT_DEVTYP_VOLUME, 0, 1 << 4, 0];
         let at = |data: *const u8| data as isize;
+        // SAFETY: every pointer is to a live, aligned local laid out like Windows' DEV_BROADCAST_* data.
         unsafe {
             assert_eq!(device_event(win::DBT_DEVICEARRIVAL, at(volume.as_ptr().cast())), Some(DeviceEvent::Volume));
             assert_eq!(device_event(win::DBT_DEVICEREMOVECOMPLETE, at(volume.as_ptr().cast())), Some(DeviceEvent::Volume));

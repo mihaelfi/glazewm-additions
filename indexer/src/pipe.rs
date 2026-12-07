@@ -55,6 +55,7 @@ pub fn claim(name: &str, sddl: &str) -> Result<Listener, ClaimError> {
 fn create(name: &[u16], descriptor: &Sddl, first: bool) -> Result<OwnedHandle, u32> {
     let attributes = descriptor.attributes();
     let mode = win::PIPE_ACCESS_DUPLEX | if first { win::FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+    // SAFETY: `name` is NUL-terminated and `attributes` points to the live descriptor in `descriptor`.
     let handle = unsafe {
         win::CreateNamedPipeW(name.as_ptr(), mode, win::PIPE_REJECT_REMOTE_CLIENTS, win::PIPE_UNLIMITED_INSTANCES,
             64 * 1024, 64 * 1024, 0, &attributes)
@@ -79,6 +80,8 @@ pub fn serve(listener: Listener, answer: impl Fn(&str, Handle) -> String + Send 
                 }
             },
         };
+        // SAFETY: `pipe` is an open pipe instance owned here. This file's pipe calls are synchronous (no OVERLAPPED) and
+        // read or write live buffers of the length given.
         let connected = unsafe { win::ConnectNamedPipe(pipe.0, null_mut()) } != 0 || win::last_error() == win::ERROR_PIPE_CONNECTED;
         if !connected { continue; }
         // The next instance exists before this one is handed off, so the name never lapses.
@@ -97,12 +100,14 @@ fn reply(pipe: OwnedHandle, answer: &dyn Fn(&str, Handle) -> String) {
     while written_total < bytes.len() {
         let mut written = 0u32;
         let chunk = &bytes[written_total..];
+        // SAFETY: see `serve`; at most `chunk.len()` bytes are read from `chunk`.
         let ok = unsafe { win::WriteFile(pipe.0, chunk.as_ptr(), chunk.len().min(1 << 20) as u32, &mut written, null_mut()) };
         if ok == 0 || written == 0 { break; }
         written_total += written as usize;
     }
     // Wait until the client has read everything, then close (dropping `pipe`). Closing rather than
     // DisconnectNamedPipe gives the client a normal end of data (broken pipe) instead of "not connected".
+    // SAFETY: see `serve`.
     unsafe { win::FlushFileBuffers(pipe.0) };
 }
 
@@ -111,6 +116,7 @@ fn read_line(pipe: &OwnedHandle) -> Option<String> {
     let mut buffer = [0u8; 4096];
     while data.len() < MAX_REQUEST {
         let mut read = 0u32;
+        // SAFETY: see `serve`; at most `buffer.len()` bytes are written to `buffer`.
         let ok = unsafe { win::ReadFile(pipe.0, buffer.as_mut_ptr(), buffer.len() as u32, &mut read, null_mut()) };
         if ok == 0 || read == 0 { break; }
         data.extend_from_slice(&buffer[..read as usize]);

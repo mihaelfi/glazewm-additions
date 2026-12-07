@@ -12,6 +12,9 @@
 //!   --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder]
 //!   --request '<json>'              any request, e.g. {"op":"children","path":"D:\\","sort":"name"}
 
+// Every unsafe block says why it's sound (`// SAFETY:`); most are Win32 calls declared in `win.rs`.
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 mod api;
 mod engine;
 mod index;

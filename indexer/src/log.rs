@@ -30,6 +30,7 @@ fn rotate(path: &Path) {
 
 pub fn write(message: &str) {
     let mut t = win::SystemTime::default();
+    // SAFETY: `t` is a SYSTEMTIME Windows fills.
     unsafe { win::GetLocalTime(&mut t) };
     let line = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03} {message}\n",
         t.year, t.month, t.day, t.hour, t.minute, t.second, t.milliseconds);

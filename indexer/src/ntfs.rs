@@ -21,13 +21,15 @@ pub struct Volume {
     handle: OwnedHandle,
 }
 
-// The handle is only used for synchronous ioctls and opens by ID, which are safe from any thread.
+// SAFETY: the handle is only used for synchronous ioctls and opens by ID, which are safe from any thread.
 unsafe impl Send for Volume {}
+// SAFETY: as above; `&self` methods don't change the handle.
 unsafe impl Sync for Volume {}
 
 impl Volume {
     pub fn open(letter: char) -> Result<Volume, String> {
         let path = win::wide(&format!("{letter}:\\"));
+        // SAFETY: `path` is NUL-terminated; no security attributes or template. The handle is owned below.
         let handle = unsafe {
             win::CreateFileW(path.as_ptr(), win::FILE_READ_ATTRIBUTES, win::FILE_SHARE_ALL, null_mut(), win::OPEN_EXISTING, win::FILE_FLAG_BACKUP_SEMANTICS, 0)
         };
@@ -40,6 +42,7 @@ impl Volume {
 
     pub fn ioctl(&self, code: u32, input: &[u8], output: &mut [u8]) -> Result<usize, u32> {
         let mut returned = 0u32;
+        // SAFETY: synchronous (no OVERLAPPED); `input` and `output` are live slices passed with their lengths.
         let ok = unsafe {
             win::DeviceIoControl(self.handle.0, code, input.as_ptr() as *const c_void, input.len() as u32,
                 output.as_mut_ptr() as *mut c_void, output.len() as u32, &mut returned, null_mut())
@@ -54,11 +57,14 @@ impl Volume {
         let mut buffer = vec![0u32; 2048];
         loop {
             let bytes = (buffer.len() * 4) as u32;
+            // SAFETY: `buffer` is 4-byte aligned (FILE_NAME_INFO's alignment) and `bytes` long.
             if unsafe { win::GetFileInformationByHandleEx(handle.0, win::FILE_NAME_INFO, buffer.as_mut_ptr() as *mut c_void, bytes) } != 0 { break; }
             if win::last_error() != win::ERROR_MORE_DATA || buffer.len() > 20_000 { return None; }
             buffer.resize(buffer.len() * 9, 0);
         }
+        // FILE_NAME_INFO: the name's length in bytes, then the name (not NUL-terminated), clamped to the buffer.
         let length = (buffer[0] as usize / 2).min(buffer.len() * 2 - 2);
+        // SAFETY: the name starts after the first u32 (2 u16 units) and `length` units fit in `buffer` (clamped above).
         let units = unsafe { std::slice::from_raw_parts((buffer.as_ptr() as *const u16).add(2), length) };
         let last = units.rsplit(|&c| c == b'\\' as u16).next().unwrap_or(units);
         if last.is_empty() { return None; }
@@ -67,20 +73,25 @@ impl Volume {
 
     fn open_by_id(&self, file_reference: u64) -> Option<OwnedHandle> {
         let id = win::FileIdDescriptor { size: 24, kind: 0, id: file_reference, pad: 0 };
+        // SAFETY: `id` is a FILE_ID_DESCRIPTOR that lives for the call; the handle is owned below.
         let handle = unsafe {
             win::OpenFileById(self.handle.0, &id, win::FILE_READ_ATTRIBUTES, win::FILE_SHARE_ALL, null_mut(), win::FILE_FLAG_BACKUP_SEMANTICS)
         };
         (handle != win::INVALID_HANDLE).then_some(OwnedHandle(handle))
     }
 
+    /// Size, last-write time and attributes from FILE_STANDARD_INFO and FILE_BASIC_INFO.
     fn info_of(handle: &OwnedHandle) -> Option<(u64, u64, u32)> {
-        let mut basic = [0u8; 40];
-        let mut standard = [0u8; 24];
+        // u64 buffers: both structs hold 8-byte values and must be 8-byte aligned.
+        let mut basic = [0u64; 5];
+        let mut standard = [0u64; 3];
+        // SAFETY: each buffer is the size of its struct (40 and 24 bytes) and aligned for it.
         unsafe {
-            if win::GetFileInformationByHandleEx(handle.0, 0, basic.as_mut_ptr() as *mut c_void, 40) == 0 { return None; }
-            if win::GetFileInformationByHandleEx(handle.0, 1, standard.as_mut_ptr() as *mut c_void, 24) == 0 { return None; }
+            if win::GetFileInformationByHandleEx(handle.0, 0, basic.as_mut_ptr() as *mut c_void, size_of_val(&basic) as u32) == 0 { return None; }
+            if win::GetFileInformationByHandleEx(handle.0, 1, standard.as_mut_ptr() as *mut c_void, size_of_val(&standard) as u32) == 0 { return None; }
         }
-        Some((u64_at(&standard, 8), u64_at(&basic, 16), u32_at(&basic, 32)))
+        // EndOfFile; LastWriteTime; FileAttributes (the low half of the fifth word).
+        Some((standard[1], basic[2], basic[4] as u32))
     }
 }
 
@@ -275,6 +286,24 @@ mod tests {
         assert!(parse_usn_records(&output(1, &[long])).0.is_empty());
         let cut = output(1, &[record(2, 5, 5, 0, 0, "truncated")]);
         assert!(parse_usn_records(&cut[..cut.len() - 4]).0.is_empty());
+    }
+
+    #[test]
+    fn a_file_opened_by_id_gives_its_name_and_size() {
+        use std::os::windows::io::AsRawHandle;
+        let path = std::env::temp_dir().join(format!("glazeindex-test-{}-by-id é.txt", std::process::id()));
+        std::fs::write(&path, vec![b'x'; 1234]).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let id = win::file_id(file.as_raw_handle() as win::Handle).expect("file ID");
+        let letter = path.to_string_lossy().chars().next().unwrap();
+        let details = Volume::open(letter).unwrap().file_details(id);
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        let (name, (size, modified, attributes)) = details.expect("opened by ID");
+        assert_eq!(name, path.file_name().unwrap().to_string_lossy());
+        assert_eq!(size, 1234);
+        assert!(modified > 116_444_736_000_000_000, "a FILETIME after 1970");
+        assert_eq!(attributes & 0x10, 0, "not a folder");
     }
 
     #[test]

@@ -19,16 +19,35 @@ pub fn path_for(folder: &Path, serial: u32) -> PathBuf {
     folder.join(format!("vol-{serial:08X}.glix"))
 }
 
-fn bytes_of<T: Copy>(v: &[T]) -> &[u8] {
+/// Plain integers: every byte pattern is a valid value and there are no padding bytes, so they can be viewed as bytes and
+/// built from them.
+trait Plain: Copy + Default {}
+impl Plain for u8 {}
+impl Plain for u16 {}
+impl Plain for u32 {}
+impl Plain for u64 {}
+
+fn bytes_of<T: Plain>(v: &[T]) -> &[u8] {
+    // SAFETY: `T` has no padding (`Plain`), so all `size_of_val(v)` bytes of the slice are initialized.
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 
-fn vec_of<T: Copy + Default>(bytes: &[u8]) -> Option<Vec<T>> {
+fn vec_of<T: Plain>(bytes: &[u8]) -> Option<Vec<T>> {
     let size = size_of::<T>();
     if !bytes.len().is_multiple_of(size) { return None; }
     let mut v = vec![T::default(); bytes.len() / size];
+    // SAFETY: `v` holds exactly `bytes.len()` bytes (checked above), and any bytes are a valid `T` (`Plain`).
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), v.as_mut_ptr() as *mut u8, bytes.len()) };
     Some(v)
+}
+
+/// Whether every name (offset and length into `names`) is whole UTF-8: `Index::name` relies on it.
+fn names_valid(names: &[u8], name_off: &[u32], name_len: &[u16]) -> bool {
+    let Ok(text) = std::str::from_utf8(names) else { return false };
+    name_off.iter().zip(name_len).all(|(&o, &l)| {
+        let (start, end) = (o as usize, o as usize + l as usize);
+        end <= text.len() && text.is_char_boundary(start) && text.is_char_boundary(end)
+    })
 }
 
 pub fn save(folder: &Path, serial: u32, index: &Index, journal_id: u64, next_usn: i64) -> std::io::Result<u64> {
@@ -88,8 +107,7 @@ pub fn load(folder: &Path, serial: u32, letter: char) -> Option<Saved> {
     let n = parent.len();
     if [name_off.len(), name_len.len(), size.len(), modified.len(), flags.len(), record.len()].iter().any(|&l| l != n) { return None; }
     if root as usize >= n || parent.iter().any(|&p| p as usize >= n) { return None; }
-    if name_off.iter().zip(&name_len).any(|(&o, &l)| o as usize + l as usize > names.len()) { return None; }
-    if std::str::from_utf8(&names).is_err() { return None; }
+    if !names_valid(&names, &name_off, &name_len) { return None; }
     drop(data);
     // File counts aren't saved: Index::refresh (run after every load) recomputes them with the totals.
     let files = vec![0u32; n];
@@ -126,6 +144,16 @@ mod tests {
         assert_eq!(saved.index.path(e), r"C:\Games\Mods\a.zip");
         assert!(!path_for(&dir, 0xABCD_1234).with_extension("tmp").exists(), "the temp file is renamed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_that_splits_a_character_is_refused() {
+        let names = "aé.txt".as_bytes(); // é takes bytes 1 and 2
+        assert!(names_valid(names, &[0, 1], &[1, 6]));
+        assert!(!names_valid(names, &[2], &[3]), "starts inside é");
+        assert!(!names_valid(names, &[0], &[2]), "ends inside é");
+        assert!(!names_valid(names, &[4], &[9]), "past the end");
+        assert!(!names_valid(&[0xC3], &[], &[]), "not UTF-8");
     }
 
     #[test]

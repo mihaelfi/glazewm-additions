@@ -32,17 +32,22 @@ pub fn raised_priority_class(current: u32) -> Option<u32> {
 /// At start: no power throttling, at least normal priority and normal memory priority, whoever started the process.
 /// Returns a line for the log. A failure is reported there, not fatal.
 pub fn full_speed() -> String {
-    let process = unsafe { win::GetCurrentProcess() };
+    let process = win::GetCurrentProcess();
     let mut done = Vec::new();
     let state = execution_speed(false);
+    // SAFETY: `process` is this process's pseudo handle, and in this function each info value lives for its call and is
+    // passed with its size.
     let ok = unsafe { win::SetProcessInformation(process, win::PROCESS_POWER_THROTTLING, &state as *const _ as *const c_void, STATE_SIZE) };
     done.push(if ok != 0 { "power throttling off".to_string() } else { format!("power throttling: error {}", win::last_error()) });
+    // SAFETY: see above.
     let class = unsafe { win::GetPriorityClass(process) };
     if let Some(raised) = raised_priority_class(class) {
+        // SAFETY: see above.
         let ok = unsafe { win::SetPriorityClass(process, raised) };
         done.push(if ok != 0 { format!("priority class 0x{class:x} raised to normal") } else { format!("priority class: error {}", win::last_error()) });
     }
     let memory = win::MEMORY_PRIORITY_NORMAL;
+    // SAFETY: see above.
     let ok = unsafe { win::SetProcessInformation(process, win::PROCESS_MEMORY_PRIORITY, &memory as *const _ as *const c_void, size_of::<u32>() as u32) };
     if ok == 0 { done.push(format!("memory priority: error {}", win::last_error())); }
     done.join(", ")
@@ -51,6 +56,7 @@ pub fn full_speed() -> String {
 /// This thread does background work (walking a drive): lowest CPU and I/O priority, and EcoQoS so it stays on efficient
 /// cores even though the process opted out.
 pub fn background_begin() {
+    // SAFETY: only this thread's pseudo handle; no pointers.
     let ok = unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN) };
     report_failure("background priority", ok);
     report_failure("thread EcoQoS", set_thread(execution_speed(true)));
@@ -59,6 +65,7 @@ pub fn background_begin() {
 /// Ends `background_begin`: the thread follows the process again.
 pub fn background_end() {
     report_failure("thread EcoQoS", set_thread(AUTOMATIC));
+    // SAFETY: only this thread's pseudo handle; no pointers.
     let ok = unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_END) };
     report_failure("background priority", ok);
 }
@@ -84,6 +91,7 @@ mod tests {
 
     fn process_state() -> PowerThrottlingState {
         let mut state = PowerThrottlingState { version: 1, ..Default::default() };
+        // SAFETY: `state` is a PROCESS_POWER_THROTTLING_STATE of STATE_SIZE bytes.
         let ok = unsafe { win::GetProcessInformation(win::GetCurrentProcess(), win::PROCESS_POWER_THROTTLING, &mut state as *mut _ as *mut c_void, STATE_SIZE) };
         assert_ne!(ok, 0, "GetProcessInformation: error {}", win::last_error());
         state
@@ -91,6 +99,7 @@ mod tests {
 
     fn thread_state() -> PowerThrottlingState {
         let mut state = PowerThrottlingState { version: 1, ..Default::default() };
+        // SAFETY: `state` is a THREAD_POWER_THROTTLING_STATE of STATE_SIZE bytes.
         let ok = unsafe { win::GetThreadInformation(win::GetCurrentThread(), win::THREAD_POWER_THROTTLING, &mut state as *mut _ as *mut c_void, STATE_SIZE) };
         assert_ne!(ok, 0, "GetThreadInformation: error {}", win::last_error());
         state

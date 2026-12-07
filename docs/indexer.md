@@ -54,7 +54,7 @@ and C:, D:, and E: are ready and return search results.
 | Snapshots | `%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix` (only this user can read them: they list file names) |
 | Pipe | `\\.\pipe\GlazeIndex` (SYSTEM and this user; remote clients refused) |
 | Single instance | Mutex `Local\GlazeIndex.User`, and the pipe itself (claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE`) |
-| Tests | `cargo test` in `indexer/` (46, all on in-memory data, temp files or this process's own settings; see Tests) |
+| Tests | `cargo test` in `indexer/` (48, all on in-memory data, temp files or this process's own settings; see Tests) |
 
 ```powershell
 cd indexer
@@ -203,9 +203,9 @@ E in 0.9 s, C (2.52 M entries) in 3.5 s; snapshots 31, 37 and 131 MB.
 
 ## Tests
 
-`cargo test` in `indexer/` (46 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
+`cargo test` in `indexer/` (48 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
-resolution; snapshot round trip and damaged files; USN record parsing (nameless, other versions, bad lengths); folder
+resolution; snapshot round trip, damaged files and names split inside a character; a file opened by ID (name, size, time); USN record parsing (nameless, other versions, bad lengths); folder
 listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
 search parsing, ranking and filters; settings normalization, field-by-field repair and unreadable files; 16 concurrent
 settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
@@ -350,6 +350,14 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 Newest first.
 
 ### 2026-12-08 (hardening)
+- **`// SAFETY:` notes** (backlog item). Every `unsafe` block and `unsafe impl` in GlazeIndex (not the probe) says why
+  it's sound, and `clippy::undocumented_unsafe_blocks` now warns on a new one (`main.rs`). Argument-free Win32 calls are
+  declared `safe fn` (`GetLastError`, `GetLogicalDrives`, `GetCurrentProcess`, `GetCurrentThread`), and cancelling a
+  worker's blocked read is one safe wrapper (`win::cancel_blocking_io`). The review fixed four things: a snapshot whose
+  name offsets split a UTF-8 character is refused (`Index::name` reads names unchecked; before, only the whole buffer was
+  checked); the snapshot's byte views take only plain integers (`snapshot::Plain`); `info_of` and `pipe_client` pass
+  Windows 8-byte-aligned buffers (they used byte arrays). New tests: names split inside a character, and a file opened
+  by ID giving its name, size and time.
 - **The pipe's security checked** (backlog item "Verify the pipe's server", GlazeIndex half). Already in place: the name
   is claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE` before anything loads, the DACL is protected and admits only SYSTEM and
   this user, remote clients are rejected. New test reading the DACL back from a live pipe (`pipe.rs`, `win::dacl_text`).

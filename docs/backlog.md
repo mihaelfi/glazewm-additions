@@ -352,8 +352,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **Remove the service-mode leftovers** · `idea` · S. The refusal of `--service` and similar flags (`main.rs`), the
     one-time settings import (`run.rs`, `engine.rs`) and "Moving from the service" in `indexer.md` can go once no PC
     still has the old service's settings.
-  - **`// SAFETY:` notes** · `idea` · M. About 80 `unsafe` blocks (most in `win.rs`, `ntfs.rs`, `run.rs`, `pipe.rs`) have
-    none; a line per FFI group, or safe wrappers in `win.rs`.
   - **Split `indexer.md`** · `idea` · M. Its decisions and dated history outweigh the current state; move them to
     `indexer-history.md`.- **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
   floating-ignored Explorer window or one with GlazeWM down is missing.

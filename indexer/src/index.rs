@@ -116,7 +116,8 @@ impl Index {
     pub fn name(&self, i: usize) -> &str {
         let start = self.name_off[i] as usize;
         let bytes = &self.names[start..start + self.name_len[i] as usize];
-        // Names are only ever written from Rust strings.
+        // SAFETY: names are written from Rust strings, and a loaded snapshot's are checked to be whole UTF-8
+        // (`snapshot::names_valid`).
         unsafe { std::str::from_utf8_unchecked(bytes) }
     }
 

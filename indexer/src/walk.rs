@@ -116,6 +116,7 @@ fn assemble(letter: char, root_record: u32, results: Vec<Found>, rules: &Rules) 
 
 fn root_record(path: &str) -> Option<u32> {
     let wide = win::wide(path);
+    // SAFETY: `wide` is NUL-terminated; no security attributes or template. The handle is owned below.
     let handle = unsafe {
         win::CreateFileW(wide.as_ptr(), win::FILE_READ_ATTRIBUTES, win::FILE_SHARE_ALL, null_mut(), win::OPEN_EXISTING, win::FILE_FLAG_BACKUP_SEMANTICS, 0)
     };
@@ -160,14 +161,17 @@ fn u64_at(b: &[u8], o: usize) -> u64 { u64::from_le_bytes(b[o..o + 8].try_into()
 /// Lists one folder into `found`, queueing its subfolders in `children`.
 fn list(path: &str, folder: u32, found: &mut Found, children: &mut Vec<(String, u32)>, buffer: &mut [u64]) {
     let wide = win::wide(path);
+    // SAFETY: as in `root_record`.
     let handle = unsafe {
         win::CreateFileW(wide.as_ptr(), win::FILE_LIST_DIRECTORY | win::SYNCHRONIZE, win::FILE_SHARE_ALL, null_mut(),
             win::OPEN_EXISTING, win::FILE_FLAG_BACKUP_SEMANTICS, 0)
     };
     if handle == win::INVALID_HANDLE { found.skipped += 1; return; }
     let handle = OwnedHandle(handle);
+    // SAFETY: the same memory as `buffer` (8 bytes per u64, any byte pattern valid for both), borrowed for this call only.
     let bytes = unsafe { std::slice::from_raw_parts_mut(buffer.as_mut_ptr() as *mut u8, buffer.len() * 8) };
     loop {
+        // SAFETY: `bytes` is 8-byte aligned, as FILE_ID_BOTH_DIR_INFO needs, and passed with its length.
         let ok = unsafe { win::GetFileInformationByHandleEx(handle.0, win::FILE_ID_BOTH_DIRECTORY_INFO, bytes.as_mut_ptr() as *mut c_void, bytes.len() as u32) };
         if ok == 0 { break; } // ERROR_NO_MORE_FILES, or a folder that went away
         parse_entries(bytes, path, folder, found, children);

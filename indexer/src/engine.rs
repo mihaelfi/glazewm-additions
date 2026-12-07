@@ -283,12 +283,11 @@ impl Engine {
     /// Stops every drive's worker together: each one's blocked journal read is cancelled (a read on a quiet drive waits
     /// for a change regardless of its timeout), repeatedly in case it was between reads, so they save in parallel.
     fn join_workers(volumes: &[Arc<VolumeState>], limit: Duration) {
-        use std::os::windows::io::AsRawHandle;
         let workers: Vec<_> = volumes.iter().filter_map(|v| v.worker.lock().unwrap().take()).collect();
         let deadline = Instant::now() + limit;
         while workers.iter().any(|w| !w.is_finished()) && Instant::now() < deadline {
             for w in workers.iter().filter(|w| !w.is_finished()) {
-                unsafe { win::CancelSynchronousIo(w.as_raw_handle() as win::Handle) };
+                win::cancel_blocking_io(w);
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -476,8 +475,7 @@ impl Engine {
         v.rescan.store(true, Ordering::SeqCst);
         let worker = v.worker.lock().unwrap();
         if let Some(w) = worker.as_ref() {
-            use std::os::windows::io::AsRawHandle;
-            unsafe { win::CancelSynchronousIo(w.as_raw_handle() as win::Handle) };
+            win::cancel_blocking_io(w);
         }
         log!("{}: rescan requested", v.letter);
         Ok(())
