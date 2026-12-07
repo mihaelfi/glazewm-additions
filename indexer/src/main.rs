@@ -16,6 +16,7 @@ mod index;
 mod log;
 mod ntfs;
 mod pipe;
+mod qos;
 mod query;
 mod run;
 mod search;

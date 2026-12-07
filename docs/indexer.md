@@ -34,8 +34,8 @@ request finds the pipe unreachable, it runs `GlazeIndex.exe --user` (from `fileI
 `%LOCALAPPDATA%\Programs\GlazeIndex\`), at most once a minute. Keep the exe in a stable place, not `target\release`, so a
 rebuild can't lock it. Starting it from an agent's shell instead ties it to that process tree, which can end it silently;
 let the launcher start it (search for something new in the launcher; the same text again is answered from its cache). A
-start through `glazewm command shell-exec …\GlazeIndex.exe --user` also works, but searched about twice as slowly on a
-work PC (Known issues).
+start through `glazewm command shell-exec …\GlazeIndex.exe --user` works as well and searches as fast (it turns Windows'
+power throttling off at start; see Quality of service).
 
 To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then let the launcher start it as above.
 
@@ -53,7 +53,7 @@ and C:, D:, and E: are ready and return search results.
 | Snapshots | `%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix` (only this user can read them: they list file names) |
 | Pipe | `\\.\pipe\GlazeIndex` (SYSTEM and this user; remote clients refused) |
 | Single instance | Mutex `Local\GlazeIndex.User`, and the pipe itself (claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE`) |
-| Tests | `cargo test` in `indexer/` (32, all on in-memory data or temp files; see Tests) |
+| Tests | `cargo test` in `indexer/` (37, all on in-memory data, temp files or this process's own settings; see Tests) |
 
 ```powershell
 cd indexer
@@ -72,7 +72,7 @@ cargo build --release --offline
 3. Each worker opens the drive's root folder (any user can) and queries its USN journal. A drive without a journal says how
    to turn one on once from an admin terminal (`fsutil usn createjournal m=33554432 a=8388608 D:`); C: always has one.
 4. It loads the snapshot if it was saved against the same journal ID and its position is still in the journal. Otherwise it
-   **walks the drive** (`walk.rs`): a parallel walk (up to 8 threads, background I/O priority) with
+   **walks the drive** (`walk.rs`): a parallel walk (up to 8 threads, background I/O priority and EcoQoS) with
    `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)` per folder, which returns each entry's NTFS file ID, size, time
    and attributes; then it saves a snapshot and replays the changes made during the walk. When a snapshot isn't used, the log
    says why (unreadable, journal recreated, journal no longer reaching back to it, ahead of it).
@@ -85,6 +85,17 @@ cargo build --release --offline
    saved (in parallel). Dead entries are compacted in memory every 10 minutes. Writes go to `.tmp`, are flushed, then renamed.
    A crash or kill costs a walk at the next start. A lost journal position logs and walks again; other failures retry after
    5 s, 30 s, then 5 min.
+
+**Quality of service** (`qos.rs`): Windows throttles a windowless background process on its own (EcoQoS: on a hybrid CPU,
+efficient cores at a low clock) unless it counts as part of a foreground app. Started by the launcher, GlazeIndex counts as
+part of the launcher; started by GlazeWM's `shell-exec`, it counts as part of GlazeWM, which never has a foreground window,
+and searches took about twice as long. So at start the background process explicitly turns power throttling off
+(`SetProcessInformation(ProcessPowerThrottling)`, execution speed controlled, not throttled), raises an inherited idle or
+below-normal priority class to normal, and sets normal memory priority; the log says `quality of service: power throttling
+off`. Searches and journal catch-up then run at full speed whoever started it. The walk threads opt back into EcoQoS for
+the length of a walk (`qos::background_begin` / `background_end`, together with `THREAD_MODE_BACKGROUND_*`), so a first
+walk stays light. The job GlazeWM's children run in only allows breakaway and sets no CPU, affinity or priority limits, so
+the relaunch doesn't break away from it.
 
 **Search** (`search.rs`): needs 3 letters unless a filter narrows it (`*.iso` alone lists every ISO, biggest first). Filters,
 as request fields or inside the query text: `*.zip` / `ext:zip,rar`, `file:` / `folder:`, `in:D:\Mods` (`in:"D:\My Mods"`),
@@ -185,13 +196,14 @@ E in 0.9 s, C (2.52 M entries) in 3.5 s; snapshots 31, 37 and 131 MB.
 
 ## Tests
 
-`cargo test` in `indexer/` (32 tests, about 0.4 s; no admin, no real drive): `Index::apply` (create, grow, rename, move of
+`cargo test` in `indexer/` (37 tests, about 0.4 s; no admin, no real drive): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
 resolution; snapshot round trip and damaged files; USN record parsing (nameless, other versions, bad lengths); folder
 listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
 search parsing, ranking and filters; settings normalization, field-by-field repair and unreadable files; 16 concurrent
 settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
-connections, under a test name); log rotation; the sizes of the structs passed to Windows.
+connections, under a test name); log rotation; the sizes of the structs passed to Windows; quality of service (the process
+reads back power throttling off, a walk thread EcoQoS and then automatic again, which priority classes are raised).
 
 ## How Everything-style indexing works
 
@@ -272,11 +284,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Known issues
 
-- **Slower when started by GlazeWM** (2026-12-07, a work PC): the same `GlazeIndex.exe` started with `glazewm command
-  shell-exec … --user` searched about twice as slowly as when the launcher started it (`IndexStarter`, ShellExecute),
-  repeatably in an A/B. Cause unknown (process priority, power throttling or efficiency mode inherited from GlazeWM?).
-  Until it's understood, after an update let the launcher start it (stop it, then search for something new in the
-  launcher) instead of `shell-exec`.
+- **Power throttling is off for the whole process** (on purpose, see Quality of service): a burst of journal changes is
+  also handled at full speed, even on battery. Only walks opt back into EcoQoS.
 - The disabled service registration and its data remain in place for rollback.
 - **Only NTFS.** exFAT/FAT drives (no journal) and ReFS, including Windows 11 Dev Drives, are skipped. The folder walk would
   work there; changes would need `ReadDirectoryChangesW`.
@@ -316,6 +325,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- `%LOCALAPPDATA%\GlazeIndex\settings.json.before-qos-ab-20261207-222605`: the work PC's settings before the
+  quality-of-service A/B, which stopped and restarted the index several times (2026-12-07).
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-fuzzy-20261207-102724`: the work PC's exe before the typed-order
   bonus (2026-12-07).
 - The previous GlazeIndex executable under `%ProgramFiles%\GlazeIndex` and settings and snapshots under
@@ -326,6 +337,21 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 Newest first.
 
 ### 2026-12-07
+- **Fixed: slower when started by GlazeWM** (backlog bug). Cause: Windows' automatic power throttling (EcoQoS) on a
+  windowless background process that counts as part of GlazeWM (never foreground); on the work PC's hybrid CPU (Core
+  Ultra 7 255H) that means efficient cores at a low clock. Not the priority (Normal both ways), the I/O or memory priority
+  (normal both ways), or the job (GlazeWM's children are in a job that only allows breakaway, with no CPU, affinity or
+  priority limits). Shown on the running GlazeWM-started index by setting its state from outside (median ms, 15 runs;
+  `tfs base` / `tooltips` / `glaze launcher` / `program files microsoft`): automatic 22.3 / 15.4 / 20.5 / 51.6, power
+  throttling off 11.9 / 8.0 / 11.9 / 27.9, EcoQoS forced 21.2 / 12.1 / 20.2 / 49.7. Fix: new `qos.rs`; the background
+  process turns power throttling off at start, raises an inherited idle or below-normal priority class, sets normal memory
+  priority and logs it (`run.rs`); the walk threads opt back into EcoQoS during a walk (`walk.rs`, `engine.rs`, via
+  `qos::background_begin` / `background_end`); new declarations in `win.rs`. A/B after, old and new exe each started by
+  `glazewm command shell-exec`, alternating, 6 pairs on a busy machine: the new one was faster in every pair, e.g.
+  `tooltips` 12.6 → 6.6, 15.6 → 7.2, 14.2 → 9.3, and `program files microsoft` 45.6 → 24.6, 52.1 → 26.1, 66.7 → 36.5. Tests:
+  `full_speed_turns_power_throttling_off_for_the_process`, `background_threads_opt_back_into_ecoqos_and_out_again`,
+  `only_an_idle_or_below_normal_class_is_raised`; all 37 pass. The launcher got the same opt-out (docs/launcher.md). Not
+  yet deployed.
 - **The typed order ranks higher** (`search.rs`, part of the launcher's fuzzy search work, user request). `Request` keeps
   the words in the typed order next to the longest-first list; `order_bonus` adds 60 when the words come in that order
   (folders from the top, then the name) and 40 more when they're next to each other in the name; computed only for

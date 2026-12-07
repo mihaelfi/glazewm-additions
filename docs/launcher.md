@@ -1133,6 +1133,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `FileSearchProvider.cs` | Files and folders from GlazeIndex: background query (only the newest in flight), cached reply, `Changed` → `MainWindow.RefreshResults`; recents for the home screen, whose existence comes from `PathExistence` (never a disk check on the UI thread); `ResultItem.FixedTitleMatches` carries the service's highlight; hits inside a shortcut folder are dropped while the shortcuts provider is on (`ShortcutRoots`, `IsInside`) |
 | `Native.cs`, `Infrastructure.cs` | Win32 interop; the log (rolls over to `launcher.log.1` past 512 KB); the shared background STA worker, whose `urgent` work (Explorer tab select / new tab / the read at Enter) runs ahead of queued icon loads |
 | `PathExistence.cs` | Whether paths exist, from a cache checked in the background (30 s fresh); a network path is checked on a thread of its own, so an unreachable server holds back nothing; `Changed` when something shows differently |
+| `ProcessQos.cs` | `FullSpeed`: power throttling off and an inherited idle or below-normal priority class raised, once at the resident instance's start (EcoQoS otherwise slows it while hidden when GlazeWM started it); `Current` reads the state back for `ProcessQosTests` |
 | `TypedPath.cs` | Typed path text worked out without touching the disk (`Resolve`: drive, UNC, `~`, `.\`/`..\`, `%VAR%`; the path, the folder to list and the typed name), `LooksLikePath`, `SplitScoped` (`~ words`, `%VAR% words`), `Expand` |
 | `PathChildren.cs` | A folder's items for completing typed paths, from a cache filled in the background: GlazeIndex `children` for local folders, else a direct read (network on a thread of its own), at most 2000, 30 s fresh, 32 folders |
 | `EnvironmentTable.cs` | Environment variables (process, then the registry's machine, session and user values; `Merge`), refreshed in the background on each open; `EnvSecrets` (the secret rule); `ShellFolders` (the well-known folders without a variable) |
@@ -1154,6 +1155,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   desktop (`IVirtualDesktopManager`; windows on other desktops are shell-cloaked too). The handles are in memory only, so a
   launcher restart while GlazeWM is down forgets them. The log line is `uncloaked N window(s) GlazeWM left hidden (…)`.
 - **Detached relaunch:** started without `--detached`, the exe relaunches itself through ShellExecute (no handle inheritance) and exits. That's the same protection the Zebar collector has against keeping a parent's sockets alive.
+- **Full speed:** the resident instance turns Windows' power throttling off at start (`ProcessQos.cs`): started by GlazeWM it would otherwise count as part of GlazeWM and run under EcoQoS while hidden.
 - **Supervisor** (`supervisor/main.rs`, Rust, `GlazeSupervisor.exe`, about 180 KB and 1 MB private memory). GlazeWM starts
   it instead of the launcher. It relaunches itself without inherited handles, keeps one instance (mutex
   `Local\GlazeLauncher.Supervisor`), and starts `GlazeLauncher.exe --detached --supervised` from its own folder, then waits
@@ -1672,6 +1674,14 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Power throttling off at start** (with the GlazeIndex fix, see indexer.md). Started by GlazeWM, the launcher counts as
+  part of GlazeWM, so while it's hidden Windows ran it under EcoQoS (on a hybrid CPU: efficient cores at a low clock).
+  Measured on the work PC through the pipe's `reindex`, the same running launcher switched from outside: automatic
+  402–1157 ms (medians of two rounds about 600 and 430), power throttling off 324–504 ms (medians about 380 and 375). New
+  `ProcessQos.cs`: `FullSpeed` turns power throttling off (`SetProcessInformation(ProcessPowerThrottling)`) and raises an
+  inherited idle or below-normal priority class; `App.OnStartup` calls it once in the resident instance and logs
+  `quality of service: …`. Test: `ProcessQosTests` (reads the state back); all 1252 pass. The Zebar collector keeps the
+  default on purpose: a once-a-second sampler is what EcoQoS is for. Not yet deployed.
 - **Fixed: apps that minimize to the tray were missing from results** (backlog bug "Minimized apps sometimes missing").
   Reproduced with a throwaway window: GlazeWM keeps **minimized** windows in its tree (state `minimized`, under their
   workspace), so those were listed already; a window its app **hides** (`SW_HIDE`, what Signal, Discord, Teams and other

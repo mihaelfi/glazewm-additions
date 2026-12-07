@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::index::Index;
 use crate::ntfs::{self, Change, ReadResult, Volume, REASON_DELETE};
 use crate::settings::{serial_text, Loaded, Rules, Settings};
-use crate::{log, search, snapshot, volumes, walk, win};
+use crate::{log, qos, search, snapshot, volumes, walk, win};
 
 /// The snapshot is written only when the index stops (`--stop`, the session ending, the drive going away) and right
 /// after a walk: rewriting tens of MB every few minutes cost gigabytes of disk writes a day. A crash costs a walk.
@@ -204,10 +204,10 @@ impl Engine {
                 Self::set_state(v, "scanning");
                 // Changes made during the scan are replayed from here afterwards.
                 let start = journal.next_usn;
-                unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN) };
+                qos::background_begin();
                 let stop = || self.stopping(v) || v.rescan.load(Ordering::SeqCst);
                 let scanned = walk::scan(v.letter, &self.rules(), &stop);
-                unsafe { win::SetThreadPriority(win::GetCurrentThread(), 0x0002_0000) }; // THREAD_MODE_BACKGROUND_END
+                qos::background_end();
                 if self.stopping(v) { return Ok(Exit::Stopped); }
                 if v.rescan.load(Ordering::SeqCst) { return Ok(Exit::Restart); }
                 let (index, stats) = scanned?;

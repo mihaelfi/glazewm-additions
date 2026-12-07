@@ -47,6 +47,26 @@ pub const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
 pub const PIPE_UNLIMITED_INSTANCES: u32 = 255;
 
 pub const THREAD_MODE_BACKGROUND_BEGIN: i32 = 0x0001_0000;
+pub const THREAD_MODE_BACKGROUND_END: i32 = 0x0002_0000;
+
+pub const NORMAL_PRIORITY_CLASS: u32 = 0x20;
+pub const IDLE_PRIORITY_CLASS: u32 = 0x40;
+pub const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+/// PROCESS_INFORMATION_CLASS / THREAD_INFORMATION_CLASS values.
+pub const PROCESS_MEMORY_PRIORITY: i32 = 0;
+pub const PROCESS_POWER_THROTTLING: i32 = 4;
+pub const THREAD_POWER_THROTTLING: i32 = 3;
+pub const MEMORY_PRIORITY_NORMAL: u32 = 5;
+pub const POWER_THROTTLING_EXECUTION_SPEED: u32 = 1;
+
+/// PROCESS_POWER_THROTTLING_STATE and THREAD_POWER_THROTTLING_STATE (the same layout, version 1).
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PowerThrottlingState {
+    pub version: u32,
+    pub control_mask: u32,
+    pub state_mask: u32,
+}
 
 #[repr(C)]
 pub struct SecurityAttributes {
@@ -120,6 +140,12 @@ unsafe extern "system" {
     pub fn FileTimeToSystemTime(filetime: *const u64, time: *mut SystemTime) -> i32;
     pub fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
     pub fn GetCurrentProcess() -> Handle;
+    pub fn GetPriorityClass(process: Handle) -> u32;
+    pub fn SetPriorityClass(process: Handle, class: u32) -> i32;
+    pub fn SetProcessInformation(process: Handle, class: i32, info: *const c_void, size: u32) -> i32;
+    pub fn GetProcessInformation(process: Handle, class: i32, info: *mut c_void, size: u32) -> i32;
+    pub fn SetThreadInformation(thread: Handle, class: i32, info: *const c_void, size: u32) -> i32;
+    pub fn GetThreadInformation(thread: Handle, class: i32, info: *mut c_void, size: u32) -> i32;
     pub fn LocalFree(memory: *mut c_void) -> *mut c_void;
     pub fn K32GetProcessMemoryInfo(process: Handle, counters: *mut MemoryCounters, size: u32) -> i32;
     pub fn GetFileInformationByHandle(handle: Handle, info: *mut u8) -> i32;

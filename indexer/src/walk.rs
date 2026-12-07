@@ -113,7 +113,7 @@ fn root_record(path: &str) -> Option<u32> {
 }
 
 fn worker(queue: &Mutex<Queue>, wake: &Condvar, stop: &(dyn Fn() -> bool + Sync)) -> Found {
-    unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN) };
+    crate::qos::background_begin();
     let mut found = Found::default();
     let mut buffer = vec![0u64; 8192]; // 64 KB, 8-byte aligned for the FILE_ID_BOTH_DIR_INFO records
     let mut children = Vec::new();
@@ -137,7 +137,7 @@ fn worker(queue: &Mutex<Queue>, wake: &Condvar, stop: &(dyn Fn() -> bool + Sync)
         drop(q);
         wake.notify_all();
     }
-    unsafe { win::SetThreadPriority(win::GetCurrentThread(), 0x0002_0000) }; // THREAD_MODE_BACKGROUND_END
+    crate::qos::background_end();
     found
 }
 

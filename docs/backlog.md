@@ -79,6 +79,11 @@ items below track additional desktop verification.
   chip, the "Try *…" row with the mouse; whether `*` rows feel too loose in All, and whether the suggestion threshold
   (0–2 weak results) is right.
 
+- **Full speed whoever starts it (2026-12-07)** · `verify`. GlazeIndex and the launcher turn Windows' power throttling
+  off at start (indexer.md, Quality of service; A/B-checked on the work PC with the index started by `glazewm
+  shell-exec`). After deploying both: `quality of service: power throttling off` in `index.log` and `launcher.log`;
+  `GlazeIndex --search tooltips` about as fast after a `shell-exec` start as after a launcher start; a first walk (new
+  drive or `--rescan`) still light on the CPU. At home too (a CPU without efficient cores should show no change).
 - **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
   Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.
 - **Aliases for every kind (2026-12-07)** · `verify`. With the real keyboard: Ctrl+K › Add alias… on an indexed file, a
@@ -262,9 +267,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     would keep its arguments and working folder.
   - **`@N` for app shortcuts.** Open an app shortcut on workspace N like an app (needs the launch-then-move path apps use).
 - **GlazeIndex follow-ups** ([`indexer.md`](indexer.md)):
-  - **Slower when started by GlazeWM** · `bug` · S · 2026-12-07. Started with `glazewm command shell-exec`, GlazeIndex
-    searches about twice as slowly as when the launcher starts it (A/B, both exes). Find out why (priority, power
-    throttling / EcoQoS inherited from GlazeWM) and set what it needs at start; until then update through the launcher.
   - **Two users on one PC** · `idea` · S. The pipe name is machine-wide, so only one user's GlazeIndex runs; a name per
     session (and the launcher asking for it) would fix it.
   - **Path lookups without a full scan** · `idea` · M. `Index::resolve` and `children` scan every entry (a few ms on C);

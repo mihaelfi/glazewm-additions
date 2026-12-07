@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::engine::Engine;
 use crate::pipe::{self, ClaimError};
-use crate::{api, log, win};
+use crate::{api, log, qos, win};
 
 /// Exit codes of the background process, so `--user` can say what happened.
 const EXIT_ALREADY_RUNNING: u32 = 3;
@@ -97,6 +97,7 @@ pub fn run(console: bool) -> Result<(), String> {
         }
     };
     log!("starting GlazeIndex {} for this user, build of {} (pid {})", env!("CARGO_PKG_VERSION"), win::build_time(), std::process::id());
+    log!("quality of service: {}", qos::full_speed());
 
     let (tx, rx) = mpsc::channel();
     *QUIT.lock().unwrap() = Some(tx.clone());

@@ -110,6 +110,7 @@ public partial class App : Application
         Log.Init();
         _isResident = true;
         Log.Info($"starting (pid {Environment.ProcessId}{(restart ? ", after a crash" : "")}{(Supervised ? ", supervised" : "")})");
+        Log.Info($"quality of service: {ProcessQos.FullSpeed()}");
 
         // A small list window doesn't need the GPU. Software rendering keeps the GPU driver
         // (tens of MB on NVIDIA) out of the process; drawing stays well under a frame.
