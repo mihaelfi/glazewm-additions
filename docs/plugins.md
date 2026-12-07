@@ -390,7 +390,7 @@ What a search returns: a list of items.
 | `type` | yes | A type the plugin declared, or a base type. |
 | `title` | yes | The row's main text; what the launcher matches. At most 300 characters; line breaks become spaces. |
 | `subtitle` | no | The second line. At most 300 characters. The launcher appends `· <instance>` when more than one instance is connected and the subtitle doesn't already name it. |
-| `keywords` | no | More text to match (a path, a URL, tags): at most 8, 300 characters each. A keyword match ranks below a title match of the same quality and needs a substring or better (no loose subsequence). When a keyword matched, the subtitle shows it (as a browser tab's URL). |
+| `keywords` | no | More text to match (a path, a URL, tags): at most 8, 300 characters each. A keyword match ranks below a title match of the same quality and needs a substring or better (no loose subsequence). When a keyword matched, the subtitle shows it (as a browser tab's URL), or highlights it in place when the subtitle already contains it (2026-12-07). |
 | `icon` | no | The row's [icon](#icons). Default: a `path` item's own file icon, else the plugin's icon, else a generic glyph. |
 | `badge` | no | Short text at the right (`●` for unsaved). At most 12 characters. A `window` that resolves to a GlazeWM window shows its workspace chip (`ws 21`) instead. |
 | `highlight` | no | Query mode: title ranges the plugin matched, as `[[start, length], ...]` in UTF-16 units, used when the launcher's own matcher finds nothing in the title. |

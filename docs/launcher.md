@@ -1332,11 +1332,19 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
-- **Browser extension (2026-12-07):** with the extension connected, a browser's tabs are in their own "Open tabs"
-  section and chip, not in `^` (Tabs) with Explorer tabs; page aliases (`url:…`) and favorites' open status still come
-  from the built-in reader. Superseding is per browser process, so a second profile of the same browser without the
-  extension loses its built-in rows too. Hover capture visibly switches tabs for about 200 ms and changes the browser's
-  last-used order. Edge shows its "Turn off developer mode extensions?" prompt at each start for an unpacked extension.
+- **Browser extension (2026-12-07):** checked live on the work PC in Edge 158 (the unpacked extension in the user's
+  profile, the host registered per user, the branch's launcher run in place of the installed one for the check and put
+  back): every tab listed with its URL (a background tab found by its URL), Switch to tab (the window focused through
+  GlazeWM) and Close tab on test tabs, the extension reconnecting by itself after the relay was killed and across a
+  launcher restart (within half a second), one row per tab (the built-in row superseded), the URL highlighted in place,
+  a background test tab's picture from the cache ("captured just now"), and hover capture of a never-viewed test tab
+  (switched back to the tab in front). Not checked: Chrome, two profiles, a GlazeWM workspace switch on Enter from
+  another workspace, pictures of real pages over time. With the extension connected, a browser's tabs are in their own
+  "Open tabs" section and chip, not in `^` (Tabs) with Explorer tabs; page aliases (`url:…`) and favorites' open status
+  still come from the built-in reader. Superseding is per browser process, so a second profile of the same browser
+  without the extension loses its built-in rows too. Hover capture visibly switches tabs for about 200 ms and changes the
+  browser's last-used order. Edge shows its "Turn off developer mode extensions?" prompt at each start for an unpacked
+  extension.
 
 - **Paths and environment variables (2026-12-07):** deployed and checked live on the work PC through the pipe (snapshots):
   `%user` (USERNAME, USERDOMAIN, USERPROFILE… and the all-users folders), `%appd` (APPDATA and LOCALAPPDATA, with Open and

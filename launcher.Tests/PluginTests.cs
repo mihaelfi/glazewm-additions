@@ -484,6 +484,21 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task A_keyword_already_in_the_subtitle_is_highlighted_there_not_repeated()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(Browser);
+        await plugin.PushAsync("tabs", """[{"id":"1","type":"tab","title":"Plan","subtitle":"Edge tab · plan.example/q3","keywords":["plan.example/q3"],"url":"https://plan.example/q3"}]""");
+        var engine = Engine();
+        await Until(() => _host.Rows("browser", "tabs").Count == 1);
+
+        var row = Assert.Single(engine.Search(Query.Parse("example/q3"), TestData.Snapshot()), r => !r.IsHeader && r.Title == "Plan");
+
+        Assert.Equal("Edge tab · plan.example/q3", row.Subtitle);
+        Assert.Equal("Edge tab · ".Length, row.SubtitleMatchStart);
+    }
+
+    [Fact]
     public async Task Instances_merge_into_one_plugin_and_shared_searches_show_each_item_once()
     {
         await using var a = await FakePlugin.ConnectAsync(_pipe);

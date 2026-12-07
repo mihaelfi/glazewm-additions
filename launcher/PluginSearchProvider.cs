@@ -206,9 +206,15 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         int? subtitleMatch = null;
         if (keyword is not null)
         {
-            var lead = subtitle.Length == 0 ? "" : subtitle + " · ";
-            subtitle = lead + keyword;
-            subtitleMatch = lead.Length;
+            // A subtitle that already shows the keyword (a tab's URL) gets it highlighted in place, not repeated.
+            int at = subtitle.IndexOf(keyword, StringComparison.Ordinal);
+            if (at >= 0) subtitleMatch = at;
+            else
+            {
+                var lead = subtitle.Length == 0 ? "" : subtitle + " · ";
+                subtitle = lead + keyword;
+                subtitleMatch = lead.Length;
+            }
         }
         var pluginIcon = row.Instance.Declaration.Icon;
         // The glyph shows until (or unless) an icon loads: a missing file has none.
@@ -250,7 +256,9 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         if (row.Item.Preview is not { } hint) return null;
         var key = $"{PluginId}#{row.Instance.Order}:{search}:{row.Item.Id}@{hint.CapturedAt?.ToString() ?? "-"}";
         bool visible = window is { Shown: true } && window.State != "minimized";
-        return new PreviewPicture(key, row.Item.Title, row.Instance.Declaration.Name, visible,
+        // The caption names the instance ("Edge", "Edge · Work") when there is one: it says more than the plugin's name.
+        var source = row.Instance.Declaration.Instance ?? row.Instance.Declaration.Name;
+        return new PreviewPicture(key, row.Item.Title, source, visible,
             cancel => _host.PreviewAsync(row, search, PictureWidth, visible, cancel));
     }
 }
