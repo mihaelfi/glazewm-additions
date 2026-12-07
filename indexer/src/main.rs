@@ -2,9 +2,11 @@
 //! the NTFS change journal, served over `\\.\pipe\GlazeIndex`. It runs as the logged-on user, without admin: it walks the
 //! folders this user can read and keeps its data in %LOCALAPPDATA%\GlazeIndex. See docs/indexer.md.
 //!
-//!   GlazeIndex --user               start in the background (does nothing if it already runs)
+//!   GlazeIndex --user               start in the background (does nothing if it already runs; it relaunches itself
+//!                                   detached with --detached, an internal flag)
 //!   GlazeIndex --user-console       run it in this terminal instead (Enter stops it)
 //!   GlazeIndex --stop               save and stop it
+//!   GlazeIndex --version            the release and commit it was built from
 //! Requests to the running index (output is JSON):
 //!   --status | --settings | --enable D: | --disable D: | --exclude <folder> | --unexclude <folder> | --rescan D:
 //!   --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder]
@@ -27,6 +29,16 @@ mod walk;
 mod win;
 
 use serde_json::{json, Value};
+
+/// The release this build belongs to and its commit. Release builds (installer\Build-Release.ps1) set GLAZE_RELEASE and
+/// GLAZE_COMMIT; a plain cargo build shows the crate version.
+pub fn version() -> String {
+    let release = option_env!("GLAZE_RELEASE").unwrap_or(env!("CARGO_PKG_VERSION"));
+    match option_env!("GLAZE_COMMIT") {
+        Some(commit) => format!("{release} ({})", &commit[..commit.len().min(12)]),
+        None => release.to_string(),
+    }
+}
 
 /// Sends a JSON request and prints the reply indented.
 fn request(value: Value) -> Result<(), String> {
@@ -59,6 +71,7 @@ fn main() {
         Some("--user") => run::start(),
         Some("--user-console") => run::run(true),
         Some("--stop") => request(json!({ "op": "quit" })),
+        Some("--version") => { println!("GlazeIndex {}", version()); Ok(()) }
         Some("--status") => request(json!({ "op": "status" })),
         Some("--settings") => request(json!({ "op": "settings" })),
         Some(flag @ ("--enable" | "--disable")) => match arg(1) {
@@ -86,7 +99,7 @@ fn main() {
             Err(e) => Err(format!("not JSON: {e}")),
         },
         _ => {
-            println!("GlazeIndex --user | --user-console | --stop");
+            println!("GlazeIndex --user | --user-console | --stop | --version");
             println!("  --status | --settings | --enable D: | --disable D: | --exclude <folder> | --unexclude <folder> | --rescan D:");
             println!("  --search <text> | --children <folder> | --largest [folder] | --types [folder] | --recent [folder] | --request '<json>'");
             Ok(())

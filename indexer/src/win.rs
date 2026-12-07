@@ -1,13 +1,11 @@
 //! The Win32 calls GlazeIndex uses, declared by hand (no dependencies).
-#![allow(non_snake_case, dead_code, clippy::upper_case_acronyms)]
+#![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use std::ffi::c_void;
 
 pub type Handle = isize;
 pub const INVALID_HANDLE: Handle = -1;
 
-pub const GENERIC_READ: u32 = 0x8000_0000;
-pub const GENERIC_WRITE: u32 = 0x4000_0000;
 pub const FILE_SHARE_ALL: u32 = 7;
 pub const OPEN_EXISTING: u32 = 3;
 pub const FILE_READ_ATTRIBUTES: u32 = 0x80;
@@ -127,7 +125,6 @@ unsafe extern "system" {
     pub fn GetFileInformationByHandleEx(handle: Handle, class: u32, info: *mut c_void, size: u32) -> i32;
     pub fn CreateNamedPipeW(name: *const u16, open_mode: u32, pipe_mode: u32, max_instances: u32, out_size: u32, in_size: u32, timeout: u32, security: *const SecurityAttributes) -> Handle;
     pub fn ConnectNamedPipe(handle: Handle, overlapped: *mut c_void) -> i32;
-    pub fn DisconnectNamedPipe(handle: Handle) -> i32;
     pub fn FlushFileBuffers(handle: Handle) -> i32;
     pub fn GetLocalTime(time: *mut SystemTime);
     pub fn GetCurrentThread() -> Handle;
@@ -143,8 +140,10 @@ unsafe extern "system" {
     pub fn GetPriorityClass(process: Handle) -> u32;
     pub fn SetPriorityClass(process: Handle, class: u32) -> i32;
     pub fn SetProcessInformation(process: Handle, class: i32, info: *const c_void, size: u32) -> i32;
+    #[cfg(test)]
     pub fn GetProcessInformation(process: Handle, class: i32, info: *mut c_void, size: u32) -> i32;
     pub fn SetThreadInformation(thread: Handle, class: i32, info: *const c_void, size: u32) -> i32;
+    #[cfg(test)]
     pub fn GetThreadInformation(thread: Handle, class: i32, info: *mut c_void, size: u32) -> i32;
     pub fn LocalFree(memory: *mut c_void) -> *mut c_void;
     pub fn K32GetProcessMemoryInfo(process: Handle, counters: *mut MemoryCounters, size: u32) -> i32;

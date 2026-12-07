@@ -37,7 +37,7 @@ pub fn handle(engine: &Arc<Engine>, line: &str, client: &dyn Fn() -> String) -> 
 fn dispatch(engine: &Arc<Engine>, r: &Value, client: &dyn Fn() -> String) -> Result<Value, String> {
     let op = r["op"].as_str().ok_or("missing \"op\"")?;
     match op {
-        "ping" => Ok(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })),
+        "ping" => Ok(json!({ "ok": true, "version": crate::version() })),
         "quit" => if crate::run::request_quit() {
             Ok(json!({ "ok": true }))
         } else {
@@ -184,4 +184,48 @@ fn search_reply(engine: &Arc<Engine>, r: &Value) -> Value {
             "results": results,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An engine with no drive turned on, in a folder of its own.
+    fn engine(name: &str) -> (Arc<Engine>, std::path::PathBuf) {
+        let base = std::env::temp_dir().join(format!("glazeindex-test-{}-api-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("data")).unwrap();
+        Settings::default().save(&base.join("settings.json")).unwrap();
+        (Engine::start(base.clone(), base.join("data")), base)
+    }
+
+    fn ask(engine: &Arc<Engine>, line: &str) -> Value {
+        serde_json::from_str(&handle(engine, line, &|| "test".to_string())).unwrap()
+    }
+
+    #[test]
+    fn requests_that_cannot_be_served_say_why() {
+        let (engine, base) = engine("errors");
+        let reply = ask(&engine, "not json");
+        assert_eq!(reply["ok"], json!(false));
+        assert!(reply["error"].as_str().unwrap().starts_with("not a JSON request"), "{reply}");
+        assert_eq!(ask(&engine, r#"{"path":"C:\\"}"#)["error"], json!("missing \"op\""));
+        assert_eq!(ask(&engine, r#"{"op":"fly"}"#)["error"], json!("unknown op \"fly\""));
+        assert_eq!(ask(&engine, r#"{"op":"settings.set","settings":{"colour":"red"}}"#)["error"], json!("unknown setting \"colour\""));
+        let reply = ask(&engine, r#"{"op":"children","path":"Q:\\"}"#);
+        assert!(reply["error"].as_str().unwrap().contains("isn't indexed"), "{reply}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ping_and_the_launchers_older_text_form_still_work() {
+        let (engine, base) = engine("text");
+        assert_eq!(ask(&engine, r#"{"op":"ping"}"#)["version"], json!(crate::version()));
+        assert_eq!(ask(&engine, "ping")["ok"], json!(true));
+        let reply = ask(&engine, "search\t5\tanything");
+        assert_eq!(reply["ok"], json!(true), "{reply}");
+        assert_eq!(reply["query"], json!("anything"));
+        assert_eq!(reply["results"], json!([]));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

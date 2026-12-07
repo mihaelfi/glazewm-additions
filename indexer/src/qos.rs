@@ -5,6 +5,7 @@
 //! back in while they work in background mode. See "Quality of service" in docs/indexer.md.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::win::{self, PowerThrottlingState};
 
@@ -42,7 +43,7 @@ pub fn full_speed() -> String {
         done.push(if ok != 0 { format!("priority class 0x{class:x} raised to normal") } else { format!("priority class: error {}", win::last_error()) });
     }
     let memory = win::MEMORY_PRIORITY_NORMAL;
-    let ok = unsafe { win::SetProcessInformation(process, win::PROCESS_MEMORY_PRIORITY, &memory as *const _ as *const c_void, 4) };
+    let ok = unsafe { win::SetProcessInformation(process, win::PROCESS_MEMORY_PRIORITY, &memory as *const _ as *const c_void, size_of::<u32>() as u32) };
     if ok == 0 { done.push(format!("memory priority: error {}", win::last_error())); }
     done.join(", ")
 }
@@ -50,22 +51,31 @@ pub fn full_speed() -> String {
 /// This thread does background work (walking a drive): lowest CPU and I/O priority, and EcoQoS so it stays on efficient
 /// cores even though the process opted out.
 pub fn background_begin() {
-    unsafe {
-        win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN);
-        set_thread(execution_speed(true));
-    }
+    let ok = unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_BEGIN) };
+    report_failure("background priority", ok);
+    report_failure("thread EcoQoS", set_thread(execution_speed(true)));
 }
 
 /// Ends `background_begin`: the thread follows the process again.
 pub fn background_end() {
-    unsafe {
-        set_thread(AUTOMATIC);
-        win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_END);
-    }
+    report_failure("thread EcoQoS", set_thread(AUTOMATIC));
+    let ok = unsafe { win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_MODE_BACKGROUND_END) };
+    report_failure("background priority", ok);
 }
 
-unsafe fn set_thread(state: PowerThrottlingState) {
-    unsafe { win::SetThreadInformation(win::GetCurrentThread(), win::THREAD_POWER_THROTTLING, &state as *const _ as *const c_void, STATE_SIZE) };
+/// Sets this thread's power throttling; nonzero on success.
+fn set_thread(state: PowerThrottlingState) -> i32 {
+    // SAFETY: `state` lives for the call and STATE_SIZE is its size.
+    unsafe { win::SetThreadInformation(win::GetCurrentThread(), win::THREAD_POWER_THROTTLING, &state as *const _ as *const c_void, STATE_SIZE) }
+}
+
+/// Logs the first failed thread setting: walks run often, and one line shows that Windows refused it.
+fn report_failure(what: &str, ok: i32) {
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    if ok == 0 {
+        let error = win::last_error();
+        if !REPORTED.swap(true, Ordering::Relaxed) { crate::log!("quality of service: {what}: error {error}"); }
+    }
 }
 
 #[cfg(test)]

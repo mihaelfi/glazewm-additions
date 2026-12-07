@@ -120,8 +120,11 @@ impl Engine {
         self.volumes.write().unwrap().retain(|x| !Arc::ptr_eq(x, v));
         *v.index.write().unwrap() = None;
         if forget {
-            let _ = std::fs::remove_file(snapshot::path_for(&self.data, v.serial));
-            log!("{}: indexing off; index and snapshot dropped", v.letter);
+            match std::fs::remove_file(snapshot::path_for(&self.data, v.serial)) {
+                Ok(()) => log!("{}: indexing off; index and snapshot dropped", v.letter),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => log!("{}: indexing off; index dropped (it had no snapshot)", v.letter),
+                Err(e) => log!("{}: indexing off; index dropped, but its snapshot could not be deleted: {e}", v.letter),
+            }
         }
     }
 
@@ -368,7 +371,7 @@ impl Engine {
         }
         json!({
             "ok": true,
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": crate::version(),
             "build": win::build_time(),
             "private_memory": win::private_memory(),
             "min_query": search::MIN_QUERY,

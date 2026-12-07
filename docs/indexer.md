@@ -19,6 +19,7 @@ GlazeIndex.exe --user            # start in the background (no window, no inheri
 GlazeIndex.exe --enable C:       # first time only: drives are opt-in
 GlazeIndex.exe --stop            # save and stop (the pipe's "quit")
 GlazeIndex.exe --user-console    # run in this terminal instead (Enter stops it)
+GlazeIndex.exe --version         # the release and commit it was built from (the log's start line and status say it too)
 # requests to the running index (prints JSON):
 GlazeIndex.exe --status | --settings | --enable D: | --disable D: | --exclude D:\Private | --unexclude D:\Private | --rescan D:
 GlazeIndex.exe --search dragon tooltips | --children D:\ | --largest C:\ | --types E:\ | --recent
@@ -337,6 +338,20 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-07 (platform polish)
+- **Version and provenance:** `--version`, the start log line, `status` and `ping` say the release and commit
+  (`GLAZE_RELEASE` and `GLAZE_COMMIT`, set by `installer\Build-Release.ps1`; a plain build shows the crate version).
+  `main.rs`, `run.rs`, `engine.rs`, `api.rs`.
+- **Smaller fixes from the review:** the walk threads' priority and EcoQoS calls report their first failure in the log
+  instead of ignoring it (`qos.rs`); turning a drive off says whether its snapshot could be deleted (`engine.rs`);
+  `win.rs` no longer hides unused declarations (`dead_code`), and the unused ones are gone. New tests for the request
+  layer (`api.rs`: bad JSON, missing and unknown `op`, an unknown setting, an unindexed drive, `ping` and the launcher's
+  old text form). `cargo test`: 39 pass, no warnings.
+- **Installed every time:** the offline installer now always installs GlazeIndex; the wizard's indexing answer only turns
+  on the system drive and the launcher's autostart (`installer/README.md`).
+- Left for later (backlog): the probe out of the default build, the service-mode leftovers, `// SAFETY:` notes, thread
+  spawns that `expect`, and splitting this doc.
 
 ### 2026-12-07
 - **Fixed: slower when started by GlazeWM** (backlog bug). Cause: Windows' automatic power throttling (EcoQoS) on a

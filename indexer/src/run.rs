@@ -96,7 +96,7 @@ pub fn run(console: bool) -> Result<(), String> {
             return Err(format!("pipe: {e}"));
         }
     };
-    log!("starting GlazeIndex {} for this user, build of {} (pid {})", env!("CARGO_PKG_VERSION"), win::build_time(), std::process::id());
+    log!("starting GlazeIndex {} for this user, build of {} (pid {})", crate::version(), win::build_time(), std::process::id());
     log!("quality of service: {}", qos::full_speed());
 
     let (tx, rx) = mpsc::channel();
