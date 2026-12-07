@@ -492,6 +492,16 @@
           <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0"
                      Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section; shortcut folders have their own section after Apps."/>
 
+          <ContentControl Style="{StaticResource Section}" Content="WEB SEARCH"/>
+          <TextBlock Style="{StaticResource Label}" Text="Search address ({query} is replaced by what you type after ??)"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Default" Margin="8,0,0,0" Click="WebSearchUrlDefault_Click"/>
+            <TextBox x:Name="WebSearchUrlBox" LostKeyboardFocus="WebSearchUrl_LostFocus" KeyDown="Field_KeyDown"
+                     FontFamily="Cascadia Mono, Consolas"/>
+          </DockPanel>
+          <TextBlock x:Name="WebSearchStatus" Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="Bing by default. For DuckDuckGo: https://duckduckgo.com/?q={query}. An http or https address that contains {query}; anything else uses the default."/>
+
           <ContentControl Style="{StaticResource Section}" Content="PLUGINS"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="Results from other programs: plugins that connect to the launcher (a VS Code extension), and scripts described in the plugins folder of the launcher's data folder. Each search gets its own chip and a section in All. A plugin you haven't switched off is on. Prefix: one character, empty for none."/>

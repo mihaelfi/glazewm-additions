@@ -39,6 +39,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         if (context.Query.WorkspaceToken is not null) return [];
         // "%appdata% code" is a search inside that folder (PathRows), not words for the whole index.
         if (TypedPath.SplitScoped(context.TypedText, out _, out _)) return [];
+        // "??words" is a web search (WebSearchProvider), not a file name with a ?.
+        if (settings?.Current.Search.Providers.WebSearch == true && WebSearchProvider.IsWebQuery(context)) return [];
         // A loose query's * is already off the text (Query.Parse); "*.zip" stays GlazeIndex's extension filter. Files stay
         // strict either way: GlazeIndex matches whole words in any order, never letter by letter.
         var text = context.Query.Text;

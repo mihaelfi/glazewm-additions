@@ -146,6 +146,8 @@ public partial class App
                 new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero) { Aliases = aliases },
                 // The calculator (=, and math typed in All): its own parser, no eval; Enter copies the result.
                 new CalculatorSearchProvider(paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
+                // Web search (??): one row; Enter opens the search page in the default browser, nothing is sent before.
+                new WebSearchProvider(() => settingsStore.Current),
                 // The first-run tip on top of the home screen (F1, Ctrl+K); using either key hides it for good.
                 new KeysTipSearchProvider(() => settingsStore.Current is { Home.KeysTip: true, Search.Providers.Keys: true },
                     () => _window?.KeysTipUsed()),

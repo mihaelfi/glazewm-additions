@@ -211,7 +211,8 @@ public partial class MainWindow
             var scopeName = _search.Info(_scope).Name.ToLowerInvariant();
             Footer.Text = (_scope, QueryBox.Text.Length) switch
             {
-                (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes(), _front?.Enabled == true),
+                (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes(), _front?.Enabled == true,
+                    _settings?.Current.Search.Providers.WebSearch == true),
                 (SearchScope.All, _) => $"No matches   {LooseHint}Esc close",
                 (SearchScope.Clipboard, 0) => "Nothing copied yet: text, images and files you copy show here   Ctrl+Tab scope   Esc close",
                 (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",

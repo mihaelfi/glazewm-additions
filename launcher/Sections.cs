@@ -53,12 +53,17 @@ internal static class Scopes
         List.Any(s => s.Scope == info.Scope && s.LooseHint) ? $"{info.Placeholder}   {Query.LoosePrefix} any order" : info.Placeholder;
 
     /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available (plugin scopes from
-    /// <paramref name="extra"/>, by their chip name), and <c>#</c> for the window in front when that's on.</summary>
-    public static string HomeFooter(IEnumerable<SearchScope> available, IEnumerable<ScopeInfo>? extra = null, bool frontWindow = false)
+    /// <paramref name="extra"/>, by their chip name), <c>??</c> for web search and <c>#</c> for the window in front when
+    /// those are on.</summary>
+    public static string HomeFooter(IEnumerable<SearchScope> available, IEnumerable<ScopeInfo>? extra = null, bool frontWindow = false,
+        bool webSearch = false)
     {
         var parts = new List<string> { "Type to search" };
         foreach (var chip in List)
+        {
             if (chip.Prefix is { } p && available.Contains(chip.Scope)) parts.Add($"{p} {chip.Legend}");
+            if (chip.Scope == SearchScope.Files && webSearch) parts.Add($"{WebSearchProvider.Prefix} web");
+        }
         foreach (var info in extra ?? [])
             if (info.Prefix is { } p && available.Contains(info.Scope)) parts.Add($"{p} {info.Name}");
         if (frontWindow) parts.Add($"{FrontWindowSource.Prefix} this window");
@@ -108,7 +113,8 @@ internal static class Sections
         new(SectionOrder.Commands, ResultKind.Command, "Commands", SearchScope.Commands,
             [ProviderSwitches.CommandsKey, ProviderSwitches.WindowsActionsKey]),
         new(SectionOrder.Settings, ResultKind.Setting, "Settings", SearchScope.Settings, [ProviderSwitches.SettingsPagesKey]),
-        new(SectionOrder.Files, ResultKind.File, "Files and folders", SearchScope.Files, [ProviderSwitches.FilesKey, ProviderSwitches.FoldersKey]),
+        new(SectionOrder.Files, ResultKind.File, "Files and folders", SearchScope.Files,
+            [ProviderSwitches.FilesKey, ProviderSwitches.FoldersKey, ProviderSwitches.WebSearchKey]),
         new(SectionOrder.Env, ResultKind.Env, "Environment variables", SearchScope.Env, [ProviderSwitches.EnvKey]),
         new(SectionOrder.Keys, ResultKind.Key, "Keys", SearchScope.Keys, [ProviderSwitches.KeysKey]),
         new(SectionOrder.Clipboard, ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard, [ProviderSwitches.ClipboardKey]),

@@ -30,6 +30,7 @@ public partial class SettingsWindow
         (ProviderSwitches.SettingsPagesKey, "Windows Settings", "Settings pages and Control Panel tools for this Windows version (Display, Wi-Fi, Device Manager, environment variables…)"),
         (ProviderSwitches.CalculatorKey, "Calculator", "Math: 2^10, sqrt(2), 200 + 15%, 0xff in bin, 1.5GB in MB; Enter copies the result. Rows in All: 1 = a result on top when you type math, 0 = only after ="),
         (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !"),
+        (ProviderSwitches.WebSearchKey, "Web search", "?? then words: Enter searches the web in your default browser, with the address below. Nothing is sent until Enter"),
         (ProviderSwitches.ClipboardKey, "Clipboard history", "Text, images and files you copy (more on the Clipboard page); Enter pastes into the window you were in. Off deletes the history. 0 rows = only after \""),
     ];
 
@@ -78,7 +79,7 @@ public partial class SettingsWindow
             }
             AddCell(new TextBlock
             {
-                Text = chip.Prefix?.ToString() ?? "", FontFamily = (System.Windows.Media.FontFamily)FindResource("MonoFont"), FontSize = 14,
+                Text = key == ProviderSwitches.WebSearchKey ? WebSearchProvider.Prefix : chip.Prefix?.ToString() ?? "", FontFamily = (System.Windows.Media.FontFamily)FindResource("MonoFont"), FontSize = 14,
                 Foreground = (System.Windows.Media.Brush)FindResource("AccentBrush"), Margin = new Thickness(24, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
             }, row, 2);
@@ -100,8 +101,33 @@ public partial class SettingsWindow
         MatchTabUrls.IsChecked = _settings.Current.BrowserTabs.MatchUrls;
         TabSiteIcons.IsChecked = _settings.Current.BrowserTabs.SiteIcons;
         InferTabUrls.IsChecked = _settings.Current.BrowserTabs.InferUrls;
+        if (!WebSearchUrlBox.IsKeyboardFocusWithin) WebSearchUrlBox.Text = _settings.Current.Search.WebSearchUrl;
         LoadFavoriteFolders();
         LoadShortcutFolders();
+    }
+
+    // ---- web search ----
+
+    private void WebSearchUrl_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveWebSearchUrl(WebSearchUrlBox.Text.Trim());
+
+    private void WebSearchUrlDefault_Click(object sender, RoutedEventArgs e)
+    {
+        WebSearchUrlBox.Text = WebSearchProvider.DefaultUrl;
+        SaveWebSearchUrl(WebSearchProvider.DefaultUrl);
+    }
+
+    /// <summary>Saves a usable address; refuses anything else with the reason, keeping the saved one.</summary>
+    private void SaveWebSearchUrl(string url)
+    {
+        if (url == _settings.Current.Search.WebSearchUrl) return;
+        if (!WebSearchProvider.IsValidTemplate(url))
+        {
+            WebSearchStatus.Text = $"Not saved: it must be an http or https address containing {WebSearchProvider.QueryToken}.";
+            return;
+        }
+        WebSearchStatus.Text = _settings.Update(s => s.Search.WebSearchUrl = url)
+            ? $"Saved. ?? opens {new Uri(WebSearchProvider.UrlFor(url, "x")).Host}."
+            : "Not saved: settings.json has a JSON error.";
     }
 
     // ---- shortcut folders ----

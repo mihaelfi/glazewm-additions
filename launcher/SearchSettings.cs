@@ -18,6 +18,11 @@ internal sealed class SearchSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? SectionOrder { get; set; }
 
+    /// <summary>Web search (<c>??</c>, <see cref="WebSearchProvider"/>): the page Enter opens in the default browser, with
+    /// <c>{query}</c> replaced by the typed words (URL-encoded). Must be an http or https address containing <c>{query}</c>;
+    /// anything else uses <see cref="WebSearchProvider.DefaultUrl"/> (Bing).</summary>
+    public string WebSearchUrl { get; set; } = WebSearchProvider.DefaultUrl;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
@@ -88,7 +93,7 @@ internal sealed class ProviderSwitches
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
         ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard",
-        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator", PathsKey = "paths", EnvKey = "env";
+        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator", PathsKey = "paths", EnvKey = "env", WebSearchKey = "webSearch";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -127,6 +132,9 @@ internal sealed class ProviderSwitches
     public bool Paths { get; set; } = true;
     /// <summary>Environment variables and well-known folders (<see cref="EnvSearchProvider"/>), in the Env scope (<c>%</c>).</summary>
     public bool Env { get; set; } = true;
+    /// <summary>Web search (<see cref="WebSearchProvider"/>): <c>??</c> then words offers to search the web for them in the
+    /// default browser. Only <c>??</c> shows it, and nothing leaves the PC until Enter.</summary>
+    public bool WebSearch { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -151,6 +159,7 @@ internal sealed class ProviderSwitches
             [CalculatorKey] = (s => s.Calculator, (s, on) => s.Calculator = on),
             [PathsKey] = (s => s.Paths, (s, on) => s.Paths = on),
             [EnvKey] = (s => s.Env, (s, on) => s.Env = on),
+            [WebSearchKey] = (s => s.WebSearch, (s, on) => s.WebSearch = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
