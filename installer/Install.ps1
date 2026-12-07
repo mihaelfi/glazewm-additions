@@ -426,7 +426,7 @@ function Invoke-Uninstall {
 
     $null = Assert-SetupIdentity
     if (!$Force) {
-        if ((Read-Host 'Remove these? [y/N]').Trim() -notin @('y', 'yes')) { Write-Host 'Nothing was removed.'; return }
+        if ("$(Read-Host 'Remove these? [y/N]')".Trim() -notin @('y', 'yes')) { Write-Host 'Nothing was removed.'; return }
     }
 
     $failures = [Collections.Generic.List[string]]::new()

@@ -371,6 +371,15 @@ $saved = [pscustomobject] @{ zebar = $false; index = $true; clipboard = $true; b
 $o = Get-SetupOptions -Defaults -Current $saved
 Assert (!$o.zebar -and $o.index -and $o.barStyle -eq 'compact' -and (@($o.browserExtension) -join ',') -eq 'Edge' -and
     !$o.vscodeExtension -and $o.indexInstalled) 'Reconfiguring starts from the saved answers; older records get defaults for new options.'
+# With its input redirected and ended, Read-Host returns nothing: the wizard then takes the defaults (the saved answers).
+function global:Read-Host { }
+try {
+    $o = Get-SetupOptions -InstalledBrowsers @('Edge', 'Chrome') -VsCodeFound $true -Current $saved 6>$null
+    Assert (!$o.zebar -and $o.index -and $o.clipboard -and !$o.browserTabs -and !$o.autostart -and
+        (@($o.browserExtension) -join ',') -eq 'Edge' -and !$o.vscodeExtension) 'Ended input keeps the saved answers.'
+    $o = Get-SetupOptions -VsCodeFound $true 6>$null
+    Assert ($o.zebar -and $o.barStyle -eq 'graph' -and $o.barHeight -eq 38 -and !$o.index -and $o.vscodeExtension) 'Ended input takes the defaults.'
+} finally { Remove-Item -LiteralPath Function:\Read-Host }
 
 $components = @('launcher', 'index', 'widgets', 'collector', 'zebar', 'webview2', 'browser', 'vscode') |
     ForEach-Object { [pscustomobject] @{ id = $_; version = '1.0.8'; requires = [pscustomobject] @{} } }

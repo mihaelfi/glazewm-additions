@@ -56,7 +56,8 @@ public static class GlazeSetupProcess {
 
 function Read-SetupChoice([string] $Label, [string[]] $Choices, [string] $Default) {
     do {
-        $answer = (Read-Host ("$Label (" + ($Choices -join '/') + ") [$Default]")).Trim()
+        # Read-Host returns nothing when input has ended (setup run with its input redirected): take the default.
+        $answer = "$(Read-Host ("$Label (" + ($Choices -join '/') + ") [$Default]"))".Trim()
         if (!$answer) { return $Default }
         if ($answer -in $Choices) { return $Choices.Where({ $_ -eq $answer })[0] }
         Write-Host ("Type one of: $($Choices -join ', '). Or press Enter for [$Default].")
@@ -109,7 +110,7 @@ function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(
     if ($options.zebar -and !$hadBar) {
         $options.barStyle = Read-SetupChoice 'Bar metric style' @('graph', 'compact') $options.barStyle
         do {
-            $height = (Read-Host "Bar height in pixels (34-52) [$($options.barHeight)]").Trim()
+            $height = "$(Read-Host "Bar height in pixels (34-52) [$($options.barHeight)]")".Trim()
             if (!$height) { $height = [string] $options.barHeight }
         } until ($height -match '^(3[4-9]|4[0-9]|5[0-2])$')
         $options.barHeight = [int] $height
