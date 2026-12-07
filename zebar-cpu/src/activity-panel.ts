@@ -56,7 +56,7 @@ export async function resizeActivityPanel(height: number) {
 }
 
 // Widgets share an origin, so the bar and its panels can talk over a channel.
-type PanelMessage = { type: 'closed' | 'close'; name: string };
+export type PanelMessage = { type: 'closed' | 'close'; name: string };
 const CHANNEL = 'cpu-activity-panels';
 /** A panel that closed this recently was closed by the click that is now landing on the bar. */
 const CLOSED_BY_CLICK_MS = 600;
@@ -114,22 +114,41 @@ export async function openActivityPanel(name: PanelName, barOffset?: number, pre
  */
 export function usePanelToggle() {
   const channel = new BroadcastChannel(CHANNEL);
+  const toggle = createPanelToggle({
+    post: message => channel.postMessage(message),
+    now: () => performance.now(),
+    open: (name, height) =>
+      withTimeout(openActivityPanel(name, window.innerHeight + 6, height), OPEN_TIMEOUT_MS, `Opening ${name}`),
+  });
+  channel.onmessage = ({ data }: MessageEvent<PanelMessage>) => toggle.receive(data);
+  onCleanup(() => channel.close());
+  return { press: toggle.press, toggle: toggle.toggle };
+}
+
+/**
+ * The toggle's state, apart from the browser: `post` sends to the panels, `receive` takes their messages, `now`
+ * is a millisecond clock and `open` opens a panel. Exported for tests.
+ */
+export function createPanelToggle(io: {
+  post: (message: PanelMessage) => void;
+  now: () => number;
+  open: (name: PanelName, height?: PanelHeight) => Promise<unknown>;
+}) {
   const open = new Set<PanelName>();
   const closedAt = new Map<PanelName, number>();
   const waitingForClose = new Map<PanelName, () => void>();
   let pressed: { name: PanelName; wasOpen: boolean } | undefined;
   let opening = false;
 
-  channel.onmessage = ({ data }: MessageEvent<PanelMessage>) => {
-    const name = data.name as PanelName;
-    if (data.type !== 'closed') return;
+  function receive(message: PanelMessage) {
+    const name = message.name as PanelName;
+    if (message.type !== 'closed') return;
     waitingForClose.get(name)?.();
-    if (open.delete(name)) closedAt.set(name, performance.now());
-  };
-  onCleanup(() => channel.close());
+    if (open.delete(name)) closedAt.set(name, io.now());
+  }
 
   const isOpen = (name: PanelName) =>
-    open.has(name) || performance.now() - (closedAt.get(name) ?? -Infinity) < CLOSED_BY_CLICK_MS;
+    open.has(name) || io.now() - (closedAt.get(name) ?? -Infinity) < CLOSED_BY_CLICK_MS;
 
   function press(name: PanelName) {
     pressed = { name, wasOpen: isOpen(name) };
@@ -147,7 +166,7 @@ export function usePanelToggle() {
         waitingForClose.delete(name);
         resolve(true);
       });
-      channel.postMessage({ type: 'close', name } satisfies PanelMessage);
+      io.post({ type: 'close', name });
     });
   }
 
@@ -164,14 +183,14 @@ export function usePanelToggle() {
     if (opening) return;
     opening = true;
     try {
-      await withTimeout(openActivityPanel(name, window.innerHeight + 6, height), OPEN_TIMEOUT_MS, `Opening ${name}`);
+      await io.open(name, height);
       open.add(name);
     } finally {
       opening = false;
     }
   }
 
-  return { press, toggle };
+  return { press, toggle, receive };
 }
 
 /** Panel side: close on Esc, on blur, or when the bar asks, and tell the bar. */

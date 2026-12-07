@@ -9,7 +9,11 @@ import { driveCeiling, driveRateParts, driveSizeParts, formatDriveSize, mostStre
 import { HEAT_RAMP, heatColor, withAlpha } from '../src/heat';
 import { shareText } from '../src/meters';
 import type { NetworkAdapter as NetworkAdapterLike } from '../src/collector';
-import { formatLinkSpeed, formatNetworkRate, linkUse, networkCeiling, networkParts } from '../src/network';
+import {
+  adapterAddresses, adapterSsid, formatLinkSpeed, formatNetworkRate, linkUse, mainNetworkAdapter, networkCeiling, networkParts,
+  networkPeak, networkTotals,
+} from '../src/network';
+import type { NetworkOutput } from 'zebar';
 import { throughputCeiling, throughputParts, withUnit } from '../src/throughput';
 import { elapsedPercent, isOverdue, timerLabel, type Timer } from '../src/timer';
 import { appForProcess } from '../src/workspace-apps';
@@ -74,6 +78,27 @@ test('network rates are shown in bits and link use takes the busier direction', 
   assert.equal(linkUse(adapter, { download: 12_500_000, upload: 6_250_000 }), 50, 'upload is half its 100 Mb/s link');
   assert.equal(linkUse({ ...adapter, receiveLinkSpeed: null, transmitLinkSpeed: null }, { download: 1, upload: 1 }), undefined);
   assert.equal(networkCeiling([], ['a']), 125, 'at least 1 kb/s');
+});
+
+test('network totals, peaks and the default adapter', () => {
+  const rates = { a: { download: 100, upload: null }, b: { download: 50, upload: 20 } };
+  assert.deepEqual(networkTotals(rates), { download: 150, upload: 20 });
+  assert.deepEqual(networkTotals(rates, ['a']), { download: 100, upload: null }, 'a direction nobody reported');
+  assert.equal(networkPeak([{ rates }, { rates: { a: { download: 400, upload: 0 } } }], ['a', 'b']), 400);
+  assert.equal(networkPeak([{ rates: {} }], ['a']), undefined);
+
+  const ethernet: NetworkAdapterLike = { id: '{AB-12}', name: 'Ethernet 2', kind: 'ethernet' };
+  const wifi: NetworkAdapterLike = { id: '{CD-34}', name: 'Wi-Fi', kind: 'wifi' };
+  const details = (name: string) => ({
+    defaultInterface: { name, friendlyName: 'Wi-Fi' },
+    defaultGateway: { ssid: 'Home' },
+    interfaces: [{ name: '{cd-34}', friendlyName: 'Wi-Fi', ipv4Addresses: ['10.0.0.7'], ipv6Addresses: ['fe80::7'] }],
+  }) as unknown as NetworkOutput;
+  assert.equal(mainNetworkAdapter([ethernet, wifi], details('cd-34')), wifi, 'GUIDs match without braces or case');
+  assert.equal(mainNetworkAdapter([wifi, ethernet], null), ethernet, 'no default route: Ethernet first');
+  assert.equal(adapterSsid(wifi, details('{CD-34}')), 'Home');
+  assert.equal(adapterSsid(ethernet, details('{CD-34}')), undefined);
+  assert.deepEqual(adapterAddresses(wifi, details('{CD-34}')), ['10.0.0.7', 'fe80::7']);
 });
 
 test('shares stay readable at tiny values', () => {

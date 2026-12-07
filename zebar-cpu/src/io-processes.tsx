@@ -6,7 +6,7 @@ import { formatWindow } from './settings';
 import './io-processes.css';
 
 /** Reads plus writes in bytes per second, each also split into reads and writes. */
-interface IoProcess extends HistoryProcess {
+export interface IoProcess extends HistoryProcess {
   currentRead: number;
   currentWrite: number;
   averageRead: number;
@@ -15,7 +15,7 @@ interface IoProcess extends HistoryProcess {
   peakWrite: number;
 }
 
-type Metric = 'total' | 'read' | 'write';
+export type Metric = 'total' | 'read' | 'write';
 const metrics: { id: Metric; label: string; title: string }[] = [
   { id: 'total', label: 'Total', title: 'Reads plus writes' },
   { id: 'read', label: 'Read', title: 'Reads only' },
@@ -48,13 +48,14 @@ const titleFor = (metric: Metric) => {
 };
 
 /** The values the table shows for a metric. */
-function pick(process: IoProcess, metric: Metric): IoProcess {
+export function pick(process: IoProcess, metric: Metric): IoProcess {
   if (metric === 'read') return { ...process, current: process.currentRead, average: process.averageRead, peak: process.peakRead };
   if (metric === 'write') return { ...process, current: process.currentWrite, average: process.averageWrite, peak: process.peakWrite };
   return process;
 }
 
-function splitTitle(process: IoProcess, column: HistoryColumn) {
+/** A value's tooltip: its read and write parts. */
+export function splitTitle(process: IoProcess, column: HistoryColumn) {
   const [read, write] = column === 'current' ? [process.currentRead, process.currentWrite]
     : column === 'average' ? [process.averageRead, process.averageWrite] : [process.peakRead, process.peakWrite];
   const busiest = column === 'peak' ? 'Busiest second of each · ' : '';

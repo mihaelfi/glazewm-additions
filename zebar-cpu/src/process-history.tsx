@@ -12,7 +12,7 @@ export interface HistoryProcess {
 }
 
 export type HistoryColumn = 'current' | 'average' | 'peak';
-type SortKey = HistoryColumn | 'extra';
+export type SortKey = HistoryColumn | 'extra';
 const columns: { key: HistoryColumn; label: string }[] = [
   { key: 'current', label: 'Now' },
   { key: 'average', label: 'Avg' },
@@ -31,6 +31,16 @@ export interface ExtraColumn<T> {
   format: (value: number) => string;
 }
 const REFRESH_MS = 2000;
+
+const sortValue = <T extends HistoryProcess>(process: T, key: SortKey, extra?: ExtraColumn<T>) =>
+  key === 'extra' ? extra?.value(process) ?? 0 : process[key];
+
+/** The first `rows` processes by `key`, largest first; equal values go by average. */
+export function topProcesses<T extends HistoryProcess>(processes: readonly T[], key: SortKey, rows: number, extra?: ExtraColumn<T>) {
+  return [...processes]
+    .sort((a, b) => sortValue(b, key, extra) - sortValue(a, key, extra) || b.average - a.average)
+    .slice(0, rows);
+}
 
 /** Polls a process summary for the history window every 2 s while the popup is open. */
 export function useProcessHistory<T extends HistoryProcess>(path: string, historySeconds: () => number) {
@@ -89,13 +99,8 @@ export function ProcessHistoryTable<T extends HistoryProcess>(props: {
   class?: string;
 }): JSX.Element {
   const [sortKey, setSortKey] = createSignal<SortKey>('average');
-  const value = (process: T, key: SortKey) => key === 'extra' ? props.extra?.value(process) ?? 0 : process[key];
-  const sorted = createMemo(() => {
-    const key = sortKey();
-    return [...props.processes]
-      .sort((a, b) => value(b, key) - value(a, key) || b.average - a.average)
-      .slice(0, props.rows ?? ROWS);
-  });
+  const value = (process: T, key: SortKey) => sortValue(process, key, props.extra);
+  const sorted = createMemo(() => topProcesses(props.processes, sortKey(), props.rows ?? ROWS, props.extra));
   const largest = () => Math.max(
     sortKey() === 'extra' ? 1 : props.meterFloor,
     ...sorted().map(process => value(process, sortKey())),
