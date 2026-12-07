@@ -77,13 +77,16 @@ internal sealed class PluginConnection : IAsyncDisposable
                     if (buffer[i] != (byte)'\n') continue;
                     line.Write(buffer, start, i - start);
                     start = i + 1;
+                    // A whole line over the limit is refused too, not only one still arriving.
+                    if (line.Length > _maxBytes) { reason = TooLarge; break; }
                     if (!await HandleLine(line.GetBuffer().AsMemory(0, (int)line.Length))) return;
                     line.SetLength(0);
                 }
+                if (reason is not null) break;
                 line.Write(buffer, start, read - start);
                 if (line.Length > _maxBytes)
                 {
-                    reason = $"a message is larger than {_maxBytes / (1024 * 1024)} MiB";
+                    reason = TooLarge;
                     break;
                 }
             }
@@ -97,6 +100,9 @@ internal sealed class PluginConnection : IAsyncDisposable
         }
         Close(reason);
     }
+
+    private string TooLarge => _maxBytes >= 1024 * 1024
+        ? $"a message is larger than {_maxBytes / (1024 * 1024)} MiB" : $"a message is larger than {_maxBytes} bytes";
 
     /// <summary>One line; false when the connection was closed because of it.</summary>
     private async Task<bool> HandleLine(ReadOnlyMemory<byte> bytes)
@@ -122,7 +128,17 @@ internal sealed class PluginConnection : IAsyncDisposable
                 return BadLine("a message isn't JSON-RPC 2.0");
 
             bool hasId = root.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.Number or JsonValueKind.String;
-            if (root.TryGetProperty("method", out var method) && method.ValueKind == JsonValueKind.String)
+            // An id that is an object, array or boolean, or a method that isn't a string: not a request (JSON-RPC's
+            // Invalid Request, answered with a null id), never taken for a notification or a reply.
+            bool badId = root.TryGetProperty("id", out _) && !hasId && id.ValueKind != JsonValueKind.Null;
+            bool hasMethod = root.TryGetProperty("method", out var method);
+            if (badId || (hasMethod && method.ValueKind != JsonValueKind.String))
+            {
+                await SendAsync(ErrorMessage(hasId ? id.Clone() : null, PluginRpcException.InvalidRequest,
+                    badId ? "id must be a number or a string" : "method must be a string"));
+                return BadLine(badId ? "a message's id isn't a number or a string" : "a message's method isn't a string");
+            }
+            if (hasMethod)
             {
                 var parameters = root.TryGetProperty("params", out var p) ? p.Clone() : default;
                 if (Received is { } handler)
@@ -135,10 +151,13 @@ internal sealed class PluginConnection : IAsyncDisposable
             // A reply to one of ours: ids are numbers the launcher chose.
             if (hasId && id.ValueKind == JsonValueKind.Number && id.TryGetInt64(out long n) && _pending.TryRemove(n, out var waiter))
             {
-                if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                // Any error that isn't null fails the request, whatever its shape (a bare string, a code that isn't a number).
+                if (root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null)
                 {
-                    int code = error.TryGetProperty("code", out var c) && c.TryGetInt32(out int cv) ? cv : PluginRpcException.InternalError;
-                    var message = PluginParser.Cut(PluginParser.Str(error, "message"), 300) ?? "error";
+                    int code = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var c)
+                        && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out int cv) ? cv : PluginRpcException.InternalError;
+                    var message = PluginParser.Cut(error.ValueKind == JsonValueKind.String ? error.GetString() : PluginParser.Str(error, "message"), 300)
+                        ?? "error";
                     waiter.TrySetException(new PluginRpcException(code, message));
                 }
                 else waiter.TrySetResult(root.TryGetProperty("result", out var r) ? r.Clone() : default);

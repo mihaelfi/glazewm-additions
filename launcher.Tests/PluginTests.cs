@@ -441,6 +441,125 @@ public sealed class PluginTests : IDisposable
         await s.FlushAsync();
     }
 
+    // ---- malformed messages (untrusted input) ----
+
+    private static async Task<(PluginConnection Connection, NamedPipeClientStream Client, StreamReader Reader, List<string> Received)> Opened(
+        int maxMessageBytes = PluginParser.MaxMessageBytes)
+    {
+        var (server, client) = await PipePair();
+        var received = new List<string>();
+        var connection = new PluginConnection(server, server, "test", maxMessageBytes)
+        {
+            Received = (m, _, _) => { lock (received) received.Add(m); return Task.CompletedTask; },
+        };
+        connection.Start();
+        return (connection, client, new StreamReader(client), received);
+    }
+
+    [Fact]
+    public async Task A_truncated_line_is_one_bad_line_and_a_frame_cut_off_by_the_end_is_dropped()
+    {
+        var (connection, client, _, received) = await Opened();
+        await Write(client, "{\"jsonrpc\":\"2.0\",\"method\":\n{\"jsonrpc\":\"2.0\",\"method\":\"ok\"}\n");
+        await Until(() => { lock (received) return received.Count == 1; });
+        Assert.Equal(["ok"], received);
+        Assert.False(connection.IsClosed);
+
+        // The plugin dies in the middle of a message: the half is never handled, the connection ends quietly.
+        await Write(client, "{\"jsonrpc\":\"2.0\",\"method\":\"half");
+        await client.DisposeAsync();
+        await Until(() => connection.IsClosed);
+        Assert.Null(connection.CloseReason);
+        Assert.Equal(["ok"], received);
+    }
+
+    [Fact]
+    public async Task A_whole_line_over_the_limit_is_refused_even_when_it_arrives_at_once()
+    {
+        var (connection, client, _, received) = await Opened(maxMessageBytes: 1000);
+        await Write(client, "{\"jsonrpc\":\"2.0\",\"method\":\"big\",\"params\":\"" + new string('a', 5000) + "\"}\n");
+        await Until(() => connection.IsClosed);
+        Assert.Equal("a message is larger than 1000 bytes", connection.CloseReason);
+        Assert.Empty(received);
+    }
+
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","id":{"n":1},"method":"initialize"}""", "null")]
+    [InlineData("""{"jsonrpc":"2.0","id":true,"method":"results/set"}""", "null")]
+    [InlineData("""{"jsonrpc":"2.0","id":5,"method":42}""", "5")]
+    [InlineData("""{"jsonrpc":"2.0","method":["log"]}""", "null")]
+    public async Task A_wrong_typed_id_or_method_is_an_invalid_request_not_a_notification(string line, string replyId)
+    {
+        var (connection, client, reader, received) = await Opened();
+        await Write(client, line + "\n");
+        var reply = JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)))!).RootElement;
+        Assert.Equal(PluginRpcException.InvalidRequest, reply.GetProperty("error").GetProperty("code").GetInt32());
+        Assert.Equal(replyId, reply.GetProperty("id").GetRawText());
+        Assert.Empty(received);
+        Assert.False(connection.IsClosed);
+    }
+
+    [Fact]
+    public async Task Wrong_typed_and_duplicate_replies_fail_the_request_or_are_ignored_without_closing()
+    {
+        var (connection, client, reader, _) = await Opened();
+        async Task<long> Asked() =>
+            JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)))!).RootElement.GetProperty("id").GetInt64();
+
+        // An error that is a bare string.
+        var first = connection.RequestAsync("invoke", null, TimeSpan.FromSeconds(5));
+        await Write(client, $$"""{"jsonrpc":"2.0","id":{{await Asked()}},"error":"boom"}""" + "\n");
+        var thrown = await Assert.ThrowsAsync<PluginRpcException>(() => first);
+        Assert.Equal("boom", thrown.Message);
+
+        // An error whose code isn't a number (this used to end the connection).
+        var second = connection.RequestAsync("invoke", null, TimeSpan.FromSeconds(5));
+        long id = await Asked();
+        await Write(client, $$$"""{"jsonrpc":"2.0","id":{{{id}}},"error":{"code":"x","message":"bad"}}""" + "\n");
+        thrown = await Assert.ThrowsAsync<PluginRpcException>(() => second);
+        Assert.Equal(PluginRpcException.InternalError, thrown.Code);
+
+        // The same reply twice, and a reply to nothing: ignored; the next request still works.
+        await Write(client, $$$"""{"jsonrpc":"2.0","id":{{{id}}},"result":{}}""" + "\n" + """{"jsonrpc":"2.0","id":999,"result":{}}""" + "\n");
+        var third = connection.RequestAsync("search", null, TimeSpan.FromSeconds(5));
+        await Write(client, $$$"""{"jsonrpc":"2.0","id":{{{await Asked()}}},"result":{"items":[]}}""" + "\n");
+        Assert.Equal(JsonValueKind.Array, (await third).GetProperty("items").ValueKind);
+        Assert.False(connection.IsClosed);
+    }
+
+    [Fact]
+    public async Task Malformed_initialize_and_pushes_from_a_plugin_are_answered_or_dropped_item_by_item()
+    {
+        // A protocol version that is a string: refused at once, not left waiting for the initialize timeout.
+        await using (var stringVersion = await FakePlugin.ConnectAsync(_pipe))
+        {
+            var refused = await stringVersion.InitializeAsync("""{"protocolVersion":"1","plugin":{"id":"xx","name":"x"}}""");
+            Assert.Equal(PluginRpcException.UnsupportedVersion, refused.GetProperty("error").GetProperty("code").GetInt32());
+        }
+
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(VsCode);
+        // initialize again with the same id: an error reply, still connected.
+        var again = await plugin.InitializeAsync(VsCode);
+        Assert.Equal(PluginRpcException.InvalidRequest, again.GetProperty("error").GetProperty("code").GetInt32());
+
+        // Wrong-typed params and items: ignored without a reply (they're notifications), the connection stays.
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"results/set","params":"tabs"}""");
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"results/set","params":{"search":"tabs","items":{"id":"a"}}}""");
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"results/set","params":{"search":7,"items":[]}}""");
+        // One bad item (a highlight that isn't numbers, used to drop the whole list) and a duplicate id: only those go.
+        await plugin.PushAsync("tabs", """
+            [{"id":"a","type":"tab","title":"alpha.cs","highlight":[["x",1]]},
+             {"id":"a","type":"tab","title":"alpha again"},
+             {"id":"b","type":"tab","title":"beta.cs","highlight":[[0,2]],"keywords":"not a list","isFolder":"no"},
+             {"id":"c","type":"tab","title":7},
+             {"id":"d","type":"tab","title":"delta.cs","window":"nope","icon":42,"data":{"deep":[1,2,3]}}]
+            """);
+        await Until(() => _host.Rows("vscode", "tabs").Count > 0);
+        Assert.Equal(["alpha.cs", "beta.cs", "delta.cs"], _host.Rows("vscode", "tabs").Select(r => r.Item.Title));
+        Assert.False(plugin.Closed);
+    }
+
     // ---- the host ----
 
     [Fact]

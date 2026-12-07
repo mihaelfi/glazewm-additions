@@ -217,7 +217,7 @@ internal sealed partial class PluginHost : IDisposable
     {
         var problems = new PluginProblems();
         int theirs = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("protocolVersion", out var pv)
-            && pv.TryGetInt32(out int v) ? v : 0;
+            && pv.ValueKind == JsonValueKind.Number && pv.TryGetInt32(out int v) ? v : 0;
         if (theirs < 1)
         {
             await connection.RespondErrorAsync(id, PluginRpcException.UnsupportedVersion, "Unsupported protocol version",

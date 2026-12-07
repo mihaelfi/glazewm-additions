@@ -459,7 +459,8 @@ internal static class PluginParser
         {
             var positions = new List<int>();
             foreach (var r in hl.EnumerateArray())
-                if (r.ValueKind == JsonValueKind.Array && r.GetArrayLength() == 2 && r[0].TryGetInt32(out int s) && r[1].TryGetInt32(out int l)
+                if (r.ValueKind == JsonValueKind.Array && r.GetArrayLength() == 2 && r[0].ValueKind == JsonValueKind.Number
+                    && r[1].ValueKind == JsonValueKind.Number && r[0].TryGetInt32(out int s) && r[1].TryGetInt32(out int l)
                     && s >= 0 && l > 0 && s + l <= Math.Min(title.Length, 300))
                     for (int i = s; i < s + l; i++) positions.Add(i);
             if (positions.Count > 0) highlight = [.. positions.Distinct().Order()];
