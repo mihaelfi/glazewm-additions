@@ -30,6 +30,7 @@ public partial class SettingsWindow
         WidthBox.Text = s.WindowWidth.ToString();
         PreviewOn.IsChecked = s.Preview.Enabled;
         PreviewClipboardOn.IsChecked = s.Preview.Clipboard;
+        PreviewTabCaptures.IsChecked = s.Preview.TabCaptures;
         PreviewWidthBox.Text = s.Preview.Width.ToString();
         ShowPreviewPosition(s.Preview.Position);
         HomeRecentBox.Text = s.Home.Recent.ToString();
@@ -275,6 +276,9 @@ public partial class SettingsWindow
 
     private void PreviewClipboardOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(PreviewClipboardOn, (s, on) => s.Preview.Clipboard = on, GeneralStatus);
+
+    private void PreviewTabCaptures_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(PreviewTabCaptures, (s, on) => s.Preview.TabCaptures = on, GeneralStatus);
 
     /// <summary>The position boxes work as one choice: the clicked one is the setting.</summary>
     private void PreviewPosition_Click(object sender, RoutedEventArgs e)

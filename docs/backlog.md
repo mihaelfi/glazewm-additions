@@ -109,6 +109,9 @@ items below track additional desktop verification.
   Settings › Search switch (copies gone once it and "Detect open favorites" are both off).
 - **Favorites in Recent (2026-12-07)** · `verify`. Turn on Settings › General › "Favorites in Recent", open a favorite a
   few times, and check it shows in Recent with its badge (and doesn't crowd out apps you use more); off by default.
+- **Tab screenshots in the preview (2026-12-07)** · `verify`. Look at a tab, switch to another, open the launcher and
+  select the first: its picture with "Edge · captured N min ago"; also after leaving the browser for another app; a
+  window on another workspace; an InPrivate / Incognito window (never a picture); the Settings › General switch.
 - **Explorer tabs** and `folders.openIn = tab`: a tab on a hidden workspace, two tabs with the same name, a network folder.
 - **Shortcut folders** with a real folder of shortcuts, including one to an unreachable share (the launcher must stay quick).
 - **Keys cheat sheet (`!`):** Enter on GlazeWM rows and `shell-exec` rows, entering `resize` mode, the Keys hotkey,
@@ -224,6 +227,8 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **A card for windows DWM can't show** · `idea` · S. A window DWM refuses or a minimized stub shows no preview; a card
   with the app's large icon and the title could stand in.
 - **Mouse hover** · `idea` · S. The preview follows the keyboard selection only; hovering a row could preview it too.
+- **Tab screenshots: no window flash** · `idea` · S. A background tab's picture is fetched like a plugin's, so its
+  window shows for a moment first; pictures already in memory could be shown at once.
 
 ### New result sources (providers)
 

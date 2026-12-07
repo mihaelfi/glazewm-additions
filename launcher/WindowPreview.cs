@@ -60,9 +60,10 @@ internal static class PreviewTargets
 
     public static PreviewTarget? ForWindow(WmWindow? window) => window is null ? null : ForWindow(window.Handle);
 
-    /// <summary>A browser or Explorer tab: its window, with a note unless it's the window's tab in front.</summary>
-    public static PreviewTarget? ForTab(WmWindow host, bool isActive) =>
-        host.Handle == 0 ? null : new PreviewTarget(host.Handle, isActive ? null : BackgroundTabNote);
+    /// <summary>A browser or Explorer tab: its window, with a note unless it's the window's tab in front. A background tab
+    /// with a <paramref name="picture"/> (its own screenshot) shows that once it's loaded.</summary>
+    public static PreviewTarget? ForTab(WmWindow host, bool isActive, PreviewPicture? picture = null) =>
+        host.Handle == 0 ? null : new PreviewTarget(host.Handle, isActive ? null : BackgroundTabNote, isActive ? null : picture);
 
     /// <summary>A running app: the window Enter focuses (<see cref="Actions.NextAppWindow"/>); none when it isn't running.</summary>
     public static PreviewTarget? ForApp(IReadOnlyList<WmWindow> running, WmSnapshot wm)

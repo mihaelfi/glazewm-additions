@@ -75,6 +75,24 @@ public partial class App
             else if (inferUrls && !infer && !detect) _ = Task.Run(() => favoriteHistory.Clear());
             (detectOpen, inferUrls) = (detect, infer);
         };
+        // Screenshots of browser tabs while in front, for background tabs' previews: in memory only, never private windows.
+        var tabCaptures = new TabCaptures(new PrintWindowCapturer(), () => settingsStore.Current.Preview is { Enabled: true, TabCaptures: true });
+        bool capturing = tabCaptures.Enabled;
+        _settings.Changed += s =>
+        {
+            bool on = s.Preview is { Enabled: true, TabCaptures: true };
+            if (capturing && !on) tabCaptures.Clear();
+            capturing = on;
+        };
+        long focused = 0;
+        _glaze.FocusChanged += handle =>
+        {
+            // Focus left a browser window: picture its front tab as it was.
+            long left = Interlocked.Exchange(ref focused, handle);
+            if (left == 0 || left == handle) return;
+            if (glaze.Snapshot.Windows.FirstOrDefault(w => w.Handle == left) is { } window && BrowserProfile.For(window.ProcessName) is not null)
+                tabCaptures.FocusLeft(window, browserTabs.TabsOf);
+        };
         var favorites = new FavoriteSearchProvider(_glaze, actions, _settings, browserTabs, siteIcons, favoriteHistory);
         // The window in front when the launcher opens (#, Alt+Shift+N while open, @N, the home row); Explorer's folder
         // and selection are read on the shell worker.
@@ -95,7 +113,8 @@ public partial class App
         var plugins = _plugins = new PluginHost(_settings,
             new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity),
             manifestDir: Paths.File("plugins"));
-        var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls);
+        var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
+            captures: tabCaptures);
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions),

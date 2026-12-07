@@ -344,6 +344,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Also preview the selected clipboard entry (&quot;): the start of long text, the image larger, the files, formatted text as a page. HTML is never rendered."/>
           </CheckBox>
+          <CheckBox x:Name="PreviewTabCaptures" Click="PreviewTabCaptures_Click" Margin="0,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Keep screenshots of browser tabs while they're in front (when the launcher opens and when you leave a browser window), so a background tab previews as itself, with when it was captured. In memory only (up to 40, for 2 hours), never of InPrivate or Incognito windows."/>
+          </CheckBox>
           <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>

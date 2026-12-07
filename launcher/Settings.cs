@@ -361,6 +361,11 @@ internal sealed class PreviewSettings
     /// <see cref="Enabled"/> off turns this off too.</summary>
     public bool Clipboard { get; set; } = true;
 
+    /// <summary>Keep small screenshots of browser tabs while they're in front (when the launcher opens and when focus
+    /// leaves a browser window), in memory only and never of private windows, so a background tab previews as itself.
+    /// On by default; off clears them.</summary>
+    public bool TabCaptures { get; set; } = true;
+
     public void Clean()
     {
         Width = Math.Clamp(Width, MinWidth, MaxWidth);

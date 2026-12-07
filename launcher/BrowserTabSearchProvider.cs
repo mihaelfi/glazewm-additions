@@ -8,7 +8,8 @@ namespace GlazeLauncher;
 /// (<c>url:…</c>): it finds the tab while the page is open in it, and otherwise a row that opens the page.
 /// </summary>
 internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null,
-    SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null, TabUrls? tabUrls = null)
+    SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null, TabUrls? tabUrls = null,
+    TabCaptures? captures = null)
     : IRefreshableSearchProvider, IAliasTargets
 {
     private const string PageGlyph = "\uE774";
@@ -60,6 +61,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 if (BrowserProfile.For(tab.Host.ProcessName, Browsers) is { } browser) siteIcons.Request(browser, tab.Url, tab.Title);
         if (options.InferUrls && tabUrls is not null) LoadUrls(_reader.Tabs);
         else _inferred = NoGuesses;
+        // Each window's front tab is pictured now (in the background), for when it's a background tab later.
+        captures?.AfterRead(_reader.Tabs);
     }
 
     private void LoadUrls(IReadOnlyList<BrowserTab> tabs)
@@ -169,7 +172,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                     : null,
                 Actions = ctx => ActionKits.Tab(actions, host, ctx, "\uE774", () => ActivateTabAsync(tab), () => SelectTabAsync(tab),
                     page is null ? null : page.Contains("://", StringComparison.Ordinal) ? page : "https://" + page, inferredUrl: guess is not null),
-                Preview = PreviewTargets.ForTab(host, tab.IsActive),
+                Preview = PreviewTargets.ForTab(host, tab.IsActive, captures?.PictureFor(tab, browser)),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             }, match, host);
         }
