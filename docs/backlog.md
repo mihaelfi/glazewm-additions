@@ -159,7 +159,7 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
-- **2026-12-07 polish** · `verify` · 2026-12-07. Deploy `dist\` and the collector together, restart Zebar, then: a
+- **2026-12-07 polish** · `verify` · 2026-12-07. Deployed 2026-12-08 (`dist\` and the collector). After a Zebar restart: a
   Storage or Network tab switch resizes the popup; CPU, RAM and GPU follow a History change made while open; Settings
   saves, deletes a profile and shows an error in red; `collector.log` has no process-list damage. A headless harness
   showed identical screenshots and DOM before and after.

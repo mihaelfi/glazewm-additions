@@ -240,7 +240,8 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
   pass. Responses are unchanged.
 - **Schema:** clock-format rules and GPU engine order joined `settings-schema.json`, with tests on both sides.
 - **Tests and lint:** 47 tests (router table, damaged process lists, GPU counter names, clock formats); clippy clean.
-  Checked with `--probe` on a real PC. Not deployed yet (deploy with the widgets).
+  Checked with `--probe` on a real PC. Deployed on 2026-12-08 with the widgets: every endpoint answered, an unknown
+  path returned 404 and the log showed no process-list damage.
 
 ### 2026-12-05 (history for every process list)
 - **RAM and GPU process lists cover the history window**, like CPU and I/O. New `window.rs` (generic `Window` and

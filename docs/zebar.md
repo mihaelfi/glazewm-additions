@@ -411,10 +411,11 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
-- **The 2026-12-07 polish** (see the change log) is built and tested but **not deployed**. Every widget was compared in
+- **The 2026-12-07 polish** (see the change log) was deployed on 2026-12-08 (`dist\` and the collector together); the
+  live checks after a Zebar restart are still open (backlog, Check by hand). Before deploying, every widget was compared in
   a headless harness (real pages, stubbed Zebar and a fake collector) before and after: screenshots of 24 cases (bar
   graph, compact and narrow; every popup at 576 px and 420 px; Processes tabs; the Timer tab; a Settings notice) and
-  the rendered DOM were identical. Live checks after deploying: a popup tab switch resizes the window, CPU / RAM / GPU
+  the rendered DOM were identical. Live checks: a popup tab switch resizes the window, CPU / RAM / GPU
   follow a History change made while they are open, and the collector's log stays free of process-list damage.
 
 - **The shared process tables and the Storage / Network tabs** were checked by tests, an Edge mockup of the
@@ -476,6 +477,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-zebar-polish-20261208-002253`,
+  `zebar-cpu-collector.exe.before-zebar-polish-20261208-002253` and `settings.before-zebar-polish-20261208-002253.json`:
+  installed pack, collector and settings before the 2026-12-07 polish.
 - `.glzr\zebar\cpu-activity\dist.before-process-tables-20261205-153932` and
   `zebar-cpu-collector.exe.before-process-tables-20261205-153932`: installed assets and collector before the shared
   process tables and the Storage / Network tabs.
@@ -520,7 +524,8 @@ Newest first. Covers the whole pack, front end and collector.
   `settings-schema.json` and checked on both sides. Clock tab ids are lower case.
 - **Tests:** 26 front-end tests (new: the panel toggle, sample merge, collector path, process sorting, I/O views,
   network helpers, heat tokens) and 47 collector tests. Collector side: [zebar-collector.md](zebar-collector.md#change-log).
-  Not deployed yet.
+  Deployed on 2026-12-08: the bar restarted the new collector at once, every endpoint answered and an unknown path
+  returned 404; `settings.json` was kept as it was. Live popup checks after a Zebar restart are pending.
 
 ### 2026-12-05 (one process table, Storage and Network tabs)
 - **Every process list is the same table** (user request: add the I/O list's features to all process lists unless
