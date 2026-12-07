@@ -119,7 +119,7 @@ internal sealed class PluginHost : IDisposable
 
     public void Start()
     {
-        if (_pipeName is not null) _ = Task.Run(() => PipeLoop(_stop.Token));
+        if (_pipeName is not null) Background.Run("plugin pipe", () => PipeLoop(_stop.Token));
         if (_manifestDir is not null)
         {
             ScanManifests();
@@ -201,14 +201,15 @@ internal sealed class PluginHost : IDisposable
             else if (reason is not null) Log.Info($"plugin {connection.Name}: closed before initialize ({reason})");
         };
         connection.Start();
-        _ = Task.Delay(InitializeTimeout).ContinueWith(_ =>
+        Background.Run("plugin initialize timeout", async () =>
         {
+            await Task.Delay(InitializeTimeout);
             if (instance is null && !connection.IsClosed)
             {
                 Log.Info($"plugin {connection.Name}: no initialize within {InitializeTimeout.TotalSeconds:0} s; disconnected");
                 connection.Close("no initialize within 5 s");
             }
-        }, TaskScheduler.Default);
+        });
     }
 
     private async Task<PluginInstance?> InitializeAsync(PluginConnection connection, JsonElement id, JsonElement parameters,
@@ -331,7 +332,11 @@ internal sealed class PluginHost : IDisposable
             wait = since >= ApplyInterval ? TimeSpan.Zero : ApplyInterval - since;
         }
         if (wait == TimeSpan.Zero) Apply(instance, search);
-        else _ = Task.Delay(wait).ContinueWith(_ => Apply(instance, search), TaskScheduler.Default);
+        else Background.Run("plugin apply", async () =>
+        {
+            await Task.Delay(wait);
+            Apply(instance, search);
+        });
     }
 
     private void Apply(PluginInstance instance, PluginSearch search)
@@ -1048,7 +1053,7 @@ internal sealed class PluginHost : IDisposable
                 Kill(process, TimeSpan.FromMilliseconds(200));
                 return;
             }
-            _ = Task.Run(async () =>
+            Background.Run("plugin stop", async () =>
             {
                 if (connection is { IsClosed: false })
                 {

@@ -112,7 +112,7 @@ public sealed class GlazeClient
     /// <summary>Raised on a thread-pool thread: true once connected and the first snapshot is in, false when the connection drops.</summary>
     public event Action<bool>? ConnectionChanged;
 
-    public void Start() => _ = Task.Run(RunAsync);
+    public void Start() => Background.Run("glazewm connection", RunAsync);
 
     public void Stop() => _cts.Cancel();
 

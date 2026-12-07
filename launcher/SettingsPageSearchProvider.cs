@@ -31,11 +31,7 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider, I
         _environment = new(system.ReadEnvironment, LazyThreadSafetyMode.ExecutionAndPublication);
         // The Settings app's pages are read once, in the background, so the first $ already has them.
         if (loadNow) Reload();
-        else _ = Task.Run(() =>
-        {
-            try { Reload(); }
-            catch (Exception e) { Log.Error("settings pages", e); }
-        });
+        else Background.Run("settings pages", Reload);
     }
 
     public int Priority => 0;

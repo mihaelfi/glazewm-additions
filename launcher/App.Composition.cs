@@ -74,8 +74,8 @@ public partial class App
         {
             bool detect = s.Favorites.DetectOpen, infer = s.BrowserTabs.InferUrls;
             if (inferUrls && !infer) tabUrls.Clear();
-            if (detectOpen && !detect) _ = Task.Run(() => favoriteHistory.Clear(deleteCopies: !infer));
-            else if (inferUrls && !infer && !detect) _ = Task.Run(() => favoriteHistory.Clear());
+            if (detectOpen && !detect) Background.Run("favorites: clearing History copies", () => favoriteHistory.Clear(deleteCopies: !infer));
+            else if (inferUrls && !infer && !detect) Background.Run("favorites: clearing History copies", () => favoriteHistory.Clear());
             (detectOpen, inferUrls) = (detect, infer);
         };
         // Screenshots of browser tabs while in front, for background tabs' previews: in memory only, never private windows.
@@ -192,14 +192,16 @@ public partial class App
 
         _glaze.Start();
         // Warm the icons in the background, with known folders ahead of the larger app catalog.
-        _ = shellIndex.Refresh().ContinueWith(_ =>
+        Background.Run("warming icons", async () =>
         {
+            try { await shellIndex.Refresh(); }
+            catch (Exception e) { Log.Error("app index", e); }
             foreach (var folder in shellIndex.Folders) icons.Request(folder.Path, knownFolderId: folder.Id);
             foreach (var app in shellIndex.Apps) icons.Request(app.IconPath);
         });
-        _ = Task.Run(() => PipeServer(_cts.Token));
+        Background.Run("launcher pipe", () => PipeServer(_cts.Token));
         // The browser extension's host runs from a copy of its own, so a browser never locks this folder (BrowserHost.cs).
-        _ = Task.Run(() => Log.Info($"browser host: {BrowserHostSetup.Refresh(AppContext.BaseDirectory, Paths.DataDir, DateTime.Now)}"));
+        Background.Run("browser host", () => Log.Info($"browser host: {BrowserHostSetup.Refresh(AppContext.BaseDirectory, Paths.DataDir, DateTime.Now)}"));
     }
 
     /// <summary>

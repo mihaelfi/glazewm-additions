@@ -72,7 +72,7 @@ internal static class IndexStarter
     }
 
     /// <summary>At launcher start: if GlazeIndex doesn't answer within a moment, start it (background thread).</summary>
-    public static void EnsureRunningSoon() => Task.Run(async () =>
+    public static void EnsureRunningSoon() => Background.Run("index: start check", async () =>
     {
         try
         {

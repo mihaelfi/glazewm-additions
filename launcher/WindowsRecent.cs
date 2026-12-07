@@ -39,7 +39,7 @@ internal sealed class WindowsRecent(string? folder = null, Func<string, bool>? i
                 if (!_reading && DateTime.UtcNow - _readAt > Fresh)
                 {
                     _reading = true;
-                    _ = Task.Run(Read);
+                    Background.Run("recently opened items", Read);
                 }
                 return _items;
             }

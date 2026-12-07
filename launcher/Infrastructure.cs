@@ -31,14 +31,11 @@ internal static class Log
     private const int CheckEvery = 200;
     private static int _sinceCheck;
 
+    /// <summary>At start, a log past <see cref="MaxBytes"/> becomes <c>launcher.log.1</c>, as during a session: the
+    /// previous run's last lines (a crash the supervisor restarted after) stay readable.</summary>
     public static void Init()
     {
-        try
-        {
-            var fi = new FileInfo(LogPath);
-            if (fi.Exists && fi.Length > MaxBytes) fi.Delete();
-        }
-        catch { /* ignore */ }
+        lock (Gate) RollOver();
     }
 
     /// <summary>The launcher runs for weeks: every <see cref="CheckEvery"/> lines, a log past <see cref="MaxBytes"/>
@@ -47,6 +44,11 @@ internal static class Log
     {
         if (++_sinceCheck < CheckEvery) return;
         _sinceCheck = 0;
+        RollOver();
+    }
+
+    private static void RollOver()
+    {
         var fi = new FileInfo(LogPath);
         try
         {
@@ -70,6 +72,22 @@ internal static class Log
         }
         catch { /* logging must never throw */ }
     }
+}
+
+/// <summary>
+/// Work started and not awaited (fire and forget). A failure is logged at once, named by <c>what</c>, instead of surfacing
+/// later as an anonymous unobserved task exception, or not at all. Cancellation is not a failure.
+/// </summary>
+internal static class Background
+{
+    public static void Run(string what, Action work) => Run(what, () => { work(); return Task.CompletedTask; });
+
+    public static void Run(string what, Func<Task> work) => _ = Task.Run(async () =>
+    {
+        try { await work(); }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Log.Error(what, e); }
+    });
 }
 
 /// <summary>

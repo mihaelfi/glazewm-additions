@@ -1,7 +1,7 @@
 namespace GlazeLauncher;
 
 /// <summary>
-/// Files and folders from the GlazeIndex service. Search never waits on the pipe: a query is sent in the background,
+/// Files and folders from GlazeIndex. Search never waits on the pipe: a query is sent in the background,
 /// results arrive a few ms later and <see cref="Changed"/> asks the window to re-run the search, which then finds them
 /// in the cache. Until then the previous query's results that still match are shown, so the list doesn't flicker.
 /// Only the newest query is ever in flight. On the home screen, recently opened files and folders are listed.
@@ -39,8 +39,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         if (context.Query.WorkspaceToken is not null) return [];
         // "%appdata% code" is a search inside that folder (PathRows), not words for the whole index.
         if (TypedPath.SplitScoped(context.TypedText, out _, out _)) return [];
-        // A loose query's * is already off the text (Query.Parse); "*.zip" stays the service's extension filter. Files stay
-        // strict either way: the service matches whole words in any order, never letter by letter.
+        // A loose query's * is already off the text (Query.Parse); "*.zip" stays GlazeIndex's extension filter. Files stay
+        // strict either way: GlazeIndex matches whole words in any order, never letter by letter.
         var text = context.Query.Text;
         if (text.Count(c => !char.IsWhiteSpace(c)) < MinLetters) return [];
 
@@ -82,7 +82,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         _wanted = key;
         if (_running) return;
         _running = true;
-        _ = Task.Run(PumpAsync);
+        Background.Run("file search", PumpAsync);
     }
 
     private async Task PumpAsync()
@@ -115,12 +115,12 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     private static ProviderResult ToResult(IndexHit hit, SearchContext context)
     {
         var terms = context.Terms;
-        // Below every app that matches by name or word start; above loose (subsequence) matches. The service matches words
+        // Below every app that matches by name or word start; above loose (subsequence) matches. GlazeIndex matches words
         // in any order; when they aren't in the typed order along the path, it ranks like the launcher's own any-order
         // matches, so a weak file doesn't become the top hit of a loose query ("*base tfs" → …\Tfs.Tools\…\pre-rebase.sample).
         var tier = terms.MultiWord && !InTypedOrder(hit.Path, terms.Words) ? MatchQuality.AnyOrder : MatchQuality.Substring;
         var match = new TextMatch(tier, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0);
-        // The service marks one word; with several, each one found in the name is marked here.
+        // GlazeIndex marks one word; with several, each one found in the name is marked here.
         var matches = terms.MultiWord ? Fuzzy.WordPositions(terms, hit.Name) : null;
         match = context.WithAlias(KeyPrefix + hit.Path, match, out var alias);
         return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, matches: matches, alias: alias), match);

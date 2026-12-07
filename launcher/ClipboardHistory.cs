@@ -579,7 +579,7 @@ internal sealed class ClipboardHistory : IDisposable
                 if (!_searching)
                 {
                     _searching = true;
-                    _ = Task.Run(SearchLoop);
+                    Background.Run("clipboard search", SearchLoop);
                 }
             }
             return (_hits, false);

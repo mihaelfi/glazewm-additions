@@ -7,7 +7,7 @@ internal sealed partial class IndexClient
 {
     /// <summary>Settings requests may change what's indexed; they get longer than a search.</summary>
     private static readonly TimeSpan SettingsTimeout = TimeSpan.FromSeconds(10);
-    /// <summary>One JSON request. The reply, or an object with <c>ok: false</c> and an error when the service can't be
+    /// <summary>One JSON request. The reply, or an object with <c>ok: false</c> and an error when GlazeIndex can't be
     /// reached or answered with something unreadable; never null.</summary>
     public async Task<JsonObject> RequestAsync(JsonObject request, CancellationToken cancel = default)
     {
@@ -19,10 +19,10 @@ internal sealed partial class IndexClient
         static JsonObject Failed(string error) => new() { ["ok"] = false, ["error"] = error };
     }
 
-    /// <summary><c>status</c>: every drive with its state, plus the service version.</summary>
+    /// <summary><c>status</c>: every drive with its state, plus GlazeIndex version.</summary>
     public Task<JsonObject> StatusAsync() => RequestAsync(new JsonObject { ["op"] = "status" });
 
-    /// <summary><c>settings</c>: the service's settings (drives, excluded, demoted, demoted_at_root, search_hidden, …).</summary>
+    /// <summary><c>settings</c>: GlazeIndex's settings (drives, excluded, demoted, demoted_at_root, search_hidden, …).</summary>
     public Task<JsonObject> SettingsAsync() => RequestAsync(new JsonObject { ["op"] = "settings" });
 
     /// <summary><c>settings.set</c>: replaces the given keys (lists whole). Replies with the new settings.</summary>

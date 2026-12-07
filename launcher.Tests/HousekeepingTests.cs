@@ -49,4 +49,26 @@ public sealed class HousekeepingTests : IDisposable
             File.Delete(log + ".1");
         }
     }
+
+    [Fact]
+    public void A_large_log_is_kept_as_the_previous_one_at_start()
+    {
+        var log = Paths.File("launcher.log");
+        var limit = Log.MaxBytes;
+        Log.MaxBytes = 8 * 1024;
+        try
+        {
+            File.WriteAllText(log, "the crash" + new string('x', (int)Log.MaxBytes));
+
+            Log.Init();
+
+            Assert.False(File.Exists(log));
+            Assert.StartsWith("the crash", File.ReadAllText(log + ".1"));
+        }
+        finally
+        {
+            Log.MaxBytes = limit;
+            File.Delete(log + ".1");
+        }
+    }
 }

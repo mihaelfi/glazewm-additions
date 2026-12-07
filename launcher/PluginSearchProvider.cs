@@ -154,7 +154,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         _inFlight?.Cancel();
         if (_running) return;
         _running = true;
-        _ = Task.Run(PumpAsync);
+        Background.Run("plugin search", PumpAsync);
     }
 
     private async Task PumpAsync()

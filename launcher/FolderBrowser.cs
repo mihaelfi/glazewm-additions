@@ -6,7 +6,7 @@ internal enum BrowseSort { Name, Size, Modified }
 
 /// <summary>
 /// Folder browsing (→ on a folder): one folder's items from GlazeIndex, filtered as you type. The filter matches the
-/// folder's own items first, then anything deeper under it (the service's scoped search), with the path inside the
+/// folder's own items first, then anything deeper under it (GlazeIndex's scoped search), with the path inside the
 /// folder as the subtitle. Like <see cref="FileSearchProvider"/>, it never waits on the pipe: <see cref="Items"/> answers
 /// from the cache and starts a request, and <see cref="Changed"/> asks the window to render again when it arrives.
 /// Everything runs on the UI thread except the requests.
@@ -24,7 +24,7 @@ internal sealed class FolderBrowser(IndexClient client)
     private (string Path, string Text)? _deepFor;
     private (string Path, string Text)? _deepWanted;
     private IReadOnlyList<IndexHit> _deep = [];
-    private ListingKey? _downFor; // the service didn't answer for this listing; not asked again
+    private ListingKey? _downFor; // GlazeIndex didn't answer for this listing; not asked again
 
     /// <summary>The folder being browsed; null when not browsing.</summary>
     public string? Path { get; private set; }
@@ -194,7 +194,7 @@ internal sealed class FolderBrowser(IndexClient client)
         var listing = await client.ChildrenAsync(key.Path, sort, ListLimit).ConfigureAwait(false);
         if (key.Reversed && listing is { Error: null })
         {
-            // The service sorts one way only: take the last items of its order (a second request when the folder has
+            // GlazeIndex sorts one way only: take the last items of its order (a second request when the folder has
             // more than fit) and turn them around.
             if (listing.Count > listing.Items.Count)
                 listing = await client.ChildrenAsync(key.Path, sort, ListLimit, listing.Count - ListLimit).ConfigureAwait(false);

@@ -58,7 +58,7 @@ internal sealed class PluginConnection : IAsyncDisposable
     public bool IsClosed => Volatile.Read(ref _closed) != 0;
     public string? CloseReason { get; private set; }
 
-    public void Start() => _ = Task.Run(ReadLoop);
+    public void Start() => Background.Run("plugin connection", ReadLoop);
 
     private async Task ReadLoop()
     {

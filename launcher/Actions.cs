@@ -253,14 +253,7 @@ internal sealed class Actions
         return "\"" + value + new string('\\', trailing) + "\"";
     }
 
-    public static void CopyText(string text)
-    {
-        for (int attempt = 0; ; attempt++)
-        {
-            try { System.Windows.Clipboard.SetText(text); return; }
-            catch (System.Runtime.InteropServices.COMException) when (attempt < 4) { Thread.Sleep(30); }
-        }
-    }
+    public static void CopyText(string text) => ClipboardRetry.Set(() => System.Windows.Clipboard.SetText(text));
 
     /// <summary>Copies text marked private, as password managers do: clipboard history (the launcher's and Windows') and
     /// cloud clipboard leave it out (<c>ExcludeClipboardContentFromMonitorProcessing</c>, <c>CanIncludeInClipboardHistory</c>
@@ -272,11 +265,7 @@ internal sealed class Actions
         data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
         data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]));
         data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
-        for (int attempt = 0; ; attempt++)
-        {
-            try { System.Windows.Clipboard.SetDataObject(data, copy: true); return; }
-            catch (System.Runtime.InteropServices.COMException) when (attempt < 4) { Thread.Sleep(30); }
-        }
+        ClipboardRetry.Set(() => System.Windows.Clipboard.SetDataObject(data, copy: true));
     }
 
     /// <summary>Moves a window to a workspace; following switches there and focuses it.
@@ -492,7 +481,7 @@ internal sealed class Actions
         if (match is null) return;
 
         Log.Info($"routing new {w.ProcessName} window to workspace {match.Workspace}");
-        _ = Task.Run(async () =>
+        Background.Run("move window to workspace", async () =>
         {
             bool moved = await TryCommand($"move --workspace {match.Workspace}", w.Id);
             if (match.Follow) await FocusWindow(w, moved ? match.Workspace : null);

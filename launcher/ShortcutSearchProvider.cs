@@ -179,10 +179,6 @@ internal static class ShortcutActions
         var path = PathMatch.Normalize(folder);
         // A root such as Z:\ would end the quoted argument with \" (an escaped quote).
         if (path.EndsWith('\\')) path += ".";
-        _ = Task.Run(() =>
-        {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true })?.Dispose(); }
-            catch (Exception e) { Log.Error($"opening {folder}", e); }
-        });
+        Background.Run($"opening {folder}", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true })?.Dispose());
     }
 }

@@ -226,7 +226,7 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         _exeWanted = query;
         if (_exeRunning) return;
         _exeRunning = true;
-        _ = Task.Run(async () =>
+        Background.Run("open with: indexed apps", async () =>
         {
             while (true)
             {

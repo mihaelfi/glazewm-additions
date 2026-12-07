@@ -13,12 +13,12 @@ internal sealed record IndexHit(string Path, string Name, bool Folder, long Size
 internal sealed record IndexReply(string Query, IReadOnlyList<IndexHit> Hits, bool Ready);
 
 /// <summary>A folder's contents (<paramref name="Count"/> is the full number; <paramref name="Items"/> may be fewer), or
-/// the service's <paramref name="Error"/>.</summary>
+/// GlazeIndex's <paramref name="Error"/>.</summary>
 internal sealed record IndexListing(string Path, int Count, IReadOnlyList<IndexHit> Items, string? Error);
 
 /// <summary>
-/// Client for the GlazeIndex service (indexer/, docs/indexer.md) on <c>\\.\pipe\GlazeIndex</c>: one request line, one
-/// JSON reply per connection. When the service isn't running, it backs off for a while instead of waiting on every key.
+/// Client for GlazeIndex (indexer/, docs/indexer.md) on <c>\\.\pipe\GlazeIndex</c>: one request line, one
+/// JSON reply per connection. When GlazeIndex isn't running, it backs off for a while instead of waiting on every key.
 /// </summary>
 internal sealed partial class IndexClient
 {
@@ -27,7 +27,7 @@ internal sealed partial class IndexClient
 
     private const string DefaultPipeName = "GlazeIndex";
     private static readonly TimeSpan Backoff = TimeSpan.FromSeconds(15);
-    /// <summary>Longest a search or listing may take, start to finish. A service that accepts the connection but doesn't
+    /// <summary>Longest a search or listing may take, start to finish. A GlazeIndex that accepts the connection but doesn't
     /// answer (busy or hung) would otherwise hold that request, and every later one queued behind it, forever.</summary>
     public static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(3);
     private readonly string _pipeName;
@@ -39,7 +39,7 @@ internal sealed partial class IndexClient
     /// <summary>See <see cref="DefaultRequestTimeout"/> (tests shorten it).</summary>
     internal TimeSpan RequestTimeout { get; init; } = DefaultRequestTimeout;
 
-    /// <summary>The launcher's search: the service reads filters (<c>*.zip</c>, <c>in:</c>, …) from the text.</summary>
+    /// <summary>The launcher's search: GlazeIndex reads filters (<c>*.zip</c>, <c>in:</c>, …) from the text.</summary>
     public async Task<IndexReply?> SearchAsync(string query, int limit, CancellationToken cancel = default)
     {
         var reply = await SendAsync($"search\t{limit}\t{query.Replace('\t', ' ').Replace('\n', ' ')}", cancel);
@@ -80,7 +80,7 @@ internal sealed partial class IndexClient
         else Log.Info($"couldn't {(excluded ? "exclude" : "include")} {folder}: {error}");
     }
 
-    /// <summary>Sends one request line; null when the service is down (then it backs off), doesn't answer within
+    /// <summary>Sends one request line; null when GlazeIndex is down (then it backs off), doesn't answer within
     /// <paramref name="timeout"/> (<see cref="RequestTimeout"/> by default; it backs off too) or the reply is unreadable.
     /// Throws only when <paramref name="cancel"/> is cancelled.</summary>
     private async Task<byte[]?> SendAsync(string line, CancellationToken cancel, TimeSpan? timeout = null)
@@ -101,7 +101,7 @@ internal sealed partial class IndexClient
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            // Connected, but no answer in time: the service is busy or hung. Back off like when it's down, but don't
+            // Connected, but no answer in time: GlazeIndex is busy or hung. Back off like when it's down, but don't
             // start another copy (IndexStarter): it is running.
             _retryAfter = DateTime.UtcNow + Backoff;
             if (!_loggedDown) { Log.Info($"GlazeIndex didn't answer within {(timeout ?? RequestTimeout).TotalSeconds:0.#} s; file search is off for now"); _loggedDown = true; }

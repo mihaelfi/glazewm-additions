@@ -958,7 +958,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 var prefix = Scopes.List.First(s => s.Scope == sectionScope).Prefix;
                 ranked.Add(ResultItem.Header(name, prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
                 ranked.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
-                // Files come 12 at a time from the service, so their total isn't known here.
+                // Files come 12 at a time from GlazeIndex, so their total isn't known here.
                 int total = count + (kind == top.Kind ? 1 : 0);
                 if (count > cap || kind == ResultKind.File && count >= cap)
                     ranked.Add(ShowAll(kind == ResultKind.File ? "Show more files and folders" : $"Show all {total} {name.ToLowerInvariant()}", sectionScope));

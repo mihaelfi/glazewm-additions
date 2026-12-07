@@ -209,7 +209,7 @@ internal sealed class WorkspaceManager
     private void WatchDisplaySettle()
     {
         int watch = Interlocked.Increment(ref _settleWatch);
-        _ = Task.Run(async () =>
+        Background.Run("display settle watch", async () =>
         {
             int elapsed = 0;
             foreach (int at in SettleChecks)

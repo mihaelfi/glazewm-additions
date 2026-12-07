@@ -773,7 +773,8 @@ internal sealed class SettingsStore : IDisposable
 
     /// <summary>Raised after the settings changed (a reload or <see cref="Update"/>), always with <see cref="Current"/>,
     /// one at a time and in order: an event for settings that were replaced meanwhile is skipped. On the thread that made
-    /// the change (a timer thread for hand edits); handlers that touch the UI marshal to it themselves.</summary>
+    /// the change (a timer thread for hand edits); handlers that touch the UI marshal to it themselves, without waiting
+    /// (<c>BeginInvoke</c>): they run under a lock, so a handler blocking on the UI thread while it saves would deadlock.</summary>
     public event Action<LauncherSettings>? Changed;
 
     private readonly object _raiseGate = new();
@@ -811,9 +812,10 @@ internal sealed class SettingsStore : IDisposable
         Reload(raise: false);
     }
 
-    /// <summary>Starts watching the file for hand edits.</summary>
+    /// <summary>Starts watching the file for hand edits (once; a second call does nothing).</summary>
     public void Watch()
     {
+        if (_watcher is not null) return;
         var dir = Path.GetDirectoryName(_path)!;
         _debounce = new Timer(_ => Reload(raise: true), null, Timeout.Infinite, Timeout.Infinite);
         _watcher = new FileSystemWatcher(dir, Path.GetFileName(_path))

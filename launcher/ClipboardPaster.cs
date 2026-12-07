@@ -110,11 +110,18 @@ internal sealed class WpfClipboardWriter : IClipboardWriter
         Set(data);
     }
 
-    private static void Set(System.Windows.DataObject data)
+    private static void Set(System.Windows.DataObject data) => ClipboardRetry.Set(() => System.Windows.Clipboard.SetDataObject(data, copy: true));
+}
+
+/// <summary>Writing the clipboard fails while another program has it open (<c>CLIPBRD_E_CANT_OPEN</c>, often a clipboard
+/// manager reading the last copy): try a few more times, 30 ms apart, then let the error through.</summary>
+internal static class ClipboardRetry
+{
+    public static void Set(Action set)
     {
         for (int attempt = 0; ; attempt++)
         {
-            try { System.Windows.Clipboard.SetDataObject(data, copy: true); return; }
+            try { set(); return; }
             catch (COMException) when (attempt < 4) { Thread.Sleep(30); }
         }
     }

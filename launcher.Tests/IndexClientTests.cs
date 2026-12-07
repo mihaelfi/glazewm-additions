@@ -4,7 +4,7 @@ using System.Text;
 
 namespace GlazeLauncher.Tests;
 
-/// <summary>The GlazeIndex client against a fake service on a pipe of its own (never the real one).</summary>
+/// <summary>The GlazeIndex client against a fake GlazeIndex on a pipe of its own (never the real one).</summary>
 public class IndexClientTests
 {
     private static string PipeName() => "GlazeLauncher.Tests." + Guid.NewGuid().ToString("N");
@@ -29,7 +29,7 @@ public class IndexClientTests
     [InlineData("*base tfs", "search\t14\tbase tfs", MatchQuality.AnyOrder)]    // the loose * is the launcher's; one more row with it
     [InlineData("*.zip base", "search\t12\t*.zip base", MatchQuality.Substring)]   // the extension filter goes as typed
     [InlineData("tfs base", "search\t12\ttfs base", MatchQuality.Substring)]
-    [InlineData("base tfs", "search\t12\tbase tfs", MatchQuality.AnyOrder)]     // the service found them in another order
+    [InlineData("base tfs", "search\t12\tbase tfs", MatchQuality.AnyOrder)]     // GlazeIndex found them in another order
     public async Task File_search_sends_the_text_without_the_loose_star(string typed, string expected, object tier)
     {
         var name = PipeName();
@@ -60,7 +60,7 @@ public class IndexClientTests
         var hit = Assert.Single(provider.Search(context));
         Assert.Equal((MatchQuality)tier, hit.Match.Quality);
         var item = hit.Item;
-        if (typed == "tfs base") Assert.Equal([0, 1, 2, 10, 11, 12, 13], item.FixedTitleMatches!);   // each word, not only the service's one
+        if (typed == "tfs base") Assert.Equal([0, 1, 2, 10, 11, 12, 13], item.FixedTitleMatches!);   // each word, not only GlazeIndex's one
         await server;
     }
 
