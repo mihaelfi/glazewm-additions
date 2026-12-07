@@ -1,20 +1,18 @@
 import { createEffect, createMemo, For, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { resizeActivityPanel, storagePanelHeight, useCloseActivityPanel } from './activity-panel';
+import { GraphLegend, StatCell } from './activity-parts';
 import { BarIcon } from './bar-icon';
+import { DriveTile } from './drive-tile';
+import { driveCeiling, driveRateParts, driveSizeParts, formatDriveRate, mostStressed, useDrives, type Drive } from './drives';
 import { openInExplorer } from './explorer';
+import { heatColor } from './heat';
 import { IoProcesses } from './io-processes';
-import { heatColor, STRESS_BUSY, STRESS_FULL } from './heat';
-import { Quantity, SegmentMeter } from './meters';
 import { useDriveHistoryFeed } from './metrics-feed';
 import { PanelHeader, PanelStatus } from './panel-header';
 import { PanelSection } from './panel-section';
 import { PanelTabs, usePanelTab } from './panel-tabs';
 import { formatWindow, showsDrive, useSettings } from './settings';
-import {
-  driveCeiling, driveRateParts, driveSizeParts, formatDriveRate, formatDriveSize, mostStressed, useDrives, type Drive,
-} from './drives';
-import { MirrorGraph } from './throughput-graph';
 import './widget.css';
 import './activity-popup.css';
 import './storage.css';
@@ -30,8 +28,7 @@ const tabs = [
 
 function StoragePanel() {
   const close = useCloseActivityPanel();
-  const { settings, sync } = useSettings();
-  const historySeconds = () => settings().historyMinutes * 60;
+  const { settings, historySeconds, sync } = useSettings();
   const { samples, status, driveRates, settingsVersion } = useDriveHistoryFeed(historySeconds);
   createEffect(() => sync(settingsVersion()));
   const allDrives = useDrives();
@@ -45,25 +42,15 @@ function StoragePanel() {
   const ceiling = createMemo(() => driveCeiling(samples(), drives().map(drive => drive.letter)));
   const stressed = createMemo(() => mostStressed(drives(), driveRates()));
 
-  const [tab, setTab] = usePanelTab('storage', tabs);
-  function selectTab(next: (typeof tabs)[number]['id']) {
-    setTab(next);
-    void resizeActivityPanel(storagePanelHeight(drives().length, window.innerWidth, next))
-      .catch(error => console.error('Could not resize Storage', error));
-  }
+  const [tab, selectTab] = usePanelTab('storage', tabs, next => void resizeActivityPanel(
+    storagePanelHeight(drives().length, window.innerWidth, next),
+  ).catch(error => console.error('Could not resize Storage', error)));
 
   function openDrive(drive: Drive) {
     void openInExplorer(drive.root)
       .then(close)
       .catch(error => console.error(`Could not open ${drive.root}`, error));
   }
-
-  const stat = (label: string, parts: () => { value: string; unit: string } | undefined, swatch?: 'first' | 'second') => (
-    <div classList={{ key: label === 'Free' }}>
-      <dt><Show when={swatch}><i class="swatch" classList={{ second: swatch === 'second' }} /></Show>{label}</dt>
-      <dd><Quantity value={parts()?.value ?? '—'} unit={parts()?.unit} /></dd>
-    </div>
-  );
 
   return (
     <main class="panel popup-frame activity-popup storage-panel tone-storage" aria-labelledby="storage-title">
@@ -87,10 +74,10 @@ function StoragePanel() {
         } />
 
       <dl class="popup-frame activity-stats" aria-label="All shown drives">
-        {stat('Free', () => drives().length ? driveSizeParts(totals().free) : undefined)}
-        {stat('Total', () => drives().length ? driveSizeParts(totals().total) : undefined)}
-        {stat('Read', () => read() === undefined ? undefined : driveRateParts(read()), 'first')}
-        {stat('Write', () => write() === undefined ? undefined : driveRateParts(write()), 'second')}
+        <StatCell label="Free" parts={drives().length ? driveSizeParts(totals().free) : undefined} key />
+        <StatCell label="Total" parts={drives().length ? driveSizeParts(totals().total) : undefined} />
+        <StatCell label="Read" parts={read() === undefined ? undefined : driveRateParts(read())} swatch="first" />
+        <StatCell label="Write" parts={write() === undefined ? undefined : driveRateParts(write())} swatch="second" />
       </dl>
 
       <PanelTabs scope="storage" label="Storage views" tabs={tabs} selected={tab()} onSelect={selectTab} />
@@ -100,82 +87,17 @@ function StoragePanel() {
           <PanelSection scope="storage" id="drives" label="Drives" class="popup-frame activity-card activity-scroll-card" detail={
             <span class="panel-section-detail graph-legends">
               <Show when={status() !== 'unavailable'} fallback={'Collector unavailable'}>
-                <span class="graph-legend"><i class="swatch" />Read</span>
-                <span class="graph-legend"><i class="swatch second" />Write</span>
-                <span class="graph-scale">±{formatDriveRate(ceiling())} · {formatWindow(historySeconds())}</span>
+                <GraphLegend first="Read" second="Write" scale={formatDriveRate(ceiling())} window={formatWindow(historySeconds())} />
               </Show>
             </span>
           }>
             <Show when={drives().length} fallback={<p class="process-status" role="status">Loading drives…</p>}>
               <ul class="drive-tiles" aria-label="Drives" tabIndex={0}>
                 <For each={drives()}>
-                  {drive => {
-                    const rate = () => driveRates()?.[drive.letter];
-                    const busy = () => rate()?.busy ?? undefined;
-                    const lowSpace = () => drive.used >= STRESS_FULL;
-                    const idle = createMemo(() => samples().every(sample => {
-                      const history = sample.driveRates?.[drive.letter];
-                      return !history?.read && !history?.write;
-                    }));
-                    const free = () => driveSizeParts(drive.free);
-                    const readParts = () => driveRateParts(rate()?.read);
-                    const writeParts = () => driveRateParts(rate()?.write);
-                    return (
-                      <li>
-                        <button
-                          class="drive-tile popup-frame activity-tile"
-                          classList={{ 'low-space': lowSpace(), busy: !lowSpace() && (busy() ?? 0) >= STRESS_BUSY, idle: idle() }}
-                          style={{ '--full': heatColor(drive.used), '--busy': heatColor(busy() ?? 0) }}
-                          type="button"
-                          title={`Open ${drive.root} in File Explorer`}
-                          onClick={() => openDrive(drive)}
-                        >
-                          <span class="drive-tile-info">
-                            <span class="drive-tile-id">
-                              <b class="drive-letter">{drive.letter}:</b>
-                              <span class="drive-name" title={drive.label}>{drive.label}</span>
-                              <Show when={lowSpace()} fallback={
-                                <span class="drive-filesystem" title={drive.removable ? `${drive.fileSystem} · removable` : undefined}>
-                                  {drive.fileSystem}
-                                </span>
-                              }>
-                                <span class="drive-flag">Low space</span>
-                              </Show>
-                            </span>
-                            <span class="drive-capacity">
-                              <SegmentMeter value={drive.used} segments={40} />
-                              <Quantity class="drive-used" value={Math.round(drive.used)} unit="%" color={heatColor(drive.used)} />
-                            </span>
-                            <span class="drive-free"><b>{free().value} {free().unit}</b> free of {formatDriveSize(drive.total)}</span>
-                          </span>
-                          <span class="drive-tile-graph">
-                            <MirrorGraph class="drive-history-graph" samples={samples()} length={historySeconds()} ceiling={ceiling()}
-                              up={sample => sample.driveRates?.[drive.letter]?.read}
-                              down={sample => sample.driveRates?.[drive.letter]?.write} />
-                            <span class="graph-corner">{formatDriveRate(ceiling())}</span>
-                            <Show when={idle() && status() === 'live'}><span class="graph-idle">idle</span></Show>
-                          </span>
-                          <span class="drive-tile-rates">
-                            <Show when={busy() !== undefined}>
-                              <span class="drive-busy" title="Share of the last second the drive was busy">
-                                <span class="drive-key">Busy</span>
-                                <Quantity value={busy()!} unit="%" color={heatColor(busy()!)} />
-                                <SegmentMeter value={busy()} segments={10} />
-                              </span>
-                            </Show>
-                            <span class="drive-rate-line">
-                              <i class="swatch" /><span class="drive-key">Read</span>
-                              <Quantity value={readParts().value} unit={readParts().unit} />
-                            </span>
-                            <span class="drive-rate-line">
-                              <i class="swatch second" /><span class="drive-key">Write</span>
-                              <Quantity value={writeParts().value} unit={writeParts().unit} />
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  }}
+                  {drive => (
+                    <DriveTile drive={drive} rate={driveRates()?.[drive.letter]} samples={samples()} length={historySeconds()}
+                      ceiling={ceiling()} live={status() === 'live'} onOpen={openDrive} />
+                  )}
                 </For>
               </ul>
             </Show>
