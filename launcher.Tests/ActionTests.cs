@@ -380,4 +380,45 @@ public sealed class ActionTests : IDisposable
         off.Update(s => s.WindowWidth = 800);
         Assert.Contains("\"future\": 1", File.ReadAllText(off.FilePath));
     }
+
+    // ---- the Ctrl+K list's filter ----
+
+    private static ActionFilter.Candidate Row(string title, int order, bool nested = false) =>
+        new(new ResultAction(title, "", () => Task.CompletedTask), title, order, nested);
+
+    private static readonly ActionFilter.Candidate[] WindowRows =
+    [
+        Row("Switch to window", 0), Row("Close window", 100), Row("End task", 200), Row("Run as administrator", 300),
+        Row("Open shell here › Terminal", 301, nested: true), Row("Copy path", 400),
+    ];
+
+    private static string[] Filter(string filter, bool wordStarts = true) =>
+        ActionFilter.Apply(WindowRows, filter, wordStarts).Select(h => h.Candidate.Title).ToArray();
+
+    [Fact]
+    public void The_action_filter_keeps_word_starts_only_by_default()
+    {
+        Assert.True(new LauncherSettings().Navigation.WordStartActionFilter);
+        Assert.Equal(["End task"], Filter("end"));                          // not Close wi-n-d-ow
+        Assert.Equal(["Close window", "Switch to window"], Filter("win"));   // a later word's start, best first, then order
+        Assert.Equal(["Run as administrator"], Filter("raa"));               // initials
+        Assert.Equal(["Open shell here › Terminal"], Filter("term"));        // a submenu's row
+        Assert.Equal(["Switch to window"], Filter("sw w"));                  // words in order
+    }
+
+    [Fact]
+    public void Without_a_word_start_match_the_looser_ones_still_show()
+    {
+        Assert.Equal(["Run as administrator"], Filter("ministr"));           // only a substring: kept, as before
+        Assert.Equal(["Close window", "Switch to window"], Filter("ndow"));
+        Assert.Empty(Filter("zzz"));
+        Assert.Empty(Filter("oshtrm"));                                      // a submenu row never by subsequence
+    }
+
+    [Fact]
+    public void The_switch_off_keeps_every_match_as_before()
+    {
+        Assert.Equal(["End task", "Close window"], Filter("end", wordStarts: false));
+        Assert.Contains("Close window", Filter("end", wordStarts: false));
+    }
 }

@@ -313,6 +313,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
           </CheckBox>
+          <CheckBox x:Name="WordStartActionFilter" Click="WordStartActionFilter_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Filter the Ctrl+K list by the start of each word: end finds End task, not Close window (initials such as raa for Run as administrator count too). When nothing matches that way, looser matches show. Off: any match counts, letter by letter."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="ACCESSIBILITY"/>
           <CheckBox x:Name="AnnounceResults" Click="AnnounceResults_Click">

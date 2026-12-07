@@ -203,11 +203,11 @@ public partial class MainWindow
         {
             // This level's rows, plus the rows of its submenus ("admin" finds Open shell › Terminal as administrator).
             // Submenu rows must match at least as a substring, so loose subsequence matches don't flood the list.
-            var candidates = new List<(ResultAction Action, string Title, int Order, bool Nested)>();
+            var candidates = new List<ActionFilter.Candidate>();
             for (int i = 0; i < level.Actions.Count; i++)
             {
                 var action = level.Actions[i];
-                candidates.Add((action, action.Title, i * 100, false));
+                candidates.Add(new(action, action.Title, i * 100, false));
                 if (action.Input is not null || action.Children is not { } children) continue;
                 IReadOnlyList<ResultAction> inner;
                 try { inner = children(); }
@@ -217,15 +217,12 @@ public partial class MainWindow
                     var child = inner[j];
                     var title = child.Title.StartsWith(action.Title, StringComparison.OrdinalIgnoreCase)
                         ? child.Title : $"{action.Title} › {child.Title}";
-                    candidates.Add((child, title, i * 100 + j + 1, true));
+                    candidates.Add(new(child, title, i * 100 + j + 1, true));
                 }
             }
-            rows = candidates
-                .Select(c => (c.Action, c.Title, c.Order, Match: Fuzzy.Match(filter, c.Title), c.Nested))
-                .Where(c => c.Match.Found && (!c.Nested || c.Match.Quality >= MatchQuality.Substring))
-                .OrderByDescending(c => c.Match)
-                .ThenBy(c => c.Order)
-                .Select(c => new ActionRow(c.Action, top && c.Order == 0, Fuzzy.FindPositions(filter, c.Title), c.Title))
+            rows = ActionFilter.Apply(candidates, filter, _settings?.Current.Navigation.WordStartActionFilter ?? true)
+                .Select(h => new ActionRow(h.Candidate.Action, top && h.Candidate.Order == 0, Fuzzy.FindPositions(filter, h.Candidate.Title),
+                    h.Candidate.Title))
                 .ToList();
         }
 

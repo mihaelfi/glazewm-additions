@@ -22,6 +22,7 @@ public partial class SettingsWindow
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
         IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
+        WordStartActionFilter.IsChecked = s.Navigation.WordStartActionFilter;
         AnnounceResults.IsChecked = s.Accessibility.AnnounceResults;
         ReduceMotion.IsChecked = s.Accessibility.ReduceMotion;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
@@ -250,6 +251,9 @@ public partial class SettingsWindow
 
     private void EmacsKeys_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on, GeneralStatus);
+
+    private void WordStartActionFilter_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(WordStartActionFilter, (s, on) => s.Navigation.WordStartActionFilter = on, GeneralStatus);
 
     private void AnnounceResults_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(AnnounceResults, (s, on) => s.Accessibility.AnnounceResults = on, GeneralStatus);

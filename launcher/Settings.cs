@@ -387,6 +387,11 @@ internal sealed class NavigationSettings
     /// Off: those chords do nothing, as before.</summary>
     public bool EmacsKeys { get; set; } = true;
 
+    /// <summary>The Ctrl+K list's filter keeps only matches at the start of an action's words (and initials), falling back
+    /// to looser matches when there are none (<see cref="ActionFilter"/>). Off: any match counts, as before
+    /// ("end" also lists Close window).</summary>
+    public bool WordStartActionFilter { get; set; } = true;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
