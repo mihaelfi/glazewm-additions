@@ -10,6 +10,7 @@ import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDi
 import './widget.css';
 import './activity-popup.css';
 import './clock.css';
+import './settings.css';
 
 const barLabels: Record<BarLayoutItem, string> = {
   battery: 'Battery',

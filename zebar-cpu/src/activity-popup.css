@@ -53,6 +53,8 @@
   --cut: 4px;
   --frame-line: var(--activity-button-line);
   --frame-fill: var(--activity-button-face);
+  display: grid;
+  place-items: center;
   width: 28px;
   height: 28px;
   border: 0;
@@ -60,6 +62,7 @@
   background: transparent;
   color: var(--activity-chevron);
   font-size: 21px;
+  line-height: 1;
 }
 .activity-popup .close-panel:hover { --frame-fill: var(--activity-button-hover); color: #fff; }
 .activity-popup .panel-actions { gap: 5px; }

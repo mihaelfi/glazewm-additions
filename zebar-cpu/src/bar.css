@@ -33,7 +33,6 @@
 }
 .brand i { height: 4px; background: #7faac5; border-radius: 1px; }
 .brand i:nth-child(2), .brand i:nth-child(3) { background: #456580; }
-.bar-stat { white-space: nowrap; }
 .bar .battery {
   --bar-accent: #a3b5d2;
   --battery-level: #9fc4e4;

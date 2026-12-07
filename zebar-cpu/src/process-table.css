@@ -1,0 +1,55 @@
+/* The process list every popup shows (`process-history.tsx`). */
+.process-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+.process-table th, .process-table td {
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.process-table th { color: var(--muted); font-size: 11px; font-weight: 600; }
+.process-table th:nth-child(2) { width: 62px; }
+.process-table th:nth-child(3) { width: 136px; }
+.process-table td:nth-child(2) { color: var(--muted); }
+.process-table th:last-child, .process-table td:last-child { text-align: right; }
+.process-table tbody tr:hover { background: #16283a; }
+.process-meter {
+  display: inline-flex;
+  width: 32px;
+  height: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border-radius: 1px;
+  background: var(--segment-off);
+}
+.process-meter::before {
+  content: "";
+  width: var(--share);
+  border-radius: inherit;
+  background: var(--hue, var(--accent));
+}
+
+/* Now / Avg / Peak tables (`process-history.tsx`): every popup's process list. */
+.history-process-table th:nth-child(2) { width: 58px; }
+.history-process-table th:nth-child(n+3) { width: 78px; }
+.history-process-table td:nth-child(n+3) { text-align: right; color: var(--muted); }
+.history-process-table th:nth-child(n+3) { text-align: right; }
+.history-process-table td.sorted { color: var(--hue, var(--accent)); }
+.history-process-table .process-meter { width: 22px; margin-right: 6px; }
+.sort-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sort-button:hover { color: #fff; }
+.sort-button.active { color: var(--hue, var(--accent)); }
+.sort-button.active::after { content: " ▾"; }

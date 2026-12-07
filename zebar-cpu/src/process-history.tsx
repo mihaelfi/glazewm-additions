@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { requestMetrics } from './collector';
+import './process-table.css';
 
 /** One process in a collector summary over the history window (`/cpu|memory|io|gpu/processes`). */
 export interface HistoryProcess {
