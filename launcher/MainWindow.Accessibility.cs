@@ -11,7 +11,7 @@ public partial class MainWindow
 
     /// <summary>The launcher's own animations: off when Windows' "Show animations" is off or the launcher's
     /// <c>accessibility.reduceMotion</c> is on.</summary>
-    private bool Animations => SystemParameters.ClientAreaAnimation && !(_settings?.Current.Accessibility.ReduceMotion ?? false);
+    private bool Animations => Motion.On(_settings?.Current);
 
     /// <summary>After the footer changes (any selection, query, scope or level change): reads the selected row, and a new
     /// list's count, through the hidden live region. Waits a moment so fast typing reads only the last result.</summary>

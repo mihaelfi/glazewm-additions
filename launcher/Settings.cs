@@ -397,8 +397,8 @@ internal sealed class AccessibilitySettings
     /// Costs nothing while no screen reader runs.</summary>
     public bool AnnounceResults { get; set; } = true;
 
-    /// <summary>Turn off the launcher's own animations (the open slide, the selection spring) even while Windows'
-    /// "Show animations" is on. Off: they follow Windows.</summary>
+    /// <summary>Turn off the launcher's own animations (the open slide, the selection spring, present mode's sliding,
+    /// pulsing and click rings) even while Windows' "Show animations" is on. Off: they follow Windows (<see cref="Motion"/>).</summary>
     public bool ReduceMotion { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }

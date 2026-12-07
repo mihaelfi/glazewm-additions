@@ -303,13 +303,17 @@ internal sealed class PresentOverlay : ClickThroughWindow
 
     private readonly Canvas _canvas = new() { IsHitTestVisible = false };
     private readonly List<PresentCard> _cards = [];
+    /// <summary>Animations on (<see cref="Motion.On"/>), read at each change: with motion off, lines appear, move and go
+    /// at once, a repeat doesn't pulse, and the idle fade clears them at once (its callback still runs when it did).</summary>
+    private readonly Func<bool> _motion;
     private double _scale = 1;
     private int _maxLines = PresentModeSettings.DefaultMaxLines;
     private bool _top;
     private bool _fading;
 
-    public PresentOverlay() : base("GlazeLauncher present mode")
+    public PresentOverlay(Func<bool>? motion = null) : base("GlazeLauncher present mode")
     {
+        _motion = motion ?? (() => true);
         Content = _canvas;
         SizeChanged += (_, _) => Relayout(animate: false);
     }
@@ -355,20 +359,25 @@ internal sealed class PresentOverlay : ClickThroughWindow
         // A key during the idle fade starts over: the fading lines are already gone from the queue.
         if (_fading) Clear();
         StopFade();
+        bool motion = _motion();
         if (dropped is not null && _cards.FirstOrDefault(c => c.Line == dropped) is { } gone)
         {
             _cards.Remove(gone);
-            double y = Canvas.GetTop(gone);
-            Animate(gone, Canvas.TopProperty, y - Step * 0.6, Slide);
-            var fade = new DoubleAnimation(0, Slide) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
-            fade.Completed += (_, _) => _canvas.Children.Remove(gone);
-            gone.BeginAnimation(OpacityProperty, fade);
+            if (motion)
+            {
+                double y = Canvas.GetTop(gone);
+                Animate(gone, Canvas.TopProperty, y - Step * 0.6, Slide);
+                var fade = new DoubleAnimation(0, Slide) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+                fade.Completed += (_, _) => _canvas.Children.Remove(gone);
+                gone.BeginAnimation(OpacityProperty, fade);
+            }
+            else _canvas.Children.Remove(gone);
         }
         var card = new PresentCard(line, _scale, MaxCardWidth) { Opacity = 0 };
         _canvas.Children.Add(card);
         _cards.Add(card);
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Relayout(animate: true, entering: card);
+        Relayout(animate: motion, entering: card);
         Raise();
     }
 
@@ -381,26 +390,34 @@ internal sealed class PresentOverlay : ClickThroughWindow
         card.InvalidateVisual();
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Canvas.SetLeft(card, LeftOf(card));
-        card.BeginAnimation(PresentCard.PulseProperty, new DoubleAnimation(1.25, 1, PulseTime) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        if (_motion())
+            card.BeginAnimation(PresentCard.PulseProperty, new DoubleAnimation(1.25, 1, PulseTime) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
         Raise();
     }
 
-    /// <summary>A line's outcome arrived: it fades in.</summary>
+    /// <summary>A line's outcome arrived: it fades in (with motion off, shows at once).</summary>
     public void ShowOutcome(PresentLine line)
     {
         if (_cards.FirstOrDefault(c => c.Line == line) is not { } card) return;
         card.InvalidateMeasure();
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Animate(card, Canvas.LeftProperty, LeftOf(card), Slide);
-        card.BeginAnimation(PresentCard.RevealProperty, new DoubleAnimation(0, 1, Slide));
+        bool motion = _motion();
+        if (motion) Animate(card, Canvas.LeftProperty, LeftOf(card), Slide);
+        else
+        {
+            card.BeginAnimation(Canvas.LeftProperty, null);
+            Canvas.SetLeft(card, LeftOf(card));
+        }
+        card.BeginAnimation(PresentCard.RevealProperty, Motion.To(1, Slide, motion, from: 0));
     }
 
-    /// <summary>Fades every line out, then clears them; <paramref name="done"/> runs after (unless a new line came first).</summary>
+    /// <summary>Fades every line out, then clears them; <paramref name="done"/> runs after (unless a new line came first).
+    /// With motion off the lines go at once, and <paramref name="done"/> still runs after the fade's time, as before.</summary>
     public void FadeOut(Action? done = null)
     {
         if (_cards.Count == 0) { done?.Invoke(); return; }
         _fading = true;
-        var fade = new DoubleAnimation(0, Out) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+        var fade = Motion.To(0, Out, _motion(), new QuadraticEase { EasingMode = EasingMode.EaseIn });
         fade.Completed += (_, _) =>
         {
             if (!_fading) return;
@@ -447,7 +464,7 @@ internal sealed class PresentOverlay : ClickThroughWindow
             card.Age = n - 1 - i;
             double top = TopOf(i, n), left = LeftOf(card);
             double opacity = 0.55 + 0.45 * card.Fade;
-            if (card == entering)
+            if (card == entering && animate)
             {
                 Canvas.SetLeft(card, left);
                 Canvas.SetTop(card, top);
@@ -526,10 +543,12 @@ internal sealed class PresentBadge : ClickThroughWindow
 
 /// <summary>A short ring where the mouse was clicked: accent for the left button, amber for the right, grey for the
 /// middle. A few windows are reused in turn.</summary>
-internal sealed class ClickRipples
+internal sealed class ClickRipples(Func<bool>? motion = null)
 {
     private const double SizeDip = 72;
     private static readonly Duration Life = TimeSpan.FromMilliseconds(450);
+    /// <summary>With motion off (<see cref="Motion.On"/>) the ring stays still at this size for its life, then goes.</summary>
+    internal const double StillProgress = 0.4;
     private readonly List<(ClickThroughWindow Window, Ripple Ripple)> _pool = [];
     private int _next;
 
@@ -552,7 +571,9 @@ internal sealed class ClickRipples
         };
         w.PlacePx(x - size / 2, y - size / 2, size, size);
         if (!w.IsVisible) w.Show();
-        var grow = new DoubleAnimation(0, 1, Life) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+        var grow = motion?.Invoke() == false
+            ? Motion.Hold(StillProgress, 1, Life)
+            : new DoubleAnimation(0, 1, Life) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
         grow.Completed += (_, _) => { if (r.Progress >= 1) w.Hide(); };
         r.BeginAnimation(Ripple.ProgressProperty, grow);
     }

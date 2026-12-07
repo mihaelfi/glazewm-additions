@@ -138,9 +138,9 @@ internal sealed class PresentMode
         _windowsShortcuts = s.PresentMode.WindowsShortcuts;
         _mode = null;
         RebuildSoon();
-        _overlay ??= new PresentOverlay();
+        _overlay ??= new PresentOverlay(() => Motion.On(_settings.Current));
         _badge ??= new PresentBadge();
-        _ripples ??= new ClickRipples();
+        _ripples ??= new ClickRipples(() => Motion.On(_settings.Current));
         _overlay.Configure(s.PresentMode);
         _queue.MaxLines = s.PresentMode.MaxLines;
         _displays = Displays.List();

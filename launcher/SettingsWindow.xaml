@@ -321,7 +321,7 @@
           </CheckBox>
           <CheckBox x:Name="ReduceMotion" Click="ReduceMotion_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="Reduce motion. The launcher opens and moves the selection without animation. Off: it follows Windows' Show animations setting."/>
+                       Text="Reduce motion. The launcher opens and moves the selection without animation, and present mode's key lines and click rings appear and go without sliding, pulsing or growing. Off: both follow Windows' Show animations setting."/>
           </CheckBox>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="F1 in the launcher, or ! in the search box, lists every key. Ctrl+, opens these settings."/>

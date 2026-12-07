@@ -540,4 +540,34 @@ public class PresentModeTests
         Assert.False(saved.ContainsKey("enabled"));
         Assert.Equal("bottom", (string?)saved["position"]);
     }
+
+    [Fact]
+    public void With_motion_off_an_animation_jumps_to_its_end_but_lasts_as_long_so_fade_callbacks_run_as_before()
+    {
+        var duration = new System.Windows.Duration(TimeSpan.FromMilliseconds(400));
+
+        var moving = Assert.IsType<System.Windows.Media.Animation.DoubleAnimation>(Motion.To(0, duration, on: true));
+        Assert.Equal(0, moving.To);
+        Assert.Equal(duration, moving.Duration);
+
+        // Off: at the end value from the first frame, for the same time (Completed: Clear() and the overlay's done).
+        var still = Assert.IsType<System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames>(Motion.To(0, duration, on: false));
+        Assert.Equal(duration, still.Duration);
+        var frame = Assert.IsType<System.Windows.Media.Animation.DiscreteDoubleKeyFrame>(Assert.Single(still.KeyFrames));
+        Assert.Equal(0, frame.Value);
+        Assert.Equal(TimeSpan.Zero, frame.KeyTime.TimeSpan);
+
+        // The click ring: still at one size for its life, then gone (progress 1 hides its window).
+        var ring = Assert.IsType<System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames>(Motion.Hold(ClickRipples.StillProgress, 1, duration));
+        Assert.Equal([(ClickRipples.StillProgress, TimeSpan.Zero), (1.0, duration.TimeSpan)],
+            ring.KeyFrames.Cast<System.Windows.Media.Animation.DoubleKeyFrame>().Select(f => (f.Value, f.KeyTime.TimeSpan)));
+    }
+
+    [Fact]
+    public void The_launchers_reduce_motion_setting_turns_motion_off()
+    {
+        Assert.False(Motion.On(new LauncherSettings { Accessibility = new() { ReduceMotion = true } }));
+        Assert.Equal(System.Windows.SystemParameters.ClientAreaAnimation, Motion.On(new LauncherSettings()));
+        Assert.Equal(System.Windows.SystemParameters.ClientAreaAnimation, Motion.On(null));
+    }
 }
