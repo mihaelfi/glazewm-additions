@@ -22,10 +22,10 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
-- **Apps hidden to the tray (2026-12-07)** · `verify`. With a real tray app (Signal, Discord, Teams, Slack): close its
-  window to the tray, then type its name: the app shows `● hidden` and Enter brings the window back on the current
-  workspace, focused; in `<` the window shows with the `hidden` badge; a minimized window shows `ws N · minimized` and
-  Enter restores it. An app hidden before the launcher started still shows Open (does relaunching bring it back?).
+- **Apps hidden to the tray (2026-12-07)** · `verify`. Deployed; checked live through the pipe with throwaway windows
+  (see launcher.md). With a real tray app (Signal, Discord, Teams, Slack): close its window to the tray, then type its
+  name: the app shows `● hidden` and Enter brings the window back on the current workspace, focused. An app hidden
+  before the launcher started still shows Open (does relaunching bring it back?).
 - **Clipboard rich text (2026-12-07)** · `verify`. Copy formatted text from Word, Outlook, Edge and VS Code (Rich badge),
   paste it from `"` into Word and Outlook (the formatting stays); a large Excel range (the launcher stays responsive while
   Excel renders); copies still recorded after the move to a reader thread; Settings › Clipboard's formatting check box;
@@ -311,6 +311,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
+- **Windows PowerShell app shows no open windows** · `bug` · S. Its app result never gets `●` for a PowerShell window
+  (managed or hidden), while Character Map's does; probably the shortcut's match ids lack `powershell` (the target is
+  under `%SystemRoot%`, or the x86 entry takes the window first). Found 2026-12-07.
 - **Tray apps hidden before the launcher started** · `idea` · S–M. The fix for "minimized apps missing" (2026-12-07)
   only knows windows it saw GlazeWM manage before their app hid them. Finding the others means guessing a process's main
   window among its hidden ones; on the work PC every tray app (Greenshot, OneDrive, CopyQ, PowerToys, Citrix) keeps

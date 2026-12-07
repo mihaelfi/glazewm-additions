@@ -1519,9 +1519,12 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 - **Favorites in Recent (2026-12-07, `home.favorites`, off by default) is not deployed or checked live.** Unit-tested in
   the engine; not yet checked with the real home screen.
 - Windows a tray app hid before the launcher started (or while GlazeWM was down) aren't known, so they aren't listed; the
-  app result's Open relaunches the app instead. Not checked live with a real tray app (no Signal or Discord here); checked
-  with a throwaway WinForms window hidden by `SW_HIDE` (the Win32 path and GlazeWM re-managing it) and unit tests. The
-  launcher's own rows (badge, Show window) weren't driven through the pipe: other sessions' test launchers were running.
+  app result's Open relaunches the app instead. Not checked with a real tray app (no Signal or Discord here). Deployed
+  and checked live through the pipe (2026-12-07) with throwaway windows hidden by `SW_HIDE`: a WinForms window showed
+  as `hidden` / "Show on ws 31" and Enter brought it back managed and focused; Character Map's app row showed
+  `● hidden` / "running, window hidden" and Enter brought its window back; a minimized window showed `ws 31 · minimized`.
+- The Windows PowerShell app result never shows `●` for a PowerShell window (open or hidden), unlike Character Map; its
+  shortcut's match ids don't seem to include `powershell` (found 2026-12-07, not investigated; backlog).
 - **Shortcut folders (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests (real `.lnk`
   and `.url` files in temp folders, a watcher, the engine) and an offscreen render of the Search page. Not yet checked:
   a real shortcut folder with the user's shortcuts (an unreachable share among them: the launcher must stay quick), the
@@ -1681,7 +1684,8 @@ Newest first.
   (`ActionKits.App`, `ActionKits.HiddenWindow` in `ResultActions.cs`, `Actions.ShowHiddenWindow`); minimized windows' badge
   says `ws N · minimized`. `SearchProviders.cs`, `App.Composition.cs`, `Native.cs` (`SW_SHOW`). Tests:
   `HiddenWindowTests.cs`. Not covered: windows hidden before the launcher started (see Known issues). The restart/cloak
-  cause from the backlog note wasn't seen (no shell-cloaked unmanaged window but those Windows cloaks itself).
+  cause from the backlog note wasn't seen (no shell-cloaked unmanaged window but those Windows cloaks itself). Deployed
+  and checked live through the pipe with throwaway windows (Known issues).
 - **Screenshots of background tabs in the preview** (user request, extension-free tab work item 2). Built on the shared
   picture preview (cherry-picked from the browser extension work: `PreviewTarget.Picture`, `PreviewPicture`,
   `PreviewImage`, `PreviewWindow.ShowPicture`). New `TabCaptures.cs` (`TabCaptures`, `PrintWindowCapturer`): each
