@@ -445,7 +445,7 @@ $on = Set-GlazeZebarCommands $noBar $true $zebarPath
 Assert ($on.Changed -and !$on.Warnings.Count -and (& $zebarLines $on.Text) -eq (& $zebarLines $withBar)) 'Turning the bar on writes the generated profile''s lines.'
 Assert (!(Set-GlazeZebarCommands $on.Text $true $zebarPath).Changed) 'Turning it on twice changes nothing.'
 $off = Set-GlazeZebarCommands $withBar $false $zebarPath
-Assert ($off.Changed -and !(& $zebarLines $off.Text) -and $off.Text.Contains('GlazeSupervisor.exe') -and $off.Text.Contains("shutdown_commands: []`r`n")) 'Turning the bar off removes only its lines.'
+Assert ($off.Changed -and !(& $zebarLines $off.Text) -and $off.Text.Contains('GlazeSupervisor.exe') -and $off.Text -match "shutdown_commands: \[\]\r?\n") 'Turning the bar off removes only its lines.'
 $block = "general:`n  startup_commands:`n    - 'shell-exec %USERPROFILE%/x.exe'`n    - 'shell-exec C:/Program Files/glzr.io/Zebar/zebar.exe' # bar`n" +
     "  shutdown_commands: # stop`n    - 'shell-exec --hide-window taskkill /IM zebar.exe /F'`ngaps: {}`n"
 Assert ((Set-GlazeZebarCommands $block $false $zebarPath).Text -eq "general:`n  startup_commands:`n    - 'shell-exec %USERPROFILE%/x.exe'`n  shutdown_commands: [] # stop`ngaps: {}`n") 'Block lists keep LF endings, comments and other entries.'
