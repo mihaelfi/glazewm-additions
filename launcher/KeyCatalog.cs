@@ -271,6 +271,7 @@ internal static class KeyCatalog
         yield return ("Up a folder while browsing", ["←", "Bksp"]);
         yield return ("Sort / reverse the sort while browsing", ["Ctrl+S", "Ctrl+Shift+S"]);
         yield return ("Launcher settings", ["Ctrl+,"]);
+        yield return ("Keys: this list (again: back to All)", ["F1"]);
         yield return ("Back a level, or close", ["Esc"]);
     }
 

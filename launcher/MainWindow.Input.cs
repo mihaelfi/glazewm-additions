@@ -51,6 +51,9 @@ public partial class MainWindow
             case Key.OemComma when ctrl && !shift:
                 SettingsRequested?.Invoke();
                 return true;
+            case Key.F1 when mods == ModifierKeys.None:
+                ShowKeysHelp();
+                return true;
             case Key.S when ctrl && Browsing && !InActionMode:
                 if (shift) _browser.ReverseSort();
                 else _browser.NextSort();
@@ -101,6 +104,16 @@ public partial class MainWindow
         }
 
         return ctrl && TryShortcut(key, mods);
+    }
+
+    /// <summary>F1, the usual help key: the Keys cheat sheet (<c>!</c>) from anywhere in the launcher; again goes back to All.</summary>
+    private void ShowKeysHelp()
+    {
+        if (!_available.Contains(SearchScope.Keys)) return;
+        bool back = _scope == SearchScope.Keys && !InActionMode && !Browsing;
+        if (InActionMode) CloseActions();
+        if (Browsing) CloseBrowse(restore: false);
+        SetScope(back ? SearchScope.All : SearchScope.Keys, "");
     }
 
     /// <summary>Ctrl+1‒9 and Ctrl+0 in the action list: run (or open, or arm) the row with that number, as Enter would.</summary>

@@ -270,6 +270,7 @@ public sealed class KeyCatalogTests : IDisposable
             if (prefix is { } p) Assert.Contains(p.ToString(), keys);
         Assert.Contains("Ctrl+K", keys);
         Assert.Contains("Ctrl+P", keys);
+        Assert.Contains("F1", keys);
     }
 
     // ---- the provider and the ! scope ----
