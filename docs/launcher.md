@@ -1191,15 +1191,15 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
-- **Window preview (2026-12-07):** checked on the work PC with a feasibility probe (DWM thumbnails of a window on this
-  workspace, windows on other workspaces (cloaked), minimized windows, and Edge on another workspace all showed content)
-  and by loading the built `PreviewWindow` beside a stand-in launcher: Word and Edge on other workspaces showed, placed
-  right of it with the 10 px gap, top-aligned, and GlazeWM left the preview alone (an owned tool window of the ignored
-  process). Not checked in the running launcher yet (not deployed): arrowing through windows, tabs and apps (no flicker,
-  the swap delay), the caption with the real theme, a background tab's note, the left and below fallbacks on a small or
-  scaled screen, a display change while open, the Settings controls, an elevated window, and whether a cloaked window's
-  thumbnail updates live or shows its last frame (either is fine for telling windows apart). A minimized window outside
-  GlazeWM shows nothing when DWM reports only its small stub (under 48 px).
+- **Window preview (2026-12-07):** deployed and checked live on the work PC (three 1920×1080 screens at 100 %) through
+  the pipe, with screen captures around the launcher: windows on other workspaces, a minimized (cloaked) window, an
+  active and a background Edge tab (its note), an Explorer window, a running app (Teams), `#` (the window in front);
+  right of the launcher (10 px gap, top-aligned), `left` and `below` (centred under it) through a hand edit of
+  `preview.position`; hidden when no row matches; Settings › General shows the switch, the width and the position boxes,
+  and Space on a position box saves it and unchecks the others. Not checked yet: arrowing fast with the real keyboard
+  (flicker), the auto fallback on a small or scaled screen, a monitor change while open, a plugin item with a window, an
+  elevated window, and whether a window on another workspace updates live or shows its last frame. A window DWM refuses
+  shows no preview.
 
 - **Order in All (2026-12-07):** built with unit tests; the Settings › Search list (Move up / down, Alt+↑ / ↓ keeping the
   focus, Reset to default, the notes) isn't checked by hand yet, nor a hand edit of `search.sectionOrder` taking effect.
@@ -1500,6 +1500,10 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Window preview: two fixes from the live check.** The caption (title, program, note) was centred vertically behind
+  the thumbnail (its panel had a fixed height and no top alignment); it's at the top now. A minimized window showed no
+  preview: its window and frame rectangles are the minimized stub's, so the crop came out tiny; a minimized window now
+  shows DWM's whole source (`PreviewWindow.SourceRect`). Deployed; checked live (see Known issues).
 - **Window preview beside the launcher** (user request: "a preview of the window we are on, like … alt+tab … a small
   preview to the side of the launcher"). New `WindowPreview.cs` (`PreviewTarget`, `PreviewTargets`, `PreviewFit`,
   `PreviewTiming`), `PreviewWindow.cs` (the WPF window with the DWM thumbnail: `DwmRegisterThumbnail`,
@@ -1511,7 +1515,7 @@ Newest first.
   background tab shows its window with a note; a running app shows one window (the one Enter focuses: the user chose
   "the most recent window", and this is that window unless it's the one in front, which Enter cycles away from) with
   "1 of N"; the first preview after 150 ms. Feasibility probe first (see Known issues). Tests: `WindowPreviewTests.cs`
-  (15) and one in `FavoriteTests.cs`; all 1107 pass. Not deployed yet.
+  (15) and one in `FavoriteTests.cs`; all 1107 pass.
 - **Provider order in All** (user request; backlog "Search page: provider order and editable scope prefixes", the order
   half). New setting `search.sectionOrder` and `SectionOrder` (`Clean`, `Resolve`) in `Settings.cs`; `SearchEngine.Search`
   places the built-in and plugin sections in one loop over the resolved order (`SearchEngine.Sections` now carries each

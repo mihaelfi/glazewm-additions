@@ -55,6 +55,7 @@ internal sealed class PreviewWindow : Window
         {
             Margin = new(PreviewFit.Pad + 2, 6, PreviewFit.Pad + 2, 0),
             Height = PreviewFit.CaptionHeight - 6,
+            VerticalAlignment = VerticalAlignment.Top,
             Children = { _title, _detail },
         };
         // The thumbnail's backdrop: shows around a window whose shape doesn't fill the frame.
@@ -187,6 +188,8 @@ internal sealed class PreviewWindow : Window
     {
         DwmQueryThumbnailSourceSize(thumb, out var size);
         var whole = new Native.RECT { Right = size.X, Bottom = size.Y };
+        // A minimized window's rectangles are its minimized stub's, while DWM still has its restored content.
+        if (Native.IsIconic(hwnd)) return whole;
         if (!Native.GetWindowRect(hwnd, out var window)
             || DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var frame, Marshal.SizeOf<Native.RECT>()) != 0)
             return whole;

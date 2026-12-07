@@ -22,11 +22,9 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
-- **Window preview (2026-12-07)** · `verify`. Once deployed: arrow through windows, browser and Explorer tabs (one in
-  front, one behind: the note), running apps (one and several windows), `#` and a plugin item with a window; no flicker
-  when arrowing fast; the caption in the real theme; the left and below fallbacks on a small or 150 % screen; a monitor
-  change while open; Settings › General › Window preview (switch, width, the four position boxes); an elevated window;
-  whether a window on another workspace updates live or shows its last frame.
+- **Window preview (2026-12-07)** · `verify`. Checked live through the pipe (see launcher.md). With the real keyboard:
+  arrowing fast (no flicker); the auto fallback on a small or 150 % screen; a monitor change while open; a plugin item
+  with a window; an elevated window; whether a window on another workspace updates live.
 - **Order in All (2026-12-07)** · `verify`. Settings › Search › Order in All: Move up / down, Alt+↑ / ↓ repeating
   with the focus kept, Reset to default, the notes (off, 0 rows, plugin off, not connected), and the launcher's sections
   following the new order at once (a hand edit of `search.sectionOrder` too).
