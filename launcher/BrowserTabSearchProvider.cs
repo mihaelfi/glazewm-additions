@@ -8,10 +8,12 @@ namespace GlazeLauncher;
 /// (<c>url:…</c>): it finds the tab while the page is open in it, and otherwise a row that opens the page.
 /// </summary>
 internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null,
-    SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null)
+    SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null, TabUrls? tabUrls = null)
     : IRefreshableSearchProvider, IAliasTargets
 {
     private const string PageGlyph = "\uE774";
+    /// <summary>Marks a URL guessed from History (<see cref="TabUrls"/>), in the subtitle.</summary>
+    internal const string InferredMark = "≈ ";
     /// <param name="IsActive">The window's selected tab.</param>
     /// <param name="Url">The address bar's text, on the active tab only, and only when it was read.</param>
     /// <param name="Profile">The window's browser profile and private state (null: not read).</param>
@@ -34,6 +36,19 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
 
     private IReadOnlyList<BrowserProfile> Browsers => _reader.Browsers;
 
+    private static readonly IReadOnlyDictionary<string, InferredUrl> NoGuesses = new Dictionary<string, InferredUrl>();
+    private IReadOnlyDictionary<string, InferredUrl> _inferred = NoGuesses;
+    private int _generation;
+
+    /// <summary>Background tabs' URLs guessed from History, by <see cref="TabUrls.Key"/> (tests set them).</summary>
+    internal IReadOnlyDictionary<string, InferredUrl> InferredUrls { get => _inferred; set => _inferred = value; }
+
+    /// <summary>The last History lookup started by <see cref="RefreshAsync"/> (tests wait for it).</summary>
+    internal Task UrlsLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Guessed URLs arrived after the results were shown. Raised on a pool thread.</summary>
+    public event Action? Changed;
+
     public async Task RefreshAsync(WmSnapshot snapshot)
     {
         var options = Options;
@@ -43,6 +58,26 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         if (options.SiteIcons && siteIcons is not null)
             foreach (var tab in _reader.Tabs)
                 if (BrowserProfile.For(tab.Host.ProcessName, Browsers) is { } browser) siteIcons.Request(browser, tab.Url, tab.Title);
+        if (options.InferUrls && tabUrls is not null) LoadUrls(_reader.Tabs);
+        else _inferred = NoGuesses;
+    }
+
+    private void LoadUrls(IReadOnlyList<BrowserTab> tabs)
+    {
+        int generation = Interlocked.Increment(ref _generation);
+        var browsers = Browsers;
+        UrlsLoaded = Task.Run(() => tabUrls!.For(tabs, browsers)).ContinueWith(task =>
+        {
+            if (task.Exception is { } error)
+            {
+                Log.Error("browser tabs: guessing URLs from History", error.GetBaseException());
+                return;
+            }
+            if (generation != Volatile.Read(ref _generation)) return;
+            bool same = task.Result.Count == _inferred.Count && task.Result.All(kv => _inferred.TryGetValue(kv.Key, out var old) && old == kv.Value);
+            _inferred = task.Result;
+            if (!same) Changed?.Invoke();
+        }, TaskScheduler.Default);
     }
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
@@ -60,25 +95,30 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var pageAliases = PageAliasHits(context);
         var saved = SavedPages;
+        var inferred = Options.InferUrls ? _inferred : NoGuesses;
         foreach (var tab in tabs)
         {
+            // The tab's page: the address bar's (exact) or, for a background tab, History's guess.
+            var guess = tab.Url is null && inferred.Count > 0 ? inferred.GetValueOrDefault(TabUrls.Key(tab)) : null;
+            var page = tab.IsActive && tab.Url is { Length: > 0 } exact ? exact : guess?.Url;
             // The page alias key: the saved target for this page when there is one (so Aliases › lists it), else its URL.
             string? aliasKey = null;
             AliasHit pageHit = default;
-            if (tab.IsActive && tab.Url is { Length: > 0 } address)
+            if (page is not null)
             {
-                var normalized = UrlMatch.Normalize(address);
-                aliasKey = saved.GetValueOrDefault(normalized) ?? PageKey(address);
+                var normalized = UrlMatch.Normalize(page);
+                aliasKey = saved.GetValueOrDefault(normalized) ?? PageKey(page);
                 if (pageAliases is not null && pageAliases.TryGetValue(normalized, out var h)) pageHit = h;
             }
-            var url = matchUrls && tab.IsActive && tab.Url is { } raw && UrlMatch.WithoutScheme(raw) is { Length: > 0 } shown ? shown : null;
+            var url = matchUrls && page is not null && UrlMatch.WithoutScheme(page) is { Length: > 0 } shown ? shown : null;
             var match = context.IsHome ? default : context.Match(tab.Title);
             bool matchedUrl = false;
             if (!context.IsHome && url is not null && urlQuery.Length > 0)
             {
-                // The URL finds the active tab by its site or path; a title match of similar quality wins.
+                // The URL finds the tab by its site or path; a title match of similar quality wins, and a guessed URL
+                // ranks a little lower than one read from the address bar.
                 var byUrl = context.MatchSubtitle(url, urlTerms);
-                byUrl = byUrl with { Score = byUrl.Score - 60 };
+                byUrl = byUrl with { Score = byUrl.Score - (guess is null ? 60 : 70) };
                 if (byUrl.CompareTo(match) > 0)
                 {
                     match = byUrl;
@@ -106,14 +146,14 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             var browserProfile = BrowserProfile.For(host.ProcessName, Browsers);
             var browser = browserProfile?.Name ?? host.ProcessName;
             var profileName = browserProfile is not null ? tab.Profile?.Label(browserProfile) : null;
-            var prefix = url is null
-                ? $"{browser} tab" + (profileName is not null ? $" ({profileName})" : "")
+            var prefix = url is null || guess is not null
+                ? $"{browser} tab" + (profileName is not null ? $" ({profileName})" : "") + (url is null ? "" : " · " + InferredMark)
                 : $"{browser} tab ({(profileName is not null ? profileName + ", " : "")}active) · ";
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"tab:{host.Id}:{tab.RuntimeId}",
                 Title = tab.Title,
-                Subtitle = url is null ? prefix : prefix + url,
+                Subtitle = url is null ? prefix : prefix + url + (guess?.Ambiguous == true ? " ?" : ""),
                 SubtitleMatchStart = matchedUrl ? prefix.Length : null,
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 UsageKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant(),
@@ -127,7 +167,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                     ? new ResultIcon(() => icons.Cached(browserProfile, tab.Url, tab.Title),
                         loaded => icons.Request(browserProfile, tab.Url, tab.Title, loaded))
                     : null,
-                Actions = ctx => ActionKits.Tab(actions, host, ctx, "\uE774", () => ActivateTabAsync(tab), () => SelectTabAsync(tab)),
+                Actions = ctx => ActionKits.Tab(actions, host, ctx, "\uE774", () => ActivateTabAsync(tab), () => SelectTabAsync(tab),
+                    page is null ? null : page.Contains("://", StringComparison.Ordinal) ? page : "https://" + page, inferredUrl: guess is not null),
                 Preview = PreviewTargets.ForTab(host, tab.IsActive),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             }, match, host);
@@ -191,6 +232,9 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         if (context.Query.WorkspaceToken is not null) yield break;
         var open = _reader.Tabs.Where(t => t.IsActive && t.Url is { Length: > 0 }).Select(t => UrlMatch.Normalize(t.Url!))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A page in a background tab (History's guess) is found by that tab's row.
+        if (Options.InferUrls)
+            foreach (var guess in _inferred.Values) open.Add(UrlMatch.Normalize(guess.Url));
         foreach (var (target, hit) in context.AliasHits)
         {
             if (!target.StartsWith(AliasKinds.Url, StringComparison.Ordinal)) continue;

@@ -639,6 +639,11 @@ internal sealed class BrowserTabSettings
     /// once found. The databases are copied to the launcher's <c>cache</c> folder and deleted when it exits.</summary>
     public bool SiteIcons { get; set; } = true;
 
+    /// <summary>Guess background tabs' URLs from the browser's History (the newest page with the tab's exact title), shown
+    /// as "≈ example.com/page" and matched like the active tab's (with <see cref="MatchUrls"/>), and used by page aliases
+    /// and Copy URL. History is read from the private copies favorites use, deleted when the launcher exits.</summary>
+    public bool InferUrls { get; set; } = true;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 

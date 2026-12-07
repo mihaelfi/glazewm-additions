@@ -155,6 +155,7 @@ internal sealed class FavoriteHistory(DatabaseCopies? copies = null)
         var list = favorites.ToList();
         var result = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         lock (_gate)
+        lock (_copies.ReadGate)
         {
             bool reused = true;
             foreach (var group in list.GroupBy(f => (f.Browser.Name, f.ProfileDirectory)))
@@ -191,16 +192,21 @@ internal sealed class FavoriteHistory(DatabaseCopies? copies = null)
         return result;
     }
 
-    /// <summary>Deletes the copies (open detection turned off), after a read in progress.</summary>
-    public void Clear()
+    /// <summary>Forgets the titles (open detection turned off) and, unless another reader still uses them
+    /// (<paramref name="deleteCopies"/> false: tab URLs), deletes the copies; after a read in progress.</summary>
+    public void Clear(bool deleteCopies = true)
     {
         lock (_gate)
+        lock (_copies.ReadGate)
         {
             _byProfile.Clear();
             (_last, _lastFavorites) = (null, null);
-            _copies.DeleteAll();
+            if (deleteCopies) _copies.DeleteAll();
         }
     }
+
+    /// <summary>The copies this reads (shared with <see cref="TabUrls"/>).</summary>
+    public DatabaseCopies Copies => _copies;
 
     /// <summary>Titles per URL in one History database: pages that are the URL or under it (<see cref="UrlMatch.IsSameOrUnder"/>),
     /// with a title, newest first, at most 25 each.</summary>

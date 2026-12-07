@@ -62,14 +62,18 @@ public partial class App
         ExplorerFolders.Shared = new ExplorerFolders(_settings, explorerTabs, _glaze, actions);
         // Browser tabs are read once per launcher open, for every result that needs them.
         var browserTabs = new BrowserTabReader();
+        // One private copy of each profile's History, read by favorites (open detection) and tab URLs; deleted only
+        // when neither needs it.
         var favoriteHistory = new FavoriteHistory();
-        bool detectOpen = _settings.Current.Favorites.DetectOpen;
+        var tabUrls = new TabUrls(favoriteHistory.Copies);
+        bool detectOpen = _settings.Current.Favorites.DetectOpen, inferUrls = _settings.Current.BrowserTabs.InferUrls;
         _settings.Changed += s =>
         {
-            // The History copies are only for open detection; they go as soon as it's turned off.
-            bool on = s.Favorites.DetectOpen;
-            if (detectOpen && !on) _ = Task.Run(favoriteHistory.Clear);
-            detectOpen = on;
+            bool detect = s.Favorites.DetectOpen, infer = s.BrowserTabs.InferUrls;
+            if (inferUrls && !infer) tabUrls.Clear();
+            if (detectOpen && !detect) _ = Task.Run(() => favoriteHistory.Clear(deleteCopies: !infer));
+            else if (inferUrls && !infer && !detect) _ = Task.Run(() => favoriteHistory.Clear());
+            (detectOpen, inferUrls) = (detect, infer);
         };
         var favorites = new FavoriteSearchProvider(_glaze, actions, _settings, browserTabs, siteIcons, favoriteHistory);
         // The window in front when the launcher opens (#, Alt+Shift+N while open, @N, the home row); Explorer's folder
@@ -91,11 +95,12 @@ public partial class App
         var plugins = _plugins = new PluginHost(_settings,
             new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity),
             manifestDir: Paths.File("plugins"));
+        var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls);
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions),
                 new WindowSearchProvider(identity, actions, shellIndex, aliases),
-                new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs),
+                tabProvider,
                 favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex),
@@ -131,6 +136,7 @@ public partial class App
         pathRows.Changed += _window.RefreshResults;
         environment.Changed += _window.RefreshResults;
         favorites.Changed += _window.RefreshResults;
+        tabProvider.Changed += _window.RefreshResults;
         shortcutIndex.Changed += _window.RefreshResults;
         _ = shortcutIndex.StartAsync();
         openWith.CandidatesChanged += _window.RefreshActionInput;

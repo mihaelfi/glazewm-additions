@@ -104,6 +104,9 @@ items below track additional desktop verification.
 - **Browser window profiles (2026-12-07)** · `verify`. Two Edge profiles and Chrome with several profiles: tab rows
   name the profile (`Edge tab (Work)`), a favorite of profile B with a window of A focused goes to B's window, and with
   no window of B opens a new B window on this workspace; InPrivate and Incognito windows show as such.
+- **Background tab URLs from History (2026-12-07)** · `verify`. Rows gaining `≈ url` a moment after opening, `?` on
+  shared titles, typing part of a background tab's address, Copy URL, an alias on a background tab, Chrome, and the
+  Settings › Search switch (copies gone once it and "Detect open favorites" are both off).
 - **Explorer tabs** and `folders.openIn = tab`: a tab on a hidden workspace, two tabs with the same name, a network folder.
 - **Shortcut folders** with a real folder of shortcuts, including one to an unreachable share (the launcher must stay quick).
 - **Keys cheat sheet (`!`):** Enter on GlazeWM rows and `shell-exec` rows, entering `resize` mode, the Keys hotkey,
@@ -271,8 +274,10 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **Firefox bookmarks** · `idea` · M. `places.sqlite` (copied like History) holds bookmarks and titles; it needs its own
     reader and opening rules (`-P <profile>`), and Firefox tabs aren't readable yet (see below).
   - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
-    browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
-    at the cost of installing something in each browser. Decide whether that trade is worth it before building.
+    browsers; background tabs' URLs are now guessed from History by title (2026-12-07). A browser extension plus a native
+    messaging host (being built separately) adds every tab's exact URL, Firefox, and possibly history.
+  - **Favorites' open badge from guessed URLs** · `idea` · S. `FavoriteStatus` still matches background tabs by title;
+    the History guess (`TabUrls`) could make more badges certain.
 - **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
   2026-12-07, and rich text and the preview pane the same day; see `launcher.md`):
   - **Safe HTML in the clipboard preview** · `idea` · M. An entry with only HTML (browsers, VS Code) previews as plain
@@ -311,7 +316,8 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     every build; gate them behind an environment variable or a setting (the agents' tests would set it).
   - **Per-session pipe name** · S. `GlazeLauncher` is machine-wide; a second signed-in user's launcher can't serve it
     (now logged once and retried with back-off). Needs the supervisor's client changed too.
-  - **One shared History copy** · M. Site icons and favorites each copy a profile's `History`; copies are also taken
+  - **One shared History copy** · M. Site icons and favorites each copy a profile's `History` (tab URLs share the
+    favorites' copy since 2026-12-07); copies are also taken
     file by file while the browser writes (an unreadable copy is caught; a consistent-but-stale one isn't).
   - **No static `Shared` instances** · M. `OpenWith.Shared`, `ExplorerFolders.Shared`, `WorkspaceGroups.LeftToRight`,
     `IndexStarter` as instances passed in, so tests could run in parallel.

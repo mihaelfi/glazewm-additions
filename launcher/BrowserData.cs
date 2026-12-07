@@ -105,6 +105,10 @@ internal sealed class DatabaseCopies(string root)
     private readonly object _gate = new();
     private readonly Dictionary<string, (DateTime CopiedAt, DateTime SourceStamp)> _copies = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Held by each reader around its refresh and reads, when several share these copies (favorites and tab URLs),
+    /// so one never replaces a copy another is reading.</summary>
+    public object ReadGate { get; } = new();
+
     /// <summary>Test seam: the current time.</summary>
     internal Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
 

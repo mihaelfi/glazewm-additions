@@ -100,6 +100,7 @@ public partial class SettingsWindow
         foreach (var (key, box) in _sizeBoxes) box.Text = Numbers[key].Get(_settings.Current).ToString();
         MatchTabUrls.IsChecked = _settings.Current.BrowserTabs.MatchUrls;
         TabSiteIcons.IsChecked = _settings.Current.BrowserTabs.SiteIcons;
+        InferTabUrls.IsChecked = _settings.Current.BrowserTabs.InferUrls;
         LoadFavoriteFolders();
         LoadShortcutFolders();
     }
@@ -251,6 +252,9 @@ public partial class SettingsWindow
 
     private void TabSiteIcons_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(TabSiteIcons, (s, on) => s.BrowserTabs.SiteIcons = on, SearchStatus, clearOnSave: true);
+
+    private void InferTabUrls_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(InferTabUrls, (s, on) => s.BrowserTabs.InferUrls = on, SearchStatus, clearOnSave: true);
 
     private void MatchTabUrls_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(MatchTabUrls, (s, on) => s.BrowserTabs.MatchUrls = on, SearchStatus, clearOnSave: true);

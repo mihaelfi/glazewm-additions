@@ -478,6 +478,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Match tabs by URL. Each browser window's active tab also matches by its address (with or without https://), which shows in its subtitle. Off: tabs match by title only, as before."/>
           </CheckBox>
+          <CheckBox x:Name="InferTabUrls" Click="InferTabUrls_Click" Margin="0,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Guess background tabs' URLs from History. A background tab shows the most recently visited page with its exact title (&#x2248; example.com/page; a ? when a few pages share the title, nothing when many do), matched like the active tab and used by Copy URL and page aliases. Never for private windows. Reads the same private History copies as favorites."/>
+          </CheckBox>
           <CheckBox x:Name="TabSiteIcons" Click="TabSiteIcons_Click" Margin="0,6,0,0">
             <TextBlock TextWrapping="Wrap"
                        Text="Show site icons. A tab or favorite row shows the page's icon from the browser's own icon database (the browser stays on its corner). The launcher reads private copies of that database and the browser history, refreshed at most once a minute and deleted when it exits."/>

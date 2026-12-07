@@ -249,7 +249,8 @@ public sealed class BrowserTabTests : IDisposable
         Assert.Equal("browser-tabs:msedge", item.UsageKey);
         Assert.Equal("\uE774", item.Glyph);
         var wm = TestData.TwoMonitors(_chrome, _edge);
-        Assert.Equal(["Switch to tab", "Move window to workspace"], item.Actions(new(wm, null)).Select(a => a.Title));
+        Assert.Equal(["Switch to tab", "Move window to workspace", "Copy URL"], item.Actions(new(wm, null)).Select(a => a.Title));
+        Assert.Equal("https://mail.example.org/inbox", item.Actions(new(wm, null))[2].Detail);
         var remote = Assert.Single(provider.Search(Context("wiki"))).Item.Actions(new(wm, null));
         Assert.Equal(["Switch to tab", "Bring window to this workspace", "Move window to workspace"], remote.Select(a => a.Title));
         Assert.Equal("11", remote[1].UsageWorkspace);

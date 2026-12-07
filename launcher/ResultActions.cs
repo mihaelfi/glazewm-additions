@@ -473,9 +473,10 @@ internal static class ActionKits
     public static string ShiftHint(ResultAction shifted) =>
         shifted.Title.EndsWith(StayHere, StringComparison.Ordinal) ? "+ ⇧ stay" : "Shift+↵ " + shifted.Title;
 
-    /// <summary>Switch to the tab, or move its containing window and then switch to the tab.</summary>
+    /// <summary>Switch to the tab, or move its containing window and then switch to the tab. With the tab's
+    /// <paramref name="url"/> (the address bar's, or History's guess when <paramref name="inferredUrl"/>), Copy URL.</summary>
     public static List<ResultAction> Tab(Actions actions, WmWindow host, ActionContext ctx, string glyph,
-        Func<Task> switchTo, Func<Task> selectTab)
+        Func<Task> switchTo, Func<Task> selectTab, string? url = null, bool inferredUrl = false)
     {
         const string moveTitle = "Move window to workspace";
         const string detail = "Switch to this tab after moving the window";
@@ -492,6 +493,9 @@ internal static class ActionKits
         list.Add(new ResultAction(moveTitle, "\uE7C4", null, Detail: detail, Flags: ActionFlags.NoShortcuts,
             Children: () => WorkspaceSlots(ctx.Wm, moveTitle, host.WorkspaceName,
                 (workspace, _) => actions.MoveTab(host, workspace, selectTab), shortcuts: false, allowStay: false)));
+        if (url is not null)
+            list.Add(new ResultAction(inferredUrl ? "Copy URL (guessed from History)" : "Copy URL", "\uE8C8",
+                () => { Actions.CopyText(url); return Task.CompletedTask; }, Detail: url, Flags: ActionFlags.NoUsage));
         return list;
     }
 
