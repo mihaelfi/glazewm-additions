@@ -83,6 +83,8 @@ public partial class SettingsWindow : Window
         LoadRules(0);
         LoadAliases();
         Pages.SelectedIndex = 0;
+        var unwatch = AccessibleNames.Apply(Root);
+        Closed += (_, _) => unwatch();
     }
 
     /// <summary>Shows a page by key ("general", "search", "clipboard", "present", "openwith", "aliases", "index"; "plugins" is the Search page
@@ -125,7 +127,16 @@ public partial class SettingsWindow : Window
         if (key == "index" && !_indexLoaded) _ = LoadIndexAsync();
     }
 
-    private void FileHint_Click(object sender, MouseButtonEventArgs e)
+    private void FileHint_Click(object sender, MouseButtonEventArgs e) => OpenSettingsFile();
+
+    private void FileHint_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Space)) return;
+        OpenSettingsFile();
+        e.Handled = true;
+    }
+
+    private void OpenSettingsFile()
     {
         try { Actions.OpenPath(_settings.FilePath); }
         catch (Exception ex) { Log.Error("open settings.json", ex); }

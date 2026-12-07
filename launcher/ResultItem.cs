@@ -96,8 +96,12 @@ internal sealed class ResultItem : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(ArmedTitle)));
             PropertyChanged?.Invoke(this, new(nameof(IsArmed)));
             PropertyChanged?.Invoke(this, new(nameof(TitleText)));
+            PropertyChanged?.Invoke(this, new(nameof(AccessibleName)));
         }
     }
+
+    /// <summary>What a screen reader reads for this row (<see cref="Spoken.Result"/>).</summary>
+    public string AccessibleName => Spoken.Result(this);
 
     public bool IsArmed => _armedTitle is not null;
     public HighlightedText SubtitleText => new(Subtitle, _subtitleMatches, SubtitleMatchStart ?? 0);

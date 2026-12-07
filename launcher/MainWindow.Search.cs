@@ -170,6 +170,12 @@ public partial class MainWindow
 
     private void UpdateFooter()
     {
+        UpdateFooterText();
+        QueueAnnouncement();
+    }
+
+    private void UpdateFooterText()
+    {
         if (InActionMode) { UpdateActionFooter(); return; }
         if (Browsing) { UpdateBrowseFooter(); return; }
 

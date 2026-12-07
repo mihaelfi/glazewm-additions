@@ -467,6 +467,10 @@ internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matc
         ? new(action.ConfirmTitle ?? "Press ↵ again: " + action.Title, null)
         : new(title ?? action.Title, matches);
 
+    /// <summary>What a screen reader reads for this row (<see cref="Spoken.Action"/>).</summary>
+    public string AccessibleName => Spoken.Action(TitleText.Text, IsArmed ? "" : Detail,
+        action.IsSubmenu ? action.Hint ?? "" : ShortcutLabel, action.IsSubmenu, IsInert);
+
     public bool IsArmed
     {
         get => _armed;
@@ -476,6 +480,7 @@ internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matc
             PropertyChanged?.Invoke(this, new(nameof(IsArmed)));
             PropertyChanged?.Invoke(this, new(nameof(TitleText)));
             PropertyChanged?.Invoke(this, new(nameof(DetailVisibility)));
+            PropertyChanged?.Invoke(this, new(nameof(AccessibleName)));
         }
     }
 

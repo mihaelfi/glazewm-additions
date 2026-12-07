@@ -22,6 +22,8 @@ public partial class SettingsWindow
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
         IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
+        AnnounceResults.IsChecked = s.Accessibility.AnnounceResults;
+        ReduceMotion.IsChecked = s.Accessibility.ReduceMotion;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
         WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
@@ -247,6 +249,12 @@ public partial class SettingsWindow
 
     private void EmacsKeys_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on, GeneralStatus);
+
+    private void AnnounceResults_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(AnnounceResults, (s, on) => s.Accessibility.AnnounceResults = on, GeneralStatus);
+
+    private void ReduceMotion_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ReduceMotion, (s, on) => s.Accessibility.ReduceMotion = on, GeneralStatus);
 
     private void WindowRunAsAdmin_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRunAsAdmin, (s, on) => s.WindowActions.RunAsAdmin = on, GeneralStatus);

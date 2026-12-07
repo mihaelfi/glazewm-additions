@@ -16,6 +16,7 @@
     <Style x:Key="ResultContainer" TargetType="ListBoxItem">
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName, Mode=OneWay, FallbackValue=''}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
@@ -234,11 +235,13 @@
           <TextBox x:Name="QueryBox" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0"
                    Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource AccentBrush}"
                    SelectionBrush="{StaticResource AccentBrush}" FontSize="18" VerticalContentAlignment="Center"
+                   AutomationProperties.Name="Search" AutomationProperties.HelpText="{Binding Text, ElementName=Placeholder}"
                    TextChanged="QueryBox_TextChanged"/>
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
             <local:ChamferBorder x:Name="LooseChip" Cut="4" Padding="7,1,7,2" Margin="10,0,0,0" VerticalAlignment="Center"
                                  Visibility="Collapsed" Background="{StaticResource FocusFaceBrush}"
-                                 BorderBrush="{StaticResource AccentBrush}" ToolTip="Any word order, looser matching">
+                                 BorderBrush="{StaticResource AccentBrush}" ToolTip="Any word order, looser matching"
+                                 AutomationProperties.HelpText="Any word order, looser matching">
               <TextBlock Text="loose" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource FocusTextBrush}"/>
             </local:ChamferBorder>
             <local:ChamferBorder x:Name="TargetChip" Cut="4" Padding="7,1,7,2" Margin="10,0,0,0"
@@ -283,14 +286,14 @@
       </Border>
     </Grid>
 
-    <ListBox x:Name="Results" Grid.Row="2" Margin="0,6,0,0" MaxHeight="468"
+    <ListBox x:Name="Results" Grid.Row="2" Margin="0,6,0,0" MaxHeight="468" AutomationProperties.Name="Results"
              Background="Transparent" BorderThickness="0" Focusable="False" Foreground="{StaticResource TextBrush}"
              ItemContainerStyle="{StaticResource ResultContainer}" ItemTemplate="{StaticResource ResultTemplate}"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden"
              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
              PreviewMouseLeftButtonUp="Results_PreviewMouseLeftButtonUp"/>
 
-    <ListBox x:Name="ActionList" Grid.Row="2" Margin="0,8,0,0" MaxHeight="468" Visibility="Collapsed"
+    <ListBox x:Name="ActionList" Grid.Row="2" Margin="0,8,0,0" MaxHeight="468" Visibility="Collapsed" AutomationProperties.Name="Actions"
              Background="Transparent" BorderThickness="0" Focusable="False" Foreground="{StaticResource TextBrush}"
              ItemContainerStyle="{StaticResource ResultContainer}" ItemTemplate="{StaticResource ActionTemplate}"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden"
@@ -299,6 +302,10 @@
     <StackPanel Grid.Row="3">
       <Rectangle Height="1" Fill="{StaticResource EdgeBrush}" Margin="0,8,0,8"/>
       <local:KeyHints x:Name="Footer" Margin="4,0,4,0"/>
+      <!-- Not drawn: a polite live region that reads the selected row and the result count to a screen reader
+           (MainWindow.Announce), since keyboard focus stays in the search box. -->
+      <TextBlock x:Name="Announcer" Height="0" Opacity="0" IsHitTestVisible="False" Focusable="False"
+                 AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
   </Grid>
   </Grid>

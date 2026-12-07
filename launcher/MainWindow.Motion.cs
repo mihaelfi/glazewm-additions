@@ -31,7 +31,7 @@ public partial class MainWindow
     /// collapses (80 ms). Typing re-selects without motion, so the list stays calm while the results change.</summary>
     private void AnimateSelection(ListBox list, ListBoxItem? from, int index)
     {
-        if (!SystemParameters.ClientAreaAnimation) return;
+        if (!Animations) return;
         var to = list.ItemContainerGenerator.ContainerFromIndex(index) as ListBoxItem;
         if (from is not null && !ReferenceEquals(from, to)) PlaySelection(from, selected: false);
         if (to is not null)

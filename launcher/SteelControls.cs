@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -184,6 +185,9 @@ public sealed class KeyHints : FrameworkElement
         return new Size(Math.Min(laid.Width, available.Width), laid.Height);
     }
 
+    /// <summary>Screen readers get the hint in words ("Enter Open, Ctrl+K actions"), not the drawn keycaps.</summary>
+    protected override AutomationPeer OnCreateAutomationPeer() => new DrawnTextAutomationPeer(this, () => Spoken.Keys(Text));
+
     protected override void OnRender(DrawingContext dc)
     {
         if (string.IsNullOrEmpty(Text)) return;
@@ -298,6 +302,8 @@ public sealed class TrackedText : FrameworkElement
     }
 
     protected override Size MeasureOverride(Size available) => Label().Size;
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new DrawnTextAutomationPeer(this, () => Text ?? "");
 
     protected override void OnRender(DrawingContext dc) => dc.DrawDrawing(Label().Drawing);
 }

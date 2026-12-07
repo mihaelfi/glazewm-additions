@@ -72,6 +72,9 @@ internal sealed class LauncherSettings
     /// <summary>Extra keys for moving the selection in the launcher.</summary>
     public NavigationSettings Navigation { get; set; } = new();
 
+    /// <summary>Screen reader announcements and reduced motion.</summary>
+    public AccessibilitySettings Accessibility { get; set; } = new();
+
     /// <summary>Starting the GlazeIndex file index when it isn't running.</summary>
     public FileIndexSettings FileIndex { get; set; } = new();
 
@@ -383,6 +386,20 @@ internal sealed class NavigationSettings
     /// <summary>Ctrl+J and Ctrl+N move down, Ctrl+P up (wrapping like ↑ ↓), as in Emacs, fzf and the older launcher.
     /// Off: those chords do nothing, as before.</summary>
     public bool EmacsKeys { get; set; } = true;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Screen readers and motion.</summary>
+internal sealed class AccessibilitySettings
+{
+    /// <summary>Read the selected row and the number of results to a screen reader (Narrator, NVDA) as they change.
+    /// Costs nothing while no screen reader runs.</summary>
+    public bool AnnounceResults { get; set; } = true;
+
+    /// <summary>Turn off the launcher's own animations (the open slide, the selection spring) even while Windows'
+    /// "Show animations" is on. Off: they follow Windows.</summary>
+    public bool ReduceMotion { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

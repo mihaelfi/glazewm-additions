@@ -169,6 +169,7 @@ public partial class MainWindow : Window
         QueryBox.Focus();
         Keyboard.Focus(QueryBox);
         QueuePreview();
+        QueueAnnouncement();
         if (_settings?.Current.SwitchToEnglish ?? true)
         {
             // After the activation messages, so this thread has taken over the shared input language.
@@ -184,7 +185,7 @@ public partial class MainWindow : Window
 
     private void PlayOpenTransition()
     {
-        if (!SystemParameters.ClientAreaAnimation) return;
+        if (!Animations) return;
 
         var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
         OpenOffset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-6, 0, OpenDuration)
@@ -266,6 +267,7 @@ public partial class MainWindow : Window
             CloseActions();
             CloseBrowse(restore: false);
             StopSelectionMotion();
+            ResetAnnouncements();
             OpenOffset.BeginAnimation(TranslateTransform.YProperty, null);
             LauncherContent.BeginAnimation(OpacityProperty, null);
             if (restoreFocus && _previousForeground != IntPtr.Zero && Native.IsWindow(_previousForeground))

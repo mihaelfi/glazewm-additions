@@ -17,6 +17,7 @@
       <Setter Property="FontSize" Value="22"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="AutomationProperties.HeadingLevel" Value="Level1"/>
     </Style>
     <!-- Section header: accent tick, letter-spaced label and a rule, like the launcher's result sections. -->
     <Style x:Key="Section" TargetType="ContentControl">
@@ -33,7 +34,8 @@
               </Grid.ColumnDefinitions>
               <Rectangle Width="2" Height="10" Fill="{StaticResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
               <local:TrackedText Grid.Column="1" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
-                                 Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"/>
+                                 Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"
+                                 AutomationProperties.HeadingLevel="Level2"/>
               <Rectangle Grid.Column="2" Height="1" Fill="{StaticResource EdgeBrush}" Margin="10,1,0,0" VerticalAlignment="Center"/>
             </Grid>
           </ControlTemplate>
@@ -153,6 +155,8 @@
     </Style>
     <Style TargetType="ListBoxItem">
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <!-- Every list here holds rows with a Title (pages, SettingsWindow.Row): read that, not the record's ToString. -->
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title, Mode=OneWay, FallbackValue=''}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
@@ -235,7 +239,8 @@
         <TextBlock DockPanel.Dock="Top" Text="GlazeLauncher" FontSize="12" FontWeight="SemiBold"
                    Foreground="{StaticResource MutedBrush}" Margin="12,0,0,10"/>
         <TextBlock DockPanel.Dock="Bottom" x:Name="FileHint" Style="{StaticResource Muted}" FontSize="11" Margin="12,0,0,0"
-                   Cursor="Hand" ToolTip="Open settings.json" MouseLeftButtonUp="FileHint_Click"/>
+                   Cursor="Hand" ToolTip="Open settings.json" MouseLeftButtonUp="FileHint_Click"
+                   Focusable="True" KeyDown="FileHint_KeyDown" AutomationProperties.HelpText="Enter opens settings.json"/>
         <ListBox x:Name="Pages" SelectionChanged="Pages_SelectionChanged">
           <ListBox.ItemTemplate>
             <DataTemplate>
@@ -261,8 +266,10 @@
           <ContentControl Style="{StaticResource Section}" Content="LAUNCHER HOTKEY"/>
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="Reset to Alt+Space" Margin="8,0,0,0" Click="HotkeyReset_Click"/>
-            <Button DockPanel.Dock="Right" x:Name="HotkeyChange" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="launcher"/>
+            <Button DockPanel.Dock="Right" x:Name="HotkeyChange" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="launcher"
+                    AutomationProperties.Name="Change the launcher hotkey"/>
             <TextBox x:Name="HotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
+                     AutomationProperties.Name="Launcher hotkey"
                      PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
           </DockPanel>
           <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
@@ -271,9 +278,12 @@
 
           <ContentControl Style="{StaticResource Section}" Content="KEYBOARD SHORTCUTS HOTKEY"/>
           <DockPanel>
-            <Button DockPanel.Dock="Right" Content="Clear" Margin="8,0,0,0" Click="KeysHotkeyClear_Click"/>
-            <Button DockPanel.Dock="Right" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="keys"/>
+            <Button DockPanel.Dock="Right" Content="Clear" Margin="8,0,0,0" Click="KeysHotkeyClear_Click"
+                    AutomationProperties.Name="Clear the keyboard shortcuts hotkey"/>
+            <Button DockPanel.Dock="Right" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="keys"
+                    AutomationProperties.Name="Change the keyboard shortcuts hotkey"/>
             <TextBox x:Name="KeysHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
+                     AutomationProperties.Name="Keyboard shortcuts hotkey"
                      PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
           </DockPanel>
           <TextBlock x:Name="KeysHotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
@@ -303,6 +313,18 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
           </CheckBox>
+
+          <ContentControl Style="{StaticResource Section}" Content="ACCESSIBILITY"/>
+          <CheckBox x:Name="AnnounceResults" Click="AnnounceResults_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Read results aloud with a screen reader. Narrator or NVDA reads the selected row as ↑ and ↓ move, and how many results a search found. Nothing changes on screen, and it costs nothing while no screen reader runs."/>
+          </CheckBox>
+          <CheckBox x:Name="ReduceMotion" Click="ReduceMotion_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Reduce motion. The launcher opens and moves the selection without animation. Off: it follows Windows' Show animations setting."/>
+          </CheckBox>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="F1 in the launcher, or ! in the search box, lists every key. Ctrl+, opens these settings."/>
 
           <ContentControl Style="{StaticResource Section}" Content="FOLDERS"/>
           <CheckBox x:Name="OpenFoldersInTab" Click="OpenFoldersInTab_Click">
@@ -402,6 +424,7 @@
               <Border x:Name="FocusBorderSwatch" Width="22" Height="22" CornerRadius="4" Margin="0,0,8,0"
                       BorderBrush="{StaticResource EdgeStrongBrush}" BorderThickness="1"/>
               <TextBox x:Name="FocusBorderColorBox" Width="100" FontFamily="Cascadia Mono, Consolas"
+                       AutomationProperties.Name="Focus border colour"
                        LostKeyboardFocus="FocusBorderColor_LostFocus" KeyDown="Field_KeyDown"/>
             </StackPanel>
             <DockPanel Grid.Row="2" Grid.Column="1" Margin="12,0,0,0">
