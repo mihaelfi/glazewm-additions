@@ -1496,6 +1496,7 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-08), `<install>.before-backlog-20261208-014808` before the launcher backlog batch (see the change log).
 - On the work PC (2026-12-08), `<install>.before-a11y-20261208-004807` before the accessibility changes (see the change log).
 - On the work PC (2026-12-07), `<install>.before-launcher-polish-20261207-235812` before the polish series and the
   browser host (see the change log); the relay's `*.old-20261207-230830` files were deleted once Edge ran the new host.
@@ -1514,7 +1515,9 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
   the user's programs and Windows; Open with › lists installed IDEs for `.sln` / `.slnx` (`openWithSolutionIdes`);
   malformed plugin messages tested, fixing five faults they found (see `PluginTests.cs` and the commit); web search `??`
   (`search.providers.webSearch`, `search.webSearchUrl`, Bing by default). Each new behaviour has a switch in the settings
-  window. Not run live on purpose: the firmware restart and the lock.
+  window. Not run live on purpose: the firmware restart and the lock. Deployed on the work PC and checked through the pipe:
+  the tip on the home screen with the first recent row selected, `??rust lang`, `recycle bin` (Open Recycle Bin the top
+  hit), `>uefi` and `lock and`.
 - **Supervisor hardening** (`supervisor/main.rs`; backlog "Supervisor follow-ups"): launchers matched by full path, so a
   dev build elsewhere is no longer ended (it's waited for instead); "quit" only to a pipe server that is ours; after 10
   crashes in 10 minutes one notice and the supervisor exits. Unit tests for the crash timing and the path matching; the
