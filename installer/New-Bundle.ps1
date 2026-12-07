@@ -3,22 +3,29 @@
 param(
     [Parameter(Mandatory)] [version] $ReleaseVersion,
     [Parameter(Mandatory)] [string] $OutputDirectory,
-    [ValidateSet('Full', 'Launcher', 'Widgets', 'Collector', 'Index')] [string[]] $Include = @('Full'),
+    [ValidateSet('Full', 'Launcher', 'Widgets', 'Collector', 'Index', 'Browser')] [string[]] $Include = @('Full'),
     [string] $DependenciesDirectory,
     [string] $LauncherPublish,
     [version] $WebViewVersion,
     [version] $VcRuntimeVersion,
     [version] $CollectorVersion,
     [version] $ZebarVersion = '3.3.1',
-    [switch] $WithWidgetManifest
+    [switch] $WithWidgetManifest,
+    # The browser extension (-Include Browser): the plugins repository's browser\extension folder, and the PEM private key
+    # whose public half its manifest pins. Keep the key outside every repository.
+    [string] $BrowserExtension,
+    [string] $ExtensionKey
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module "$PSScriptRoot\Setup.psm1" -Force
 Import-Module "$PSScriptRoot\Bundle.psm1" -Force
 if (!$DependenciesDirectory) { $DependenciesDirectory = Join-Path $PSScriptRoot 'out\dependencies' }
 if (!$LauncherPublish) { $LauncherPublish = Join-Path $PSScriptRoot 'out\launcher' }
 
 $repo = Split-Path -Parent $PSScriptRoot
+$withBrowser = 'Browser' -in $Include
+$Include = @($Include | Where-Object { $_ -ne 'Browser' })
 $full = 'Full' -in $Include
 if ($full -and $Include.Count -ne 1) { throw 'Select Full or a list of update components.' }
 if ($full -and (!$WebViewVersion -or !$VcRuntimeVersion)) {
@@ -86,6 +93,23 @@ if ('Widgets' -in $Include) {
         zebar = $ZebarVersion.ToString(); collector = $CollectorVersion.ToString()
     } }
 }
+$crxPath = $null
+if ($withBrowser) {
+    if (!$BrowserExtension -or !$ExtensionKey) {
+        throw 'For the browser extension, pass -BrowserExtension (the plugins repository''s browser\extension folder) and -ExtensionKey (its private key, kept outside the repositories).'
+    }
+    $extensionRoot = (Get-Item -LiteralPath $BrowserExtension).FullName.TrimEnd('\')
+    $extensionVersion = [version] (Get-Content -LiteralPath (Join-Path $extensionRoot 'manifest.json') -Raw | ConvertFrom-Json).version
+    $crxPath = Join-Path ([IO.Path]::GetTempPath()) ('GlazeLauncher-' + [guid]::NewGuid().ToString('N') + '.crx')
+    $extensionId = New-ExtensionCrx $extensionRoot $ExtensionKey $crxPath
+    if ($extensionId -ne (Get-BrowserExtensionId)) { throw "The extension's id is $extensionId; setup expects $(Get-BrowserExtensionId)." }
+    $inputs = [ordered]@{}
+    foreach ($file in Get-PlainFiles $extensionRoot) {
+        $inputs['extension\' + $file.FullName.Substring($extensionRoot.Length + 1)] = $file.FullName
+    }
+    $inputs['GlazeLauncher.crx'] = $crxPath
+    $sources['browser'] = @{ Version = $extensionVersion; Inputs = $inputs; Requires = @{} }
+}
 foreach ($item in $sources.Values) {
     foreach ($source in $item.Inputs.Values) {
         $file = Get-Item -LiteralPath $source
@@ -127,4 +151,5 @@ if ($full) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'diagnostics') -Destination $output -Recurse
 }
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $output
+if ($crxPath) { Remove-Item -LiteralPath $crxPath }
 Write-Host "Verified $kind bundle $ReleaseVersion in $output."

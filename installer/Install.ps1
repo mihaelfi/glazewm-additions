@@ -4,7 +4,12 @@ param(
     [string] $BundleDirectory,
     [switch] $Defaults,
     [switch] $PlanOnly,
-    [switch] $ReplaceGlazeConfig
+    [switch] $ReplaceGlazeConfig,
+    # The browsers that get the GlazeLauncher extension, overriding the wizard's or the saved choice: Edge, Chrome, both
+    # (Edge,Chrome) or None.
+    [string[]] $BrowserExtension,
+    # Removes the extension's host registration, policy entries and files (with -PlanOnly: only lists them).
+    [switch] $RemoveBrowserExtension
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -77,6 +82,58 @@ function Install-VendorPackage($Component) {
     if ($id -in @('vcredist', 'webview2') -and !(Get-VendorVersion $id | Where-Object { $_ -ge [version] $Component.version })) {
         throw "$id did not register the expected runtime version ($($Component.version))."
     }
+}
+
+function Get-BrowserSetupContext {
+    # How this PC is managed (off-store force-installs need a domain, Entra ID or MDM), the rights setup has, the installed
+    # browsers and their policies. Read-only.
+    $system = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $dsregcmd = Join-Path $env:SystemRoot 'System32\dsregcmd.exe'
+    $dsreg = if (Test-Path -LiteralPath $dsregcmd) { try { (& $dsregcmd /status 2>$null) -join "`n" } catch { '' } } else { '' }
+    $mdm = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Enrollments' -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+        if ($p -and $p.PSObject.Properties['ProviderID'] -and $p.ProviderID -eq 'MS DM Server' -and
+            $p.PSObject.Properties['EnrollmentState'] -and $p.EnrollmentState -eq 1) { $p }
+    }).Count -gt 0
+    $join = [pscustomobject] @{
+        Domain = [bool] ($system -and $system.PartOfDomain); DomainName = $(if ($system) { $system.Domain } else { '' })
+        Entra = [bool] (Test-EntraJoined $dsreg); Mdm = $mdm
+    }
+    $isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    $policies = @{}
+    foreach ($browser in Get-SupportedBrowsers) { $policies[$browser] = Read-BrowserPolicy $browser }
+    [pscustomobject] @{ Join = $join; IsAdmin = $isAdmin; Installed = @(Get-InstalledBrowsers); Policies = $policies }
+}
+
+function Write-BrowserContext($Context, $Plan) {
+    $rights = if ($Context.IsAdmin) { 'as administrator' } else { 'without administrator rights' }
+    Write-Host 'Browser extension:'
+    Write-Host ('  ' + (Get-DeviceJoinDescription $Context.Join) + " Setup runs $rights.")
+    Format-BrowserExtensionPlan $Plan | ForEach-Object { Write-Host $_ }
+}
+
+function Remove-BrowserExtensionSetup($Context) {
+    $userKeys = @(foreach ($b in Get-SupportedBrowsers) { if (Remove-BrowserHostKey 'HKCU:\Software' $b) { "the $b host key" } })
+    $machine = @()
+    $left = @()
+    foreach ($b in Get-SupportedBrowsers) {
+        if ($Context.IsAdmin) {
+            if (Remove-BrowserHostKey 'HKLM:\SOFTWARE' $b) { $machine += "the machine-wide $b host key" }
+            if (Remove-BrowserForceInstall 'HKLM:\SOFTWARE' $b) { $machine += "the $b force-install policy entry" }
+        } else {
+            $forcelist = Read-BrowserPolicy $b @('HKLM:\SOFTWARE')
+            if ($forcelist.ContainsKey('ExtensionInstallForcelist') -and
+                @($forcelist['ExtensionInstallForcelist'] | Where-Object { $_ -like "$(Get-BrowserExtensionId);*" }).Count) {
+                $left += "the $b force-install policy entry"
+            }
+        }
+    }
+    if ($Context.IsAdmin -and (Test-Path -LiteralPath $machineBrowserDir)) { Remove-Item -LiteralPath $machineBrowserDir -Recurse; $machine += $machineBrowserDir }
+    elseif (Test-Path -LiteralPath $machineBrowserDir) { $left += $machineBrowserDir }
+    if (Test-Path -LiteralPath $browserDir) { Remove-Item -LiteralPath $browserDir -Recurse; $userKeys += $browserDir }
+    foreach ($item in $userKeys + $machine) { Write-Host "Removed $item." }
+    if ($left.Count) { Write-Warning ('Run setup as administrator to remove ' + ($left -join ', ') + '.') }
 }
 
 function Get-AppProcess([string] $Path) {
@@ -193,13 +250,35 @@ function Start-SetupApps {
     }
 }
 
+$browserDir = Join-Path $env:LOCALAPPDATA 'GlazeLauncher\browser'
+$browserExtensionDir = Join-Path $browserDir 'extension'
+$browserHostManifest = Join-Path $browserDir 'com.glazelauncher.browser.json'
+$machineBrowserDir = Join-Path $env:ProgramData 'GlazeLauncher\browser'
+$statePath = Join-Path $env:LOCALAPPDATA 'GlazeDesktop\installation.json'
+if ($RemoveBrowserExtension) {
+    $context = Get-BrowserSetupContext
+    if ($PlanOnly) {
+        Write-Host ('Would remove the browser extension''s host registration (HKCU' + $(if ($context.IsAdmin) { ' and HKLM' } else { '' }) +
+            "), its force-install policy entries (as administrator), $browserDir" + $(if ($context.IsAdmin) { " and $machineBrowserDir" } else { '' }) + '.')
+        return
+    }
+    Remove-BrowserExtensionSetup $context
+    if (Test-Path -LiteralPath $statePath) {
+        $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        $state.options | Add-Member -NotePropertyName browserExtension -NotePropertyValue @() -Force
+        if ($state.versions.PSObject.Properties['browser']) { $state.versions.PSObject.Properties.Remove('browser') }
+        Write-SetupJson $statePath $state
+    }
+    Write-Host 'Remove GlazeLauncher in edge://extensions or chrome://extensions where it was loaded unpacked; a force-installed copy goes by itself.'
+    return
+}
+
 $bundleRoot = (Get-Item -LiteralPath $BundleDirectory).FullName
 $release = Read-SetupBundle $bundleRoot
 $isFull = $release.Manifest.kind -eq 'full'
 $trustRepair = Join-Path $PSScriptRoot 'trust\Repair-GlazeTrust.ps1'
 $sessionId = (Get-Process -Id $PID).SessionId
 $glzr = Join-Path $env:USERPROFILE '.glzr'
-$statePath = Join-Path $env:LOCALAPPDATA 'GlazeDesktop\installation.json'
 $glazeConfig = Join-Path $glzr 'glazewm\config.yaml'
 $launcherDir = Join-Path $glzr 'launcher'
 $packDir = Join-Path $glzr 'zebar\cpu-activity'
@@ -255,7 +334,8 @@ if (!$PlanOnly -and ($first -or $ReplaceGlazeConfig) -and
 
 $versions = @{}
 $widgetRequires = [pscustomobject] @{}
-if ($first) { $options = Get-SetupOptions -Defaults:($Defaults -or $PlanOnly) }
+$browserContext = Get-BrowserSetupContext
+if ($first) { $options = Get-SetupOptions -Defaults:($Defaults -or $PlanOnly) -InstalledBrowsers $browserContext.Installed }
 else {
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     if ($state.format -ne 1) { throw 'This installer does not recognize the existing setup state.' }
@@ -263,8 +343,21 @@ else {
     $widgetRequires = $state.widgetRequires
     foreach ($component in $state.versions.PSObject.Properties) { $versions[$component.Name] = $component.Value }
 }
+# Installations from before the browser extension have no choice saved: none.
+if (!$options.PSObject.Properties['browserExtension']) { $options | Add-Member -NotePropertyName browserExtension -NotePropertyValue @() }
+if ($BrowserExtension) {
+    $chosen = @($BrowserExtension | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($name in $chosen) {
+        if ($name -notin @('Edge', 'Chrome', 'None')) { throw "-BrowserExtension takes Edge, Chrome, Edge,Chrome or None, not '$name'." }
+    }
+    $options.browserExtension = @($chosen | Where-Object { $_ -ne 'None' } | ForEach-Object { (Get-Culture).TextInfo.ToTitleCase($_.ToLowerInvariant()) } | Select-Object -Unique)
+}
+$browserPlan = @(Get-BrowserExtensionPlan @($options.browserExtension) $browserContext.Installed $browserContext.Join `
+    $browserContext.IsAdmin $browserContext.Policies)
 $active = @(
     foreach ($component in $release.Manifest.components) {
+        # The browser extension's files are installed only for a selected browser.
+        if ($component.id -eq 'browser' -and !@($options.browserExtension).Count) { continue }
         $disabled = (!$options.zebar -and $component.id -in @('zebar', 'collector', 'widgets', 'webview2')) -or
             (!$options.index -and $component.id -eq 'index')
         if ($disabled -and !$isFull -and !$PlanOnly) { throw "Component '$($component.id)' was disabled during setup." }
@@ -279,12 +372,35 @@ $active = @(
         }
     }
 )
+$activeIds = @($active | ForEach-Object { $_.id })
 if (!$PlanOnly -or !$first -or $isFull) {
     Assert-SetupDependencies ($active + @([pscustomobject] @{ id = 'installed widgets'; requires = $widgetRequires })) $versions
 }
 if ($isFull) { & $trustRepair -CheckOnly }
 Write-Host "$($release.Manifest.kind) bundle $($release.Manifest.version) verified."
-Write-Host ('Components: ' + ($active.id -join ', '))
+Write-Host ('Components: ' + ($activeIds -join ', '))
+$updateBrowser = 'browser' -in $activeIds
+if ($updateBrowser) {
+    $crx = Read-ExtensionCrx (Join-Path $bundleRoot 'payload\browser\GlazeLauncher.crx')
+    if (!$crx.SignatureValid -or $crx.Id -ne (Get-BrowserExtensionId)) { throw 'The bundled browser extension package does not verify.' }
+}
+$browserTargets = @($browserPlan | Where-Object { $_.Selected -and $_.Installed -and $_.Mode -ne 'blocked' })
+if ($PlanOnly -or $updateBrowser -or @($options.browserExtension).Count) {
+    Write-BrowserContext $browserContext $browserPlan
+    if (@($options.browserExtension).Count -and !$updateBrowser -and !(Test-Path -LiteralPath $browserExtensionDir)) {
+        Write-Warning 'This bundle has no browser extension; use a bundle that includes it to install the extension.'
+    }
+    if ($updateBrowser) {
+        Write-Host "  Would install the extension to $browserExtensionDir and its host manifest to $browserHostManifest."
+        foreach ($p in $browserTargets) {
+            $hive = if ($p.HostScope -eq 'machine') { 'HKLM' } else { 'HKCU' }
+            Write-Host "  Would register the host for $($p.Browser) under $hive."
+            if ($p.Mode -eq 'force') {
+                Write-Host "  Would add $($p.Browser)'s ExtensionInstallForcelist entry (HKLM) for $machineBrowserDir\updates.xml."
+            }
+        }
+    }
+}
 # An existing GlazeWM config keeps its content on updates; only missing standard ignore rules are added.
 $patchGlaze = !$first -and !$ReplaceGlazeConfig -and (Test-Path -LiteralPath $glazeConfig -PathType Leaf)
 if ($patchGlaze) {
@@ -306,7 +422,7 @@ try {
         throw 'Another installation changed the setup state. Run this installer again.'
     }
     foreach ($id in @('vcredist', 'webview2', 'glazewm', 'zebar')) {
-        if ($id -in $active.id) { Install-VendorPackage $release.Components[$id] }
+        if ($id -in $activeIds) { Install-VendorPackage $release.Components[$id] }
     }
     if (!(Test-Path -LiteralPath $glazeExe) -or !(Test-Path -LiteralPath $glazeCli) -or
         ($options.zebar -and !(Test-Path -LiteralPath $zebarExe))) {
@@ -315,9 +431,9 @@ try {
     if ($isFull) { & $trustRepair -RequireTrusted:$Defaults }
 
     $runId = [guid]::NewGuid().ToString('N').Substring(0, 6) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-    $updateLauncher = 'launcher' -in $active.id
-    $updateIndex = 'index' -in $active.id
-    $updateCollector = 'collector' -in $active.id
+    $updateLauncher = 'launcher' -in $activeIds
+    $updateIndex = 'index' -in $activeIds
+    $updateCollector = 'collector' -in $activeIds
     $changes = @()
     $reloadGlaze = $false
     if ($patchGlaze) {
@@ -328,7 +444,7 @@ try {
         }
     }
     # Restarting Zebar after the reload recreates a bar that GlazeWM had already moved.
-    $restartBar = $options.zebar -and ($first -or 'widgets' -in $active.id -or $updateCollector -or $ReplaceGlazeConfig -or $reloadGlaze)
+    $restartBar = $options.zebar -and ($first -or 'widgets' -in $activeIds -or $updateCollector -or $ReplaceGlazeConfig -or $reloadGlaze)
     $restartGlaze = $first -or $ReplaceGlazeConfig
     $enableSystemDrive = $first -and $options.index -and !(Test-Path -LiteralPath $indexSettings)
     if ($restartGlaze) {
@@ -365,7 +481,13 @@ try {
     if ($updateLauncher) { $changes += New-ChangeStage $launcherDir $runId (Join-Path $bundleRoot 'payload\launcher') }
     if ($updateIndex) { $changes += New-ChangeStage $indexExe $runId (Join-Path $bundleRoot 'payload\index\GlazeIndex.exe') }
     if ($updateCollector) { $changes += New-ChangeStage $collectorExe $runId (Join-Path $bundleRoot 'payload\collector\zebar-cpu-collector.exe') }
-    if ('widgets' -in $active.id) {
+    if ($updateBrowser) {
+        $changes += New-ChangeStage $browserExtensionDir $runId (Join-Path $bundleRoot 'payload\browser\extension')
+        $change = New-ChangeStage $browserHostManifest $runId
+        Write-SetupJson $change.Stage (Get-BrowserHostManifest $launcherExe)
+        $changes += $change
+    }
+    if ('widgets' -in $activeIds) {
         $dist = Join-Path $bundleRoot 'payload\widgets\dist'
         $template = Join-Path $bundleRoot 'payload\widgets\zpack.json'
         if (!(Test-Path -LiteralPath $template)) { $template = $widgetManifestPath }
@@ -393,6 +515,27 @@ try {
                 if (!(Test-Path -LiteralPath $runKey)) { $null = New-Item -Path $runKey }
                 $null = New-ItemProperty -Path $runKey -Name 'GlazeDesktop' -Value ('"' + $glazeExe + '"') -PropertyType String -Force
             }
+            if ($updateBrowser) {
+                foreach ($p in $browserPlan) {
+                    if ($p.Browser -notin @($browserTargets | ForEach-Object { $_.Browser })) {
+                        # A browser no longer selected loses its registration (HKLM entries need administrator rights).
+                        $null = Remove-BrowserHostKey 'HKCU:\Software' $p.Browser
+                        if ($browserContext.IsAdmin) { $null = Remove-BrowserForceInstall 'HKLM:\SOFTWARE' $p.Browser }
+                        continue
+                    }
+                    $hive = if ($p.HostScope -eq 'machine') { 'HKLM:\SOFTWARE' } else { 'HKCU:\Software' }
+                    Set-BrowserHostKey $hive $p.Browser $browserHostManifest
+                    if ($p.Mode -eq 'force') {
+                        $null = [IO.Directory]::CreateDirectory($machineBrowserDir)
+                        $crxTarget = Join-Path $machineBrowserDir 'GlazeLauncher.crx'
+                        Copy-Item -LiteralPath (Join-Path $bundleRoot 'payload\browser\GlazeLauncher.crx') -Destination $crxTarget -Force
+                        $updates = Join-Path $machineBrowserDir 'updates.xml'
+                        [IO.File]::WriteAllText($updates, (Get-BrowserUpdateManifest $crxTarget $release.Components['browser'].version),
+                            [Text.UTF8Encoding]::new($false))
+                        Set-BrowserForceInstall 'HKLM:\SOFTWARE' $p.Browser (ConvertTo-FileUrl $updates)
+                    }
+                }
+            }
         } { Stop-SetupApps }
     } catch {
         if (!$first) {
@@ -402,6 +545,20 @@ try {
         throw
     }
     Write-Host 'Glaze desktop setup finished.'
+    if ($updateBrowser) {
+        foreach ($p in $browserTargets | Where-Object Mode -eq 'unpacked') {
+            $page = if ($p.Browser -eq 'Edge') { 'edge://extensions' } else { 'chrome://extensions' }
+            Write-Host ("To finish the browser extension in $($p.Browser) (once): open $page, switch on Developer mode, choose " +
+                "Load unpacked and pick $browserExtensionDir. Keep Developer mode on; if the browser asks at start whether to " +
+                'turn off developer-mode extensions, keep them. Updates replace the folder; the browser reloads it at its next start.')
+        }
+        foreach ($p in $browserTargets | Where-Object Mode -eq 'force') {
+            Write-Host "$($p.Browser) installs the extension through policy at its next start (edge://policy or chrome://policy shows the entry)."
+        }
+        foreach ($p in $browserPlan | Where-Object { $_.Selected -and $_.Mode -eq 'blocked' }) {
+            Write-Warning "The browser extension can't be installed in $($p.Browser): $($p.Reasons -join '; ')."
+        }
+    }
     if ($identityWarning) { Write-Warning $identityWarning }
 } finally {
     $lock.Dispose()

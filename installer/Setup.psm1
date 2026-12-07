@@ -63,10 +63,23 @@ function Read-SetupChoice([string] $Label, [string[]] $Choices, [string] $Defaul
     } while ($true)
 }
 
-function Get-SetupOptions([switch] $Defaults) {
+# The browsers that get the GlazeLauncher extension, offering only installed ones (none: no question).
+function Read-BrowserExtensionChoice([string[]] $InstalledBrowsers) {
+    $installed = @($InstalledBrowsers | Where-Object { $_ })
+    if ($installed.Count -eq 0) { return }
+    $choices = @($installed | ForEach-Object { $_.ToLowerInvariant() })
+    if ($installed.Count -gt 1) { $choices += 'both' }
+    $choices += 'no'
+    $answer = Read-SetupChoice 'Enable the GlazeLauncher browser extension (all open tabs and tab pictures in the launcher)' $choices 'no'
+    if ($answer -eq 'no') { return }
+    if ($answer -eq 'both') { return $installed }
+    return $installed | Where-Object { $_ -eq $answer }
+}
+
+function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @()) {
     $options = [ordered]@{
         zebar = $true; index = $false; clipboard = $false; browserTabs = $true
-        autostart = $true; barStyle = 'graph'; barHeight = 38
+        autostart = $true; barStyle = 'graph'; barHeight = 38; browserExtension = @()
     }
     if (!$Defaults) {
         Write-Host 'Glaze desktop setup'
@@ -82,6 +95,7 @@ function Get-SetupOptions([switch] $Defaults) {
         $options.index = (Read-SetupChoice 'Index files on the Windows system drive' @('yes', 'no') 'no') -eq 'yes'
         $options.clipboard = (Read-SetupChoice 'Enable clipboard history (kept on this PC, up to 1 GB)' @('yes', 'no') 'no') -eq 'yes'
         $options.browserTabs = (Read-SetupChoice 'Show local browser tabs in launcher search' @('yes', 'no') 'yes') -eq 'yes'
+        $options.browserExtension = @(Read-BrowserExtensionChoice $InstalledBrowsers)
         $options.autostart = (Read-SetupChoice 'Start GlazeWM when you sign in' @('yes', 'no') 'yes') -eq 'yes'
     }
     return [pscustomobject] $options
@@ -384,6 +398,227 @@ function Get-SetupIdentityDecision($User, [object[]] $DesktopOwners, [bool] $IsA
     return [pscustomobject] @{ Allowed = $true; Warning = $warning; Error = $null }
 }
 
+# ---- browser extension (Edge and Chrome) ----
+
+$script:BrowserExtensionId = 'dbefjjpmfkaeoiojfjhlkgnhanbaijke'
+$script:BrowserHostName = 'com.glazelauncher.browser'
+$script:BrowserKeys = [ordered]@{
+    Edge = @{ Exe = 'msedge.exe'; Hosts = 'Microsoft\Edge\NativeMessagingHosts'; Policies = 'Policies\Microsoft\Edge'; Page = 'edge://extensions' }
+    Chrome = @{ Exe = 'chrome.exe'; Hosts = 'Google\Chrome\NativeMessagingHosts'; Policies = 'Policies\Google\Chrome'; Page = 'chrome://extensions' }
+}
+
+function Get-BrowserExtensionId { $script:BrowserExtensionId }
+
+# The browsers setup knows, in the wizard's order.
+function Get-SupportedBrowsers { @($script:BrowserKeys.Keys) }
+
+# The installed browsers: an App Paths entry (the user's or the machine's) whose exe exists.
+function Get-InstalledBrowsers([string[]] $SoftwareRoots = @('HKCU:\Software', 'HKLM:\SOFTWARE')) {
+    foreach ($browser in $script:BrowserKeys.Keys) {
+        foreach ($root in $SoftwareRoots) {
+            $key = Join-Path $root "Microsoft\Windows\CurrentVersion\App Paths\$($script:BrowserKeys[$browser].Exe)"
+            $exe = Get-ItemPropertyValue -LiteralPath $key -Name '(default)' -ErrorAction SilentlyContinue
+            if ($exe -and (Test-Path -LiteralPath ([string] $exe).Trim('"') -PathType Leaf)) { $browser; break }
+        }
+    }
+}
+
+# A browser's policies as one table (name → value; list policies, which are subkeys with numbered values, as arrays). The
+# first root that sets a policy wins, as machine policy wins over user policy in the browsers.
+function Read-BrowserPolicy([string] $Browser, [string[]] $SoftwareRoots = @('HKLM:\SOFTWARE', 'HKCU:\Software')) {
+    $policy = @{}
+    foreach ($root in $SoftwareRoots) {
+        $key = Join-Path $root $script:BrowserKeys[$Browser].Policies
+        if (!(Test-Path -LiteralPath $key)) { continue }
+        $item = Get-Item -LiteralPath $key
+        foreach ($name in $item.GetValueNames()) { if ($name -and !$policy.ContainsKey($name)) { $policy[$name] = $item.GetValue($name) } }
+        foreach ($sub in Get-ChildItem -LiteralPath $key) {
+            if ($policy.ContainsKey($sub.PSChildName)) { continue }
+            $policy[$sub.PSChildName] = @($sub.GetValueNames() | Sort-Object { $_ -as [int] } | ForEach-Object { [string] $sub.GetValue($_) })
+        }
+    }
+    return $policy
+}
+
+# What a browser's policies block for the extension (pure). Each field is a reason, or null when nothing blocks it:
+# Extension (the extension in any form), Unpacked (loading it unpacked in developer mode), Host (the native messaging
+# host at all) and UserHost (a host registered per user).
+function Get-BrowserPolicyBlocks([hashtable] $Policy) {
+    $id = $script:BrowserExtensionId
+    $result = [ordered]@{ Extension = $null; Unpacked = $null; Host = $null; UserHost = $null }
+    $list = { param($name) if ($Policy.ContainsKey($name)) { @($Policy[$name] | ForEach-Object { ([string] $_).Trim() }) } else { @() } }
+
+    if ($Policy.ContainsKey('ExtensionSettings') -and $Policy['ExtensionSettings']) {
+        try { $settings = ConvertFrom-Json -InputObject ([string] $Policy['ExtensionSettings']) } catch { $settings = $null }
+        if ($settings) {
+            $own = $settings.PSObject.Properties[$id]
+            $all = $settings.PSObject.Properties['*']
+            if ($own -and $own.Value.PSObject.Properties['installation_mode'] -and $own.Value.installation_mode -in @('blocked', 'removed')) {
+                $result.Extension = "ExtensionSettings blocks this extension ($($own.Value.installation_mode))"
+            } elseif (!$own -and $all -and $all.Value.PSObject.Properties['installation_mode'] -and $all.Value.installation_mode -eq 'blocked') {
+                $result.Unpacked = 'ExtensionSettings blocks extensions not listed by the organization'
+            }
+            if ($all -and $all.Value.PSObject.Properties['allowed_types'] -and @($all.Value.allowed_types) -notcontains 'extension') {
+                $result.Extension = 'ExtensionSettings allows no extensions of this type'
+            }
+        }
+    }
+    $allowedTypes = @(& $list 'ExtensionAllowedTypes')
+    if ($allowedTypes.Count -and $allowedTypes -notcontains 'extension') { $result.Extension = 'ExtensionAllowedTypes allows no extensions' }
+    $blocklist = @(& $list 'ExtensionInstallBlocklist')
+    $allowlist = @(& $list 'ExtensionInstallAllowlist')
+    if (($blocklist -contains '*' -or $blocklist -contains $id) -and $allowlist -notcontains $id -and !$result.Unpacked) {
+        $result.Unpacked = 'ExtensionInstallBlocklist blocks it'
+    }
+    if ($Policy.ContainsKey('ExtensionDeveloperModeSettings') -and [int] $Policy['ExtensionDeveloperModeSettings'] -eq 1) {
+        $result.Unpacked = 'ExtensionDeveloperModeSettings turns developer mode off'
+    } elseif (!$Policy.ContainsKey('ExtensionDeveloperModeSettings') -and $Policy.ContainsKey('DeveloperToolsAvailability') -and
+        [int] $Policy['DeveloperToolsAvailability'] -eq 2) {
+        $result.Unpacked = 'DeveloperToolsAvailability turns developer mode off'
+    }
+    $hostBlocklist = @(& $list 'NativeMessagingBlocklist')
+    $hostAllowlist = @(& $list 'NativeMessagingAllowlist')
+    if (($hostBlocklist -contains '*' -or $hostBlocklist -contains $script:BrowserHostName) -and $hostAllowlist -notcontains $script:BrowserHostName) {
+        $result.Host = 'NativeMessagingBlocklist blocks the launcher host'
+    }
+    if ($Policy.ContainsKey('NativeMessagingUserLevelHosts') -and [int] $Policy['NativeMessagingUserLevelHosts'] -eq 0) {
+        $result.UserHost = 'NativeMessagingUserLevelHosts allows only machine-wide hosts'
+    }
+    return [pscustomobject] $result
+}
+
+# Whether this PC is managed in a way that lets the browsers force-install an extension from outside their stores (pure):
+# joined to an AD domain or Entra ID, or enrolled in MDM. HKLM policy alone isn't enough (the browsers ignore off-store
+# force-installs on other PCs).
+function Get-DeviceJoinDescription($Join) {
+    $parts = @(
+        if ($Join.Domain) { "joined to the domain $($Join.DomainName)" }
+        if ($Join.Entra) { 'joined to Entra ID' }
+        if ($Join.Mdm) { 'enrolled in MDM' }
+    )
+    if ($parts.Count -gt 1) { $parts = @(($parts[0..($parts.Count - 2)] -join ', ') + ' and ' + $parts[-1]) }
+    if ($parts.Count) { 'This PC is ' + $parts[0] + '.' } else { 'This PC is not joined to a domain or Entra ID, nor enrolled in MDM.' }
+}
+
+# `dsregcmd /status` text → joined to Entra ID.
+function Test-EntraJoined([string] $DsregStatus) { $DsregStatus -match '(?m)^\s*AzureAdJoined\s*:\s*YES\s*$' }
+
+# How setup installs the extension in each selected, installed browser (pure). Mode: force (policy, from the CRX),
+# unpacked (setup prepares it; the user loads it once), blocked, or skipped. HostScope: user (HKCU) or machine (HKLM).
+function Get-BrowserExtensionPlan([string[]] $Selected, [string[]] $Installed, $Join, [bool] $IsAdmin, [hashtable] $Policies) {
+    $managed = $Join.Domain -or $Join.Entra -or $Join.Mdm
+    foreach ($browser in $script:BrowserKeys.Keys) {
+        $plan = [ordered]@{ Browser = $browser; Installed = $Installed -contains $browser; Selected = $Selected -contains $browser
+            Mode = 'skipped'; HostScope = $null; Reasons = @(); Notes = @() }
+        if ($plan.Installed) {
+            $blocks = Get-BrowserPolicyBlocks ($(if ($Policies -and $Policies.ContainsKey($browser)) { $Policies[$browser] } else { @{} }))
+            if ($blocks.Extension) { $plan.Reasons += $blocks.Extension }
+            if ($blocks.Host) { $plan.Reasons += $blocks.Host }
+            $plan.HostScope = 'user'
+            if ($blocks.UserHost) {
+                if ($IsAdmin) { $plan.HostScope = 'machine'; $plan.Notes += "$($blocks.UserHost); the host is registered for the whole PC" }
+                else { $plan.Reasons += "$($blocks.UserHost); run setup as administrator" }
+            }
+            if ($plan.Reasons.Count) { $plan.Mode = 'blocked' }
+            elseif ($managed -and $IsAdmin) {
+                $plan.Mode = 'force'
+                if ($browser -eq 'Edge' -and !$Join.Domain) { $plan.Notes += 'Edge documents force-installing outside its store for AD-joined PCs only; check that it appears' }
+            } elseif ($blocks.Unpacked) {
+                $plan.Mode = 'blocked'
+                $plan.Reasons += $blocks.Unpacked
+                if ($managed) { $plan.Notes += 'run setup as administrator to force-install it through policy instead' }
+            } else {
+                $plan.Mode = 'unpacked'
+                if ($managed) { $plan.Notes += 'run setup as administrator to force-install it instead' }
+            }
+            if (!$plan.Selected -and $plan.Mode -ne 'blocked') { $plan.Notes += 'not selected' }
+        }
+        [pscustomobject] $plan
+    }
+}
+
+# One line per browser for -PlanOnly and the end of setup.
+function Format-BrowserExtensionPlan($Plan) {
+    foreach ($p in $Plan) {
+        $what = if (!$p.Installed) { 'not installed' }
+            elseif ($p.Mode -eq 'force') { 'force-install through policy (no steps for the user)' }
+            elseif ($p.Mode -eq 'unpacked') { "load it once in $($script:BrowserKeys[$p.Browser].Page) (Developer mode, Load unpacked)" }
+            elseif ($p.Mode -eq 'blocked') { 'blocked: ' + ($p.Reasons -join '; ') }
+            else { $p.Mode }
+        $notes = @($p.Notes)
+        "  $($p.Browser): $what" + $(if ($notes.Count) { ' (' + ($notes -join '; ') + ')' } else { '' })
+    }
+}
+
+# The native messaging host manifest: GlazeLauncher.exe relays the extension to the launcher.
+function Get-BrowserHostManifest([string] $LauncherExe) {
+    [ordered]@{
+        name = $script:BrowserHostName
+        description = 'GlazeLauncher: relays the browser extension to the launcher'
+        path = $LauncherExe
+        type = 'stdio'
+        allowed_origins = @("chrome-extension://$($script:BrowserExtensionId)/")
+    }
+}
+
+function ConvertTo-FileUrl([string] $Path) {
+    $parts = @(([IO.Path]::GetFullPath($Path) -replace '\\', '/') -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) -replace '%3A', ':' })
+    'file:///' + ($parts -join '/')
+}
+
+# The update manifest the force-install policy points at (file:// URLs work offline).
+function Get-BrowserUpdateManifest([string] $CrxPath, [string] $Version) {
+    $codebase = [Security.SecurityElement]::Escape((ConvertTo-FileUrl $CrxPath))
+    @"
+<?xml version='1.0' encoding='UTF-8'?>
+<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
+  <app appid='$($script:BrowserExtensionId)'>
+    <updatecheck codebase='$codebase' version='$Version' />
+  </app>
+</gupdate>
+"@
+}
+
+# Registers the host for a browser under a Software root (HKCU:\Software, HKLM:\SOFTWARE, or a test key).
+function Set-BrowserHostKey([string] $SoftwareRoot, [string] $Browser, [string] $ManifestPath) {
+    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Hosts)\$($script:BrowserHostName)"
+    $null = New-Item -Path $key -Force
+    Set-Item -LiteralPath $key -Value $ManifestPath
+}
+
+function Remove-BrowserHostKey([string] $SoftwareRoot, [string] $Browser) {
+    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Hosts)\$($script:BrowserHostName)"
+    if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key; return $true }
+    return $false
+}
+
+# Adds or updates this extension's ExtensionInstallForcelist entry ("<id>;<update URL>") under a Software root's policies,
+# keeping every other entry (an organization's included).
+function Set-BrowserForceInstall([string] $SoftwareRoot, [string] $Browser, [string] $UpdateUrl) {
+    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Policies)\ExtensionInstallForcelist"
+    if (!(Test-Path -LiteralPath $key)) { $null = New-Item -Path $key -Force }
+    $item = Get-Item -LiteralPath $key
+    $entry = "$($script:BrowserExtensionId);$UpdateUrl"
+    $name = $item.GetValueNames() | Where-Object { ([string] $item.GetValue($_)).StartsWith("$($script:BrowserExtensionId);") } | Select-Object -First 1
+    if (!$name) {
+        $used = @($item.GetValueNames() | ForEach-Object { $_ -as [int] } | Where-Object { $_ })
+        $next = 1
+        while ($used -contains $next) { $next++ }
+        $name = [string] $next
+    }
+    $null = New-ItemProperty -LiteralPath $key -Name $name -Value $entry -PropertyType String -Force
+}
+
+# Removes this extension's ExtensionInstallForcelist entries; true when there were any.
+function Remove-BrowserForceInstall([string] $SoftwareRoot, [string] $Browser) {
+    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Policies)\ExtensionInstallForcelist"
+    if (!(Test-Path -LiteralPath $key)) { return $false }
+    $item = Get-Item -LiteralPath $key
+    $ours = @($item.GetValueNames() | Where-Object { ([string] $item.GetValue($_)).StartsWith("$($script:BrowserExtensionId);") })
+    foreach ($name in $ours) { Remove-ItemProperty -LiteralPath $key -Name $name }
+    return $ours.Count -gt 0
+}
+
 function Get-LauncherPreferences($Options) {
     @{
         version = 1; hotkey = 'Alt+Space'; glazeSignalMode = 'glazelauncher-open'
@@ -500,4 +735,7 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
     }
 }
 
-Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-SetupIdentityDecision, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached
+Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-SetupIdentityDecision, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached,
+    Get-BrowserExtensionId, Get-SupportedBrowsers, Get-InstalledBrowsers, Read-BrowserPolicy, Get-BrowserPolicyBlocks, Get-DeviceJoinDescription, Test-EntraJoined,
+    Get-BrowserExtensionPlan, Format-BrowserExtensionPlan, Get-BrowserHostManifest, ConvertTo-FileUrl, Get-BrowserUpdateManifest,
+    Set-BrowserHostKey, Remove-BrowserHostKey, Set-BrowserForceInstall, Remove-BrowserForceInstall

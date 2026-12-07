@@ -2,7 +2,8 @@
 
 Run `Install.cmd` from the extracted release folder as the intended Windows user. Setup targets x64 Windows 10
 1809 (build 17763) and later, including Windows 11. It asks about the Zebar bar, graph or compact metrics, bar height,
-system-drive indexing, clipboard history, browser tabs and starting at sign-in. GlazeWM and GlazeLauncher are the
+system-drive indexing, clipboard history, browser tabs, the browser extension (Edge and Chrome, see below) and starting
+at sign-in. GlazeWM and GlazeLauncher are the
 core of the setup. `Install.cmd -Defaults` enables the bar, local browser tabs and sign-in startup, with indexing and
 clipboard history off. Clipboard history, when enabled, is kept on this PC across restarts (text, images and copied
 files, up to 1 GB by default; the launcher's Settings › Clipboard page changes that). Setup launches the desktop stack
@@ -31,6 +32,43 @@ with administrator approval. With `-Defaults`, setup reports the error and direc
 `trust\Repair-GlazeTrust.cmd` for the separate approval. During a widget install or update, setup finds Explorer in
 the Windows system directory and writes the same path into both widgets' shell permissions and their local
 `dist/shell-paths.json`.
+
+## Browser extension (Edge and Chrome)
+
+The GlazeLauncher browser extension (the plugins repository's `browser/`) lists every open tab in the launcher with its URL
+and keeps pictures of tabs for the launcher's preview. The wizard offers it for the browsers that are installed (Edge,
+Chrome, both, or no; `-Defaults`: no). `-BrowserExtension Edge`, `Chrome`, `Edge,Chrome` or `None` sets the choice on
+the command line and changes a saved one. The bundle carries the extension when it was built with `-Include Browser`.
+
+How it gets into the browser depends on the PC, because Chrome and Edge force-install an extension from outside their
+stores only on a managed PC (joined to an AD domain or Entra ID, or enrolled in MDM). Policy written by a local
+administrator on a workgroup PC isn't enough; the browsers ignore it.
+
+- **Always (no administrator rights):** the extension's folder goes to `%LOCALAPPDATA%\GlazeLauncher\browser\extension`,
+  and GlazeLauncher is registered as its native messaging host for the user
+  (`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser`, the same under `Google\Chrome`), with
+  the manifest `com.glazelauncher.browser.json` next to the folder. The launcher's exe is the host.
+- **Managed PC and setup running as administrator:** the signed package and an update manifest go to
+  `%ProgramData%\GlazeLauncher\browser\` (`GlazeLauncher.crx`, `updates.xml`, `file:///` URLs), and an
+  `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...` (the next free number; other entries
+  stay). The browser installs it at its next start. A Group Policy that manages the same list may remove the entry.
+  Edge's documentation names AD-joined PCs only, so on an Entra- or MDM-only PC check that it appears.
+- **Otherwise:** setup prints the steps: open `edge://extensions` or `chrome://extensions`, switch on Developer mode,
+  Load unpacked, pick the folder above. Keep Developer mode on (Chrome turns unpacked extensions off without it); Edge
+  asks at each start whether to turn developer-mode extensions off: keep them.
+- **Policies that block it** are read and reported (Edge and Chrome, machine and user): `ExtensionInstallBlocklist`
+  (`*` or the id, unless allowlisted), `ExtensionSettings` (`*` blocked, the id removed or blocked, `allowed_types`),
+  `ExtensionAllowedTypes`, `ExtensionDeveloperModeSettings` and `DeveloperToolsAvailability` (developer mode off),
+  `NativeMessagingBlocklist`, and `NativeMessagingUserLevelHosts` (then the host is registered for the PC when setup runs
+  as administrator).
+
+`Install.cmd -PlanOnly` shows all of it before installing: whether the PC is joined (domain, Entra ID, MDM), whether setup
+runs as administrator, and per installed browser the path (force-install, load unpacked, or blocked and why), plus what it
+would write. Updates that carry the extension replace the folder (the browser reloads an unpacked extension at its next
+start) or the package (a force-installed one updates from `updates.xml`). `Install.cmd -RemoveBrowserExtension` removes the
+host registration, setup's policy entries (as administrator) and the folders, and clears the choice; remove an unpacked
+copy in the browser's extensions page. The extension's id is pinned by the public key in its `manifest.json`; the host
+accepts only that id.
 
 ## Make a release folder on the build PC
 
@@ -84,7 +122,16 @@ updated payloads. Run the appropriate build command above before packaging.
 .\installer\New-Bundle.ps1 -ReleaseVersion 1.0.1 -Include Launcher -OutputDirectory installer/out/launcher-1.0.1
 .\installer\New-Bundle.ps1 -ReleaseVersion 1.0.2 -Include Widgets -CollectorVersion 1.0.0 -OutputDirectory installer/out/widgets-1.0.2
 .\installer\New-Bundle.ps1 -ReleaseVersion 1.0.3 -Include Widgets,Collector -WithWidgetManifest -OutputDirectory installer/out/widgets-1.0.3
+.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.8 -Include Launcher,Browser -OutputDirectory installer/out/browser-1.0.8 `
+    -BrowserExtension ..\glazelauncher-plugins\browser\extension -ExtensionKey $extensionKeyPem
 ```
+
+`-Include Browser` (alone, with update components, or with `Full`) packs the extension folder as a CRX3 signed with the
+PEM private key in `-ExtensionKey`, after checking that the key's public half is the one `manifest.json` pins and that
+the id is the one setup expects. Keep that key outside every repository and back it up: a new key means a new
+extension id. The packer is plain PowerShell and .NET (`Bundle.psm1`, `New-ExtensionCrx`), with no browser or store
+needed: the zip is written by hand (sorted, stored, fixed dates), so the same folder and key give the same bytes in
+Windows PowerShell and PowerShell 7. The bundle's version for the component is the extension's own.
 
 A widget release always ships the complete `dist` directory. Use `-WithWidgetManifest` for changed widget entries,
 presets or shell permissions. If the collector version changes, package the widget build tested with that collector
@@ -201,6 +248,20 @@ Check that profiles, timer and user settings survive and that a failed startup r
 ## Change log
 
 ### 2026-12-07
+- **The browser extension in the offline installer** (user request: "the air-gapped installer must also deploy the
+  browser extension for both Edge and Chrome"; the user's decision: both paths). Chrome and Edge force-install an
+  off-store extension only on a domain-, Entra- or MDM-managed PC (Chromium's policy loader marks such entries
+  `[BLOCKED]` elsewhere; Edge documents AD-joined PCs), so setup always installs the unpacked folder and the per-user
+  host, force-installs through `ExtensionInstallForcelist` with a local `file:///` update manifest only on a managed PC
+  when it runs as administrator, and otherwise prints the Load unpacked steps. It detects and reports the join state
+  and the blocking policies, in `-PlanOnly` too. New: `-BrowserExtension`, `-RemoveBrowserExtension`, the wizard
+  question (installed browsers only), the `browser` bundle component (optional in full bundles), and a CRX3 packer and
+  reader (`New-ExtensionCrx`, `Read-ExtensionCrx`; reproducible bytes, the key checked against the manifest's pin,
+  checked against a package made by Edge's own packer). `Setup.psm1`: the policy, plan, manifest and registry functions
+  (each registry function takes its root, so tests use a throwaway key). Tests in `Test-Setup.ps1` (Windows PowerShell
+  5.1, pass). Checked on this PC: a browser-only bundle built with `New-Bundle.ps1` and `-PlanOnly` (with and without
+  `-BrowserExtension Edge,Chrome` through `Install.cmd`, and `-RemoveBrowserExtension -PlanOnly`). Not run for real here;
+  the force-install path needs an administrator on a managed PC and is unchecked live.
 - **Administrators can run setup for their own desktop.** On the air-gapped PCs, a regular sign-in has a full
   administrator token (UAC off or similar), so 1.0.5's check refused it, and the install worked once the check was removed by
   hand. `Install.ps1` now refuses only an account other than the owner of Explorer in setup's session, because per-user

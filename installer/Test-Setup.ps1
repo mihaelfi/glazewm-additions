@@ -186,4 +186,163 @@ try {
 } catch {
     if ($_.Exception.Message -notlike 'SHA-256 mismatch*') { throw }
 }
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule updates, the installing account, widget entry points, rollback, preference preservation and hash rejection.'
+
+# ---- browser extension ----
+$extensionId = Get-BrowserExtensionId
+Assert (@((Get-SetupOptions -Defaults).browserExtension).Count -eq 0) 'The browser extension must be opt-in.'
+
+# What policies block (pure).
+$blocks = Get-BrowserPolicyBlocks @{}
+Assert (!$blocks.Extension -and !$blocks.Unpacked -and !$blocks.Host -and !$blocks.UserHost) 'No policy blocks nothing.'
+Assert ((Get-BrowserPolicyBlocks @{ ExtensionInstallBlocklist = @('*') }).Unpacked) 'A blocklist of * blocks loading it unpacked.'
+Assert (!(Get-BrowserPolicyBlocks @{ ExtensionInstallBlocklist = @('*'); ExtensionInstallAllowlist = @($extensionId) }).Unpacked) 'The allowlist wins over *.'
+Assert ((Get-BrowserPolicyBlocks @{ ExtensionInstallBlocklist = @($extensionId) }).Unpacked) 'A blocklist naming it blocks it.'
+Assert ((Get-BrowserPolicyBlocks @{ ExtensionAllowedTypes = @('theme') }).Extension) 'Allowed types without extensions block it.'
+Assert (!(Get-BrowserPolicyBlocks @{ ExtensionAllowedTypes = @('extension', 'theme') }).Extension) 'Allowed types with extensions are fine.'
+Assert ((Get-BrowserPolicyBlocks @{ ExtensionSettings = '{"*":{"installation_mode":"blocked"}}' }).Unpacked) 'ExtensionSettings * blocked blocks unlisted extensions.'
+Assert (!(Get-BrowserPolicyBlocks @{ ExtensionSettings = "{`"*`":{`"installation_mode`":`"blocked`"},`"$extensionId`":{`"installation_mode`":`"allowed`"}}" }).Unpacked) 'Its own entry wins over *.'
+Assert ((Get-BrowserPolicyBlocks @{ ExtensionSettings = "{`"$extensionId`":{`"installation_mode`":`"removed`"}}" }).Extension) 'ExtensionSettings can remove it.'
+Assert (!(Get-BrowserPolicyBlocks @{ ExtensionSettings = '{not json' }).Extension) 'Unreadable ExtensionSettings is ignored.'
+Assert ((Get-BrowserPolicyBlocks @{ ExtensionDeveloperModeSettings = 1 }).Unpacked) 'Developer mode off blocks loading it unpacked.'
+Assert ((Get-BrowserPolicyBlocks @{ DeveloperToolsAvailability = 2 }).Unpacked) 'Developer tools off blocks developer mode.'
+Assert (!(Get-BrowserPolicyBlocks @{ DeveloperToolsAvailability = 2; ExtensionDeveloperModeSettings = 0 }).Unpacked) 'ExtensionDeveloperModeSettings wins.'
+Assert ((Get-BrowserPolicyBlocks @{ NativeMessagingBlocklist = @('*') }).Host) 'A host blocklist of * blocks the host.'
+Assert (!(Get-BrowserPolicyBlocks @{ NativeMessagingBlocklist = @('*'); NativeMessagingAllowlist = @('com.glazelauncher.browser') }).Host) 'The host allowlist wins.'
+Assert ((Get-BrowserPolicyBlocks @{ NativeMessagingUserLevelHosts = 0 }).UserHost) 'User-level hosts can be turned off.'
+
+# The plan for each browser (pure).
+$noJoin = [pscustomobject] @{ Domain = $false; DomainName = 'WORKGROUP'; Entra = $false; Mdm = $false }
+$domain = [pscustomobject] @{ Domain = $true; DomainName = 'example.local'; Entra = $false; Mdm = $false }
+$entra = [pscustomobject] @{ Domain = $false; DomainName = 'WORKGROUP'; Entra = $true; Mdm = $false }
+function PlanFor($Join, [bool] $Admin, [hashtable] $Policies = @{}, [string[]] $Installed = @('Edge', 'Chrome')) {
+    $result = @{}
+    foreach ($p in Get-BrowserExtensionPlan @('Edge', 'Chrome') $Installed $Join $Admin $Policies) { $result[$p.Browser] = $p }
+    $result
+}
+$p = PlanFor $noJoin $true
+Assert ($p.Edge.Mode -eq 'unpacked' -and $p.Chrome.Mode -eq 'unpacked') 'An unmanaged PC loads it unpacked, administrator or not.'
+Assert ($p.Edge.HostScope -eq 'user') 'The host is registered per user.'
+$p = PlanFor $domain $true
+Assert ($p.Edge.Mode -eq 'force' -and $p.Chrome.Mode -eq 'force') 'A domain-joined PC with administrator rights force-installs.'
+$p = PlanFor $domain $false
+Assert ($p.Edge.Mode -eq 'unpacked' -and ($p.Edge.Notes -join ' ') -like '*administrator*') 'Without administrator rights a domain PC loads it unpacked and says why.'
+$p = PlanFor $entra $true
+Assert ($p.Edge.Mode -eq 'force' -and ($p.Edge.Notes -join ' ') -like '*AD-joined*') 'Entra-only Edge force-installs with a caveat.'
+$p = PlanFor $noJoin $false @{ Edge = @{ ExtensionDeveloperModeSettings = 1 } }
+Assert ($p.Edge.Mode -eq 'blocked' -and $p.Chrome.Mode -eq 'unpacked') 'A policy blocks only its own browser.'
+$p = PlanFor $domain $true @{ Edge = @{ ExtensionDeveloperModeSettings = 1 } }
+Assert ($p.Edge.Mode -eq 'force') 'Force-installing works where developer mode is off.'
+$p = PlanFor $noJoin $false @{ Chrome = @{ NativeMessagingUserLevelHosts = 0 } }
+Assert ($p.Chrome.Mode -eq 'blocked') 'Without administrator rights a machine-only host policy blocks it.'
+$p = PlanFor $noJoin $true @{ Chrome = @{ NativeMessagingUserLevelHosts = 0 } }
+Assert ($p.Chrome.Mode -eq 'unpacked' -and $p.Chrome.HostScope -eq 'machine') 'As administrator the host is registered for the PC.'
+$p = PlanFor $noJoin $false @{} @('Edge')
+Assert (!$p.Chrome.Installed -and $p.Chrome.Mode -eq 'skipped') 'A browser that is not installed is skipped.'
+Assert (((Format-BrowserExtensionPlan $p.Values) -join "`n") -like '*Chrome: not installed*') 'The plan says which browser is missing.'
+Assert ((Get-DeviceJoinDescription $domain) -like '*domain example.local*') 'The join state names the domain.'
+Assert ((Get-DeviceJoinDescription ([pscustomobject] @{ Domain = $false; DomainName = ''; Entra = $true; Mdm = $true })) -eq 'This PC is joined to Entra ID and enrolled in MDM.') 'Several join states read as a sentence.'
+Assert ((Get-DeviceJoinDescription $noJoin) -like '*not joined*') 'An unmanaged PC says so.'
+Assert (Test-EntraJoined "  AzureAdJoined : YES`n  DomainJoined : NO") 'dsregcmd output with Entra join.'
+Assert (!(Test-EntraJoined "  AzureAdJoined : NO")) 'dsregcmd output without Entra join.'
+
+# Manifests.
+$hostManifest = Get-BrowserHostManifest 'C:\Users\a b\.glzr\launcher\GlazeLauncher.exe'
+Assert ($hostManifest.path -eq 'C:\Users\a b\.glzr\launcher\GlazeLauncher.exe' -and $hostManifest.allowed_origins[0] -eq "chrome-extension://$extensionId/") 'The host manifest names the launcher and only the pinned extension.'
+Assert ((ConvertTo-FileUrl 'C:\Program Data\G&L\updates.xml') -eq 'file:///C:/Program%20Data/G%26L/updates.xml') 'File URLs are escaped.'
+$updatesXml = [xml] (Get-BrowserUpdateManifest 'C:\ProgramData\GlazeLauncher\browser\GlazeLauncher.crx' '0.2.0')
+Assert ($updatesXml.gupdate.app.appid -eq $extensionId -and $updatesXml.gupdate.app.updatecheck.version -eq '0.2.0') 'The update manifest names the extension and version.'
+Assert ($updatesXml.gupdate.app.updatecheck.codebase -eq 'file:///C:/ProgramData/GlazeLauncher/browser/GlazeLauncher.crx') 'The update manifest points at the local CRX.'
+
+# Registry writes, on fake Software roots under a throwaway HKCU key.
+$fake = "HKCU:\Software\GlazeDesktopTest-$([guid]::NewGuid().ToString('N'))"
+$machine = "$fake\Machine"
+$user = "$fake\User"
+try {
+    Set-BrowserHostKey $user 'Edge' 'C:\x\host.json'
+    Assert ((Get-Item -LiteralPath "$user\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser").GetValue('') -eq 'C:\x\host.json') 'The Edge host key points at the manifest.'
+    Assert (Remove-BrowserHostKey $user 'Edge') 'The host key is removed.'
+    Assert (!(Remove-BrowserHostKey $user 'Chrome')) 'Removing a missing key reports nothing removed.'
+
+    $forcelist = "$machine\Policies\Google\Chrome\ExtensionInstallForcelist"
+    $null = New-Item -Path $forcelist -Force
+    $null = New-ItemProperty -LiteralPath $forcelist -Name '1' -Value 'aaaabbbbccccddddeeeeffffgggghhhh;https://example.org/updates.xml'
+    Set-BrowserForceInstall $machine 'Chrome' 'file:///C:/ProgramData/GlazeLauncher/browser/updates.xml'
+    Set-BrowserForceInstall $machine 'Chrome' 'file:///C:/ProgramData/GlazeLauncher/browser/updates2.xml'
+    $item = Get-Item -LiteralPath $forcelist
+    Assert (@($item.GetValueNames()).Count -eq 2) 'One entry of ours next to the organization''s.'
+    Assert ($item.GetValue('2') -eq "$extensionId;file:///C:/ProgramData/GlazeLauncher/browser/updates2.xml") 'Our entry is updated in place.'
+    Set-ItemProperty -LiteralPath "$machine\Policies\Google\Chrome" -Name 'NativeMessagingUserLevelHosts' -Value 0 -Type DWord
+    $null = New-Item -Path "$user\Policies\Google\Chrome\ExtensionInstallBlocklist" -Force
+    $null = New-ItemProperty -LiteralPath "$user\Policies\Google\Chrome\ExtensionInstallBlocklist" -Name '1' -Value '*'
+    Set-ItemProperty -LiteralPath "$user\Policies\Google\Chrome" -Name 'NativeMessagingUserLevelHosts' -Value 1 -Type DWord
+    $policy = Read-BrowserPolicy 'Chrome' @($machine, $user)
+    Assert ($policy['NativeMessagingUserLevelHosts'] -eq 0) 'Machine policy wins over user policy.'
+    Assert (@($policy['ExtensionInstallBlocklist']) -contains '*') 'List policies are read from their subkeys.'
+    Assert (@($policy['ExtensionInstallForcelist']).Count -eq 2) 'The forcelist is read as a list.'
+    Assert (Remove-BrowserForceInstall $machine 'Chrome') 'Our forcelist entry is removed.'
+    Assert ((@((Get-Item -LiteralPath $forcelist).GetValueNames()) -join ',') -eq '1') 'The organization''s entry stays.'
+
+    $appPaths = "$user\Microsoft\Windows\CurrentVersion\App Paths"
+    $null = New-Item -Path "$appPaths\chrome.exe" -Force -Value $fixture
+    $null = New-Item -Path "$appPaths\msedge.exe" -Force -Value 'C:\missing\msedge.exe'
+    Assert ((@(Get-InstalledBrowsers @($user)) -join ',') -eq 'Chrome') 'A browser counts as installed when its App Paths exe exists.'
+} finally {
+    Remove-Item -LiteralPath $fake -Recurse -ErrorAction SilentlyContinue
+}
+
+# CRX3 packages: a test key, a two-file extension, the key check, the id, reproducible bytes, a tampered package.
+$cng = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::Rsa, [NullString]::Value,
+    [Security.Cryptography.CngKeyCreationParameters] @{ ExportPolicy = [Security.Cryptography.CngExportPolicies]::AllowPlaintextExport })
+$pkcs8 = $cng.Export([Security.Cryptography.CngKeyBlobFormat]::Pkcs8PrivateBlob)
+$keyPath = Join-Path $root 'test-key.pem'
+[IO.File]::WriteAllText($keyPath, "-----BEGIN PRIVATE KEY-----`n" + [Convert]::ToBase64String($pkcs8, 'InsertLineBreaks') + "`n-----END PRIVATE KEY-----`n")
+$extension = Join-Path $root 'extension'
+$null = [IO.Directory]::CreateDirectory((Join-Path $extension 'lib'))
+Set-Content -LiteralPath (Join-Path $extension 'lib\a.js') -Value 'export const a = 1;'
+Write-SetupJson (Join-Path $extension 'manifest.json') @{ manifest_version = 3; name = 'Test'; version = '1.2.3' }
+try {
+    $null = New-ExtensionCrx $extension $keyPath (Join-Path $root 'x.crx')
+    throw 'Expected a key mismatch.'
+} catch {
+    if ($_.Exception.Message -notlike '*pinned key*') { throw }
+}
+$rsa = [Security.Cryptography.RSACng]::new($cng)
+$spki = [GlazeCrx]::PublicKeyInfo($rsa)
+Write-SetupJson (Join-Path $extension 'manifest.json') @{ manifest_version = 3; name = 'Test'; version = '1.2.3'; key = [Convert]::ToBase64String($spki) }
+$id = New-ExtensionCrx $extension $keyPath (Join-Path $root 'a.crx')
+$null = New-ExtensionCrx $extension $keyPath (Join-Path $root 'b.crx')
+Assert ($id -match '^[a-p]{32}$' -and $id -eq [GlazeCrx]::Id($spki)) 'The id comes from the public key.'
+Assert ((Get-FileHash -LiteralPath (Join-Path $root 'a.crx')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'b.crx')).Hash) 'Packing is reproducible.'
+$package = Read-ExtensionCrx (Join-Path $root 'a.crx')
+Assert ($package.SignatureValid -and $package.Id -eq $id) 'The package verifies.'
+$zipPath = Join-Path $root 'a.zip'
+[IO.File]::WriteAllBytes($zipPath, $package.Zip)
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
+try { Assert ((@($zip.Entries.FullName) -join ',') -eq 'lib/a.js,manifest.json') 'The zip holds the files, sorted, with / separators.' } finally { $zip.Dispose() }
+$bytes = [IO.File]::ReadAllBytes((Join-Path $root 'a.crx'))
+$bytes[$bytes.Length - 30] = $bytes[$bytes.Length - 30] -bxor 0xFF
+[IO.File]::WriteAllBytes((Join-Path $root 'tampered.crx'), $bytes)
+Assert (!(Read-ExtensionCrx (Join-Path $root 'tampered.crx')).SignatureValid) 'A changed package does not verify.'
+$rsa.Dispose()
+$cng.Dispose()
+
+# A bundle with the browser extension.
+$package = Join-Path $root 'browser-package'
+$files = @(
+    @('payload/browser/extension/manifest.json', (Join-Path $extension 'manifest.json')),
+    @('payload/browser/extension/lib/a.js', (Join-Path $extension 'lib\a.js')),
+    @('payload/browser/GlazeLauncher.crx', (Join-Path $root 'a.crx'))
+)
+foreach ($f in $files) {
+    $target = Join-Path $package $f[0]
+    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+    Copy-Item -LiteralPath $f[1] -Destination $target
+}
+Write-SetupJson (Join-Path $package 'bundle.json') @{ format = 1; kind = 'update'; architecture = 'x64'; version = '1.0.8'; components = @(
+    @{ id = 'browser'; version = '1.2.3'; requires = @{}; files = @(foreach ($f in $files) {
+        @{ path = $f[0]; sha256 = (Get-FileHash -LiteralPath (Join-Path $package $f[0])).Hash.ToLowerInvariant() }
+    }) }
+) }
+Assert ((Read-SetupBundle $package).Components.ContainsKey('browser')) 'An update bundle can carry the browser extension.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule updates, the installing account, widget entry points, rollback, preference preservation, hash rejection, and the browser extension (policies, plans, registry, CRX packages, bundles).'

@@ -42,7 +42,10 @@ function Read-SetupBundle([string] $Root) {
         glazewm = 'setup.msi'; zebar = 'setup.msi'; webview2 = 'setup.exe'; vcredist = 'setup.exe'
         launcher = 'GlazeLauncher.exe', 'GlazeLauncher.runtimeconfig.json', 'GlazeSupervisor.exe', 'coreclr.dll', 'e_sqlite3.dll'
         index = 'GlazeIndex.exe'; collector = 'zebar-cpu-collector.exe'; widgets = 'dist/bar.html'
+        browser = 'extension/manifest.json', 'GlazeLauncher.crx'
     }
+    # Components a full bundle may leave out.
+    $optional = @('browser')
     $components = @{}
     $seen = @{}
     foreach ($component in $manifest.components) {
@@ -78,7 +81,7 @@ function Read-SetupBundle([string] $Root) {
     if ($components.Count -eq 0 -or $seen.Count -ne $index.Count) { throw 'The manifest must list every payload file.' }
     if ($manifest.kind -eq 'full') {
         foreach ($id in $required.Keys) {
-            if (!$components.ContainsKey($id)) { throw "The full bundle is missing '$id'." }
+            if (!$components.ContainsKey($id) -and $id -notin $optional) { throw "The full bundle is missing '$id'." }
         }
         if (!$seen.ContainsKey('payload/widgets/zpack.json')) { throw 'The full bundle must include the widget manifest.' }
     }
@@ -96,4 +99,279 @@ function Assert-SetupDependencies($Components, [hashtable] $Versions) {
     }
 }
 
-Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies
+# ---- browser extension packages (CRX3) ----
+
+function Initialize-GlazeCrx {
+    if ('GlazeCrx' -as [type]) { return }
+    # Windows PowerShell compiles against .NET Framework assemblies by name; PowerShell 7 references the runtime's own.
+    $references = if ($PSVersionTable.PSEdition -eq 'Desktop') { @{ ReferencedAssemblies = @('System.Core', 'System.Security') } } else { @{} }
+    Add-Type @references -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+// CRX3, the package format of Chrome and Edge extensions (Chromium's components/crx_file): "Cr24", version 3, the header
+// length, a CrxFileHeader protobuf, then the zip. The header holds the RSA public key and a PKCS#1 SHA-256 signature over
+// "CRX3 SignedData\0" + the signed header data's length + the signed header data (the 16-byte crx id) + the zip.
+public static class GlazeCrx {
+    static readonly byte[] Context = Encoding.ASCII.GetBytes("CRX3 SignedData\0");
+
+    public sealed class Package {
+        public string Id;
+        public string PublicKey;
+        public bool SignatureValid;
+        public byte[] Zip;
+    }
+
+    public static byte[] PemBody(string pem, string label) {
+        string begin = "-----BEGIN " + label + "-----", end = "-----END " + label + "-----";
+        int a = pem.IndexOf(begin, StringComparison.Ordinal), b = pem.IndexOf(end, StringComparison.Ordinal);
+        if (a < 0 || b < a) throw new InvalidDataException("Expected a PEM " + label + ".");
+        return Convert.FromBase64String(pem.Substring(a + begin.Length, b - a - begin.Length).Replace("\r", "").Replace("\n", "").Trim());
+    }
+
+    public static RSA LoadPrivateKey(string pem) {
+        var key = CngKey.Import(PemBody(pem, "PRIVATE KEY"), CngKeyBlobFormat.Pkcs8PrivateBlob);
+        return new RSACng(key);
+    }
+
+    // ---- DER ----
+    static byte[] Tlv(byte tag, byte[] value) {
+        var o = new MemoryStream();
+        o.WriteByte(tag);
+        int n = value.Length;
+        if (n < 0x80) o.WriteByte((byte)n);
+        else if (n < 0x100) { o.WriteByte(0x81); o.WriteByte((byte)n); }
+        else if (n < 0x10000) { o.WriteByte(0x82); o.WriteByte((byte)(n >> 8)); o.WriteByte((byte)n); }
+        else { o.WriteByte(0x83); o.WriteByte((byte)(n >> 16)); o.WriteByte((byte)(n >> 8)); o.WriteByte((byte)n); }
+        o.Write(value, 0, n);
+        return o.ToArray();
+    }
+    static byte[] Concat(params byte[][] parts) {
+        var o = new MemoryStream();
+        foreach (var p in parts) o.Write(p, 0, p.Length);
+        return o.ToArray();
+    }
+    static byte[] Integer(byte[] magnitude) {
+        int i = 0;
+        while (i < magnitude.Length - 1 && magnitude[i] == 0) i++;
+        var trimmed = new byte[magnitude.Length - i];
+        Array.Copy(magnitude, i, trimmed, 0, trimmed.Length);
+        return Tlv(0x02, (trimmed[0] & 0x80) != 0 ? Concat(new byte[] { 0 }, trimmed) : trimmed);
+    }
+    static readonly byte[] RsaAlgorithm = Tlv(0x30, Concat(
+        Tlv(0x06, new byte[] { 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01 }), new byte[] { 0x05, 0x00 }));
+
+    /// The DER SubjectPublicKeyInfo of an RSA key: what manifest.json's "key" holds, base64.
+    public static byte[] PublicKeyInfo(RSA rsa) {
+        var p = rsa.ExportParameters(false);
+        var key = Tlv(0x30, Concat(Integer(p.Modulus), Integer(p.Exponent)));
+        return Tlv(0x30, Concat(RsaAlgorithm, Tlv(0x03, Concat(new byte[] { 0 }, key))));
+    }
+
+    static int ReadTlv(byte[] d, int at, out byte tag, out int start, out int length) {
+        tag = d[at];
+        int n = d[at + 1], pos = at + 2;
+        if (n >= 0x80) {
+            int count = n & 0x7F;
+            n = 0;
+            for (int k = 0; k < count; k++) n = (n << 8) | d[pos++];
+        }
+        start = pos;
+        length = n;
+        return pos + n;
+    }
+    static RSA PublicKey(byte[] spki) {
+        byte tag; int start, length;
+        ReadTlv(spki, 0, out tag, out start, out length);                 // SubjectPublicKeyInfo
+        int next = ReadTlv(spki, start, out tag, out start, out length);  // AlgorithmIdentifier
+        ReadTlv(spki, next, out tag, out start, out length);              // BIT STRING
+        ReadTlv(spki, start + 1, out tag, out start, out length);         // RSAPublicKey
+        next = ReadTlv(spki, start, out tag, out start, out length);
+        var modulus = Trim(spki, start, length);
+        ReadTlv(spki, next, out tag, out start, out length);
+        var exponent = Trim(spki, start, length);
+        var rsa = new RSACng();
+        rsa.ImportParameters(new RSAParameters { Modulus = modulus, Exponent = exponent });
+        return rsa;
+    }
+    static byte[] Trim(byte[] d, int start, int length) {
+        while (length > 1 && d[start] == 0) { start++; length--; }
+        var r = new byte[length];
+        Array.Copy(d, start, r, 0, length);
+        return r;
+    }
+
+    /// The extension id of a public key: the first 16 bytes of its SHA-256, each hex digit as a letter a-p.
+    public static string Id(byte[] spki) {
+        byte[] hash;
+        using (var sha = SHA256.Create()) hash = sha.ComputeHash(spki);
+        var s = new StringBuilder(32);
+        for (int i = 0; i < 16; i++) { s.Append((char)('a' + (hash[i] >> 4))); s.Append((char)('a' + (hash[i] & 15))); }
+        return s.ToString();
+    }
+    static byte[] CrxId(byte[] spki) {
+        byte[] hash;
+        using (var sha = SHA256.Create()) hash = sha.ComputeHash(spki);
+        var id = new byte[16];
+        Array.Copy(hash, id, 16);
+        return id;
+    }
+
+    // ---- protobuf (length-delimited fields only) ----
+    static void Varint(Stream o, ulong v) {
+        while (v >= 0x80) { o.WriteByte((byte)(v | 0x80)); v >>= 7; }
+        o.WriteByte((byte)v);
+    }
+    static byte[] Field(int number, byte[] value) {
+        var o = new MemoryStream();
+        Varint(o, ((ulong)number << 3) | 2);
+        Varint(o, (ulong)value.Length);
+        o.Write(value, 0, value.Length);
+        return o.ToArray();
+    }
+    static ulong ReadVarint(byte[] d, ref int at) {
+        ulong v = 0;
+        for (int shift = 0; ; shift += 7) {
+            byte b = d[at++];
+            v |= (ulong)(b & 0x7F) << shift;
+            if (b < 0x80) return v;
+        }
+    }
+    static Dictionary<int, List<byte[]>> Fields(byte[] d) {
+        var r = new Dictionary<int, List<byte[]>>();
+        int at = 0;
+        while (at < d.Length) {
+            ulong tag = ReadVarint(d, ref at);
+            if ((tag & 7) != 2) throw new InvalidDataException("Unexpected protobuf wire type.");
+            int n = (int)ReadVarint(d, ref at);
+            var value = new byte[n];
+            Array.Copy(d, at, value, 0, n);
+            at += n;
+            int field = (int)(tag >> 3);
+            if (!r.ContainsKey(field)) r[field] = new List<byte[]>();
+            r[field].Add(value);
+        }
+        return r;
+    }
+    static byte[] SignedPayload(byte[] signedHeader, byte[] zip) {
+        var length = BitConverter.GetBytes((uint)signedHeader.Length);
+        return Concat(Context, length, signedHeader, zip);
+    }
+
+    /// A zip of the folder's files, written by hand: sorted, stored (not compressed), dated 1980-01-01, so the same files
+    /// always give the same bytes whatever the runtime.
+    public static byte[] Zip(string folder) {
+        var root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        var files = new List<string>(Directory.GetFiles(root, "*", SearchOption.AllDirectories));
+        var names = files.ConvertAll(f => f.Substring(root.Length).Replace('\\', '/'));
+        names.Sort(StringComparer.Ordinal);
+        var o = new MemoryStream();
+        var central = new MemoryStream();
+        const ushort Version = 20, Utf8 = 0x800, Date = (0 << 9) | (1 << 5) | 1;
+        foreach (var name in names) {
+            var data = File.ReadAllBytes(root + name.Replace('/', '\\'));
+            var nameBytes = Encoding.UTF8.GetBytes(name);
+            uint crc = Crc32(data);
+            uint offset = (uint)o.Length;
+            var w = new BinaryWriter(o);
+            w.Write(0x04034b50u); w.Write(Version); w.Write(Utf8); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)Date);
+            w.Write(crc); w.Write((uint)data.Length); w.Write((uint)data.Length); w.Write((ushort)nameBytes.Length); w.Write((ushort)0);
+            w.Write(nameBytes); w.Write(data); w.Flush();
+            var c = new BinaryWriter(central);
+            c.Write(0x02014b50u); c.Write(Version); c.Write(Version); c.Write(Utf8); c.Write((ushort)0); c.Write((ushort)0); c.Write((ushort)Date);
+            c.Write(crc); c.Write((uint)data.Length); c.Write((uint)data.Length); c.Write((ushort)nameBytes.Length);
+            c.Write((ushort)0); c.Write((ushort)0); c.Write((ushort)0); c.Write((ushort)0); c.Write(0u); c.Write(offset);
+            c.Write(nameBytes); c.Flush();
+        }
+        uint centralOffset = (uint)o.Length;
+        central.Position = 0;
+        central.CopyTo(o);
+        var e = new BinaryWriter(o);
+        e.Write(0x06054b50u); e.Write((ushort)0); e.Write((ushort)0); e.Write((ushort)names.Count); e.Write((ushort)names.Count);
+        e.Write((uint)central.Length); e.Write(centralOffset); e.Write((ushort)0); e.Flush();
+        return o.ToArray();
+    }
+
+    static uint[] crcTable;
+    static uint Crc32(byte[] data) {
+        if (crcTable == null) {
+            var t = new uint[256];
+            for (uint n = 0; n < 256; n++) {
+                uint c = n;
+                for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+                t[n] = c;
+            }
+            crcTable = t;
+        }
+        uint crc = 0xFFFFFFFFu;
+        foreach (var b in data) crc = crcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
+        return crc ^ 0xFFFFFFFFu;
+    }
+
+    public static byte[] Pack(string folder, string privateKeyPem) {
+        using (var rsa = LoadPrivateKey(privateKeyPem)) {
+            var spki = PublicKeyInfo(rsa);
+            var zip = Zip(folder);
+            var signedHeader = Field(1, CrxId(spki));
+            var signature = rsa.SignData(SignedPayload(signedHeader, zip), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var header = Concat(Field(2, Concat(Field(1, spki), Field(2, signature))), Field(10000, signedHeader));
+            return Concat(Encoding.ASCII.GetBytes("Cr24"), BitConverter.GetBytes(3u), BitConverter.GetBytes((uint)header.Length), header, zip);
+        }
+    }
+
+    public static Package Read(byte[] crx) {
+        if (crx.Length < 12 || Encoding.ASCII.GetString(crx, 0, 4) != "Cr24" || BitConverter.ToUInt32(crx, 4) != 3)
+            throw new InvalidDataException("Not a CRX3 package.");
+        int headerLength = (int)BitConverter.ToUInt32(crx, 8);
+        var header = new byte[headerLength];
+        Array.Copy(crx, 12, header, 0, headerLength);
+        var zip = new byte[crx.Length - 12 - headerLength];
+        Array.Copy(crx, 12 + headerLength, zip, 0, zip.Length);
+        var fields = Fields(header);
+        if (!fields.ContainsKey(2) || !fields.ContainsKey(10000)) throw new InvalidDataException("The CRX has no RSA proof or signed data.");
+        var signedHeader = fields[10000][0];
+        var crxId = Fields(signedHeader)[1][0];
+        var result = new Package { Zip = zip };
+        foreach (var proofBytes in fields[2]) {
+            var proof = Fields(proofBytes);
+            var spki = proof[1][0];
+            if (Convert.ToBase64String(CrxId(spki)) != Convert.ToBase64String(crxId)) continue;
+            using (var rsa = PublicKey(spki))
+                result.SignatureValid = rsa.VerifyData(SignedPayload(signedHeader, zip), proof[2][0], HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            result.Id = Id(spki);
+            result.PublicKey = Convert.ToBase64String(spki);
+        }
+        if (result.Id == null) throw new InvalidDataException("No proof in the CRX matches its id.");
+        return result;
+    }
+}
+'@
+}
+
+# Packs an unpacked extension folder as a CRX3 signed with the PEM (PKCS#8) private key, after checking that the key is the
+# one whose public half the extension's manifest.json pins ("key"). Returns the extension id.
+function New-ExtensionCrx([string] $Source, [string] $KeyPath, [string] $Destination) {
+    Initialize-GlazeCrx
+    $manifest = Get-Content -LiteralPath (Join-Path $Source 'manifest.json') -Raw | ConvertFrom-Json
+    $pem = [IO.File]::ReadAllText($KeyPath)
+    $rsa = [GlazeCrx]::LoadPrivateKey($pem)
+    try { $public = [Convert]::ToBase64String([GlazeCrx]::PublicKeyInfo($rsa)) } finally { $rsa.Dispose() }
+    if (!$manifest.PSObject.Properties['key'] -or $manifest.key -ne $public) {
+        throw "The private key doesn't match the extension's pinned key in manifest.json."
+    }
+    [IO.File]::WriteAllBytes($Destination, [GlazeCrx]::Pack($Source, $pem))
+    $package = [GlazeCrx]::Read([IO.File]::ReadAllBytes($Destination))
+    if (!$package.SignatureValid) { throw 'The new CRX does not verify.' }
+    return $package.Id
+}
+
+# Reads a CRX3: its id, public key, whether its signature verifies, and its zip bytes.
+function Read-ExtensionCrx([string] $Path) {
+    Initialize-GlazeCrx
+    return [GlazeCrx]::Read([IO.File]::ReadAllBytes($Path))
+}
+
+Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies, New-ExtensionCrx, Read-ExtensionCrx
