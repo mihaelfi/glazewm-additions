@@ -395,6 +395,11 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
+- **Workspaces didn't follow the monitors with a config without anchors** · `done` 2026-12-08 · S. A hand-made GlazeWM
+  config (a `bind_to_monitor: <number>` per workspace, no `&groupN_monitor` anchors) logged "no single '&group1_monitor'
+  anchor" on every monitor change and never rebound. The launcher now sets each workspace's number (`launcher.md`,
+  Workspace manager). Check by hand: undock and dock.
+
 - **Accessibility follow-ups** (2026-12-08 review; each `idea`, they change the look or a default):
   - **Contrast** · S. `FaintBrush` / `--text-faint` #6b7f95 is 4.3:1 on the faces (the launcher placeholder, Zebar graph
     scales) and 2.9:1 on the selected row (an action's detail); about #7d91a7 passes AA in both. Control borders

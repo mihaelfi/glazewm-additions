@@ -87,7 +87,9 @@ component update needs a full installation first.
   one new rule at the top of `window_rules`. The rest of the file, comments included, stays as it is. An entry the config
   already has, in any quoting or style, isn't added again, nor is one covered by a broader entry. `-PlanOnly` lists the
   rules it would add. Setup saves the previous YAML as `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM
-  and restarts Zebar.
+  and restarts Zebar. Its `workspaces` stay as they are too: setup only ever writes the `&groupN_monitor` anchors in a
+  config it generates, and the launcher also keeps a hand-made config with a `bind_to_monitor` number on each workspace
+  in step with the monitors (`docs/launcher.md`, Workspace manager).
 - Setup stages its per-user changes, saves replaced files and folders with a `.before-install-<id>-<timestamp>` suffix,
   and checks that the affected apps start. A failed install or startup restores the previous versions and prints any
   backup it could not restore. The vendor installers and the apps' own user data are outside this. If the PC loses power
@@ -487,6 +489,10 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-08 (workspace bindings)
+- Updates: says that setup leaves an existing config's `workspaces` alone and that the launcher keeps a hand-made one
+  (a `bind_to_monitor` number per workspace, no anchors) in step with the monitors. Documentation only.
 
 ### 2026-12-08 (end-to-end check of the offline bundle)
 - **A real full bundle, checked without installing.** Built 1.0.8 with `Build-Release.ps1` from this repository and the

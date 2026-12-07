@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace GlazeLauncher;
 
@@ -73,7 +72,8 @@ internal static class WorkspaceGroups
 /// <summary>
 /// Keeps GlazeWM's workspaces in step with the monitors, and runs the Alt+N keys.
 /// <list type="bullet">
-/// <item>Writes each group's monitor index into the <c>&amp;groupN_monitor</c> anchors in config.yaml and reloads it.</item>
+/// <item>Writes each group's monitor index into config.yaml (the <c>&amp;groupN_monitor</c> anchors, or each workspace's own
+/// <c>bind_to_monitor</c> in a config without them; see <see cref="WorkspaceBindings"/>) and reloads it.</item>
 /// <item>Workspaces whose monitor is gone merge into the same slot of group 1 (22 → 12): renamed when that slot
 /// is free (keeps the layout), otherwise their windows move. Merged windows are remembered and go back when
 /// their monitor returns, unless the user has moved them since.</item>
@@ -93,6 +93,9 @@ internal sealed class WorkspaceManager
     private readonly Func<string> _configPath;
     /// <summary>A reload GlazeWM didn't answer in time: the next sync reloads again even if the file is already right.</summary>
     private bool _reloadPending;
+    /// <summary>The config problem last logged, so it's logged once rather than on every sync.</summary>
+    private string? _configProblem;
+    private bool _entriesNoted;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Timer _syncTimer;
     private readonly string _memoryPath;
@@ -330,7 +333,8 @@ internal sealed class WorkspaceManager
         Log.Info($"removed emptied workspaces {string.Join(", ", still)}");
     }
 
-    /// <summary>Sets each <c>&amp;groupN_monitor</c> anchor to its monitor's index; groups without a
+    /// <summary>Sets each group's monitor index in config.yaml (<see cref="WorkspaceBindings"/>: the <c>&amp;groupN_monitor</c>
+    /// anchors, or in a config without them each group workspace's own <c>bind_to_monitor</c>); groups without a
     /// monitor point at the primary. Reloads GlazeWM's config if anything changed. Only a reload GlazeWM refuses puts
     /// the previous file back; one it doesn't answer in time (it can be busy for seconds while the displays change)
     /// keeps the new file and throws <see cref="TimeoutException"/>, so the sync is tried again and reloads then.</summary>
@@ -341,23 +345,27 @@ internal sealed class WorkspaceManager
         try { text = await File.ReadAllTextAsync(configPath); }
         catch (Exception e) { Log.Error("read GlazeWM config", e); return false; }
 
-        var updated = text;
-        for (int group = 1; group <= WorkspaceGroups.MaxGroups; group++)
+        var result = WorkspaceBindings.Apply(text, groups, primary);
+        if (result.Problem is not null)
         {
-            int index = group <= groups.Count ? groups[group - 1] : primary;
-            var pattern = new Regex($@"(?m)^(\s*bind_to_monitor:\s*&group{group}_monitor[ \t]+)\d+(?=[ \t]*\r?$)");
-            if (pattern.Matches(updated).Count != 1)
-            {
-                Log.Error($"GlazeWM config has no single '&group{group}_monitor' anchor; workspace bindings not updated");
-                return false;
-            }
-            updated = pattern.Replace(updated, m => m.Groups[1].Value + index);
+            // Every sync would hit it again: say it once, until the config changes.
+            if (result.Problem != _configProblem) Log.Error(result.Problem);
+            _configProblem = result.Problem;
+            return false;
+        }
+        _configProblem = null;
+        var updated = result.Text!;
+        if (result.Form == WorkspaceBindings.Form.Entries && !_entriesNoted)
+        {
+            _entriesNoted = true;
+            Log.Info("GlazeWM config has no &groupN_monitor anchors; the launcher sets each workspace's bind_to_monitor number instead");
         }
         if (updated == text && !_reloadPending) return false;
 
         var temp = configPath + ".launcher-tmp";
         if (updated != text)
         {
+            if (result.Form == WorkspaceBindings.Form.Entries) BackUpOnce(configPath);
             await File.WriteAllTextAsync(temp, updated, new System.Text.UTF8Encoding(false));
             ReplaceFile(temp, configPath);
         }
@@ -387,6 +395,24 @@ internal sealed class WorkspaceManager
         ReplaceFile(temp, configPath);
         await TryCommand("wm-reload-config");
         return false;
+    }
+
+    private const string BackupInfix = ".before-workspace-bindings-";
+
+    /// <summary>The first time the launcher edits a config without anchors (a hand-made one, not the generated config), it
+    /// keeps a copy next to it, once per file: <c>config.yaml.before-workspace-bindings-&lt;yyyyMMdd-HHmmss&gt;</c>.</summary>
+    private static void BackUpOnce(string configPath)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(configPath))!;
+            var name = Path.GetFileName(configPath);
+            if (Directory.EnumerateFiles(folder, name + BackupInfix + "*").Any()) return;
+            var backup = Path.Combine(folder, $"{name}{BackupInfix}{DateTime.Now:yyyyMMdd-HHmmss}");
+            File.Copy(configPath, backup);
+            Log.Info($"workspace bindings: saved the GlazeWM config as {Path.GetFileName(backup)} before setting its monitor numbers");
+        }
+        catch (Exception e) { Log.Error("back up GlazeWM config", e); }
     }
 
     /// <summary>Puts <paramref name="temp"/> in place of <paramref name="target"/>. A file just written or being read (an

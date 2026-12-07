@@ -32,6 +32,9 @@ same `window_effects` section.
   workspace manager rewrites the anchor values to GlazeWM's monitor indexes (sorted left to right) and reloads the
   config whenever the monitors change. Groups without a monitor point at the primary. Details and the merge rule for a
   disconnected monitor are in [`launcher.md`](launcher.md#workspace-manager).
+- A config without those anchors (hand-made, or older than the workspace manager) works too if each group workspace has
+  its own `bind_to_monitor: <number>`: the launcher sets those numbers in place (backup `config.yaml.before-workspace-bindings-<time>`
+  the first time). A config with neither gets one ERROR line in `launcher.log` saying what to add.
 - `update-workspace-config` only works on active workspaces, which is why the anchors live in the file.
 - History: the first version (10:53) used `10`–`19` / `20`–`29` with a `0` key. At
   11:01 it was cut to nine per monitor, `11`–`19` / `21`–`29`, and the `alt+0` bindings were removed. Until 18:55 the
@@ -97,7 +100,8 @@ The launcher reads and rewrites parts of the live config; without these pieces t
 
 - `workspaces`: `11`–`19` and `10` for every group up to `61`–`69` and `60`, each with `bind_to_monitor: *groupN_monitor`.
 - The anchors `&group1_monitor` … `&group6_monitor` on those `bind_to_monitor` values; the launcher's workspace manager writes
-  the monitor indexes there and reloads the config.
+  the monitor indexes there and reloads the config. Without them, a `bind_to_monitor: <number>` on each group workspace,
+  which the launcher sets one by one instead.
 - Optional, to open the launcher through GlazeWM: `binding_modes` with one named `glazelauncher-open` (the launcher's
   `glazeSignalMode` setting) whose only binding turns it off, and the `alt+space` keybinding above:
   ```yaml
@@ -177,6 +181,9 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 Newest first.
 
 ### 2026-12-08
+- **A config without the `&groupN_monitor` anchors is kept in step too**: GlazeLauncher sets each group workspace's own
+  `bind_to_monitor` number when the anchors are missing (Workspace groups above; `docs/launcher.md`). Before, such a config
+  logged an anchor error on every monitor change and its workspaces stayed on fixed monitor numbers.
 - **The installer's template starts with a pointer to the keys:** Alt+Space opens the launcher, F1 or `!` lists every
   binding (`installer\glazewm.yaml`, comment only; the live config is unchanged). Key clashes found in the review are under
   Known issues.
