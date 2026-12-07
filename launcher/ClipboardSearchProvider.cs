@@ -250,6 +250,7 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         AliasKey = AliasKeyOf(entry.Id),
         AliasTitle = DefaultTitle(entry),
         MatchedAlias = alias,
+        ContentPreview = new ClipboardPreviewTarget(entry, () => ClipboardPreview.Build(entry, history, _now())),
         Actions = _ => ActionsFor(entry),
     };
 

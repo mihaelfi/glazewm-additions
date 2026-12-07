@@ -154,4 +154,26 @@ internal static class ClipboardImages
             return null;
         }
     }
+
+    /// <summary>A stored image file decoded at most <paramref name="maxWidth"/> pixels wide (the preview), frozen; null if
+    /// it's gone or broken. Any thread.</summary>
+    public static ImageSource? LoadFile(string path, int width, int maxWidth)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(File.ReadAllBytes(path));
+            if (width > maxWidth) image.DecodePixelWidth = maxWidth;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException
+                                      or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
 }

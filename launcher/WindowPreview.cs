@@ -1,8 +1,12 @@
 namespace GlazeLauncher;
 
+/// <summary>Something the preview beside the launcher can show: a window (<see cref="PreviewTarget"/>) or a clipboard
+/// entry (<see cref="ClipboardPreviewTarget"/>). Compared with <see cref="object.Equals(object, object)"/>, never <c>==</c>.</summary>
+internal interface IPreviewSubject;
+
 /// <summary>The window a result's preview shows (<see cref="ResultItem.Preview"/>), and a note when the preview isn't
 /// exactly the result (a background tab shows its window's tab in front).</summary>
-internal sealed record PreviewTarget(long Handle, string? Note = null);
+internal sealed record PreviewTarget(long Handle, string? Note = null) : IPreviewSubject;
 
 /// <summary>Which window each kind of result previews. Only top-level windows can be previewed (DWM thumbnails), so a
 /// tab previews its window, which shows the tab in front.</summary>
@@ -151,9 +155,9 @@ internal static class PreviewTiming
     public static readonly TimeSpan FirstDelay = TimeSpan.FromMilliseconds(150), SwapDelay = TimeSpan.FromMilliseconds(60);
 
     /// <summary>The wait before showing <paramref name="wanted"/>; null when there's nothing to change.</summary>
-    public static TimeSpan? DelayFor(PreviewTarget? shown, PreviewTarget? wanted)
+    public static TimeSpan? DelayFor(IPreviewSubject? shown, IPreviewSubject? wanted)
     {
-        if (shown == wanted) return null;
+        if (Equals(shown, wanted)) return null;
         return shown is null ? FirstDelay : SwapDelay;
     }
 }

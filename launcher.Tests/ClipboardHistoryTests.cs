@@ -866,4 +866,113 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.Null(RichText.Prepare(null, null));
         Assert.Null(RichText.Prepare(new byte[3], null));   // only padding
     }
+
+    // ------------------------------------------------------------ the preview pane
+
+    private ClipboardPreviewContent Preview(ClipboardSearchProvider provider, string query)
+    {
+        var target = provider.Search(Context(query)).First().Item.ContentPreview!;
+        return target.Load()!;
+    }
+
+    [Fact]
+    public void Clipboard_rows_preview_their_entry_and_the_same_entry_keeps_the_preview_up()
+    {
+        var history = History();
+        Add(history, "alpha one", "beta two");
+        var (provider, _, _) = Provider(history);
+        var first = provider.Search(Context("alpha")).Single().Item;
+        var again = provider.Search(Context("one")).Single().Item;
+        var other = provider.Search(Context("beta")).Single().Item;
+
+        Assert.Null(first.Preview);   // no window
+        Assert.Equal(first.ContentPreview, again.ContentPreview);
+        Assert.NotEqual(first.ContentPreview, other.ContentPreview);
+        Assert.Null(PreviewTiming.DelayFor(first.ContentPreview, again.ContentPreview));
+        Assert.Equal(PreviewTiming.SwapDelay, PreviewTiming.DelayFor(first.ContentPreview, other.ContentPreview));
+        Assert.Equal(PreviewTiming.SwapDelay, PreviewTiming.DelayFor(new PreviewTarget(5), first.ContentPreview));
+        Assert.Equal(PreviewTiming.FirstDelay, PreviewTiming.DelayFor(null, first.ContentPreview));
+    }
+
+    [Fact]
+    public void Long_text_previews_its_first_lines_from_the_database_with_a_count()
+    {
+        var history = History();
+        // 500 lines of about 60 characters: 30 KB, so only the first 8 KB is in memory.
+        var text = string.Join("\r\n", Enumerable.Range(1, 500).Select(i => $"line {i:000} of a long synthetic note about nothing much"));
+        Add(history, text);
+        Add(history, new string('w', 50_000));
+        var (provider, _, _) = Provider(history);
+
+        var long1 = Preview(provider, "line 001");
+        Assert.Equal("Text", long1.Title);
+        Assert.StartsWith("500 lines · ", long1.Detail);
+        Assert.Equal(200, ClipboardEntry.CountLines(long1.Text));
+        Assert.EndsWith("line 200 of a long synthetic note about nothing much", long1.Text);   // past the cached 8 KB
+        Assert.Equal("First 200 of 500 lines", long1.Footer);
+        Assert.False(long1.Monospace);
+
+        var wide = Preview(provider, "wwww");
+        Assert.Equal(ClipboardPreview.MaxChars, wide.Text.Length);
+        Assert.Equal("First 20,000 of 50,000 characters", wide.Footer);
+
+        Add(history, "short\r\n");
+        Assert.Null(Preview(provider, "short").Footer);
+    }
+
+    [Theory]
+    [InlineData("if (x) {\n    y();\n}", null, true)]
+    [InlineData("SELECT a\n  FROM t\n  WHERE b = 1", null, true)]
+    [InlineData("Dear team,\nthe meeting moved to Tuesday.\nThanks!", null, false)]
+    [InlineData("one line; only", null, false)]
+    [InlineData("Dear team,\nplain words.", "WindowsTerminal", true)]
+    public void Code_and_terminal_text_is_shown_in_a_monospace_font(string text, string? source, bool monospace) =>
+        Assert.Equal(monospace, ClipboardPreview.LooksLikeCode(text, source));
+
+    [Fact]
+    public void Images_files_and_formatted_text_have_their_own_previews()
+    {
+        var history = History();
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(200, 100, 1), ImageIsPng = true }));
+        Assert.True(history.Add(new ClipboardCapture(null) { Files = Enumerable.Range(1, 40).Select(i => $@"C:\Data\file{i}.txt").ToList() }));
+        Assert.True(history.Add(RichCopy("rtf words", CfHtml("<b>rtf</b> words"), SampleRtf)));
+        Assert.True(history.Add(RichCopy("html words", CfHtml("<b>html</b> words"))));
+        history.Flush();
+        var (provider, _, _) = Provider(history);
+
+        var image = Preview(provider, "image");
+        Assert.Equal("Image 200×100", image.Title);
+        Assert.NotNull(image.Image);
+        Assert.Equal(0.5, image.Aspect);
+
+        var files = Preview(provider, "file1");
+        Assert.Equal("40 files", files.Title);
+        Assert.Equal(ClipboardPreview.MaxFiles, files.Text.Split('\n').Length);
+        Assert.Equal("+ 10 more", files.Footer);
+
+        var rtf = Preview(provider, "rtf words");
+        Assert.Equal("Formatted text", rtf.Title);
+        Assert.Equal(SampleRtf, rtf.Rtf);
+        Assert.Null(rtf.Note);
+
+        var html = Preview(provider, "html words");
+        Assert.Null(html.Rtf);   // HTML is never rendered
+        Assert.Equal("html words", html.Text);
+        Assert.Equal("Formatted (HTML): shown as plain text", html.Note);
+
+        // The image file is gone: a note instead of the picture.
+        File.Delete(history.ImagePath(history.Entries.Single(e => e.Kind == ClipboardKind.Image))!);
+        var gone = Preview(provider, "image");
+        Assert.Null(gone.Image);
+        Assert.Equal("The image file couldn't be read", gone.Note);
+    }
+
+    [Fact]
+    public void Short_text_gets_a_short_preview_and_long_text_a_tall_one()
+    {
+        double one = ClipboardPreview.TextAspect("one line", monospace: false);
+        double many = ClipboardPreview.TextAspect(string.Join("\n", Enumerable.Range(0, 100).Select(i => $"line {i}")), monospace: true);
+        Assert.Equal(PreviewFit.MinAspect, one);
+        Assert.InRange(many, 1.5, PreviewFit.MaxAspect);
+    }
 }

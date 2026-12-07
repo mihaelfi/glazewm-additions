@@ -353,6 +353,10 @@ internal sealed class PreviewSettings
     /// <c>below</c> (no preview when there's no room there).</summary>
     public string Position { get; set; } = Auto;
 
+    /// <summary>Also preview the selected clipboard entry (its text, image or files) in the same place. On by default;
+    /// <see cref="Enabled"/> off turns this off too.</summary>
+    public bool Clipboard { get; set; } = true;
+
     public void Clean()
     {
         Width = Math.Clamp(Width, MinWidth, MaxWidth);

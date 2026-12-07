@@ -552,6 +552,16 @@ internal sealed class ClipboardStore : IDisposable
         return cmd.ExecuteScalar() as string;
     }
 
+    /// <summary>The first <paramref name="chars"/> characters of an entry's text (the preview).</summary>
+    public static string? BodyHead(SqliteConnection db, long id, int chars)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT substr(body, 1, $n) FROM entries WHERE id = $id";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$n", chars);
+        return cmd.ExecuteScalar() as string;
+    }
+
     private static ClipboardEntry? ReadEntry(SqliteConnection db, long id)
     {
         using var cmd = db.CreateCommand();

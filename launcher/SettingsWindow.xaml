@@ -340,6 +340,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Show a live preview of the selected window beside the launcher, like Alt+Tab: windows (on any workspace), browser and Explorer tabs (their window; a background tab shows the tab in front), running apps (the window Enter focuses), the window in front (#) and plugin items with a window."/>
           </CheckBox>
+          <CheckBox x:Name="PreviewClipboardOn" Click="PreviewClipboardOn_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Also preview the selected clipboard entry (&quot;): the start of long text, the image larger, the files, formatted text as a page. HTML is never rendered."/>
+          </CheckBox>
           <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>

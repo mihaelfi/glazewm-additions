@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -21,9 +22,13 @@ internal sealed class PreviewWindow : Window
     private const int WM_NCHITTEST = 0x0084, HTTRANSPARENT = -1, WM_MOUSEACTIVATE = 0x0021, MA_NOACTIVATE = 3;
 
     private readonly TextBlock _title, _detail;
+    private readonly Border _body;
     private IntPtr _hwnd, _thumb;
-    private PreviewTarget? _target;
+    private IPreviewSubject? _shown;
     private Native.RECT _source;
+    /// <summary>Showing content (<see cref="ShowContent"/>) rather than a window's thumbnail.</summary>
+    private bool _contentMode;
+    private (int Width, int Height) _contentShape;
 
     public PreviewWindow(Window owner)
     {
@@ -65,12 +70,18 @@ internal sealed class PreviewWindow : Window
             Width = 40, Height = 2, Margin = new(18, 0, 0, 0), Fill = Brush("AccentBrush"),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
         };
+        // Content (a clipboard entry) where the thumbnail goes; clipped, never scrolled (the window is click-through).
+        _body = new Border
+        {
+            Margin = new(PreviewFit.Pad, PreviewFit.CaptionHeight, PreviewFit.Pad, PreviewFit.Pad),
+            ClipToBounds = true, Visibility = Visibility.Collapsed,
+        };
         Content = new Grid
         {
             Children =
             {
                 new ChamferBorder { Cut = MainWindow.FrameCut, BorderBrush = Brush("EdgeStrongBrush") },
-                accent, caption, backdrop,
+                accent, caption, backdrop, _body,
             },
         };
 
@@ -85,7 +96,7 @@ internal sealed class PreviewWindow : Window
     }
 
     /// <summary>What the preview shows now; null while hidden.</summary>
-    public PreviewTarget? Shown => IsVisible && _thumb != IntPtr.Zero ? _target : null;
+    public IPreviewSubject? Shown => IsVisible ? _shown : null;
 
     private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
 
@@ -115,8 +126,9 @@ internal sealed class PreviewWindow : Window
 
         var previous = _thumb;
         _thumb = thumb;
-        _target = target;
+        _shown = target;
         _source = source;
+        _contentMode = false;
         if (!Place(launcher, settings))
         {
             if (previous != IntPtr.Zero) DwmUnregisterThumbnail(previous);
@@ -124,6 +136,8 @@ internal sealed class PreviewWindow : Window
             return false;
         }
         if (previous != IntPtr.Zero) DwmUnregisterThumbnail(previous);
+        _body.Visibility = Visibility.Collapsed;
+        _body.Child = null;
 
         var title = Native.WindowText(hwnd);
         _title.Text = string.IsNullOrWhiteSpace(title) ? "Untitled window" : title;
@@ -137,18 +151,19 @@ internal sealed class PreviewWindow : Window
     /// <summary>Places the shown preview again (the launcher moved or changed height); false when it no longer fits.</summary>
     public bool Place(IntPtr launcher, PreviewSettings settings)
     {
-        if (_thumb == IntPtr.Zero || !Native.GetWindowRect(launcher, out var rect)) return false;
+        if ((!_contentMode && _thumb == IntPtr.Zero) || !Native.GetWindowRect(launcher, out var rect)) return false;
         var launcherRect = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
         var work = Native.WorkArea(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
         if (work.Width <= 0) return false;
         uint dpi = Native.GetDpiForWindow(launcher);
         double scale = (dpi == 0 ? 96 : dpi) / 96.0;
-        int sourceWidth = _source.Right - _source.Left, sourceHeight = _source.Bottom - _source.Top;
+        var (sourceWidth, sourceHeight) = _contentMode ? _contentShape : (_source.Right - _source.Left, _source.Bottom - _source.Top);
         if (PreviewFit.For(launcherRect, work, scale, sourceWidth, sourceHeight, settings.Width, settings.Position) is not { } fit)
             return false;
 
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, fit.X, fit.Y, fit.Width, fit.Height, Native.SWP_NOACTIVATE);
         Native.SetChamferRegion(_hwnd, fit.Width, fit.Height, (int)Math.Round(MainWindow.FrameCut * scale));
+        if (_contentMode) return true;
 
         // The window's shape inside the thumbnail area, centred.
         double s = Math.Min((double)fit.ThumbWidth / sourceWidth, (double)fit.ThumbHeight / sourceHeight);
@@ -175,8 +190,98 @@ internal sealed class PreviewWindow : Window
             DwmUnregisterThumbnail(_thumb);
             _thumb = IntPtr.Zero;
         }
-        _target = null;
+        _shown = null;
+        _contentMode = false;
+        _body.Child = null;
+        _body.Visibility = Visibility.Collapsed;
         if (IsVisible) Hide();
+    }
+
+    /// <summary>Shows a clipboard entry's content beside the launcher in the same frame (no thumbnail); false (and
+    /// hidden) when there's no room.</summary>
+    public bool ShowContent(IPreviewSubject subject, ClipboardPreviewContent content, IntPtr launcher, PreviewSettings settings)
+    {
+        if (_hwnd == IntPtr.Zero) new WindowInteropHelper(this).EnsureHandle();
+        if (_thumb != IntPtr.Zero)
+        {
+            DwmUnregisterThumbnail(_thumb);
+            _thumb = IntPtr.Zero;
+        }
+        _contentMode = true;
+        _shown = subject;
+        _contentShape = (1000, (int)Math.Round(1000 * content.Aspect));
+        if (!Place(launcher, settings)) { HidePreview(); return false; }
+        _title.Text = content.Title;
+        _detail.Text = content.Detail;
+        _body.Child = ContentView(content);
+        _body.Visibility = Visibility.Visible;
+        if (!IsVisible) Show();
+        return true;
+    }
+
+    /// <summary>The content's view: a note, the image, the RTF page or the text, and a footer.</summary>
+    private UIElement ContentView(ClipboardPreviewContent content)
+    {
+        var panel = new DockPanel { LastChildFill = true };
+        if (content.Note is { } note) panel.Children.Add(Docked(Muted(note, new(8, 6, 8, 2)), Dock.Top));
+        if (content.Footer is { } footer) panel.Children.Add(Docked(Muted(footer, new(8, 2, 8, 6)), Dock.Bottom));
+
+        if (content.Image is { } image)
+        {
+            panel.Children.Add(new Image { Source = image, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
+            return panel;
+        }
+        if (content.Rtf is { } rtf && RtfPage(rtf) is { } page)
+        {
+            panel.Children.Add(page);
+            return panel;
+        }
+        var text = new TextBlock
+        {
+            Text = content.Text,
+            Foreground = Brush("TextBrush"),
+            FontSize = content.Monospace ? 12 : 12.5,
+            Margin = new(8, 6, 8, 4),
+            TextWrapping = content.Monospace ? TextWrapping.NoWrap : TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        if (content.Monospace) text.FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New");
+        else if (TryFindResource("UiFont") is FontFamily font) text.FontFamily = font;
+        panel.Children.Add(text);
+        return panel;
+    }
+
+    /// <summary>RTF rendered as a white page by WPF's own RTF reader (no scripts; pictures only from inside the RTF);
+    /// null when it can't be read (the plain text shows instead).</summary>
+    private static UIElement? RtfPage(byte[] rtf)
+    {
+        try
+        {
+            var document = new FlowDocument { PagePadding = new Thickness(10), Background = Brushes.White, Foreground = Brushes.Black };
+            new TextRange(document.ContentStart, document.ContentEnd).Load(new System.IO.MemoryStream(rtf), DataFormats.Rtf);
+            return new RichTextBox
+            {
+                Document = document, IsReadOnly = true, Focusable = false, IsHitTestVisible = false, BorderThickness = new Thickness(0),
+                Background = Brushes.White, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            };
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.IO.IOException or NotSupportedException)
+        {
+            Log.Info($"preview: the RTF couldn't be read ({e.GetType().Name})");
+            return null;
+        }
+    }
+
+    private TextBlock Muted(string text, Thickness margin) => new()
+    {
+        Text = text, Foreground = Brush("MutedBrush"), FontSize = 11.5, Margin = margin, TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+
+    private static UIElement Docked(UIElement element, Dock dock)
+    {
+        DockPanel.SetDock(element, dock);
+        return element;
     }
 
     /// <summary>A window smaller than this (a minimized window's stub) shows nothing useful.</summary>

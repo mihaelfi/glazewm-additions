@@ -523,6 +523,19 @@ internal sealed class ClipboardHistory : IDisposable
     public string? ImagePath(ClipboardEntry entry) =>
         entry.ImageFile is { } file ? Path.Combine(_store.ImageFolder, file) : null;
 
+    /// <summary>The first <paramref name="chars"/> characters of an entry's text, read from the database when more than
+    /// its cached start is wanted (the preview).</summary>
+    public string TextHead(ClipboardEntry entry, int chars)
+    {
+        if (!entry.IsPartial || entry.Text.Length >= chars) return entry.Text.Length > chars ? entry.Text[..chars] : entry.Text;
+        try { return _store.Read(db => ClipboardStore.BodyHead(db, entry.Id, chars)) ?? entry.Text; }
+        catch (Microsoft.Data.Sqlite.SqliteException e)
+        {
+            Log.Info($"clipboard: text not read for the preview ({e.Message})");
+            return entry.Text;
+        }
+    }
+
     /// <summary>A rich entry's HTML and RTF (null for a plain one, or when they can't be read: it pastes as plain text then).</summary>
     public RichFormats? Formats(ClipboardEntry entry)
     {

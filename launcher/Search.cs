@@ -186,6 +186,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// <summary>The window shown in the preview beside the launcher while this row is selected (<see cref="PreviewTargets"/>);
     /// null for none.</summary>
     public PreviewTarget? Preview { get; init; }
+    /// <summary>Content shown in the same preview while this row is selected (a clipboard entry: its text, image or files),
+    /// when it has no <see cref="Preview"/> window.</summary>
+    public ClipboardPreviewTarget? ContentPreview { get; init; }
     /// <summary>Keycaps at the right of the row (a cheat-sheet row's key combinations, <see cref="KeyEntry.KeycapText"/>),
     /// in place of the badge.</summary>
     public string Keys { get; init; } = "";

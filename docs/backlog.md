@@ -25,6 +25,9 @@ items below track additional desktop verification.
 - **Clipboard rich text (2026-12-07)** · `verify`. Copy formatted text from Word, Outlook, Edge and VS Code (Rich badge),
   paste it from `"` into Word and Outlook (the formatting stays); a large Excel range (the launcher stays responsive while
   Excel renders); copies still recorded after the move to a reader thread; Settings › Clipboard's formatting check box.
+- **Clipboard preview (2026-12-07)** · `verify`. Arrowing through `"`: text, long text with its footer, code in a
+  monospace font, an image, copied files, a Word copy as a white page, a browser copy with the HTML note; the shape
+  following the content; swapping with a window row; Settings › General's "Also preview the selected clipboard entry".
 - **Paths and environment variables (2026-12-07)** · `verify`. Deployed; checked live through the pipe (see launcher.md). With the real
   keyboard: `%user`, `%appd`, `%temp`, `%prog`, `%appdata%` then Enter (opens) and → (browses), Ctrl+K on a path variable
   (Terminal here), a text variable (Enter copies), a secret (masked; the second Enter; not in the clipboard history nor
@@ -270,9 +273,12 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.
 - **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
-  2026-12-07, and rich text the same day; see `launcher.md`):
-  - **Preview pane** · `idea` · M. A larger view of the selected entry (the whole text, the full image) beside the list,
-    loaded lazily from the database.
+  2026-12-07, and rich text and the preview pane the same day; see `launcher.md`):
+  - **Safe HTML in the clipboard preview** · `idea` · M. An entry with only HTML (browsers, VS Code) previews as plain
+    text. A small converter from a safe subset of HTML (bold, italic, links as text, lists, headings, tables, `pre`,
+    colours) to a WPF `FlowDocument` would show it formatted without a browser engine; never scripts or remote images.
+  - **Scrolling the clipboard preview** · `idea` · S. The preview is click-through and shows only the start of long
+    text; keys to scroll it (Ctrl+↓ / Ctrl+↑ while a clipboard row is selected) would show the rest.
   - **Paste as plain text / with another key** · `idea` · S. Some terminals paste with Ctrl+Shift+V; a per-app paste key
     (by process name) or a "Type it" action (`SendInput` with Unicode characters) would cover them. An elevated window
     can't be typed into by a normal program at all; the text stays on the clipboard for a manual paste there.
