@@ -26,7 +26,7 @@ public partial class SettingsWindow
         (ProviderSwitches.PathsKey, "Typed paths", "C:\\Win, \\\\server\\share, ~\\Docs, .\\ (from the Explorer folder in front): the path and the items that complete it; ~ notes searches inside a folder"),
         (ProviderSwitches.EnvKey, "Environment variables", "%user, %appd, %temp: user, system and session variables and folders such as Startup and SendTo; a path value opens, others copy. Secret-looking names are hidden. 0 rows = only after %"),
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands"),
-        (ProviderSwitches.WindowsActionsKey, "Windows actions", "Lock, sleep, shut down, restart, sign out, screen off, empty the Recycle Bin"),
+        (ProviderSwitches.WindowsActionsKey, "Windows actions", "Lock, sleep, shut down, restart, sign out, screen off, the Recycle Bin, UEFI firmware settings"),
         (ProviderSwitches.SettingsPagesKey, "Windows Settings", "Settings pages and Control Panel tools for this Windows version (Display, Wi-Fi, Device Manager, environment variables…)"),
         (ProviderSwitches.CalculatorKey, "Calculator", "Math: 2^10, sqrt(2), 200 + 15%, 0xff in bin, 1.5GB in MB; Enter copies the result. Rows in All: 1 = a result on top when you type math, 0 = only after ="),
         (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !"),

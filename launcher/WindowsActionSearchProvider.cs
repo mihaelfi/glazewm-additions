@@ -11,9 +11,10 @@ internal sealed record WindowsAction(SessionAction Action, string Id, string Tit
 
 /// <summary>
 /// Windows' power and session actions as commands (<c>&gt;</c> and the Commands section of All), subtitled "Windows":
-/// lock, sleep, hibernate, shut down, restart, sign out, turn off the screen and empty the Recycle Bin. Its own switch
-/// (<see cref="ProviderSwitches.WindowsActions"/>). Shut down, restart, sign out, sleep, hibernate and emptying the bin
-/// need a second Enter (<see cref="ActionFlags.Confirm"/>, see <see cref="ResultConfirmation"/>). In All only real word
+/// lock, sleep, hibernate, shut down, restart, sign out, turn off the screen (also with locking), open and empty the
+/// Recycle Bin, and restart into the UEFI firmware settings (only on a PC that started from UEFI). Its own switch
+/// (<see cref="ProviderSwitches.WindowsActions"/>). Shut down, restart, sign out, sleep, hibernate, the firmware restart
+/// and emptying the bin need a second Enter (<see cref="ActionFlags.Confirm"/>, see <see cref="ResultConfirmation"/>). In All only real word
 /// matches count, so a loose subsequence never makes one of them the top hit.
 /// </summary>
 internal sealed class WindowsActionSearchProvider(IWindowsSession session, Action? beforeSessionEnd = null)
@@ -32,12 +33,19 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Actio
         new(SessionAction.SignOut, "signout", "Sign out", "\uF3B1", ["log off", "logoff", "log out", "sign off"],
             "Press Enter again to sign out", EndsSession: true),
         new(SessionAction.ScreenOff, "screenoff", "Turn off screen", "\uE7F4", ["screen off", "monitor off", "display off"]),
-        new(SessionAction.EmptyRecycleBin, "emptybin", "Empty Recycle Bin", "\uE74D", ["trash", "empty bin", "recycle bin"],
+        new(SessionAction.LockAndScreenOff, "lockscreenoff", "Lock and turn off screen", "\uE72E",
+            ["lock screen off", "lock monitor off", "away"]),
+        new(SessionAction.OpenRecycleBin, "openbin", "Open Recycle Bin", "\uE74D", ["trash", "recycle bin", "deleted files"]),
+        new(SessionAction.EmptyRecycleBin, "emptybin", "Empty Recycle Bin", "\uE74D", ["empty trash", "empty bin"],
             "Press Enter again to empty the Recycle Bin"),
+        new(SessionAction.RestartToFirmware, "firmware", "UEFI firmware settings", "\uE950",
+            ["bios", "uefi", "firmware", "restart to bios", "boot menu"], "Press Enter again to restart into the firmware settings",
+            EndsSession: true),
     ];
 
     private volatile bool _canSleep = session.CanSleep;
     private volatile bool _canHibernate = session.CanHibernate;
+    private readonly bool _hasUefi = session.HasUefi;
     private volatile RecycleBinInfo? _bin;
 
     public int Priority => 0;
@@ -60,6 +68,7 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Actio
     {
         SessionAction.Sleep => _canSleep,
         SessionAction.Hibernate => _canHibernate,
+        SessionAction.RestartToFirmware => _hasUefi,
         _ => true,
     });
 
@@ -100,10 +109,14 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Actio
         }
     }
 
-    /// <summary>The Recycle Bin's contents; null for the other actions.</summary>
-    private string? Detail(WindowsAction action) => action.Action == SessionAction.EmptyRecycleBin && _bin is { } bin
-        ? bin.Items == 0 ? "already empty" : $"{bin.Items} {(bin.Items == 1 ? "item" : "items")}, {FormatSize(bin.Bytes)}"
-        : null;
+    /// <summary>The Recycle Bin's contents, what the firmware restart asks for; null for the other actions.</summary>
+    private string? Detail(WindowsAction action) => action.Action switch
+    {
+        SessionAction.EmptyRecycleBin or SessionAction.OpenRecycleBin when _bin is { } bin =>
+            bin.Items == 0 ? "already empty" : $"{bin.Items} {(bin.Items == 1 ? "item" : "items")}, {FormatSize(bin.Bytes)}",
+        SessionAction.RestartToFirmware => "restarts; asks for administrator rights",
+        _ => null,
+    };
 
     /// <summary>Enter's action. Back to the window that was in front for the ones you come back from (lock, sleep, the
     /// screen); an empty bin has nothing to do.</summary>
@@ -113,6 +126,7 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Actio
             return new ResultAction("The Recycle Bin is empty", action.Glyph, null, Flags: ActionFlags.Disabled);
 
         var flags = action.Action is SessionAction.Lock or SessionAction.Sleep or SessionAction.Hibernate or SessionAction.ScreenOff
+            or SessionAction.LockAndScreenOff
             ? ActionFlags.RestoreFocus : ActionFlags.None;
         if (action.ConfirmTitle is not null) flags |= ActionFlags.Confirm;
         if (action.EndsSession || action.Action == SessionAction.EmptyRecycleBin) flags |= ActionFlags.Destructive;

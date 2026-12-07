@@ -5,7 +5,8 @@ using Microsoft.Win32;
 namespace GlazeLauncher;
 
 /// <summary>What the Windows actions do (<see cref="WindowsActionSearchProvider"/>).</summary>
-internal enum SessionAction { Lock, Sleep, Hibernate, ShutDown, Restart, SignOut, ScreenOff, EmptyRecycleBin }
+internal enum SessionAction { Lock, Sleep, Hibernate, ShutDown, Restart, SignOut, ScreenOff, EmptyRecycleBin, OpenRecycleBin,
+    LockAndScreenOff, RestartToFirmware }
 
 /// <summary>What's in the Recycle Bin on every drive. A class, so the background refresh replaces it in one step.</summary>
 internal sealed record RecycleBinInfo(long Items, long Bytes);
@@ -18,6 +19,8 @@ internal interface IWindowsSession
     bool CanSleep { get; }
     /// <summary>Hibernate is turned on in Windows (<c>powercfg /h on</c>).</summary>
     bool CanHibernate { get; }
+    /// <summary>Windows started from UEFI firmware, so a restart can go to its settings screen.</summary>
+    bool HasUefi { get; }
     /// <summary>Null when Windows can't say.</summary>
     RecycleBinInfo? RecycleBin();
     Task Run(SessionAction action);
@@ -27,15 +30,22 @@ internal interface IWindowsSession
 /// The Win32 calls, none of which needs administrator rights: <c>LockWorkStation</c>, <c>SetSuspendState</c>,
 /// <c>ExitWindowsEx</c> (with the shutdown privilege every user holds, enabled on the launcher's own token first),
 /// <c>SHEmptyRecycleBin</c> and <c>SC_MONITORPOWER</c>. Shutting down, restarting and signing out ask every app to close
-/// as the Start menu does (no <c>EWX_FORCE</c>): an app with unsaved work can still stop it.
+/// as the Start menu does (no <c>EWX_FORCE</c>): an app with unsaved work can still stop it. The one exception is the
+/// restart into UEFI firmware settings: Windows only lets an administrator set the firmware's boot flag, so it runs
+/// <c>shutdown /r /fw /t 0</c> through the UAC prompt (as PowerToys does); declining the prompt does nothing.
 /// </summary>
 internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
 {
     /// <summary>Lets the Enter that ran the action come up first, or its key-up would wake the screen at once.</summary>
     private static readonly TimeSpan ScreenOffDelay = TimeSpan.FromMilliseconds(500);
+    /// <summary>After locking, before the screen goes off: the lock screen has shown, so it doesn't light the screen again.</summary>
+    private static readonly TimeSpan LockSettleDelay = TimeSpan.FromMilliseconds(1000);
+    /// <summary>The Recycle Bin as a shell folder (Explorer opens it as the desktop icon does).</summary>
+    internal const string RecycleBinFolder = "shell:RecycleBinFolder";
 
     public bool CanSleep => IsPwrSuspendAllowed() || ModernStandby;
     public bool CanHibernate => IsPwrHibernateAllowed();
+    public bool HasUefi => GetFirmwareType(out int type) && type == FirmwareTypeUefi;
 
     /// <summary>S0 low power idle: no S3 sleep, and <c>SetSuspendState</c> fails (or hibernates). Windows enters this
     /// standby when the screen turns off, so Sleep turns the screen off there.</summary>
@@ -68,6 +78,9 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
             SessionAction.SignOut => Task.Run(() => Exit(EWX_LOGOFF)),
             SessionAction.ScreenOff => ScreenOff(),
             SessionAction.EmptyRecycleBin => EmptyRecycleBin(),
+            SessionAction.OpenRecycleBin => Task.Run(() => Actions.OpenShellItem(RecycleBinFolder)),
+            SessionAction.LockAndScreenOff => LockAndScreenOff(),
+            SessionAction.RestartToFirmware => RestartToFirmware(),
             _ => Task.CompletedTask,
         };
     }
@@ -87,6 +100,23 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
         if (hwnd == IntPtr.Zero) throw new InvalidOperationException("no window for SC_MONITORPOWER");
         Native.PostMessage(hwnd, WM_SYSCOMMAND, SC_MONITORPOWER, MonitorOff);
     }
+
+    /// <summary>Locks first (the lock screen lights the screen), then turns the screens off once it's up.</summary>
+    private async Task LockAndScreenOff()
+    {
+        await Check(LockWorkStation(), "LockWorkStation");
+        await Task.Delay(LockSettleDelay);
+        await ScreenOff();
+    }
+
+    /// <summary>Our second Enter was the confirmation; the UAC prompt is Windows' own. Off the UI thread: ShellExecute
+    /// returns only once the prompt is answered.</summary>
+    private static Task RestartToFirmware() => Task.Run(() =>
+    {
+        int error = Actions.TryRunAs(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /fw /t 0");
+        if (error == Actions.ErrorCancelled) Log.Info("windows action: restart to firmware: UAC prompt declined");
+        else if (error != 0) throw new Win32Exception(error, "shutdown /r /fw failed");
+    });
 
     /// <summary>Our second Enter is the confirmation, so Windows doesn't ask again; its progress window and sound stay.
     /// On a thread of its own (STA, as the shell wants): emptying a big bin takes a while, and the launcher's UI and its
@@ -153,6 +183,7 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
     private const uint TOKEN_ADJUST_PRIVILEGES = 0x20, TOKEN_QUERY = 0x8, SE_PRIVILEGE_ENABLED = 0x2;
     private const int ERROR_NOT_ALL_ASSIGNED = 1300;
     private const int SHERB_NOCONFIRMATION = 0x1;
+    private const int FirmwareTypeUefi = 2;
     /// <summary>SYSTEM_POWER_CAPABILITIES.AoAc: fifteen BOOLEANs, two throttle BYTEs, FastSystemS4, Hiberboot,
     /// WakeAlarmPresent, then AoAc.</summary>
     private const int AoAcOffset = 20;
@@ -169,6 +200,7 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
     [DllImport("powrprof.dll")] private static extern bool IsPwrSuspendAllowed();
     [DllImport("powrprof.dll")] private static extern bool IsPwrHibernateAllowed();
     [DllImport("powrprof.dll")] private static extern bool GetPwrCapabilities([Out] byte[] capabilities);
+    [DllImport("kernel32.dll")] private static extern bool GetFirmwareType(out int firmwareType);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHEmptyRecycleBin(IntPtr hwnd, string? rootPath, int flags);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHQueryRecycleBin(string? rootPath, ref SHQUERYRBINFO info);
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool LookupPrivilegeValue(string? system, string name, out long luid);

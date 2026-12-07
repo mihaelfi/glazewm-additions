@@ -130,7 +130,7 @@ internal sealed class Actions
         OpenShellItem(app.IconPath);
     }
 
-    private const int ErrorCancelled = 1223; // ERROR_CANCELLED: the UAC prompt was declined
+    internal const int ErrorCancelled = 1223; // ERROR_CANCELLED: the UAC prompt was declined
 
     /// <summary>
     /// Starts the app elevated, like the Start menu's "Run as administrator": ShellExecute's "runas" on the AppsFolder
@@ -152,8 +152,9 @@ internal sealed class Actions
         else if (error != 0) throw new System.ComponentModel.Win32Exception(error);
     });
 
-    /// <summary>ShellExecute "runas"; returns the Win32 error, 0 on success. .NET runs it on an STA thread of its own.</summary>
-    private static int TryRunAs(string path, string arguments = "", string? workingDirectory = null)
+    /// <summary>ShellExecute "runas"; returns the Win32 error, 0 on success (<see cref="ErrorCancelled"/>: the prompt was
+    /// declined). .NET runs it on an STA thread of its own; it returns once the UAC prompt is answered.</summary>
+    internal static int TryRunAs(string path, string arguments = "", string? workingDirectory = null)
     {
         try
         {

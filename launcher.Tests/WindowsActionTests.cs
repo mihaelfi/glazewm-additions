@@ -21,6 +21,7 @@ public sealed class WindowsActionTests : IDisposable
     {
         public bool CanSleep { get; set; } = true;
         public bool CanHibernate { get; set; } = true;
+        public bool HasUefi { get; set; } = true;
         public RecycleBinInfo? Bin { get; set; }
         public List<string> Calls { get; } = [];
 
@@ -65,7 +66,7 @@ public sealed class WindowsActionTests : IDisposable
 
         Assert.Empty(provider.Search(Context("lock @3")));
         Assert.Empty(provider.Search(Context("")));                                        // home: only recent ones
-        Assert.Equal(8, provider.Search(Context("", SearchScope.Commands)).Count());
+        Assert.Equal(11, provider.Search(Context("", SearchScope.Commands)).Count());
         var recents = new Dictionary<string, double> { ["cmd:win:lock"] = 1 };
         Assert.Equal(["Lock"], provider.Search(Context("", recents: recents)).Select(r => r.Item.Title));
     }
@@ -103,13 +104,48 @@ public sealed class WindowsActionTests : IDisposable
         foreach (var action in WindowsActionSearchProvider.All)
         {
             var flags = provider.ActionFor(action).Flags;
-            bool confirm = action.Action is not (SessionAction.Lock or SessionAction.ScreenOff);
+            bool confirm = action.Action is not (SessionAction.Lock or SessionAction.ScreenOff or SessionAction.LockAndScreenOff
+                or SessionAction.OpenRecycleBin);
             Assert.Equal(confirm, flags.HasFlag(ActionFlags.Confirm));
             if (confirm) Assert.StartsWith("Press Enter again to ", action.ConfirmTitle);
         }
         Assert.Equal("Press Enter again to shut down", Def(SessionAction.ShutDown).ConfirmTitle);
         Assert.True(provider.ActionFor(Def(SessionAction.Lock)).Flags.HasFlag(ActionFlags.RestoreFocus));
         Assert.True(provider.ActionFor(Def(SessionAction.ShutDown)).Flags.HasFlag(ActionFlags.Destructive));
+        Assert.True(provider.ActionFor(Def(SessionAction.LockAndScreenOff)).Flags.HasFlag(ActionFlags.RestoreFocus));
+        var firmware = provider.ActionFor(Def(SessionAction.RestartToFirmware)).Flags;
+        Assert.True(firmware.HasFlag(ActionFlags.Destructive));
+        Assert.False(firmware.HasFlag(ActionFlags.RestoreFocus));
+        Assert.Equal(ActionFlags.None, provider.ActionFor(Def(SessionAction.OpenRecycleBin)).Flags);   // opens a window: no focus back
+    }
+
+    [Fact]
+    public async Task Open_Recycle_Bin_firmware_settings_and_lock_with_the_screen_off()
+    {
+        var session = new FakeSession { Bin = new RecycleBinInfo(2, 2048) };
+        var provider = Provider(session, () => session.Calls.Add("save usage"));
+        await provider.RefreshAsync(TestData.Snapshot());
+
+        Assert.Equal("Windows · 2 items, 2 KB", Find(provider, "open recycle", "Open Recycle Bin").Item.Subtitle);
+        Find(provider, "trash", "Open Recycle Bin");
+        // "recycle bin" finds both; opening it (the harmless one) first.
+        Assert.Equal(["Open Recycle Bin", "Empty Recycle Bin"], provider.Search(Context("recycle bin"))
+            .OrderByDescending(r => r.Match.Score).Select(r => r.Item.Title).Where(t => t.Contains("Recycle")));
+        var firmware = Find(provider, "bios", "UEFI firmware settings");
+        Assert.Equal("Windows · bios", firmware.Item.Subtitle);
+        Assert.Equal("Windows · restarts; asks for administrator rights", Find(provider, "uefi firm", "UEFI firmware settings").Item.Subtitle);
+        Assert.Equal("Press Enter again to restart into the firmware settings", Def(SessionAction.RestartToFirmware).ConfirmTitle);
+        Find(provider, "lock and", "Lock and turn off screen");
+
+        await provider.RunAsync(Def(SessionAction.OpenRecycleBin));
+        await provider.RunAsync(Def(SessionAction.LockAndScreenOff));
+        await provider.RunAsync(Def(SessionAction.RestartToFirmware));
+        Assert.Equal(["OpenRecycleBin", "LockAndScreenOff", "save usage", "RestartToFirmware"], session.Calls);
+
+        // A PC that started from BIOS (or a VM without UEFI) has no firmware settings to restart into.
+        var bios = Provider(new FakeSession { HasUefi = false });
+        Assert.DoesNotContain(bios.Search(Context("", SearchScope.Commands)), r => r.Item.Title == "UEFI firmware settings");
+        Assert.Empty(bios.Search(Context("bios")));
     }
 
     [Fact]
@@ -152,7 +188,8 @@ public sealed class WindowsActionTests : IDisposable
         Assert.True(new LauncherSettings().Search.Providers.WindowsActions);
         var engine = new SearchEngine([Provider(new FakeSession())], usage, _aliases, _settings);
 
-        Assert.Equal(["Top hit", "Lock"], engine.Search(Query.Parse("lock"), TestData.Snapshot()).Select(r => r.Title));
+        Assert.Equal(["Top hit", "Lock", "Commands", "Lock and turn off screen"],
+            engine.Search(Query.Parse("lock"), TestData.Snapshot()).Select(r => r.Title));
         Assert.Contains(SearchScope.Commands, engine.AvailableScopes());
 
         Assert.True(_settings.Update(s => s.Search.Providers.Set(ProviderSwitches.WindowsActionsKey, false)));

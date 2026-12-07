@@ -110,7 +110,8 @@ internal sealed class ProviderSwitches
     /// launcher's own keys, in the Keys scope (<c>!</c>).</summary>
     public bool Keys { get; set; } = true;
     /// <summary>Windows' power and session actions as commands (<see cref="WindowsActionSearchProvider"/>): lock, sleep,
-    /// shut down, restart, sign out, hibernate, screen off, empty the Recycle Bin.</summary>
+    /// shut down, restart, sign out, hibernate, screen off (also with locking), open and empty the Recycle Bin, and a restart
+    /// into the UEFI firmware settings.</summary>
     public bool WindowsActions { get; set; } = true;
     /// <summary>Clipboard history (<see cref="ClipboardSearchProvider"/>): text, images and files copied while the launcher
     /// runs, in the Clipboard scope (<c>"</c>). Off: the launcher stops listening and deletes the history.</summary>
