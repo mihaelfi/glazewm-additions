@@ -339,6 +339,12 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 Newest first.
 
+### 2026-12-08 (hardening)
+- **A thread that can't start no longer ends the process** (backlog item). A drive whose worker thread can't start is
+  logged and left off until the next settings or drive change (`engine.rs`); without the pipe server thread GlazeIndex
+  stops its drives and exits with an error in the log (`run.rs`); a walk runs with the threads it got, and fails (then
+  retries) only with none (`walk.rs`). Not unit-tested: a thread start can't be made to fail without hooks in the code.
+
 ### 2026-12-07 (platform polish)
 - **Version and provenance:** `--version`, the start log line, `status` and `ping` say the release and commit
   (`GLAZE_RELEASE` and `GLAZE_COMMIT`, set by `installer\Build-Release.ps1`; a plain build shows the crate version).

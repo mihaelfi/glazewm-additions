@@ -346,8 +346,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     still has the old service's settings.
   - **`// SAFETY:` notes** · `idea` · M. About 80 `unsafe` blocks (most in `win.rs`, `ntfs.rs`, `run.rs`, `pipe.rs`) have
     none; a line per FFI group, or safe wrappers in `win.rs`.
-  - **A failed thread start shouldn't end the process** · `idea` · S. `engine.rs` (volume worker) and `run.rs` (pipe
-    server) `expect` a thread spawn; log it and leave the drive off, or return an error.
   - **Split `indexer.md`** · `idea` · M. Its decisions and dated history outweigh the current state; move them to
     `indexer-history.md`.- **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
   floating-ignored Explorer window or one with GlazeWM down is missing.

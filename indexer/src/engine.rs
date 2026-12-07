@@ -104,10 +104,18 @@ impl Engine {
             });
             self.volumes.write().unwrap().push(v.clone());
             let (engine, v2) = (self.clone(), v.clone());
-            let worker = std::thread::Builder::new().name(format!("volume {}", d.letter))
-                .spawn(move || engine.run_volume(&v2)).expect("spawn volume worker");
-            *v.worker.lock().unwrap() = Some(worker);
-            log!("{}: indexing on", d.letter);
+            match std::thread::Builder::new().name(format!("volume {}", d.letter)).spawn(move || engine.run_volume(&v2)) {
+                Ok(worker) => {
+                    *v.worker.lock().unwrap() = Some(worker);
+                    log!("{}: indexing on", d.letter);
+                }
+                Err(e) => {
+                    // Out of threads or memory: leave this drive off rather than end the process; the next settings
+                    // change or drive change tries again.
+                    self.volumes.write().unwrap().retain(|x| !Arc::ptr_eq(x, &v));
+                    log!("{}: can't start its worker thread ({e}); indexing stays off for now", d.letter);
+                }
+            }
         }
     }
 

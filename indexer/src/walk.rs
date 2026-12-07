@@ -58,10 +58,22 @@ pub fn scan(letter: char, rules: &Rules, stop: &(dyn Fn() -> bool + Sync)) -> Re
     let queue = Mutex::new(Queue { jobs: vec![(root_path, root_record)], busy: 0, done: false });
     let wake = Condvar::new();
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
+    let mut not_started = None;
     let results: Vec<Found> = std::thread::scope(|s| {
-        let workers: Vec<_> = (0..threads).map(|_| s.spawn(|| worker(&queue, &wake, stop))).collect();
+        let mut workers = Vec::new();
+        for _ in 0..threads {
+            // A thread that can't start makes the walk slower, not impossible; with none at all it fails and retries.
+            match std::thread::Builder::new().name(format!("walk {letter}")).spawn_scoped(s, || worker(&queue, &wake, stop)) {
+                Ok(w) => workers.push(w),
+                Err(e) => { not_started = Some(e); break; }
+            }
+        }
         workers.into_iter().map(|w| w.join().unwrap_or_default()).collect()
     });
+    if results.is_empty() {
+        return Err(format!("can't start a walk thread: {}", not_started.map(|e| e.to_string()).unwrap_or_default()));
+    }
+    if let Some(e) = not_started { crate::log!("{letter}: walking with {} of {threads} threads ({e})", results.len()); }
     if stop() { return Err("stopped".into()); }
     let (index, skipped) = assemble(letter, root_record, results, rules);
     let entries = index.len();

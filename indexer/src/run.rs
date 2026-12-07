@@ -103,15 +103,21 @@ pub fn run(console: bool) -> Result<(), String> {
     *QUIT.lock().unwrap() = Some(tx.clone());
     let engine = Engine::start(base, data);
     let for_pipe = engine.clone();
-    std::thread::Builder::new().name("pipe".into())
-        .spawn(move || pipe::serve(listener, move |request, handle| api::handle(&for_pipe, request, &|| win::pipe_client(handle))))
-        .expect("spawn pipe server");
+    let served = std::thread::Builder::new().name("pipe".into())
+        .spawn(move || pipe::serve(listener, move |request, handle| api::handle(&for_pipe, request, &|| win::pipe_client(handle))));
+    if let Err(e) = served {
+        // Without the pipe nothing can reach the index: stop the drives cleanly and say why.
+        log!("pipe: can't start the server thread ({e}); stopping");
+        engine.shutdown();
+        return Err(format!("can't start the pipe server thread: {e}"));
+    }
     if console {
         println!("running for this user; press Enter to save and stop");
-        std::thread::spawn(move || {
+        let spawned = std::thread::Builder::new().name("console".into()).spawn(move || {
             let _ = std::io::stdin().read_line(&mut String::new());
             let _ = tx.send(());
         });
+        if let Err(e) = spawned { log!("console: can't watch for Enter ({e}); stop it with GlazeIndex --stop"); }
     }
     watch_session_end();
     let _ = rx.recv();
