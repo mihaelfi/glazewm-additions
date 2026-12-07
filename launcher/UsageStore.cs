@@ -39,7 +39,21 @@ internal sealed class UsageStore(string? path = null)
     }
 
     public double Global(string key) => Get(key);
-    public double ForWorkspace(string? workspace, string key) => workspace is null ? 0 : Get(WsKey(workspace, key));
+
+    /// <summary>The score on one workspace. Runs for every result on every keystroke, so the "ws:N|key" name is built on
+    /// the stack, not as a new string.</summary>
+    public double ForWorkspace(string? workspace, string key)
+    {
+        if (workspace is null) return 0;
+        int length = 3 + workspace.Length + 1 + key.Length;
+        if (length > 512 || !_entries.TryGetAlternateLookup<ReadOnlySpan<char>>(out var lookup)) return Get(WsKey(workspace, key));
+        Span<char> name = stackalloc char[length];
+        "ws:".CopyTo(name);
+        workspace.CopyTo(name[3..]);
+        name[3 + workspace.Length] = '|';
+        key.CopyTo(name[(4 + workspace.Length)..]);
+        return lookup.TryGetValue(name, out var e) ? Decayed(e) : 0;
+    }
 
     /// <summary>How many items have a score (tests).</summary>
     internal int Count { get { lock (_entries) return _entries.Count; } }
@@ -58,9 +72,10 @@ internal sealed class UsageStore(string? path = null)
 
     private static string WsKey(string workspace, string key) => $"ws:{workspace}|{key}";
 
-    private double Get(string key)
+    private double Get(string key) => _entries.TryGetValue(key, out var e) ? Decayed(e) : 0;
+
+    private static double Decayed(Entry e)
     {
-        if (!_entries.TryGetValue(key, out var e)) return 0;
         var days = (DateTime.UtcNow - e.Last).TotalDays;
         return e.Score * Math.Pow(0.5, days / HalfLifeDays);
     }

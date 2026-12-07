@@ -39,7 +39,7 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
                     HomeSection: Source, HomeRank: entries.Count - i);
                 continue;
             }
-            if (Match(context.Query.Text, entry.Text) is not { } hit) continue;
+            if (Match(context.Terms, entry.Text) is not { } hit) continue;
             // Newer entries win a tie of the same kind of match.
             var match = hit.Match with { Score = hit.Match.Score + Math.Max(0, 40 - i) };
             yield return new ProviderResult(Item(entry, hit.Title, now), match);
@@ -48,16 +48,41 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
 
     /// <summary>How <paramref name="query"/> (lower case) matches an entry, and the title to show: the start of the text,
     /// or, when the match is further in, the text from a little before it ("…" first).</summary>
-    internal static (TextMatch Match, string Title)? Match(string query, string text)
+    internal static (TextMatch Match, string Title)? Match(string query, string text) => Match(new SearchTerms(query), text);
+
+    /// <summary>As above for a split query: the phrase anywhere, else (several words) each word anywhere after the one
+    /// before it, or with a loose query (<c>*</c>) in any order. Never letter by letter: long text matches almost anything.</summary>
+    internal static (TextMatch Match, string Title)? Match(SearchTerms terms, string text)
     {
         var title = OneLine(text, 0);
-        var match = Fuzzy.Match(query, title);
+        var match = Fuzzy.Match(terms, title);
         if (match.Found && match.Quality != MatchQuality.Subsequence) return (match, title);
-        int index = text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
-        if (index < 0) return null;
-        int start = Math.Max(0, index - SnippetLead);
-        return (new TextMatch(MatchQuality.Substring, 600 - Math.Min(index, 100)), OneLine(text, start));
+        int index = text.IndexOf(terms.Phrase, StringComparison.OrdinalIgnoreCase);
+        if (index >= 0) return (new TextMatch(MatchQuality.Substring, 600 - Math.Min(index, 100)), Snippet(text, index));
+        if (!terms.MultiWord) return null;
+
+        int cursor = 0, first = -1;
+        bool inOrder = true;
+        foreach (var word in terms.Words)
+        {
+            int at = text.IndexOf(word, cursor, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) { inOrder = false; break; }
+            if (first < 0) first = at;
+            cursor = at + word.Length;
+        }
+        if (inOrder) return (new TextMatch(MatchQuality.Substring, 500 - Math.Min(first, 100)), Snippet(text, first));
+        if (!terms.Loose) return null;
+        first = int.MaxValue;
+        foreach (var word in terms.Words)
+        {
+            int at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return null;
+            first = Math.Min(first, at);
+        }
+        return (new TextMatch(MatchQuality.AnyOrder, 500 - Math.Min(first, 100)), Snippet(text, first));
     }
+
+    private static string Snippet(string text, int index) => OneLine(text, Math.Max(0, index - SnippetLead));
 
     /// <summary>The text from <paramref name="start"/> on one line: line breaks as ⏎, tabs and runs of spaces as one space,
     /// at most <see cref="PreviewLength"/> characters.</summary>
@@ -158,19 +183,19 @@ internal sealed class ClipboardCommandProvider(ClipboardHistory history, AliasBo
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         if (context.Query.WorkspaceToken is not null) yield break;
-        var match = context.WithAlias(UsageKey, Fuzzy.Match(context.Query.Text, Title), out var alias);
+        var match = context.WithAlias(UsageKey, context.Match(Title), out var alias);
         string? keyword = null;
         if (!context.IsHome && alias is null)
         {
             foreach (var word in Keywords)
             {
-                var hit = Fuzzy.Match(context.Query.Text, word);
+                var hit = context.Match(word);
                 hit = hit with { Score = hit.Score - 30 };
                 if (hit.CompareTo(match) > 0) { match = hit; keyword = word; }
             }
         }
         if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(UsageKey) : !match.Found) yield break;
-        if (!context.IsHome && context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) yield break;
+        if (!context.IsHome && context.Hides(match)) yield break;
 
         int count = history.Entries.Count;
         var source = ClipboardSearchProvider.Source;

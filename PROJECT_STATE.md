@@ -60,7 +60,7 @@ Each area doc has its current state, known issues, backups and its own change lo
 | GlazeWM installer | `glazewm-v3.10.1.exe` in the repository root | Version in use: GlazeWM 3.10.1 (ignored by Git) |
 | Launcher source | `launcher\` | WPF, .NET 10 (`GlazeLauncher.csproj`) |
 | Index source | `indexer\` | Rust: `GlazeIndex.exe` (runs as the user) and the measuring probe |
-| Installed index | `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe` | Runs as the user (`--user`, no admin); the launcher starts it. Update: `--stop`, copy, start with `glazewm command shell-exec` |
+| Installed index | `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe` | Runs as the user (`--user`, no admin); the launcher starts it. Update: `--stop`, copy, then a new search in the launcher starts it (`glazewm command shell-exec` works but searched about 2× slower, `docs/indexer.md`) |
 | Index data | `%LOCALAPPDATA%\GlazeIndex\` | `settings.json`, `index.log`, `data\` snapshots; pipe `\\.\pipe\GlazeIndex` |
 | Launcher tests | `launcher.Tests\` | xUnit, `dotnet test launcher.Tests`; the indexer and collector have `cargo test`, the widgets `npm test` |
 | Supervisor source | `supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |

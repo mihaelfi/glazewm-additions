@@ -264,6 +264,7 @@ internal static class KeyCatalog
         yield return ("Next / previous scope", ["Ctrl+Tab", "Ctrl+Shift+Tab"]);
         foreach (var (_, _, prefix, placeholder) in Scopes.List)
             if (prefix is { } p) yield return ($"{placeholder.TrimEnd('…', '.')} (type {p} first)", [p.ToString()]);
+        yield return ("Loose search: words in any order, anywhere (type * first, or after a scope's prefix)", [Query.LoosePrefix.ToString()]);
         yield return ("Back to All (in an empty search box)", ["Bksp"]);
         yield return ("Browse a folder inside the launcher", ["→"]);
         yield return ("Up a folder while browsing", ["←", "Bksp"]);

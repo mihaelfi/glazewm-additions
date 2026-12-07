@@ -172,6 +172,45 @@ public sealed class BrowserTabTests : IDisposable
 
         Assert.Empty(provider.Search(Context("mlxmplrg")));
         Assert.Equal("Inbox", Assert.Single(provider.Search(Context("mlxmplrg", SearchScope.Tabs))).Item.Title);
+        Assert.Empty(provider.Search(Context("*mlxmplrg")));   // * keeps letter-by-letter matches for titles only
+    }
+
+    [Theory]
+    [InlineData("tfs base", MatchQuality.Words)]
+    [InlineData("tfs repos", MatchQuality.Words)]
+    [InlineData("*base tfs", MatchQuality.AnyOrder)]
+    [InlineData("* base tfs", MatchQuality.AnyOrder)]
+    [InlineData("*tfs bse", MatchQuality.Subsequence)]   // * shows letter-by-letter title matches in All too
+    public void Several_words_find_a_tab_in_All(string query, object quality)
+    {
+        var provider = Provider(null, new BrowserTabSearchProvider.BrowserTab(_edge, 2, "2.1", "TFS Contoso.Base - Repos"));
+
+        Assert.Equal((MatchQuality)quality, Assert.Single(provider.Search(Context(query))).Match.Quality);
+        // After a scope's prefix (^*base tfs: the ^ became the chip, the rest is the query) the same.
+        Assert.Equal((MatchQuality)quality, Assert.Single(provider.Search(Context(query, SearchScope.Tabs))).Match.Quality);
+    }
+
+    [Fact]
+    public void Reversed_words_need_the_star()
+    {
+        var provider = Provider(null, new BrowserTabSearchProvider.BrowserTab(_edge, 2, "2.1", "TFS Contoso.Base - Repos"));
+
+        Assert.Empty(provider.Search(Context("base tfs")));
+        Assert.Empty(provider.Search(Context("tfs bse")));
+    }
+
+    [Fact]
+    public void A_loose_query_splits_words_between_the_title_and_the_url()
+    {
+        var provider = Provider(null, new BrowserTabSearchProvider.BrowserTab(_edge, 2, "2.1", "Repos", IsActive: true,
+            Url: "https://tfs.example/Team/_git/Contoso.Base"));
+
+        Assert.Empty(provider.Search(Context("repos _git")));
+        var hit = Assert.Single(provider.Search(Context("*repos _git")));
+        Assert.Equal(MatchQuality.AnyOrder, hit.Match.Quality);
+        hit.Item.Highlight(new SearchTerms("repos _git", loose: true));
+        Assert.Equal([0, 1, 2, 3, 4], hit.Item.TitleText.Positions!);
+        Assert.NotNull(hit.Item.SubtitleText.Positions);
     }
 
     [Fact]

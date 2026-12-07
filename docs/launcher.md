@@ -94,7 +94,11 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5), Keys (0 by default: keys show only through `!`). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
-  providers search at all, and the home screen's sizes are settings (Settings › Search and General).
+  providers search at all, and the home screen's sizes are settings (Settings › Search and General). Each section is
+  ranked on its own (better tiers first), so loose matches only fill rows a section would otherwise leave empty, and a
+  provider with many loose matches never pushes another's strong match off the list; the top hit is the single best.
+  Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
+  with thousands of matches fast.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
   `>` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
   lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text). Typing a prefix first in the All scope
@@ -110,6 +114,15 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
   Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `_`
   Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
+- **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
+  filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
+  shows letter-by-letter (subsequence) title matches in All too; subtitles never match letter by letter in All. Words
+  may also be split between the title and a subtitle field (`*repos _git`: the tab's title and its URL), ranked as a
+  subtitle match. Each All section shows **2 more rows** (a section of size 0 stays out). It works after a scope's
+  prefix: `^*base tfs` (the `^` becomes the chip, `*base tfs` stays in the box). The `*` stays in the box as typed; the
+  home footer shows `* loose`, and the Keys list has a row for it. Files stay strict (whole words in any order, never
+  letter by letter; the `*` isn't sent). A plugin's query search gets the text without the `*` and `"loose": true`.
+  `*` can't be a plugin's prefix.
 - **Windows actions (`search.providers.windowsActions`, on by default; in `>` and All's Commands section, subtitle
   `Windows`):** Lock, Sleep, Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin. None needs
   administrator rights. They match by name or by other words for them (`shutdown`, `power off`, `turn off`, `reboot`,
@@ -132,8 +145,9 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   - **Turn off screen** waits half a second (so the Enter key's release doesn't wake it) and sends `SC_MONITORPOWER` to
     the launcher's own window.
 - **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text you copy while the
-  launcher runs. An empty `"` lists it newest first; typing searches the whole text (a word or substring anywhere; no loose
-  subsequence matches, since long text matches almost anything), newer entries winning a tie. Each row shows the text on
+  launcher runs. An empty `"` lists it newest first; typing searches the whole text (a word or substring anywhere;
+  several words anywhere in the typed order, or with `*` in any order; no loose subsequence matches, since long text
+  matches almost anything), newer entries winning a tie. Each row shows the text on
   one line (line breaks as `⏎`, at most 240 characters; when the match is further in, the text from a little before it,
   starting with `…`) and `Clipboard · 12 lines · 3.4 KB · 5 min ago · Notepad` (lines and size only for multi-line or
   long text; the program that copied it when Windows says). Not on the home screen, and not in All unless
@@ -200,7 +214,13 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - Typing searches **apps** (Start menu and Store apps, from `shell:AppsFolder`), **open windows** (by title or process),
   **open Chrome and Edge tabs**, **browser favorites**, **open File Explorer tabs**, **folders**, **shortcut folders**, **commands** (tiling direction, floating, fullscreen, redraw, reload config, pause, workspace Sync, re-index, quit) and **Windows actions** (lock, sleep, shut down…).
   The app index skips packaged entries missing from the current user's installed package inventory, Windows Store stubs, and direct Store product links.
-  Matching ranks exact > prefix or whole word > word start > initials (`vsc` → Visual Studio Code) > substring > subsequence.
+  Matching ranks exact > prefix or whole word > word start > **words in order** > initials (`vsc` → Visual Studio Code) >
+  substring > (with `*`) words in any order > subsequence. **Words in order:** with several words, each starts a word of
+  the text (after a space, `.`, `-` …, a camelCase capital, or after an acronym: `TFS|Base`), in the typed order, so
+  `tfs base` and `tfs repos` find "TFS Contoso.Base - Repos"; every provider shows these in All. Each word is highlighted.
+  **Subtitle fields** match too (a tab's or favorite's URL, a favorite's subfolder, an Explorer tab's path, a window's
+  process name, a shortcut's target and group, a known folder's path, a plugin item's keywords, a key's command); within a
+  tier a **title match comes before a subtitle match**. The case of the text doesn't matter (matched without copying it).
   Within one match tier, a title that starts with the query comes first (`app-notes` finds `app-notes.txt` before
   `my-app-notes.txt`, which matches as whole words too), then a concrete open window on another workspace, then open windows on the current workspace, then app and command results. Provider priority and a bounded frecency boost refine the order within each group.
   **Enter runs the row shown as selected.** Right after the query changes (300 ms, `SelectionHold.cs`), a provider that
@@ -283,6 +303,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
   substring matches, above loose subsequence matches). The subtitle has the size (a folder's total) and the containing
   folder. Several words may match across the path: `dragon tooltips` finds `D:\Dragon Age Mods\Detailed Tooltips-248`.
+  When the words aren't in the typed order along the path, a hit ranks as a "words in any order" match instead (below
+  substring), so a weak file never becomes the top hit of a loose query; each word found in the name is highlighted.
   Folders come first; `node_modules`, `.git`, `AppData`, `Windows` and package caches are pushed down. Results arrive a
   few ms after the keystroke without blocking typing; the previous query's still-matching results stay meanwhile. Known
   folders (Downloads, …) are left to the folder provider. Recently opened files and folders show on the home screen.
@@ -660,7 +682,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `focus_changed` also raises `FocusChanged` with the focused window's handle straight from the event (0 for a workspace), for the focus border. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
-| `Search.cs` | Query parsing (`@N`), fuzzy match tiers and character positions, merged ranking (provider switches, section sizes, home limits and ranking option from the settings), the available scope chips, shared result model (`MatchedAlias` for the tag; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
+| `Search.cs` | Query parsing (`@N`, the loose `*`), `SearchTerms` (the query's words, split once per keystroke), fuzzy match tiers and character positions (`Fuzzy`: words in order, words in any order, words across title and subtitle), merged ranking (provider switches, section sizes, home limits and ranking option from the settings; each section's best few kept, title before subtitle), the available scope chips, shared result model (`MatchedAlias` for the tag; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
@@ -771,6 +793,13 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   to test the supervisor's hang detection. `debug:rescue:<hex handle>[,…]` runs the window rescue on those handles.
 - **Rendering is software-only** (`RenderMode.SoftwareOnly`), and concurrent GC is off. GPU rendering loaded the NVIDIA driver into the process: about 113 → 77 MB private memory after a search. Working set is about 170 MB, mostly shared WPF DLL pages.
 - **Without GlazeWM** the launcher still starts and searches apps (noticed 2026-11-27, not designed for). What works and what should happen in that mode is in the backlog.
+- **Search speed** (`SearchPerfTests`, Release build, 2026-12-07, on a busy work PC): over 5,000 favorites, 500 tabs, 300
+  apps and 100 clipboard entries, a keystroke in All takes about **0.7 ms** (median; p95 about 7 ms, the one-letter
+  keystrokes with thousands of matches) and **2 ms with `*`** (p95 about 16 ms). How: the query is split into words
+  once per keystroke (`SearchTerms`, on `SearchContext.Terms`); `Fuzzy` matches case-insensitively on the text without
+  copying it; subtitles skip the letter-by-letter tier in All (it would be hidden); the cross-field check builds its
+  subtitle only for a loose query of several words; the engine keeps each section's best few instead of sorting every
+  match; the workspace frecency lookup builds its key on the stack.
 
 ## Build and deploy
 
@@ -818,13 +847,14 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 
 | File | Covers |
 |---|---|
-| `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, initials, substring, subsequence), score order within a tier, highlight positions |
-| `QueryAndScopeTests.cs` | `@N` parsing, the scope prefixes `.` `<` `^` `?` `>` `!` (and that `@`, `=` … aren't), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`, keys in All and `!`) |
+| `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, words in order, initials, substring, words in any order, subsequence), the user's examples (`tfs base`, `tfs repos`, `*base tfs`), camelCase and acronym word starts, words split between title and subtitle (loose only), score order within a tier, highlight positions (each word; ascending for loose matches) |
+| `QueryAndScopeTests.cs` | `@N` parsing, the loose `*` (`*base tfs`, `* base tfs`, with `@N`; `*.zip` isn't loose), the scope prefixes `.` `<` `^` `?` `>` `!` (and that `@`, `=`, `*` … aren't; plugins can't take `*`), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`, keys in All and `!`) |
+| `SearchPerfTests.cs` | Time per keystroke in All over 5,000 favorites (name, URL, folder), 500 tabs, 300 apps and 100 clipboard entries with some frecency, every keystroke of typical 1–3 word queries with and without `*`; prints the median and p95 (see How it works › Search speed); a generous bound so a busy machine doesn't fail it |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
-| `RankingTests.cs` | `SearchEngine`: tier, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
+| `RankingTests.cs` | `SearchEngine`: tier, then title before subtitle, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; loose matches flooding one section don't bury another's strong match, `*` adds 2 rows (not to a size-0 section); one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
-| `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand) |
+| `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope (also with `*`), several words in All and in `^` (`tfs base`, `tfs repos`, `*base tfs`, `* base tfs`, `*tfs bse`; reversed words need `*`), words split between title and URL with `*` and their highlights, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand) |
 | `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
 | `SiteIconTests.cs` | Site icons on small generated `Favicons`/`History` databases (synthetic pages) in the temp data folder, ported from the older launcher: a title finds the most recent page's 32 px icon, exact URL beats title, same-site fallback, unknown pages, missing profile or folder, corrupt image data; new: scheme-less address-bar URLs (`UrlCandidates`), every `Local State` profile, an unreadable `Local State`, copies in `cache\` and refreshed only after a minute, `DeleteAll`/`Delete`, background `Request` / `Cached`, `Clear`; the provider sets `PreferredIcon` only with `siteIcons` on (and with `matchUrls` off the row is otherwise as before); the setting. The provider gets its own browser table, so no test reads real browser data |
 | `ShortcutFolderTests.cs` | Shortcut folders on synthetic temp folders (`.lnk` files made with `IShellLink`, or for network targets written byte by byte from a simple ID list, because making them through the shell looks the server up; `.url` files written as text; generic `\\server\share` names). Ported from the older launcher's `PlacesTests`: a scan (folder, file and web links, plain files, `desktop.ini` and hidden files skipped, subfolder groups), missing and network roots skipped, `IsFolderTarget`, a link to a share is a network folder, changed links re-read. New: a recording `IPathProbe` proves no UNC or mapped-network-drive path is ever checked (and the network read stays under 2 s; a server lookup took about 5 s), mapped drives count as network, network icon files, badges, the watcher, a setting change and a folder created later; the provider (subtitles, badge, icon and browsing only when local, name / target / group matching and highlights, home / `@N` / `?`, loose matches only in `?`, `Offers`); actions per kind (local and network folders, `folders.openIn = tab`, program and network file shortcuts, web links, plain files, shell items); the engine (section after Apps, `?` only, switch and size, an alias, **no indexed folders = results and chips as before**); index hits inside the folders; settings (defaults, cleanup, unknown keys) |
@@ -843,19 +873,23 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
 | `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
 | `BackgroundWorkTests.cs` | Nothing waits on a disk or server on the UI thread: `PathExistence` (unknown until checked in the background, a hanging server holds back neither the caller nor other paths, stale answers checked again), the home screen's recent files and Windows' recent items on the network, the icon cache (network paths never loaded, least recently used evicted at 1500, a miss retried after a minute), urgent shell-worker work ahead of queued icons |
-| `IndexClientTests.cs` | The GlazeIndex client against a fake service on a pipe of its own: a service that never answers gives up after the request timeout, an unexpected reply is null (not an exception), a normal reply |
+| `IndexClientTests.cs` | The GlazeIndex client against a fake service on a pipe of its own: a service that never answers gives up after the request timeout, an unexpected reply is null (not an exception), a normal reply; the file provider sends `*base tfs` without the `*` (and asks one row more), `*.zip base` as typed, marks every query word in a file's name, and ranks a hit whose words aren't in the typed order along its path as "any order" |
 | `GlazeClientTests.cs` | GlazeWM's tree read tolerantly (missing fields get defaults, a nameless workspace or a window without an id is skipped, monitors always kept), a reply without monitors is an error, a reply GlazeWM never sent doesn't shift later replies |
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
 | `HousekeepingTests.cs` | Faded frecency scores left out of `usage.json`; the log rolling over past its size limit |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
 | `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text): the same text to the top keeping its source, private / empty / blank / too-long text never kept, count and age limits (0 = no age limit), settings defaults and clamping, switch off forgets and ignores; the DPAPI file (not plain text, read back, deleted when `persist` turns off, on Clear and switch off, a broken file starts empty); matching (start, deep with a `…` snippet, no subsequence, `@N`), the one-line title, subtitle and age; the engine (an empty `"` newest first, not in All at size 0, not on the home screen, a section at size 1, the chip; switch off hides the chip and the clear command); Paste sets then waits then sends Ctrl+V, Copy only sends no keys, nothing typed when the window is gone or stays behind, Ctrl+Delete, Clear needs a second Enter (inert when empty, no usage from an entry's list) |
-| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`) |
+| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`) |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
 
+- **Fuzzy search (2026-12-07):** to check by hand: highlights of words-in-order and `*` matches in real rows (title and
+  URL both marked for a split match), the `* loose` footer and the Keys row, `^*base tfs` typed with the real keyboard,
+  and whether `*` rows feel too loose in All. A browser tab's URL is known only for the active tab of each window (UI
+  Automation reads one address bar), so `*repos _git` finds only active tabs by URL; favorites always have theirs.
 - **Tab workspace actions (2026-12-05):** both actions passed live with two tabs in disposable Chrome, Edge, and File
   Explorer windows. Each test moved the same window between monitors and activated the tab selected in the launcher.
   Browser tab moves on the Windows 10 1809 guest are pending.
@@ -1029,6 +1063,8 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), the installed launcher folder was copied aside as `<install>.before-fuzzy-20261207-104134` before the
+  fuzzy search update (the office install has no supervisor; GlazeWM starts the launcher).
 - `.glzr\launcher\before-tab-workspace-actions-20261205-150914\`: top-level installed files before the tab actions update.
 - `.glzr\launcher\before-workspace-actions-20261205-143243\`: top-level installed files before the workspace actions update.
 - `.glzr\launcher\before-rounded-border-20261205-144203\`: before the rounded, anti-aliased border (top-level files).
@@ -1068,6 +1104,28 @@ agent's shell only sees its redirected copy.
 
 Newest first.
 
+### 2026-12-07
+- **Fuzzier search: words in order, a loose `*` mode, subtitles and speed** (user request). `Search.cs`: a new tier,
+  **words in order** (each query word starts a word of the text, in the typed order: `tfs base` / `tfs repos` →
+  "TFS Contoso.Base - Repos"), between a whole-phrase word start and initials, shown in All by every provider; word starts
+  now include the capital after an acronym (`TFS|Base`). `Query.Parse` reads a leading **`*`** (not `*.`): words in any
+  order and anywhere (a new tier below substring), letter-by-letter title matches in All, words split between title and
+  subtitle, 2 more rows per All section; it works after a scope's prefix (`^*base tfs`). Within a tier a title match now
+  comes before a subtitle match; known folders match their path. `SearchTerms` splits the query once per keystroke;
+  `Fuzzy` no longer copies each text to lower case (the backlog's "Lower-cased search keys"); the engine keeps each
+  section's best few instead of sorting every match; `UsageStore.ForWorkspace` looks its key up without a new string.
+  Providers (`SearchProviders.cs`, browser tabs, favorites, Explorer tabs, shortcuts, keys, Windows actions, clipboard,
+  plugins) use `SearchContext.Match` / `MatchSubtitle` / `MatchAcross` / `Hides`. The file provider sends the text
+  without the `*` (`*.zip` unchanged), asks for one more row with it, and marks every word in a file's name. Plugin query
+  searches get `"loose": true` (`PluginHost.cs`); `*` is a taken prefix (`PluginProtocol.cs`); the home footer shows
+  `* loose` and the Keys list a `*` row (`KeyCatalog.cs`). Found in the live check: `*base tfs` made a weak file the top
+  hit (file hits always ranked as substring), so a file hit whose words aren't in the typed order along its path now
+  ranks as "any order" (`FileSearchProvider.InTypedOrder`). GlazeIndex ranks the typed order higher (`docs/indexer.md`).
+  Tests: `FuzzyTests`, `QueryAndScopeTests`, `RankingTests`, `BrowserTabTests`, `IndexClientTests`, `PluginTests`,
+  `SearchOptionsTests` (the footer, changed on purpose), new `SearchPerfTests` (see How it works › Search speed); all
+  693 pass. Deployed on the work PC (no supervisor there: `--quit`, copy, started through GlazeWM) and checked over the pipe
+  with snapshots: `tfs base` and `tfs repos` give the "TFS Contoso.Base - Repos" favorite as the top hit with each word
+  highlighted; `*base tfs` finds it (top hit after the file fix); `^*base tfs` opens the Tabs chip with it first.
 ### 2026-12-05
 - **Added workspace moves to browser and Explorer tab results** in `ResultActions.cs`, `Actions.cs`,
   `BrowserTabSearchProvider.cs`, and `ExplorerTabSearchProvider.cs`. The action follows the containing window and

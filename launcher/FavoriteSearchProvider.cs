@@ -148,6 +148,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
         var urlQuery = context.Query.Text.Contains("://", StringComparison.Ordinal)
             ? UrlMatch.WithoutScheme(context.Query.Text)
             : context.Query.Text;
+        var urlTerms = context.Terms.With(urlQuery);
 
         foreach (var favorite in favorites)
         {
@@ -160,9 +161,9 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
             string? alias = null;
             if (!context.IsHome)
             {
-                match = Fuzzy.Match(context.Query.Text, favorite.Name);
+                match = context.Match(favorite.Name);
                 // The address finds it by site or path, the subfolder by group; a name match of similar quality wins.
-                var byUrl = Fuzzy.Match(urlQuery, url);
+                var byUrl = context.MatchSubtitle(url, urlTerms);
                 byUrl = byUrl with { Score = byUrl.Score - 60 };
                 if (byUrl.CompareTo(match) > 0)
                 {
@@ -171,7 +172,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
                 }
                 if (folder.Length > 0)
                 {
-                    var byFolder = Fuzzy.Match(context.Query.Text, favorite.Subfolder);
+                    var byFolder = context.MatchSubtitle(favorite.Subfolder);
                     byFolder = byFolder with { Score = byFolder.Score - 80 };
                     if (byFolder.CompareTo(match) > 0)
                     {
@@ -179,11 +180,17 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
                         subtitleStart = prefix.Length;
                     }
                 }
+                var across = context.SplitsWords ? context.MatchAcross(favorite.Name, folder + url, match) : default;
+                if (across.CompareTo(match) > 0)
+                {
+                    match = across;
+                    subtitleStart = prefix.Length;
+                }
                 match = context.WithAlias(favorite.Key, match, out alias);
                 if (alias is not null) subtitleStart = null;
             }
             // As for tabs: loose letter-by-letter matches are noise in the mixed results; a scope still shows them.
-            if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+            if (context.Hides(match, subtitleStart is not null)) continue;
             if (!context.IsHome && !match.Found) continue;
 
             var status = expected is null

@@ -199,7 +199,7 @@ Each search becomes a provider in the launcher: a scope chip, an optional prefix
 | `id` | yes | Unique within the plugin, same rules as the plugin id. |
 | `title` | yes | The section header in All and the search's name in Settings (`VS Code tabs`). At most 40 characters. |
 | `chip` | no | The scope chip's text; default `title`. At most 16 characters. |
-| `prefix` | no | One character that opens this search's scope when typed first in All (as `>` opens Commands). Must be printable, not a letter, digit or space, and not `@`, `\`, `:`, `%`, `~`, `/` (workspaces and paths), and not one of the launcher's own prefixes (`.` `<` `^` `?` `>` `!` `"`). The prefixes the launcher reserves for later built-ins (`=` `$` `_`) are refused too; `{` (PowerToys' VS Code workspaces) is open to plugins. If two plugins ask for the same one, the plugin whose id sorts first gets it and the other gets a warning. The user can change or clear it in Settings. |
+| `prefix` | no | One character that opens this search's scope when typed first in All (as `>` opens Commands). Must be printable, not a letter, digit or space, and not `@`, `\`, `:`, `%`, `~`, `/` (workspaces and paths), and not one of the launcher's own prefixes (`.` `<` `^` `?` `>` `!` `"`, and `*`, the loose-search prefix). The prefixes the launcher reserves for later built-ins (`=` `$` `_`) are refused too; `{` (PowerToys' VS Code workspaces) is open to plugins. If two plugins ask for the same one, the plugin whose id sorts first gets it and the other gets a warning. The user can change or clear it in Settings. |
 | `placeholder` | no | The search box's text in this scope. Default `Search <title>…`. |
 | `mode` | yes | `push` or `query`: see [Push mode](#push-mode) and [Query mode](#query-mode). |
 | `types` | no | The types its items may have (local type ids or base types). Only for Settings and checks: an item of another type is dropped with a warning. Default: any type the plugin declared. |
@@ -430,9 +430,10 @@ to date; the launcher matches and ranks it locally, exactly like its own provide
 
 ### Matching pushed items
 
-The title is matched with the launcher's own matcher (exact > prefix or whole word > word start > initials > substring >
-subsequence), then the keywords at substring or better. In All, loose subsequence matches are left out, as for browser
-tabs. Frecency (the item's usage) and the `@N` rules apply as for other results. Items with a `window` that resolves count as
+The title is matched with the launcher's own matcher (exact > prefix or whole word > word start > words in order >
+initials > substring > words in any order (only for a loose `*` query) > subsequence), then the keywords at substring or
+better (words in order count). In All, loose subsequence matches are left out, as for browser tabs, unless the query
+starts with `*`. Frecency (the item's usage) and the `@N` rules apply as for other results. Items with a `window` that resolves count as
 open windows for "Open windows first".
 
 ## Query mode
@@ -446,7 +447,11 @@ For data that's too large to push: a note store, a code search, a remote service
 ```
 
 - `query`: the text as typed, without the scope prefix and without an `@N` workspace token. Not lower-cased.
-- `limit`: how many items the launcher can show: one more than the section size in All, 60 in the search's own scope.
+- `loose`: `true` when the user typed the loose prefix `*` first (`*base tfs`, "words in any order, anywhere"); `query`
+  then comes without the `*`. Missing otherwise. Optional to honour: a plugin that ignores it answers as for the plain
+  words. Added 2026-12-07 (version 1 still: unknown fields are ignored by both sides).
+- `limit`: how many items the launcher can show: one more than the section size in All (2 more rows with `*`), 60 in the
+  search's own scope.
 - `scope`: `all` (the All scope) or `own` (the search's own chip).
 - Sent on each change of the query, after a 60 ms pause in typing. In All only when the query has at least
   `minQueryLength` characters; in the search's own scope also for an empty query (the plugin may return a "recent" list, or

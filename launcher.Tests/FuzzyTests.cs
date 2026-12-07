@@ -21,10 +21,10 @@ public class FuzzyTests
     }
 
     [Fact]
-    public void Tiers_rank_exact_strong_word_start_initials_substring_subsequence()
+    public void Tiers_rank_exact_strong_word_start_words_initials_substring_any_order_subsequence()
     {
-        MatchQuality[] order = [MatchQuality.Exact, MatchQuality.Strong, MatchQuality.WordStart, MatchQuality.Initials,
-            MatchQuality.Substring, MatchQuality.Subsequence, MatchQuality.None];
+        MatchQuality[] order = [MatchQuality.Exact, MatchQuality.Strong, MatchQuality.WordStart, MatchQuality.Words, MatchQuality.Initials,
+            MatchQuality.Substring, MatchQuality.AnyOrder, MatchQuality.Subsequence, MatchQuality.None];
         Assert.Equal(order, order.OrderByDescending(q => q));
     }
 
@@ -55,9 +55,65 @@ public class FuzzyTests
     }
 
     [Fact]
-    public void Expects_a_lower_case_query()
+    public void Case_does_not_matter_on_either_side()
     {
-        Assert.False(Fuzzy.Match("Note", "Notepad").Found);
+        Assert.Equal(MatchQuality.Strong, Fuzzy.Match("note", "NOTEPAD").Quality);
+        Assert.Equal(MatchQuality.Words, Fuzzy.Match("tfs base", "TFS CONTOSO.BASE").Quality);
+    }
+
+    private const string Repos = "TFS Contoso.Base - Repos";
+
+    [Theory]
+    [InlineData("tfs base", MatchQuality.Words)]       // each word at a word start, in order
+    [InlineData("tfs repos", MatchQuality.Words)]
+    [InlineData("contoso base", MatchQuality.Words)]     // "." separates words
+    [InlineData("tf ba re", MatchQuality.Words)]       // word prefixes
+    [InlineData("tfs contoso", MatchQuality.Strong)]     // the whole phrase (a prefix) is still better
+    [InlineData("base tfs", MatchQuality.None)]        // reversed: only with *
+    [InlineData("tfs ase", MatchQuality.Subsequence)]  // not at a word start: letter by letter only
+    public void Words_in_order_match_at_word_starts(string query, object expected)
+    {
+        Assert.Equal((MatchQuality)expected, Fuzzy.Match(query, Repos).Quality);
+    }
+
+    [Fact]
+    public void Words_also_split_at_camel_case()
+    {
+        Assert.Equal(MatchQuality.Words, Fuzzy.Match("visual code", "VisualStudioCode").Quality);
+        Assert.Equal(MatchQuality.Words, Fuzzy.Match("tfs base", "TFSBase").Quality);   // longer than the text: no phrase match
+    }
+
+    [Theory]
+    [InlineData("base tfs", MatchQuality.AnyOrder)]
+    [InlineData("repos contoso tfs", MatchQuality.AnyOrder)]
+    [InlineData("ase tfs", MatchQuality.AnyOrder)]     // anywhere, not only at a word start
+    [InlineData("tfs base", MatchQuality.Words)]       // in order stays the better tier
+    [InlineData("bse tfs", MatchQuality.Subsequence)]  // word by word, letter by letter
+    [InlineData("xyz tfs", MatchQuality.None)]
+    public void Loose_queries_match_words_in_any_order(string query, object expected)
+    {
+        Assert.Equal((MatchQuality)expected, Fuzzy.Match(new SearchTerms(query, loose: true), Repos).Quality);
+    }
+
+    [Fact]
+    public void Tight_words_win_within_their_tier()
+    {
+        var adjacent = Fuzzy.Match("contoso base", Repos);
+        var apart = Fuzzy.Match("tfs repos", Repos);
+        Assert.True(adjacent.Score > apart.Score);
+        var ordered = Fuzzy.Match(new SearchTerms("contoso repos", true), "Contoso - Repos");
+        var reversed = Fuzzy.Match(new SearchTerms("repos contoso", true), "Contoso - Repos");
+        Assert.Equal(MatchQuality.Words, ordered.Quality);
+        Assert.Equal(MatchQuality.AnyOrder, reversed.Quality);
+    }
+
+    [Fact]
+    public void Words_split_between_title_and_subtitle_match_only_when_loose()
+    {
+        Assert.Equal(MatchQuality.AnyOrder, Fuzzy.MatchAcross(new SearchTerms("contoso _git", true), Repos, "tfs.example/Team/_git/Contoso.Base").Quality);
+        Assert.False(Fuzzy.MatchAcross(new SearchTerms("contoso _git"), Repos, "tfs.example/Team/_git/Contoso.Base").Found);
+        Assert.False(Fuzzy.MatchAcross(new SearchTerms("contoso base", true), Repos, "x").Found, "all in the title: the title's own match");
+        Assert.False(Fuzzy.MatchAcross(new SearchTerms("_git team", true), Repos, "tfs.example/Team/_git").Found, "none in the title");
     }
 
     [Theory]
@@ -65,9 +121,17 @@ public class FuzzyTests
     [InlineData("pad", "Notepad", new[] { 4, 5, 6 })]
     [InlineData("vlsd", "Visual Studio", new[] { 0, 5, 7, 10 })]
     [InlineData("note", "Notepad", new[] { 0, 1, 2, 3 })]
+    [InlineData("tfs base", Repos, new[] { 0, 1, 2, 12, 13, 14, 15 })]
+    [InlineData("tfs repos", Repos, new[] { 0, 1, 2, 19, 20, 21, 22, 23 })]
     public void Positions_mark_the_matched_characters(string query, string text, int[] expected)
     {
         Assert.Equal(expected, Fuzzy.FindPositions(query, text));
+    }
+
+    [Fact]
+    public void Loose_positions_are_in_text_order()
+    {
+        Assert.Equal([0, 1, 2, 12, 13, 14, 15], Fuzzy.FindPositions(new SearchTerms("base tfs", true), Repos)!);
     }
 
     [Fact]

@@ -48,27 +48,34 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         var urlQuery = context.Query.Text.Contains("://", StringComparison.Ordinal)
             ? UrlMatch.WithoutScheme(context.Query.Text)
             : context.Query.Text;
+        var urlTerms = context.Terms.With(urlQuery);
         var windows = context.Wm.Windows.GroupBy(window => window.Id, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         foreach (var tab in tabs)
         {
             var url = matchUrls && tab.IsActive && tab.Url is { } raw && UrlMatch.WithoutScheme(raw) is { Length: > 0 } shown ? shown : null;
-            var match = context.IsHome ? default : Fuzzy.Match(context.Query.Text, tab.Title);
+            var match = context.IsHome ? default : context.Match(tab.Title);
             bool matchedUrl = false;
             if (!context.IsHome && url is not null && urlQuery.Length > 0)
             {
                 // The URL finds the active tab by its site or path; a title match of similar quality wins.
-                var byUrl = Fuzzy.Match(urlQuery, url);
+                var byUrl = context.MatchSubtitle(url, urlTerms);
                 byUrl = byUrl with { Score = byUrl.Score - 60 };
                 if (byUrl.CompareTo(match) > 0)
                 {
                     match = byUrl;
                     matchedUrl = true;
                 }
+                var across = context.MatchAcross(tab.Title, url, match);
+                if (across.CompareTo(match) > 0)
+                {
+                    match = across;
+                    matchedUrl = true;
+                }
             }
             // Long tab titles match almost anything letter by letter; in the mixed results that's noise. A scope
-            // (^ or <) still shows those loose matches, below the better ones.
-            if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+            // (^ or <) still shows those loose matches, below the better ones, and so does a loose query (*) for titles.
+            if (context.Hides(match, matchedUrl)) continue;
             if (!context.IsHome && !match.Found || !windows.TryGetValue(tab.Host.Id, out var host) || host.Handle != tab.Host.Handle) continue;
 
             var browserProfile = BrowserProfile.For(host.ProcessName, Browsers);

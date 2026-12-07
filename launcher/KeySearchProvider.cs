@@ -69,7 +69,7 @@ internal sealed class KeySearchProvider(
         }
 
         var entries = Entries();
-        var query = context.Query.Text;
+        var terms = context.Terms;
         for (int i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
@@ -81,11 +81,11 @@ internal sealed class KeySearchProvider(
             var match = default(TextMatch);
             if (!context.IsHome)
             {
-                match = Fuzzy.Match(query, entry.Title);
-                var group = entry.Group.Length > 0 ? Lower(Fuzzy.Match(query, entry.Group), 80) : default;
-                var keys = Lower(Best(Fuzzy.Match(query, entry.KeysText), Fuzzy.Match(query, entry.KeysText.Replace('+', ' '))), 40);
-                var command = entry.Commands.Count > 0 ? Lower(Fuzzy.Match(query, entry.CommandsText), 60) : default;
-                var from = Lower(Fuzzy.Match(query, source), 100);
+                match = Fuzzy.Match(terms, entry.Title);
+                var group = entry.Group.Length > 0 ? Lower(Fuzzy.Match(terms, entry.Group), 80) : default;
+                var keys = Lower(Best(Fuzzy.Match(terms, entry.KeysText), Fuzzy.Match(terms, entry.KeysText.Replace('+', ' '))), 40);
+                var command = entry.Commands.Count > 0 ? Lower(Fuzzy.Match(terms, entry.CommandsText), 60) : default;
+                var from = Lower(Fuzzy.Match(terms, source), 100);
                 if (keys.CompareTo(match) > 0) { match = keys; fixedTitle = []; }
                 if (group.CompareTo(match) > 0) { match = group; fixedTitle = null; subtitleStart = source.Length + 3; }
                 if (command.CompareTo(match) > 0)
@@ -97,8 +97,8 @@ internal sealed class KeySearchProvider(
                 }
                 if (from.CompareTo(match) > 0) { match = from; fixedTitle = null; subtitle = plain; subtitleStart = 0; }
                 if (!match.Found) continue;
-                // Loose matches only inside "!", as for the other providers in All.
-                if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+                // Loose matches only inside "!" (or with *), as for the other providers in All.
+                if (context.Hides(match, subtitleStart is not null)) continue;
             }
 
             var usageKey = $"key:{source}|{entry.KeysText}|{entry.CommandsText}";

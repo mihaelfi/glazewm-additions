@@ -33,9 +33,11 @@ Something has to start it at logon: GlazeLauncher does (`fileIndex.autoStart`, o
 request finds the pipe unreachable, it runs `GlazeIndex.exe --user` (from `fileIndex.exePath`, next to the launcher, or
 `%LOCALAPPDATA%\Programs\GlazeIndex\`), at most once a minute. Keep the exe in a stable place, not `target\release`, so a
 rebuild can't lock it. Starting it from an agent's shell instead ties it to that process tree, which can end it silently;
-start it with `glazewm command shell-exec …\GlazeIndex.exe --user` instead.
+let the launcher start it (search for something new in the launcher; the same text again is answered from its cache). A
+start through `glazewm command shell-exec …\GlazeIndex.exe --user` also works, but searched about twice as slowly on a
+work PC (Known issues).
 
-To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then start it as above (or wait for the launcher).
+To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then let the launcher start it as above.
 
 ## Current state
 
@@ -87,11 +89,16 @@ cargo build --release --offline
 **Search** (`search.rs`): needs 3 letters unless a filter narrows it (`*.iso` alone lists every ISO, biggest first). Filters,
 as request fields or inside the query text: `*.zip` / `ext:zip,rar`, `file:` / `folder:`, `in:D:\Mods` (`in:"D:\My Mods"`),
 `sort:size` / `sort:modified`. Every word must be in the name or a folder above it, at least one in the name.
-Score: exact name 1000, name start 800, word start 600, elsewhere 400; +100 when all words are in the name; folders +100;
+Score: exact name 1000, name start 800, word start 600, elsewhere 400; +100 when all words are in the name; with several
+words, **+60 when they come in the typed order** (folders from the top, then the name; `dragon tooltips` for
+`D:\Dragon Age Mods\Detailed Tooltips`) and **+40 more when, in the name, each follows the one before** with only
+separators between (`tfs base` → `tfs-base.txt`); folders +100;
 noisy places −350 (`node_modules`, `.git`, `AppData`, `__pycache__`, `site-packages`, `.cargo`, `.nuget`, `.npm`, … anywhere;
 `Windows`, `ProgramData`, `Recovery`, … at the root; inherited by everything below); hidden/system −200; minus half the
 name length and 4 per folder level. Parallel over all CPU threads. Returns the top N with path, name, folder flag, size
-(folder total), modified time (Unix ms) and the matched word's position for highlighting.
+(folder total), modified time (Unix ms) and the matched word's position for highlighting. Never letter by letter
+(measured as noise, see Measurements), also not for the launcher's loose `*` search: a leading `*` on a word is dropped
+(`*base tfs` = `base tfs`; the launcher strips it anyway), while `*.zip` stays the extension filter.
 
 Measured 2026-11-29 on a work PC (C: 349 GB used, NVMe, 8 walk threads): **walk 11.4 s for 1.28 M entries** (21–24 s on
 later mornings), 85 MB index, 90 MB private memory, snapshot 72 MB saved in 80 ms; a restart loads it in under 0.1 s and
@@ -265,6 +272,11 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Known issues
 
+- **Slower when started by GlazeWM** (2026-12-07, a work PC): the same `GlazeIndex.exe` started with `glazewm command
+  shell-exec … --user` searched about twice as slowly as when the launcher started it (`IndexStarter`, ShellExecute),
+  repeatably in an A/B. Cause unknown (process priority, power throttling or efficiency mode inherited from GlazeWM?).
+  Until it's understood, after an update let the launcher start it (stop it, then search for something new in the
+  launcher) instead of `shell-exec`.
 - The disabled service registration and its data remain in place for rollback.
 - **Only NTFS.** exFAT/FAT drives (no journal) and ReFS, including Windows 11 Dev Drives, are skipped. The folder walk would
   work there; changes would need `ReadDirectoryChangesW`.
@@ -304,12 +316,29 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-fuzzy-20261207-102724`: the work PC's exe before the typed-order
+  bonus (2026-12-07).
 - The previous GlazeIndex executable under `%ProgramFiles%\GlazeIndex` and settings and snapshots under
   `%ProgramData%\GlazeIndex` were retained. Its previous startup mode was Automatic (Delayed Start).
 
 ## Change log
 
 Newest first.
+
+### 2026-12-07
+- **The typed order ranks higher** (`search.rs`, part of the launcher's fuzzy search work, user request). `Request` keeps
+  the words in the typed order next to the longest-first list; `order_bonus` adds 60 when the words come in that order
+  (folders from the top, then the name) and 40 more when they're next to each other in the name; computed only for
+  entries that already match, before the top-N cut-off. `parse` drops a leading `*` on a word (the launcher's loose
+  prefix). Still no subsequence matching. Tests: `words_in_the_typed_order_rank_higher`,
+  `the_order_bonus_counts_folders_from_the_top`, and the `*` cases in `parse_reads_filters_out_of_the_text`; all 34 pass.
+  Timings on a work PC's live index (1.34 M entries, `--search`, medians in ms, before → after, both started by the
+  launcher): `tfs base` 11.3 → 11.9, `base tfs` 11.3 → 11.5, `tooltips` 7.2 → 7.6, `glaze launcher` (1,836 matches)
+  10.2 → 11.2, `launcher search cs` 19.1 → 20.3, `program files microsoft` (43,203 matches) 21.9 → 24.3. An A/B of the
+  old and new exe started the same way, back to back, was within noise on every query (the bonus is only worked out for
+  a hit that could still make the top N). Found on the way: started with `glazewm command shell-exec`, either exe
+  searched about twice as slowly (`tooltips` 12 ms, `program files microsoft` 40 ms) as when the launcher started it; see
+  Known issues.
 
 ### 2026-12-04
 - **Migrated the home GlazeIndex** to `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe`. The Release build and all

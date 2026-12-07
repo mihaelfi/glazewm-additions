@@ -49,17 +49,23 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
             bool matchedPath = false;
             if (!context.IsHome)
             {
-                match = Fuzzy.Match(context.Query.Text, title);
+                match = context.Match(title);
                 // The path finds a tab by a parent folder ("projects" → …\Projects\launcher); a name of similar quality wins.
-                var path = Fuzzy.Match(context.Query.Text, tab.Path);
+                var path = context.MatchSubtitle(tab.Path);
                 path = path with { Score = path.Score - 60 };
                 if (path.CompareTo(match) > 0)
                 {
                     match = path;
                     matchedPath = true;
                 }
+                var across = context.MatchAcross(title, tab.Path, match);
+                if (across.CompareTo(match) > 0)
+                {
+                    match = across;
+                    matchedPath = true;
+                }
                 // Long paths match almost anything letter by letter; in the mixed results that's noise (as for browser tabs).
-                if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+                if (context.Hides(match, matchedPath)) continue;
                 if (!match.Found) continue;
             }
 

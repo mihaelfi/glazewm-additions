@@ -22,6 +22,10 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Fuzzy search (2026-12-07)** · `verify`. With the real keyboard: `tfs base`, `tfs repos`, `*base tfs`, `^*base tfs`
+  and a `*` query split between a favorite's name and its URL; the highlights (each word, title and URL), the `* loose`
+  footer and the Keys row; whether `*` rows feel too loose in All.
+
 - **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
   Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.
 - **Workspace actions (2026-12-05)** · `verify`. On the existing ChatGPT App and Window results, try Bring to this
@@ -171,6 +175,9 @@ and actions around it.
     would keep its arguments and working folder.
   - **`@N` for app shortcuts.** Open an app shortcut on workspace N like an app (needs the launch-then-move path apps use).
 - **GlazeIndex follow-ups** ([`indexer.md`](indexer.md)):
+  - **Slower when started by GlazeWM** · `bug` · S · 2026-12-07. Started with `glazewm command shell-exec`, GlazeIndex
+    searches about twice as slowly as when the launcher starts it (A/B, both exes). Find out why (priority, power
+    throttling / EcoQoS inherited from GlazeWM) and set what it needs at start; until then update through the launcher.
   - **Two users on one PC** · `idea` · S. The pipe name is machine-wide, so only one user's GlazeIndex runs; a name per
     session (and the launcher asking for it) would fix it.
   - **Path lookups without a full scan** · `idea` · M. `Index::resolve` and `children` scan every entry (a few ms on C);
@@ -208,6 +215,13 @@ and actions around it.
 - **Windows actions: Open Recycle Bin, UEFI firmware settings, Lock and turn off screen together** · `idea` · S.
   PowerToys has the first two; the third is one row more.
 - **Older ideas:** user-defined script commands (JSON), per-workspace "default apps". Both `idea`.
+- **Speech to text in the launcher** · `idea` · M–L · 2026-12-07 (user idea). Dictate the query (or text to paste)
+  instead of typing it. Needs a choice of engine (Windows' own speech recognition / `Windows.Media.SpeechRecognition`,
+  or a local model) that works offline on the semi-closed work network, a key to start and stop, and what happens to the
+  text (a query, or pasted like a clipboard entry).
+- **Fuzzy search follow-ups** · `idea` · S each (after the 2026-12-07 words-in-order and `*` work): tolerate one wrong
+  letter per word (`cntoso` → Contoso); let words split between a title and its URL also without `*` if `*` turns out to be
+  needed for that often; a settings switch for the extra rows `*` shows.
 
 ### Launcher bugs and review follow-ups
 
@@ -231,7 +245,9 @@ and actions around it.
   - **No static `Shared` instances** · M. `OpenWith.Shared`, `ExplorerFolders.Shared`, `WorkspaceGroups.LeftToRight`,
     `IndexStarter` as instances passed in, so tests could run in parallel.
   - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M.
-  - **Lower-cased search keys** · S. `Fuzzy.Match` lower-cases every candidate on every keystroke.
+- **Plugin `query` arrives lower-cased** · `bug` · S · 2026-12-07. `plugins.md` says a query search's `query` is "not
+  lower-cased", but `SearchEngine.Search` lower-cases the query before any provider sees it, so plugins get lower case.
+  Either pass the typed text through to plugins or change the spec.
 - **Supervisor follow-ups** (each `idea` · S): match launchers by full path instead of by name when replacing them (a dev
   build elsewhere is ended too), and stop with one notice after many quick crashes instead of retrying every 60 s.
 

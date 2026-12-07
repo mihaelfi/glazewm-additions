@@ -23,9 +23,9 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
 
     // Query mode: the newest wanted query, the one in flight, and the last answer.
     private readonly Lock _gate = new();
-    private (string Text, int Limit, bool Own)? _wanted;
+    private (string Text, int Limit, bool Own, bool Loose)? _wanted;
     private bool _running;
-    private (string Text, int Limit, bool Own)? _cachedQuery;
+    private (string Text, int Limit, bool Own, bool Loose)? _cachedQuery;
     private IReadOnlyList<PluginRow> _cached = [];
     private bool _cachedMore;
     private CancellationTokenSource? _inFlight;
@@ -92,12 +92,11 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
                 continue;
             }
 
-            var text = context.Query.Text;
-            var match = Fuzzy.Match(text, row.Item.Title);
+            var match = context.Match(row.Item.Title);
             string? keyword = null;
             foreach (var k in row.Item.Keywords)
             {
-                var km = Fuzzy.Match(text, k);
+                var km = context.Match(k);
                 if (km.Quality < MatchQuality.Substring) continue;
                 km = km with { Score = km.Score - 40 };
                 if (km.CompareTo(match) > 0) { match = km; keyword = k; }
@@ -105,7 +104,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             match = context.WithAlias(key, match, out var alias);
             if (alias is not null) keyword = null;
             if (!match.Found) continue;
-            if (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+            if (context.Hides(match)) continue;
             var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
             results.Add(new ProviderResult(Item(row, key, context, config, alias, window, keyword), match, window));
         }
@@ -119,7 +118,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         var text = context.Query.Text;
         if (context.IsHome && !own) return [];
         if (!own && text.Length < config.Search.MinQueryLength) return [];
-        var wanted = (text, own ? ScopedLimit : Math.Max(1, config.SectionSize + 1), own);
+        var wanted = (text, own ? ScopedLimit : Math.Max(1, SearchEngine.Rows(config.SectionSize, context.Query.Loose) + 1), own,
+            context.Query.Loose);
 
         IReadOnlyList<PluginRow> rows;
         lock (_gate)
@@ -139,7 +139,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             var row = rows[i];
             var key = UsageKey(row.Item);
             // The plugin's order is kept: every row counts as a substring match, scored by its place.
-            var local = text.Length == 0 ? default : Fuzzy.Match(text, row.Item.Title);
+            var local = text.Length == 0 ? default : context.Match(row.Item.Title);
             var match = new TextMatch(MatchQuality.Substring, 900 - i * 40);
             var item = Item(row, key, context, config, null, PluginWindows.Resolve(row.Item.Window, context.Wm), keyword: null,
                 fixedMatches: local.Found ? null : row.Item.Highlight ?? []);
@@ -148,7 +148,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         return results;
     }
 
-    private void Request((string Text, int Limit, bool Own) key)
+    private void Request((string Text, int Limit, bool Own, bool Loose) key)
     {
         if (_wanted == key) return;
         _wanted = key;
@@ -163,7 +163,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         while (true)
         {
             await Task.Delay(_host.NotAnswering(PluginId) ? SlowQueryPause : QueryPause);
-            (string Text, int Limit, bool Own) query;
+            (string Text, int Limit, bool Own, bool Loose) query;
             CancellationTokenSource cancel;
             lock (_gate)
             {
@@ -171,7 +171,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
                 cancel = _inFlight = new CancellationTokenSource();
             }
             (IReadOnlyList<PluginRow> Rows, bool More) answer = ([], false);
-            try { answer = await _host.QueryAsync(PluginId, Search, query.Text, query.Limit, query.Own, cancel.Token); }
+            try { answer = await _host.QueryAsync(PluginId, Search, query.Text, query.Limit, query.Own, cancel.Token, query.Loose); }
             catch (Exception e) { Log.Error($"plugin {Key}: query", e); }
             bool latest;
             lock (_gate)

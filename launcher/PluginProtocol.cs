@@ -63,7 +63,7 @@ internal static class PluginParser
     public const int MaxItems = 5000, MaxMessageBytes = 8 * 1024 * 1024, MaxDataBytes = 4096, MaxText = 1_000_000;
 
     /// <summary>The launcher's own prefixes, the ones it reserves for later built-ins, and characters with another meaning.</summary>
-    public const string TakenPrefixes = ".<^?>!\"" + "=$_" + "@\\:%~/";
+    public const string TakenPrefixes = ".<^?>!\"" + "=$_" + "@\\:%~/" + "*";
 
     private static readonly Regex IdPattern = new("^[a-z][a-z0-9.\\-]{1,63}$", RegexOptions.Compiled);
     private static readonly Regex ActionIdPattern = new("^[A-Za-z][A-Za-z0-9._\\-]{0,63}$", RegexOptions.Compiled);

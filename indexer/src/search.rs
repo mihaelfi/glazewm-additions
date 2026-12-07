@@ -3,7 +3,9 @@
 //! Every query word must appear in the name or in a folder above it, and at least one in the name itself, so
 //! "dragon tooltips" finds `D:\Dragon Age Mods\Detailed Tooltips-248`. Ranking (from the probe's findings): exact name,
 //! then name start, word start, anywhere; folders first; noisy places (node_modules, AppData, Windows, ...) and
-//! hidden/system entries pushed down; shorter names and shallower paths first.
+//! hidden/system entries pushed down; shorter names and shallower paths first. With several words, the typed order earns
+//! a bonus: the words in that order (folders above, then the name), and more when they're next to each other in the name.
+//! Never letter by letter (measured as noise at this scale); a leading `*` (the launcher's loose search) is ignored.
 //!
 //! Filters can come as fields or inside the query text: `*.zip` / `ext:zip,rar`, `file:` / `folder:`, `in:D:\Mods`
 //! (`in:"D:\My Mods"` with spaces), and `sort:size` / `sort:modified`.
@@ -40,7 +42,10 @@ pub enum Kind { Any, File, Folder }
 pub enum Sort { Score, Size, Modified }
 
 pub struct Request {
+    /// Longest first (it filters best and decides the highlight).
     pub terms: Vec<String>,
+    /// The same words in the typed order, for the order bonus.
+    pub ordered: Vec<String>,
     pub kind: Kind,
     /// Lower-case extensions without the dot.
     pub exts: Vec<String>,
@@ -52,7 +57,7 @@ pub struct Request {
 
 /// Splits query text into words and the filters written into it.
 pub fn parse(text: &str, hidden: bool) -> Request {
-    let mut request = Request { terms: Vec::new(), kind: Kind::Any, exts: Vec::new(), scope: None, sort: Sort::Score, hidden };
+    let mut request = Request { terms: Vec::new(), ordered: Vec::new(), kind: Kind::Any, exts: Vec::new(), scope: None, sort: Sort::Score, hidden };
     for token in tokens(text) {
         let lower = token.to_lowercase();
         if let Some(list) = lower.strip_prefix("ext:") {
@@ -67,10 +72,15 @@ pub fn parse(text: &str, hidden: bool) -> Request {
             request.scope = Some(token[3..].trim_matches('"').to_string());
         } else if let Some(sort) = lower.strip_prefix("sort:") {
             request.sort = match sort { "size" => Sort::Size, "modified" | "date" => Sort::Modified, _ => Sort::Score };
+        } else if let Some(word) = lower.strip_prefix('*') {
+            // The launcher's loose prefix (`*base tfs`, `* base`): words match in any order here anyway.
+            let word = word.trim_start_matches('*');
+            if !word.is_empty() && request.terms.len() < MAX_TERMS { request.terms.push(word.to_string()); }
         } else if request.terms.len() < MAX_TERMS {
             request.terms.push(lower);
         }
     }
+    request.ordered = request.terms.clone();
     // The longest word first: it filters best and decides the highlight.
     request.terms.sort_by_key(|t| std::cmp::Reverse(t.len()));
     request
@@ -114,6 +124,36 @@ fn ancestors_lower(index: &Index, entry: usize, out: &mut String) {
 }
 
 fn utf16_len(s: &str) -> u32 { s.encode_utf16().count() as u32 }
+
+const MAX_ORDER_BONUS: i32 = 100;
+
+/// The typed-order bonus for a hit with several words: +60 when they come in the typed order (folders from the top, then
+/// the name), +40 more when, in the name, each follows the one before with only separators between. `folders` is the
+/// lower-case folders above, nearest first (`ancestors_lower`), when some word isn't in the name.
+pub(crate) fn order_bonus(ordered: &[String], name: &str, folders: Option<&str>) -> i32 {
+    // Each word's place: (folder rank, offset, end in the name); the name ranks after every folder.
+    let mut previous: Option<(i64, usize, Option<usize>)> = None;
+    let mut adjacent = true;
+    for term in ordered {
+        let place = if let Some(at) = name.find(term.as_str()) {
+            (i64::MAX, at, Some(at + term.len()))
+        } else {
+            let path = folders.unwrap_or("");
+            let Some(at) = path.find(term.as_str()) else { return 0 };
+            // `path` starts at the parent; one more backslash before a word is one folder further up.
+            (-(path[..at].matches('\\').count() as i64), at, None)
+        };
+        if let Some((rank, offset, end)) = previous {
+            if (place.0, place.1) <= (rank, offset) { return 0; }
+            adjacent &= match (end, place.2) {
+                (Some(end), Some(_)) => end <= place.1 && !name[end..place.1].bytes().any(|b| b.is_ascii_alphanumeric()),
+                _ => false,
+            };
+        }
+        previous = Some(place);
+    }
+    if adjacent { MAX_ORDER_BONUS } else { 60 }
+}
 
 /// A file name's extension, lower-cased into `buffer` (empty when there is none).
 pub fn extension_into<'a>(name: &str, buffer: &'a mut [u8; 16]) -> &'a [u8] {
@@ -201,10 +241,10 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
 
             let mut score = 0i32;
             let mut highlight = (0, 0);
+            let mut missing = 0u32;
             if !terms.is_empty() {
                 lower_into(name, index.name(i));
                 let mut first: Option<(usize, usize)> = None;
-                let mut missing = 0u32;
                 for (k, term) in terms.iter().enumerate() {
                     match name.find(term.as_str()) {
                         Some(at) => if first.is_none() { first = Some((k, at)); },
@@ -231,14 +271,21 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
             if flags & NOISY != 0 { score -= 350; }
             if flags & (HIDDEN | SYSTEM) != 0 { score -= 200; }
 
+            // The order bonus only for a hit that could still make the top N (a broad query matches tens of thousands).
+            let ordered = terms.len() > 1;
+            let bonus = |name: &str, path: &str| order_bonus(&request.ordered, name, if missing != 0 { Some(path) } else { None });
             let key = match sort {
                 Sort::Score => {
+                    if best.len() == limit && (score + if ordered { MAX_ORDER_BONUS } else { 0 }) as i64 <= best[limit - 1].key { return; }
+                    if ordered { score += bonus(name, path); }
                     if best.len() == limit && (score as i64) <= best[limit - 1].key { return; }
                     score -= 4 * index.depth(i).min(30) as i32;
                     score as i64
                 }
-                Sort::Size => index.size[i] as i64,
-                Sort::Modified => index.modified[i] as i64,
+                Sort::Size | Sort::Modified => {
+                    if ordered { score += bonus(name, path); }
+                    if sort == Sort::Size { index.size[i] as i64 } else { index.modified[i] as i64 }
+                }
             };
             keep_top(best, Hit { key, score, volume: v, entry: i as u32, highlight }, limit);
         });
@@ -259,6 +306,12 @@ mod tests {
         assert_eq!(r.scope.as_deref(), Some(r"D:\My Mods"));
         assert_eq!(r.sort, Sort::Size);
         assert!(r.hidden);
+
+        let r = parse("*base TFS", true);
+        assert_eq!(r.terms, ["base", "tfs"], "the loose * is dropped");
+        assert_eq!(r.ordered, ["base", "tfs"], "the typed order is kept");
+        assert_eq!(parse("* base", true).terms, ["base"]);
+        assert_eq!(parse("*.zip", true).exts, ["zip"], "*.ext is still the extension filter");
 
         let r = parse("file: sort:date *. *.t?t", false);
         assert_eq!((r.kind, r.sort), (Kind::File, Sort::Modified));
@@ -289,6 +342,33 @@ mod tests {
         let hits = search(&[&index], &parse(".js", true), None, 10).hits;
         assert_eq!(hits[0].entry as usize, entry(&index, X_JS));
         assert!(hits[0].score <= 400 - 350, "the noisy penalty applies");
+    }
+
+    #[test]
+    fn words_in_the_typed_order_rank_higher() {
+        let mut index = Index::with_capacity('C', 8, 128, 0);
+        index.push(b"", 0, 0, 0, DIR, crate::ntfs::ROOT_RECORD as u32);
+        let reversed = index.push(b"a base tfs.txt", 0, 0, 0, 0, 100);
+        let ordered = index.push(b"a tfs base.txt", 0, 0, 0, 0, 101);
+        let apart = index.push(b"a tfs b base.txt", 0, 0, 0, 0, 102);
+        index.rebuild_record_map();
+        index.refresh(&crate::index::fixture::rules());
+
+        let hits = search(&[&index], &parse("tfs base", true), None, 10).hits;
+        assert_eq!(hits.iter().map(|h| h.entry).collect::<Vec<_>>(), [ordered, apart, reversed],
+            "next to each other, then in order, then reversed");
+        assert_eq!(hits[0].score - hits[2].score, 100, "the full bonus over a reversed name of the same length");
+    }
+
+    #[test]
+    fn the_order_bonus_counts_folders_from_the_top() {
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // D:\Dragon Age Mods\Detailed Tooltips: the folders above come nearest first.
+        assert_eq!(order_bonus(&words(&["dragon", "tooltips"]), "detailed tooltips", Some(r"\dragon age mods")), 60);
+        assert_eq!(order_bonus(&words(&["tooltips", "dragon"]), "detailed tooltips", Some(r"\dragon age mods")), 0);
+        assert_eq!(order_bonus(&words(&["games", "mods"]), "a.zip", Some(r"\mods\games")), 60, "the higher folder first");
+        assert_eq!(order_bonus(&words(&["mods", "games"]), "a.zip", Some(r"\mods\games")), 0);
+        assert_eq!(order_bonus(&words(&["tfs", "base"]), "tfs-base", None), 100);
     }
 
     #[test]

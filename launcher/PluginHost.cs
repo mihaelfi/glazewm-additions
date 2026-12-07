@@ -438,7 +438,7 @@ internal sealed class PluginHost : IDisposable
 
     /// <summary>A query search: asks every instance at once and joins their answers in connection order.</summary>
     public async Task<(IReadOnlyList<PluginRow> Rows, bool More)> QueryAsync(string pluginId, PluginSearch search, string text, int limit,
-        bool ownScope, CancellationToken cancel)
+        bool ownScope, CancellationToken cancel, bool loose = false)
     {
         Touch(pluginId);
         List<PluginInstance> instances;
@@ -447,6 +447,8 @@ internal sealed class PluginHost : IDisposable
         var asks = instances.Select(async instance =>
         {
             var parameters = new JsonObject { ["search"] = search.Id, ["query"] = text, ["limit"] = limit, ["scope"] = ownScope ? "own" : "all" };
+            // A loose query (*): the text comes without the *; the plugin may match its words in any order.
+            if (loose) parameters["loose"] = true;
             try
             {
                 var reply = await instance.Rpc.RequestAsync("search", parameters, QueryTimeout, cancel);

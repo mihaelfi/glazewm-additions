@@ -45,11 +45,11 @@ internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index, AliasBoo
             string? alias = null;
             if (!context.IsHome)
             {
-                match = Fuzzy.Match(context.Query.Text, shortcut.Name);
+                match = context.Match(shortcut.Name);
                 if (target is not null)
                 {
                     // The target finds it by path or address, the folder by group; a name match of similar quality wins.
-                    var byTarget = Fuzzy.Match(context.Query.Text, target);
+                    var byTarget = context.MatchSubtitle(target);
                     byTarget = byTarget with { Score = byTarget.Score - 60 };
                     if (byTarget.CompareTo(match) > 0)
                     {
@@ -57,17 +57,24 @@ internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index, AliasBoo
                         subtitleStart = groupStart + shortcut.Group.Length + 3;
                     }
                 }
-                var byGroup = Fuzzy.Match(context.Query.Text, shortcut.Group);
+                var byGroup = context.MatchSubtitle(shortcut.Group);
                 byGroup = byGroup with { Score = byGroup.Score - 80 };
                 if (byGroup.CompareTo(match) > 0)
                 {
                     match = byGroup;
                     subtitleStart = groupStart;
                 }
+                var across = !context.SplitsWords ? default
+                    : context.MatchAcross(shortcut.Name, target is null ? shortcut.Group : $"{shortcut.Group} · {target}", match);
+                if (across.CompareTo(match) > 0)
+                {
+                    match = across;
+                    subtitleStart = groupStart;
+                }
                 match = context.WithAlias(key, match, out alias);
                 if (alias is not null) subtitleStart = null;
                 // As for tabs and favorites: loose letter-by-letter matches are noise in the mixed results.
-                if (!match.Found || (context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence)) continue;
+                if (!match.Found || context.Hides(match, subtitleStart is not null)) continue;
             }
 
             bool localFolder = shortcut.Kind == ShortcutKind.Folder && !shortcut.IsNetwork && Path.IsPathFullyQualified(shortcut.Target);

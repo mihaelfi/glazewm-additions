@@ -116,6 +116,55 @@ public sealed class RankingTests : IDisposable
     }
 
     [Fact]
+    public void Loose_matches_fill_only_their_own_capped_section_and_never_bury_a_strong_one()
+    {
+        // A provider flooding loose matches next to providers with a few strong ones.
+        var loose = Enumerable.Range(0, 40).Select(i => TestData.Hit($"fav{i:00}",
+            i % 3 == 0 ? MatchQuality.Words : i % 3 == 1 ? MatchQuality.AnyOrder : MatchQuality.Subsequence, 900)).ToArray();
+        var engine = Engine(
+            new FakeProvider(ResultKind.Favorite, loose),
+            new FakeProvider(ResultKind.App, TestData.Hit("app", MatchQuality.Strong, 100)),
+            new FakeProvider(ResultKind.Tab, TestData.Hit("tab1", MatchQuality.Substring, 300), TestData.Hit("tab2", MatchQuality.WordStart, 200)));
+
+        var rows = engine.Search(Query.Parse("*x y"), TestData.Snapshot());
+
+        Assert.Equal("app", rows[1].Title);
+        Assert.Equal(["Top hit", "Browser tabs", "Favorites"], rows.Where(r => r.IsHeader).Select(r => r.Title));
+        Assert.Equal(["tab2", "tab1"], Titles(rows.SkipWhile(r => r.Title != "Browser tabs").Skip(1).TakeWhile(r => !r.IsHeader)));
+        var favorites = rows.SkipWhile(r => r.Title != "Favorites").Skip(1).Where(r => r.ScopeLink is null).ToList();
+        Assert.Equal(3 + SearchEngine.LooseExtraRows, favorites.Count);
+        Assert.All(favorites, r => Assert.Equal(0, int.Parse(r.Title[3..]) % 3));   // the Words matches first
+        Assert.Equal("Show all 40 favorites", rows[^1].Title);
+    }
+
+    [Fact]
+    public void A_loose_query_shows_two_more_rows_per_section_but_keeps_hidden_sections_hidden()
+    {
+        var apps = Enumerable.Range(0, 10).Select(i => TestData.Hit($"a{i}")).ToArray();
+        var keys = Enumerable.Range(0, 10).Select(i => TestData.Hit($"k{i}")).ToArray();
+        var engine = Engine(new FakeProvider(ResultKind.App, apps), new FakeProvider(ResultKind.Key, keys));
+
+        int Count(string text) => engine.Search(Query.Parse(text), TestData.Snapshot())
+            .Count(r => !r.IsHeader && r.ScopeLink is null && r.Title.StartsWith('a'));
+        Assert.Equal(1 + 4, Count("x"));
+        Assert.Equal(1 + 4 + 2, Count("*x"));
+        Assert.DoesNotContain(engine.Search(Query.Parse("*x"), TestData.Snapshot()), r => r.Title.StartsWith('k'));
+    }
+
+    [Fact]
+    public void A_title_match_comes_before_a_subtitle_match_of_the_same_tier()
+    {
+        var byUrl = new ProviderResult(new ResultItem
+        {
+            Id = "u", Title = "Aaa", Subtitle = "Tab · x.example", SubtitleMatchStart = 6, UsageKey = "u", Actions = _ => [],
+        }, new TextMatch(MatchQuality.WordStart, 990));
+        var engine = Engine(new FakeProvider(ResultKind.Tab, byUrl, TestData.Hit("Zzz", MatchQuality.WordStart, 100),
+            TestData.Hit("Low", MatchQuality.Substring, 999)));
+
+        Assert.Equal(["Zzz", "Aaa", "Low"], Titles(engine.Search(Query.Parse("x"), TestData.Snapshot(), SearchScope.Tabs)));
+    }
+
+    [Fact]
     public void Nothing_matching_gives_no_rows()
     {
         var engine = Engine(new FakeProvider(ResultKind.App));

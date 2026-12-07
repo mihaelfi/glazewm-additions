@@ -25,6 +25,45 @@ public class IndexClientTests
         server.Disconnect();
     });
 
+    [Theory]
+    [InlineData("*base tfs", "search\t14\tbase tfs", MatchQuality.AnyOrder)]    // the loose * is the launcher's; one more row with it
+    [InlineData("*.zip base", "search\t12\t*.zip base", MatchQuality.Substring)]   // the extension filter goes as typed
+    [InlineData("tfs base", "search\t12\ttfs base", MatchQuality.Substring)]
+    [InlineData("base tfs", "search\t12\tbase tfs", MatchQuality.AnyOrder)]     // the service found them in another order
+    public async Task File_search_sends_the_text_without_the_loose_star(string typed, string expected, object tier)
+    {
+        var name = PipeName();
+        using var stop = new CancellationTokenSource();
+        var line = new TaskCompletionSource<string>();
+        var server = Task.Run(async () =>
+        {
+            await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            await pipe.WaitForConnectionAsync(stop.Token);
+            using var reader = new StreamReader(pipe, leaveOpen: true);
+            line.SetResult(await reader.ReadLineAsync(stop.Token) ?? "");
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(
+                """{"query":"x","ready":true,"results":[{"path":"C:\\tfs notes base.txt","name":"tfs notes base.txt","folder":false,"size":1,"modified":1,"highlight":[0,3]}]}"""),
+                stop.Token);
+            pipe.Disconnect();
+        });
+        using var dir = new TempDir();
+        var settings = TestData.Settings(dir, """{ "search": { "sectionSizes": { "files": 11 } } }""");
+        var provider = new FileSearchProvider(new IndexClient(name), new ShellIndex(new StaWorker("test")), settings);
+        using var changed = new ManualResetEventSlim();
+        provider.Changed += changed.Set;
+        var query = Query.Parse(typed);
+        var context = new SearchContext(query, TestData.Snapshot(), new Dictionary<string, double>(), AliasBook.NoHits);
+
+        Assert.Empty(provider.Search(context));
+        Assert.Equal(expected, await line.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(changed.Wait(TimeSpan.FromSeconds(5)));
+        var hit = Assert.Single(provider.Search(context));
+        Assert.Equal((MatchQuality)tier, hit.Match.Quality);
+        var item = hit.Item;
+        if (typed == "tfs base") Assert.Equal([0, 1, 2, 10, 11, 12, 13], item.FixedTitleMatches!);   // each word, not only the service's one
+        await server;
+    }
+
     [Fact]
     public async Task A_service_that_never_answers_gives_up_after_the_request_timeout()
     {

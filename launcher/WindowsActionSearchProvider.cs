@@ -69,20 +69,20 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Alias
 
         foreach (var action in Offered())
         {
-            var match = context.WithAlias(action.UsageKey, Fuzzy.Match(context.Query.Text, action.Title), out var alias);
+            var match = context.WithAlias(action.UsageKey, context.Match(action.Title), out var alias);
             string? keyword = null;
             if (!context.IsHome && alias is null)
             {
                 // Another word for it ("power off", "reboot"): shown and highlighted in the subtitle.
                 foreach (var word in action.Keywords)
                 {
-                    var hit = Fuzzy.Match(context.Query.Text, word);
+                    var hit = context.Match(word);
                     hit = hit with { Score = hit.Score - 30 };
                     if (hit.CompareTo(match) > 0) { match = hit; keyword = word; }
                 }
             }
             if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(action.UsageKey) : !match.Found) continue;
-            if (!context.IsHome && context.Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence) continue;
+            if (!context.IsHome && context.Hides(match)) continue;
 
             var detail = Detail(action);
             yield return new ProviderResult(new ResultItem

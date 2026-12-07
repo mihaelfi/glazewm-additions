@@ -7,6 +7,36 @@ internal readonly record struct SearchContext(
 {
     public bool IsHome => Query.Text.Length == 0;
 
+    private readonly SearchTerms? _terms;
+
+    /// <summary>The query split into words, once per keystroke (the engine sets it; built from <see cref="Query"/> otherwise).</summary>
+    public SearchTerms Terms
+    {
+        get => _terms ?? new SearchTerms(Query.Text, Query.Loose);
+        init => _terms = value;
+    }
+
+    /// <summary>How the query matches a title (or any text that ranks as one).</summary>
+    public TextMatch Match(string text) => Fuzzy.Match(Terms, text);
+
+    /// <summary>How the query (or <paramref name="terms"/>, e.g. a URL query without its scheme) matches a subtitle field (a
+    /// URL, a path). In All no letter-by-letter match: <see cref="Hides"/> would drop it, and it's the slowest on long text.</summary>
+    public TextMatch MatchSubtitle(string text, SearchTerms? terms = null) =>
+        Fuzzy.Match(terms ?? Terms, text, subsequence: Scope != SearchScope.All);
+
+    /// <summary>A loose query's words split between the title and a subtitle field (<see cref="Fuzzy.MatchAcross"/>), when
+    /// that's better than <paramref name="current"/>'s tier.</summary>
+    public TextMatch MatchAcross(string title, string subtitle, TextMatch current = default) =>
+        !SplitsWords || current.Quality > MatchQuality.AnyOrder ? default : Fuzzy.MatchAcross(Terms, title, subtitle);
+
+    /// <summary>A loose query of several words: <see cref="MatchAcross"/> can match (check it before building a subtitle).</summary>
+    public bool SplitsWords => Terms.Loose && Terms.MultiWord;
+
+    /// <summary>Left out of the mixed results: a letter-by-letter match, which long text makes of almost anything. A loose
+    /// query (<c>*</c>) keeps them for titles; a scope shows them always (below the better ones).</summary>
+    public bool Hides(TextMatch match, bool bySubtitle = false) =>
+        Scope == SearchScope.All && match.Quality == MatchQuality.Subsequence && (!Terms.Loose || bySubtitle);
+
     /// <summary>An empty query in one scope (just <c>.</c> or <c>&gt;</c>): list everything, not only recent items.</summary>
     public bool ListAll => IsHome && Scope != SearchScope.All;
 
@@ -70,7 +100,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
             }
             else
             {
-                match = Fuzzy.Match(context.Query.Text, app.Name);
+                match = context.Match(app.Name);
                 // Prefer the canonical app for its executable or app ID, e.g. Chrome over Chrome Remote Desktop.
                 if (match.Found && app.MatchIds.Contains(context.Query.Text))
                     match = new TextMatch(MatchQuality.Exact, Math.Max(match.Score, 980));
@@ -136,13 +166,19 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
             bool matchedProcess = false;
             if (!context.IsHome)
             {
-                match = Fuzzy.Match(context.Query.Text, title);
-                var process = Fuzzy.Match(context.Query.Text, window.ProcessName);
+                match = context.Match(title);
+                var process = context.Match(window.ProcessName);
                 // A process name is useful when a window has a generic title. Prefer a title of similar quality.
                 process = process with { Score = process.Score - 60 };
                 if (process.CompareTo(match) > 0)
                 {
                     match = process;
+                    matchedProcess = true;
+                }
+                var across = context.MatchAcross(title, window.ProcessName, match);
+                if (across.CompareTo(match) > 0)
+                {
+                    match = across;
                     matchedProcess = true;
                 }
                 if (!match.Found) continue;
@@ -166,6 +202,8 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
 
 internal sealed class FolderSearchProvider(ShellIndex index, AliasBook aliases) : ISearchProvider
 {
+    private const string FolderSubtitle = "Folder · ";
+
     public int Priority => 16;
     public ResultKind Kind => ResultKind.File;
     public string SettingKey => ProviderSwitches.FoldersKey;
@@ -177,14 +215,27 @@ internal sealed class FolderSearchProvider(ShellIndex index, AliasBook aliases) 
         foreach (var folder in index.Folders)
         {
             var id = $"folder:{folder.Id:D}";
-            var match = context.WithAlias(id, Fuzzy.Match(context.Query.Text, folder.Name), out var alias);
+            var match = context.IsHome ? default : context.Match(folder.Name);
+            bool byPath = false;
+            if (!context.IsHome)
+            {
+                // The path finds it by a folder above it; letter by letter a path matches almost anything, so not that.
+                var path = context.MatchSubtitle(folder.Path);
+                path = path with { Score = path.Score - 60 };
+                if (path.Quality > MatchQuality.Subsequence && path.CompareTo(match) > 0) { match = path; byPath = true; }
+                var across = context.MatchAcross(folder.Name, folder.Path, match);
+                if (across.CompareTo(match) > 0) { match = across; byPath = true; }
+            }
+            match = context.WithAlias(id, match, out var alias);
+            if (alias is not null) byPath = false;
             if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(id) : !match.Found) continue;
 
             yield return new ProviderResult(new ResultItem
             {
                 Id = id,
                 Title = folder.Name,
-                Subtitle = $"Folder · {folder.Path}",
+                Subtitle = FolderSubtitle + folder.Path,
+                SubtitleMatchStart = byPath ? FolderSubtitle.Length : null,
                 Glyph = "\uE8B7",
                 IconPath = folder.Path,
                 IconFolderId = folder.Id,
@@ -252,7 +303,7 @@ internal sealed class CommandSearchProvider(Actions actions, AliasBook aliases) 
 
         foreach (var command in Commands)
         {
-            var match = context.WithAlias(command.UsageKey, Fuzzy.Match(context.Query.Text, command.Title), out var alias);
+            var match = context.WithAlias(command.UsageKey, context.Match(command.Title), out var alias);
             if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(command.UsageKey) : !match.Found) continue;
 
             yield return new ProviderResult(new ResultItem

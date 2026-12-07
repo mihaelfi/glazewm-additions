@@ -20,6 +20,26 @@ public class QueryAndScopeTests
     }
 
     [Theory]
+    [InlineData("*base tfs", "base tfs", null, true)]
+    [InlineData("* base tfs", "base tfs", null, true)]
+    [InlineData("*base tfs @3", "base tfs", "3", true)]
+    [InlineData("*", "", null, true)]                       // nothing typed yet: the home screen
+    [InlineData("*.zip", "*.zip", null, false)]             // the file extension filter, not loose
+    [InlineData("* *.zip report", "*.zip report", null, true)]
+    [InlineData("base *", "base *", null, false)]            // only first
+    public void A_leading_star_makes_a_loose_query(string raw, string text, string? token, bool loose)
+    {
+        Assert.Equal(new Query(text, token, loose), Query.Parse(raw));
+    }
+
+    [Fact]
+    public void The_star_is_not_a_scope_prefix_and_plugins_cannot_take_it()
+    {
+        Assert.Null(Scopes.ForPrefix('*'));
+        Assert.False(PluginParser.IsAllowedPrefix('*'));
+    }
+
+    [Theory]
     [InlineData('.', SearchScope.Apps)]
     [InlineData('<', SearchScope.Windows)]
     [InlineData('^', SearchScope.Tabs)]

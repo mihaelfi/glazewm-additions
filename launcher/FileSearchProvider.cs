@@ -27,20 +27,23 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     public ResultKind Kind => ResultKind.File;
     public string SettingKey => ProviderSwitches.FilesKey;
 
-    /// <summary>Results asked for in the All scope: 12, or one more than a larger section shows (so "Show more" still appears).</summary>
-    private int Limit => Math.Max(MinLimit, (settings?.Current.Search.SectionSizes.Files ?? 0) + 1);
+    /// <summary>Results asked for in the All scope: 12, or one more than a larger section shows (so "Show more" still appears;
+    /// a loose query's section is larger).</summary>
+    private int Limit(bool loose) => Math.Max(MinLimit, SearchEngine.Rows(settings?.Current.Search.SectionSizes.Files ?? 0, loose) + 1);
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         if (context.IsHome) return Recents(context);
         if (context.Query.WorkspaceToken is not null) return [];
+        // A loose query's * is already off the text (Query.Parse); "*.zip" stays the service's extension filter. Files stay
+        // strict either way: the service matches whole words in any order, never letter by letter.
         var text = context.Query.Text;
         if (text.Count(c => !char.IsWhiteSpace(c)) < MinLetters) return [];
 
         IReadOnlyList<IndexHit> hits;
         lock (_gate)
         {
-            var key = (text, context.Scope == SearchScope.Files ? ScopedLimit : Limit);
+            var key = (text, context.Scope == SearchScope.Files ? ScopedLimit : Limit(context.Query.Loose));
             if (_cachedQuery == key) hits = _cached;
             else
             {
@@ -51,7 +54,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
         var known = shell.Folders.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shortcutRoots = ShortcutRoots(settings?.Current);
-        return hits.Where(h => !known.Contains(h.Path) && !IsInside(h.Path, shortcutRoots)).Select(ToResult).ToList();
+        var words = context.Terms;
+        return hits.Where(h => !known.Contains(h.Path) && !IsInside(h.Path, shortcutRoots)).Select(h => ToResult(h, words)).ToList();
     }
 
     /// <summary>The shortcut folders (<c>indexedFolders</c>), each ending in a backslash, while the shortcuts provider is
@@ -105,11 +109,31 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
     }
 
-    private ProviderResult ToResult(IndexHit hit)
+    private static ProviderResult ToResult(IndexHit hit, SearchTerms terms)
     {
-        // Below every app that matches by name or word start; above loose (subsequence) matches.
-        var match = new TextMatch(MatchQuality.Substring, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0);
-        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight), match);
+        // Below every app that matches by name or word start; above loose (subsequence) matches. The service matches words
+        // in any order; when they aren't in the typed order along the path, it ranks like the launcher's own any-order
+        // matches, so a weak file doesn't become the top hit of a loose query ("*base tfs" → …\Tfs.Tools\…\pre-rebase.sample).
+        var tier = terms.MultiWord && !InTypedOrder(hit.Path, terms.Words) ? MatchQuality.AnyOrder : MatchQuality.Substring;
+        var match = new TextMatch(tier, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0);
+        // The service marks one word; with several, each one found in the name is marked here.
+        var matches = terms.MultiWord ? Fuzzy.WordPositions(terms, hit.Name) : null;
+        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, matches: matches), match);
+    }
+
+    /// <summary>The query's words appear in <paramref name="path"/> in the typed order. Filters (<c>*.zip</c>, <c>ext:</c>,
+    /// <c>in:</c>, <c>file:</c> …) aren't words of the path and are skipped.</summary>
+    internal static bool InTypedOrder(string path, string[] words)
+    {
+        int at = 0;
+        foreach (var word in words)
+        {
+            if (word.StartsWith("*.", StringComparison.Ordinal) || word.Contains(':')) continue;
+            int found = path.IndexOf(word, at, StringComparison.OrdinalIgnoreCase);
+            if (found < 0) return false;
+            at = found + word.Length;
+        }
+        return true;
     }
 
     /// <summary>A file or folder result (also used by folder browsing, which passes its own subtitle and title matches).</summary>
