@@ -22,6 +22,10 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Browser host from its own copy (2026-12-07)** · `verify`. Checked live on the work PC in Edge after the deploy (see
+  launcher.md). Still to check: Chrome; a launcher update while a browser holds the old copy (renamed aside, the next
+  connection runs the new one, the old one deleted at a later start); the installer's registration on a clean PC and an
+  update over an install whose manifest named `GlazeLauncher.exe`; `Register-Host.ps1 -Unregister` while Edge runs.
 - **Apps hidden to the tray (2026-12-07)** · `verify`. Deployed; checked live through the pipe with throwaway windows
   (see launcher.md). With a real tray app (Signal, Discord, Teams, Slack): close its window to the tray, then type its
   name: the app shows `● hidden` and Enter brings the window back on the current workspace, focused. An app hidden
@@ -341,6 +345,21 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M.
 - **Supervisor follow-ups** (each `idea` · S): match launchers by full path instead of by name when replacing them (a dev
   build elsewhere is ended too), and stop with one notice after many quick crashes instead of retrying every 60 s.
+- **Left from the 2026-12-07 polish review** (each `ready`; the rest of it is done, see launcher.md's change log):
+  - **Remove the `clipboard.dat` import** · S. `ClipboardLegacyImport.cs` (DPAPI) reads the text-only history once and
+    deletes it. Remove it, its `Dpapi` P/Invoke and its test once home and work PCs have run a build with the SQLite
+    history (the work PC has; confirm home: no `%LOCALAPPDATA%\GlazeLauncher\clipboard.dat` there). Keep the one-line
+    `RetiredKeys` strip.
+  - **Action execution apart from the action list** · M. `MainWindow.Actions.cs` mixes the list UI with running an
+    action (`Execute`, `ExecuteWaiting`, the row errors); a small `ActionRunner` would make the running testable.
+  - **Named start-up steps in `App.Composition`** · S. `Compose()` is one long method; name its blocks as
+    `StartHotkeys` / `StartFocusBorder` already are.
+  - **Calculator in parts** · M. `Calculator.cs` (about 850 lines) as tokenizer and parser, evaluator, and units and
+    formatting.
+  - **Malformed plugin messages** · S. Tests for truncated, oversized, wrong-type and duplicate-id frames on the plugin
+    pipe (untrusted input; check what `PluginTests` covers first).
+  - **Shorter tables in launcher.md** · M. The How it works and Tests tables still have cells of 1–2 KB; one line per
+    file, with the details in subsections, would make them readable.
 
 ## GlazeWM
 

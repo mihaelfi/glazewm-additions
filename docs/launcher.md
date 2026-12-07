@@ -763,20 +763,34 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40, "favorites": false },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true,     "keys": true, "windowsActions": true, "settingsPages": true, "calculator": true, "paths": true, "env": true },
-        "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "settings": 3, "files": 5, "keys": 0, "calculator": 1, "paths": 6, "env": 0 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true,
+      "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true, "clipboard": true,
+      "settingsPages": true, "calculator": true, "paths": true, "env": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3,
+      "settings": 3, "files": 5, "keys": 0, "clipboard": 0, "calculator": 1, "paths": 6, "env": 0 },
+    "sectionOrder": ["paths", "windows", "apps", "shortcuts", "tabs", "favorites", "explorerTabs", "commands", "settings",
+      "files", "env", "keys", "clipboard"]
   },
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true, "inferUrls": true },
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true },
+  "fileIndex": { "autoStart": true, "exePath": null },
+  "clipboard": { "keepAfterRestart": true, "maxSizeMB": 1024, "keepEntries": 0, "keepDays": 0, "images": true, "files": true,
+    "richText": true, "pastePlainByDefault": false, "excludedApps": ["KeePass", "KeePassXC", "1Password", "Bitwarden"] },
+  "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
+  "presentMode": { "position": "bottom", "size": "medium", "display": "focus", "displayName": "", "idleSeconds": 3,
+    "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true },
   "windowActions": { "runAsAdmin": true, "restartTimeoutSeconds": 60 },
   "frontWindow": { "enabled": true, "homeRow": false },
   "preview": { "enabled": true, "width": 360, "position": "auto", "clipboard": true, "tabCaptures": true },
-  "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
-  "presentMode": { "display": "focus", "displayName": "", "position": "bottom", "size": "medium", "idleSeconds": 3, "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true }
+  "plugins": { "vscode": { "enabled": true, "searches": { "tabs": { "sectionSize": 3, "prefix": "{" } } } }
 }
 ```
+
+Every key at its default, except the examples in `aliases`, `indexedFolders`, `openWith` and `plugins` (all empty by
+default) and `search.sectionOrder`, which is absent by default and shown here with the built-in order. The keys are
+described below.
 
 - `presentMode` (`PresentMode.cs`): present mode's overlay (see Using it). There is no on/off here on purpose: present
   mode always starts off, so its keyboard hook never comes back by itself after a restart. `display`: `focus` (the
@@ -827,7 +841,6 @@ is the launcher's behaviour from before the key existed.
   service still serves the pipe, GlazeIndex refuses to start and logs why (see indexer.md, "Moving from the service").
   `fileIndex.exePath` (default empty) names the exe; empty tries `GlazeIndex.exe` next to
   the launcher, then `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe`. A missing exe is logged once.
-  `false`: those chords do nothing, as before. Read on each key press.
 - `glazeSignalMode`: the GlazeWM binding mode whose activation toggles the launcher (see "Opening it through GlazeWM"
   in Using it). Default `glazelauncher-open`; trimmed on load; `""` turns it off; `null` means the default. Read on each
   GlazeWM event, so a change applies at once. Without the GlazeWM keybinding nothing turns the mode on, so the default
@@ -891,8 +904,9 @@ is the launcher's behaviour from before the key existed.
   the calculator (default on; behind `=`; off hides the chip and the row in All). `paths` typed paths (default on; in All
   and behind `?`). `env` environment variables and folders (default on; behind `%`; off hides the Env chip, and a typed
   `%` is then plain text, so `%appdata%\Code` in All is a typed path).
-  A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
-  the Search page.
+  A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, the switch in
+  its section's row of `Sections.All` (`Sections.cs`), and one row on the Search page (its title and description; the
+  prefix and the rows field come from the table).
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
@@ -1069,7 +1083,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `App.xaml.cs` | The process's lifetime: single instance (mutex `Local\GlazeLauncher.Instance`), named-pipe server `GlazeLauncher` (current user only; a client that sends nothing within 2 s is dropped; a pipe that can't be served is logged once and retried with back-off), the pipe's commands, the detached relaunch, crash recovery and quitting |
 | `App.Composition.cs` | The composition root (`Compose`): the parts and how they're wired, in order (settings, providers, window, hotkeys, pipe), with named settings reactions; the launcher hotkey and the optional Keys hotkey through two `HotkeyService`s (each refuses the other's key, but a hand edit may swap them: `Partner`) |
 | `FocusBorder.cs` | The focused-window border. `FocusBorderLayout.For` (pure, tested): the ring around the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`, not `GetWindowRect`, which has Windows 10's invisible resize borders), cut to its monitor, none for a maximized or monitor-filling window. `FocusBorder`: one raw Win32 popup (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions off), Four strips (`Pieces`: top and bottom, `width + radius` tall, hold the corners; the sides are straight), each cut to the monitor. `Paint` fills a strip's premultiplied BGRA pixels from the signed distance to the outer (radius + width) and inner (radius) rounded rectangles at each pixel's centre, so the curves are anti-aliased. `FocusBorder`: four raw Win32 popups (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions and rounding off), each showing its strip with `UpdateLayeredWindow` (per-pixel alpha) from a DIB kept in a memory DC: a strip is repainted only when its size, the width, the radius or the colour change, so a move only moves it. Around a 2560×1440 window the four bitmaps are about 250 KB in all (a full-window bitmap would be about 14 MB). It goes right below the target (`hWndInsertAfter` = target): the ring shows in the gap and windows above the target still cover it. `Track` takes GlazeWM's focused window; out-of-context WinEvent hooks on the target's process (location change, show/hide/destroy, cloak/uncloak, minimize) update or hide it. Thickness and radius from `GetDpiForMonitor`. `GlazeBorderColor` reads GlazeWM's config. Wired in `App.StartFocusBorder` |
-| `WindowPreview.cs`, `PreviewWindow.cs`, `MainWindow.Preview.cs` | The preview beside the launcher. `IPreviewSubject`: a window (`PreviewTarget`) or a clipboard entry (`ClipboardPreviewTarget`), compared with `Equals`. `PreviewTargets` (pure, tested): which window a result previews (`ResultItem.Preview`, set by the providers), with a note for a background tab or an app with several windows. `PreviewFit` (pure, tested): right, left or below the launcher in physical pixels, from its rectangle, the work area, the DPI scale and the window's shape; `PreviewTiming`: 150 ms before the first preview, 60 ms to swap or hide. `PreviewWindow`: an opaque WPF window (a DWM thumbnail draws into an HWND's client area), owned by the launcher, topmost, `WS_EX_NOACTIVATE \| TRANSPARENT \| TOOLWINDOW`, `WM_NCHITTEST` → transparent; one thumbnail registered at a time (the new one before the old one goes, so a swap doesn't blank), the source cropped to the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), the caption from the window's title and process. Cloaked windows (other workspaces) still have their content in DWM. `PreviewWindow.ShowContent`: the same frame with a clipboard entry's view where the thumbnail goes (no thumbnail registered; text, image, a white RTF page through `TextRange.Load`, a note and a footer; the shape from the content). `MainWindow.Preview.cs`: follows `Results.SelectionChanged` with one `DispatcherTimer` (a window row's `Preview` first, else its `ContentPreview` when `preview.clipboard` is on; content is loaded by `Task.Run` and shown only if the row is still selected), hides with the launcher, placed again after `PlaceOn` and on the launcher's `WM_SIZE` (its height follows the results; `SizeChanged` comes before the HWND has resized), and again when `#` opens or closes another window's actions A `PreviewTarget` may carry a `PreviewPicture` (`Picture`; a background tab's screenshot, `TabCaptures.cs`, or a plugin's): `MainWindow.Preview.cs` shows the window while it's fetched off the UI thread, then `PreviewWindow.ShowPicture` (an `Image` in the thumbnail's place; `DecodePicture`: PNG or JPEG, at most `PreviewPicture.MaxSide`). The thumbnail, content and picture modes replace one another. |
+| `WindowPreview.cs`, `PreviewWindow.cs`, `MainWindow.Preview.cs` | The preview beside the launcher. `IPreviewSubject`: a window (`PreviewTarget`) or a clipboard entry (`ClipboardPreviewTarget`), compared with `Equals`. `PreviewTargets` (pure, tested): which window a result previews (`ResultItem.Preview`, set by the providers), with a note for a background tab or an app with several windows. `PreviewFit` (pure, tested): right, left or below the launcher in physical pixels, from its rectangle, the work area, the DPI scale and the window's shape; `PreviewTiming`: 150 ms before the first preview, 60 ms to swap or hide. `PreviewWindow`: an opaque WPF window (a DWM thumbnail draws into an HWND's client area), owned by the launcher, topmost, `WS_EX_NOACTIVATE \| TRANSPARENT \| TOOLWINDOW`, `WM_NCHITTEST` → transparent; one thumbnail registered at a time (the new one before the old one goes, so a swap doesn't blank), the source cropped to the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), the caption from the window's title and process. Cloaked windows (other workspaces) still have their content in DWM. `PreviewWindow.ShowContent`: the same frame with a clipboard entry's view where the thumbnail goes (no thumbnail registered; text, image, a white RTF page through `TextRange.Load`, a note and a footer; the shape from the content). `MainWindow.Preview.cs`: follows `Results.SelectionChanged` with one `DispatcherTimer` (a window row's `Preview` first, else its `ContentPreview` when `preview.clipboard` is on; content is loaded by `Task.Run` and shown only if the row is still selected), hides with the launcher, placed again after `PlaceOn` and on the launcher's `WM_SIZE` (its height follows the results; `SizeChanged` comes before the HWND has resized), and again when `#` opens or closes another window's actions. A `PreviewTarget` may carry a `PreviewPicture` (`Picture`; a background tab's screenshot, `TabCaptures.cs`, or a plugin's): `MainWindow.Preview.cs` shows the window while it's fetched off the UI thread, then `PreviewWindow.ShowPicture` (an `Image` in the thumbnail's place; `DecodePicture`: PNG or JPEG, at most `PreviewPicture.MaxSide`). The thumbnail, content and picture modes replace one another. |
 | `TabCaptures.cs` | Screenshots of browser tabs for background tabs' previews. `TabCaptures`: by window handle and tab runtime ID, with the title (shown only while it's the same), JPEG bytes and time; `AfterRead` (each tab read: drop pictures of tabs and windows gone, queue every window's front tab unless captured with that title in the last 30 s), `FocusLeft` (GlazeWM's `focus_changed` left a browser window: its front tab read with `BrowserTabReader.TabsOf`, then captured), `Store` (2 h max age, then least recently used beyond 40 pictures or 8 MB), `PictureFor` (a `PreviewPicture` keyed by the capture, whose `Fetch` returns the bytes from memory), `Clear`; private windows never; one below-normal thread of its own. `PrintWindowCapturer`: `PrintWindow(PW_RENDERFULLCONTENT)` into a 32-bit DIB, refused when minimized or blank (`IsBlank`), cropped to `DWMWA_EXTENDED_FRAME_BOUNDS`, scaled to 720 px wide, JPEG quality 80 (`Encode`; about 35 ms and 30 KB for a 1900×1000 window). Wired in `App.Composition.cs` (`preview.enabled` and `tabCaptures`; off clears). The picture display (`PreviewTarget.Picture`, `PreviewWindow.ShowPicture`) is shared with the browser extension's pictures. |
 | `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and says "· presenting" while present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices |
 | `PresentKeys.cs` | Present mode's key catalog (pure, tested). `Chord` (Ctrl / Alt / Shift / Win + a virtual key), keycap label ↔ VK (the inverse of `KeyCatalog.KeyLabel`), `PresentKeys.Parse` (`0–9` ranges give one chord per digit). `PresentCatalog` indexes GlazeWM's rows (`KeyCatalogCache`: normal keys and each binding mode's), the launcher's (`KeyCatalog.LauncherKeys`: global, workspace and inside keys) and `WindowsShortcuts` by chord; `Match` applies the order (the active mode's keys replace GlazeWM's normal ones, as GlazeWM's `active_keybinding_configs` does; then the launcher's global keys, its workspace keys and GlazeWM's keys while connected, the inside keys while the launcher is open, the Windows list) and drops typing (`IsTyping`) and the launcher's editing keys (`IsEditing`). `OutcomeOf` reads what a GlazeWM command is expected to change; `FillDigit` writes the digit into a range's title |
@@ -1083,16 +1097,19 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged, whether it can run as administrator (`CanElevate`) and whether its shortcut passes arguments (`HasArguments`). |
 | `AppMatcher.cs` | `AppMatcher`: the best app for a window's IDs when several share them (see "Matching a window to an app"); `TerminalShells`: the shell in a Windows Terminal window's active tab, from its title |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
-| `Search.cs` | Query parsing (`@N`, the loose `*`), `SearchTerms` (the query's words, split once per keystroke), fuzzy match tiers and character positions (`Fuzzy`: words in order, words in any order, words across title and subtitle), merged ranking (provider switches, section sizes, home limits and ranking option from the settings; each section's best few kept, title before subtitle), the available scope chips, shared result model (`MatchedAlias` for the tag, `AliasKey` / `AliasTitle` for the alias actions, which `SearchEngine.ActionsFor` adds; alias rows from `IAliasTargets.AliasResults`, also for a kind kept out of All; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
+| `Sections.cs` | The two tables behind scopes and sections: `Scopes.List` (each chip's name, prefix, placeholder, footer word, the kinds it shows, whether it mentions `*`) and `Sections.All` (each built-in section's settings key, kind, title, "Show all" scope, the provider switches behind it, the rows Settings offers). `Scopes.Includes`, the home footer, `SectionOrder.Default`, the engine's sections and the Settings › Search page read them |
+| `Matching.cs` | Query parsing (`@N`, the loose `*`), `SearchTerms` (the query's words, split once per keystroke), `TextMatch` and fuzzy match tiers and character positions (`Fuzzy`: words in order, words in any order, words across title and subtitle) |
+| `ResultItem.cs` | The result row's model (`ResultItem`: title, subtitle, icon, badge, preview targets, actions) and `ResultIcon` |
+| `Search.cs` | `SearchEngine`: merged ranking (provider switches, section sizes, home limits and ranking option from the settings; each section's best few kept, title before subtitle), the available scope chips, shared result model (`MatchedAlias` for the tag, `AliasKey` / `AliasTitle` for the alias actions, which `SearchEngine.ActionsFor` adds; alias rows from `IAliasTargets.AliasResults`, also for a kind kept out of All; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match. The window provider keys a window's aliases to its app (`app:`) or `win:<process>` |
-| `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
+| `ResultActions.cs`, `ActionKits.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`); `ActionKits.cs`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
 | `SettingsPages.cs` | The Windows Settings pages and classic tools table (`SettingsPage`: titles by build, category, target, keywords, min/max build, System32 file, canonical name, admin, Start menu), category names and glyphs |
 | `SettingsCatalog.cs` | Which pages show (`SettingsCatalog.Available`: build, the Settings app's page names, battery, tool files, policies), reading the `ms-settings:` names from the Settings binaries (`ScanPageNames`, `Trusted`), `SettingsPolicy` (NoControlPanel, SettingsPageVisibility, DisallowCpl, RestrictCpl), `WindowsSettingsSystem` (the real reads), `ShellSettingsOpener` (ShellExecute, `runas`, consoles through `mmc.exe`) |
 | `SettingsPageSearchProvider.cs` | The `$` provider: the shown pages (environment once, policies on each open), matching by title, other names and keywords (shown in the subtitle), All's limits, actions (Open / Open as administrator, Run as administrator, Copy link / command), alias names |
 | `Calculator.cs`, `CalculatorSearchProvider.cs` | The calculator: a recursive-descent evaluator over a span (decimal, double fallback, no allocations but the result), formatting (15 significant digits, grouping, hex, binary, byte units), the All pre-check; the `=` provider (the pinned row, the error row, `ans`, Copy / Paste / Copy expression / hex / binary) |
 | `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
-| `ClipboardHistory.cs` | `ClipboardEntry` (text, image or files; only the first 8 KB of text in memory), `ClipboardCapture`, `ClipboardHistory` (one writer thread fed by a queue: batched transactions, then the limits; the in-memory cache of the newest 2,000 and pinned entries; `Configure` for the switch and `keepAfterRestart`; `Flush` / `Shutdown`; `Older` and `SearchDatabase`: the full-text search on a background task, newest query only, paging within a 40 ms budget, `Changed` when hits arrive; `FullText` for pasting), `DpapiClipboardVault` (reads the older `clipboard.dat` once, through `Dpapi`) |
+| `ClipboardHistory.cs` | `ClipboardEntry` (text, image or files; only the first 8 KB of text in memory), `ClipboardCapture`, `ClipboardHistory` (one writer thread fed by a queue: batched transactions, then the limits; the in-memory cache of the newest 2,000 and pinned entries; `Configure` for the switch and `keepAfterRestart`; `Flush` / `Shutdown`; `Older` and `SearchDatabase`: the full-text search on a background task, newest query only, paging within a 40 ms budget, `Changed` when hits arrive; `FullText` for pasting), and in `ClipboardLegacyImport.cs` `DpapiClipboardVault` (reads the older `clipboard.dat` once, through `Dpapi`; to be removed once every PC has moved, see the backlog) |
 | `ClipboardStore.cs` | The SQLite store (`clipboard.db`, WAL, incremental auto-vacuum, small columns before the text; schema version 2): upsert by SHA-256 (a repeat gets a new, higher id: id order is recency), a contentless FTS5 trigram index with the id as rowid, a text copy's HTML and RTF in `entry_formats` (by entry id, compressed; a repeat replaces them; the rows' `Rich` flags from its index; version 1 databases get the table added, rows kept), PNG files named by hash, eviction by size (estimated per entry from the database's share per text byte), count and age, clears, merge + incremental vacuum + checkpoint after deletes, a read-only connection for searches; `PrivateAcl` (user, SYSTEM, Administrators; not inherited) |
 | `RichText.cs` | `RichFormat`, `StoredFormat`, `RichFormats` and the pure helpers: trimming the NUL padding, the CF_HTML header's offsets (`Fragment`, `Document`), `IsWrapperOnly` (no formatting tags, `style` or styled classes), Brotli compression (quality 5, only when it saves space), the 8 MB limit per format |
 | `ClipboardPreview.cs` | `ClipboardPreviewTarget` (a row's `ContentPreview`, equal by entry id, with its loader), `ClipboardPreviewContent` and `ClipboardPreview.Build` (off the UI thread: the first 200 lines / 20,000 characters through `ClipboardHistory.TextHead` with the footer, `LooksLikeCode`, the image decoded through `ClipboardImages.LoadFile`, the first 30 files, a rich entry's RTF up to 512 KB or the HTML note, the shape `TextAspect`) |
@@ -1102,9 +1119,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ClipboardSearchProvider.cs` | Clipboard entries as results (the `"` scope): the cache matched at once, then the database's hits for the same query (checked again if they're for an earlier one); matching anywhere (no subsequence), images and files by their search text; the one-line title and snippet, the subtitle, thumbnails (decoded once, a few hundred kept), the Pinned and Rich badges; pinned first then newest for an empty `"`; actions (Paste, Copy only, Pin / Unpin, Delete entry, the clears). `ClipboardCommandProvider`: the three "Clear clipboard history" commands under `>` (Commands), on the same switch |
 | `PluginProtocol.cs` | The plugin protocol's data ([`plugins.md`](plugins.md)), parsed and checked without I/O: declarations (searches, types, actions, allowed shortcuts and prefixes, base types and their built-in ids), items (lengths cut, invalid ones dropped one by one, paths and URL schemes checked), window references, manifests |
 | `PluginConnection.cs` | JSON-RPC 2.0, one compact message per line, over a pipe or a process's stdin/stdout: a reader task handing messages over in order, requests with timeouts and `$/cancelRequest`, replies, and closing on an over-size line (8 MiB), 10 bad lines a minute, or a write that doesn't get through in 5 s |
-| `PluginHost.cs` | The plugin host: the pipe `GlazeLauncher.Plugins` (this user only, network denied, up to 32 connections), `initialize` within 5 s (declaration checked, merged with a manifest for stdio), instances per plugin id, pushed lists applied at most every 100 ms, query and invoke requests (invoke waits 1.5 s; errors become `ActionFailedException`, -32002 hides the item), `preview` requests (3 s, cancellable), the processes whose built-in rows a connected plugin supersedes (`SupersededProcesses`, read by `BrowserTabSearchProvider`), the providers (prefixes by plugin id, settings overrides), switches (`setEnabled`), statuses for Settings and the `plugins` pipe command; the manifest folder (scan, watcher, last good version) and `PluginRunner` (start without a shell in a job object, stderr to the log, idle stop, 3 crashes in 10 min stop it). `JobObject` ends stdio plugins with the launcher |
+| `PluginHost.cs`, `PluginHost.Stdio.cs` | The plugin host: the pipe `GlazeLauncher.Plugins` (this user only, network denied, up to 32 connections), `initialize` within 5 s (declaration checked, merged with a manifest for stdio), instances per plugin id, pushed lists applied at most every 100 ms, query and invoke requests (invoke waits 1.5 s; errors become `ActionFailedException`, -32002 hides the item), `preview` requests (3 s, cancellable), the processes whose built-in rows a connected plugin supersedes (`SupersededProcesses`, read by `BrowserTabSearchProvider`), the providers (prefixes by plugin id, settings overrides), switches (`setEnabled`), statuses for Settings and the `plugins` pipe command; in `PluginHost.Stdio.cs`, the manifest folder (scan, watcher, last good version) and `PluginRunner` (start without a shell in a job object, stderr to the log, idle stop, 3 crashes in 10 min stop it). `JobObject` ends stdio plugins with the launcher |
 | `PluginSearchProvider.cs` | One provider per plugin search (`IScopedProvider`: its own scope chip and section; `PluginKinds` gives it a scope and kind number above 1000): pushed items matched by title and keywords (substring or better, below the title), home and own-scope listing in the plugin's order, query mode in the background like file search. `PluginActions` builds an item's actions (plugin actions with `WaitForReply` and `Then`, the base's built-ins through `ActionKits`); `PluginWindows` resolves window references among GlazeWM's windows or all visible ones |
-| `Settings.cs` | `LauncherSettings` (with `HomeSettings`, `SearchSettings`, `ProviderSwitches`, `SectionSizes`; the switches and sizes each read one table, `ByKey` / `ByKind`) and `SettingsStore`: load, normalize, watch, atomic save of `settings.json` (the move retried 3×; a save that still fails changes nothing and `Update` returns false). `Changed` always carries `Current`, one event at a time and in order |
+| `Settings.cs`, `SearchSettings.cs`, `SettingsStore.cs` | `LauncherSettings` and the per-area settings classes; `SearchSettings.cs`: `SearchSettings`, `SectionOrder`, `ProviderSwitches`, `SectionSizes` (the switches and sizes each read one table, `ByKey` / `ByKind`); `SettingsStore.cs`: load, normalize, watch, atomic save of `settings.json` (the move retried 3×; a save that still fails changes nothing and `Update` returns false). `Changed` always carries `Current`, one event at a time and in order |
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text), `HotkeySpec` (which setting a service owns and its texts: `Launcher` for `hotkey`, always set, Alt+Space as the fallback; `Keys` for `cheatSheetHotkey`, optional) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys; `TryChange(null)` turns an optional key off; `Conflict` refuses the other service's key) |
 | `KeyCatalog.cs` | The cheat sheet's data (from the older launcher's `ShortcutCatalog`): `KeyEntry` (combinations, title, group, source, commands), `KeyCatalog.LoadGlazeConfig` (YamlDotNet over `config.yaml`: `keybindings` then each `binding_modes` entry, groups from the comment above, `Describe` titles, `KeyLabel` keycaps, skips what drives the launcher), `LauncherKeys` (the launcher's keys from its settings; `InLauncher` is the in-launcher key list, kept in step with `MainWindow.HandleKey` by hand) and `KeyCatalogCache` (time + size + signal-mode stamp; parses only when it changed; `Error` for a missing or invalid file) |
 | `KeySearchProvider.cs` | The Keys scope (`!`): the list order (global launcher keys, GlazeWM's, in-launcher keys) as a rank for the empty query, matching on title, keys, commands, group and source, a pinned error row, `ActionsFor` (Run with `RestoreFocus`, Copy keys, Copy command; an inert row for launcher keys) and `RunAsync` (each command as written, through `GlazeClient.RunCommand`, stopping at the first refusal). `RefreshAsync` checks the config on each open on a pool thread |
@@ -1112,6 +1129,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `OpenWith.cs` | Open with ›: rules for a file, the Enter rule, Windows' handlers (`SHAssocEnumHandlers`, `IAssocHandler`), Choose an app… candidates, `AddRule`; `OpenWith.Shared` is what `ActionKits.File` uses |
 | `ExplorerFolders.cs` | `folders.openIn = tab`: `Decide` (pure: an Explorer tab showing the folder, preferring this workspace, then a shown one; else a window for a new tab in that order; else a new window), `OpenAsync` (reads the tabs live, then `Actions.FocusWindow` and `ExplorerTabs.SelectAsync` / `OpenInNewTabAsync`, falling back to the result's own new-window open). `ExplorerFolders.Shared` is what `ActionKits.OpenFolder` reads; in `window` mode the folder actions are the same objects as before |
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window); one partial file per page (`SettingsWindow.General.cs`, `.Search.cs`, `.Clipboard.cs`, `.OpenWith.cs`, `.Aliases.cs`, `.Index.cs`); check boxes save through `SaveToggle` |
+| `BrowserHost.cs` | `BrowserHostSetup.Refresh` (at start, in the background): when the browser extension's host is registered, copies `GlazeBrowserHost.exe` (repository folder `browser-host/`) from the launcher's folder into `%LOCALAPPDATA%\GlazeLauncher\browser-host\` (a running copy renamed aside, deleted later) and moves a manifest that still names `GlazeLauncher.exe` to it; `IsBrowserLaunch`: an old manifest started the launcher, which then does the same and exits |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query (kinds switched off by `aliasesEverywhere` left out), add (raises `Added`), move, remove and `RemoveTarget` through `SettingsStore.Update`. `IAliasTargets`: what a provider tells about its alias targets (`DescribeAlias`; `AliasResults`, rows for alias hits its search wouldn't return; `AliasAdded`). `AliasKinds`: the key prefixes, their names and which are extended. `AliasTargetComparer`: `path:` keys ignore case and a trailing `\` |
 | `BrowserTabSearchProvider.cs` | Browser tab rows from the shared `BrowserTabReader` cache (refreshed when the launcher opens; asks for the address bar when `matchUrls` or `siteIcons` needs it). Titles go through `BrowserProfile.CleanTitle`. Enter selects the tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). After each read, background tabs' URLs are guessed on a pool thread (`TabUrls`, `UrlsLoaded`); `Changed` → `MainWindow.RefreshResults` when they differ from the last answer. A guess is shown with `≈` (and ` ?` when ambiguous), matched at −70 (the address bar's at −60), and feeds the page alias key and Copy URL (`ActionKits.Tab`'s `url`). |
@@ -1135,7 +1153,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `WindowElevation.cs` | Open another / Restart as administrator on windows (`Actions.Elevation`): `Decide` (which windows get the rows), `OpenAnother`, `Restart` (starts the helper, reports its exit code through `Notify`, shown by `TrayIcon.Notify`), `RestartRequest` (the helper's base64url JSON argument), `RestartHelper.Run` (the elevated side: close, wait, relaunch; `App.OnStartup` runs it for `--restart-elevated` before any instance check), `CommandLine`, and `Win32Elevation` (process queries with limited rights, `TokenElevation`, the command line through `NtQueryInformationProcess`, same-exe children through a Toolhelp snapshot, `WM_CLOSE`, ShellExecute `runas`) behind the `IElevationSystem` / `IRestartSystem` seams |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. Keeps the 1500 most recently used; a path without an icon is tried again after a minute; network paths (UNC, mapped drives: `NetworkPath.Is`) get no shell icon, so the row shows its glyph. |
 | `UsageStore.cs` | Frecency (half-life 10 days), global and per workspace, saved to `usage.json`; scores that faded below 0.01 are left out when saving |
-| `MainWindow.xaml(.cs)`, `MainWindow.*.cs` | UI, in partial files: showing, hiding and placement (`MainWindow.xaml.cs`), `.Search` (results, footer, icons), `.Browse`, `.Actions` (and `ActionRow`), `.Input` (keys, moving the selection, `NavigationKeys`), `.Motion`, `.Scopes`, `.Debug` (the pipe's helpers). (the "Refined Steel" palette in `App.xaml`: `#0a111b` surfaces, `#69bbe9` accent; a chamfered window clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`), keys, placement, the selection motion and the selected row's Enter hint, and the action list (levels, filter, confirm, shortcut lookup). `ActionRow` is one row of the list |
+| `MainWindow.xaml(.cs)`, `MainWindow.*.cs` | UI, in partial files: showing, hiding and placement (`MainWindow.xaml.cs`), `.Search` (results, footer, icons), `.Browse`, `.Actions` (and `ActionRow`), `.Input` (keys, moving the selection, `NavigationKeys`), `.Motion` (the selection motion), `.Scopes`, `.Preview`, `.Debug` (the pipe's helpers). The window is chamfered: clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`; the "Refined Steel" palette is in `App.xaml` (`#0a111b` surfaces, `#69bbe9` accent). `ActionRow` is one row of the action list (levels, filter, confirm, shortcut lookup) |
 | `SteelControls.cs` | Drawn elements for the look: `ChamferBorder` (cut-corner frame, 1 device-pixel edge), `KeyHints` (`"↵ Open   Ctrl+K actions"` as keycaps; layouts and drawings cached, so a repeated footer costs a lookup), `TrackedText` (letter-spaced uppercase labels) |
 | `HighlightedTextBlock.cs` | Renders matching characters as WPF runs and keeps Unicode text elements intact |
 | `WindowRescue.cs` | Uncloaks windows a dead GlazeWM left hidden (see below) |
@@ -1144,7 +1162,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `WindowsRecent.cs` | Windows' Recent items: the newest `.lnk` files in the Recent folder resolved with `IShellLinkW` on a background thread, at most every 5 s; existing targets only (targets on the network aren't checked there: `Unchecked`, the provider checks them through `PathExistence`); `Changed` refreshes the home screen. `FileSearchProvider.Recents` shows them under "Recently opened" (`ProviderResult.HomeSection`) |
 | `FolderBrowser.cs` | Folder browsing: the current folder and sort, the listing (`children`) and deeper matches (`search` with `in`) from GlazeIndex, fetched in the background with the newest request winning; builds the rows. `MainWindow` owns the keys and the chrome (`OpenFolder`, `BrowseUp`, `CloseBrowse`, `RenderBrowse`) |
 | `FileSearchProvider.cs` | Files and folders from GlazeIndex: background query (only the newest in flight), cached reply, `Changed` → `MainWindow.RefreshResults`; recents for the home screen, whose existence comes from `PathExistence` (never a disk check on the UI thread); `ResultItem.FixedTitleMatches` carries the service's highlight; hits inside a shortcut folder are dropped while the shortcuts provider is on (`ShortcutRoots`, `IsInside`) |
-| `Native.cs`, `Infrastructure.cs` | Win32 interop; the log (rolls over to `launcher.log.1` past 512 KB); the shared background STA worker, whose `urgent` work (Explorer tab select / new tab / the read at Enter) runs ahead of queued icon loads |
+| `Native.cs`, `Native.*.cs`, `Infrastructure.cs` | Win32 interop, each function declared once: `Native.cs` (windows, monitors, keyboard), `.Dwm` (`TryExtendedFrame`, `Cloaked`), `.Gdi` (`CreateDib32`), `.Process`, `.Shell`; the log (rolls over to `launcher.log.1` past 512 KB, also at start); `Background.Run` (work nobody awaits, its failure logged by name); the shared background STA worker, whose `urgent` work (Explorer tab select / new tab / the read at Enter) runs ahead of queued icon loads |
 | `PathExistence.cs` | Whether paths exist, from a cache checked in the background (30 s fresh); a network path is checked on a thread of its own, so an unreachable server holds back nothing; `Changed` when something shows differently |
 | `ProcessQos.cs` | `FullSpeed`: power throttling off and an inherited idle or below-normal priority class raised, once at the resident instance's start (EcoQoS otherwise slows it while hidden when GlazeWM started it); `Current` reads the state back for `ProcessQosTests` |
 | `TypedPath.cs` | Typed path text worked out without touching the disk (`Resolve`: drive, UNC, `~`, `.\`/`..\`, `%VAR%`; the path, the folder to list and the typed name), `LooksLikePath`, `SplitScoped` (`~ words`, `%VAR% words`), `Expand` |
@@ -1336,380 +1354,92 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
-## Known issues and unverified
+## Known issues
 
-- **Browser extension (2026-12-07):** checked live on the work PC in Edge 158 (the unpacked extension in the user's
-  profile, the host registered per user, the branch's launcher run in place of the installed one for the check and put
-  back): every tab listed with its URL (a background tab found by its URL), Switch to tab (the window focused through
-  GlazeWM) and Close tab on test tabs, the extension reconnecting by itself after the relay was killed and across a
-  launcher restart (within half a second), one row per tab (the built-in row superseded), the URL highlighted in place,
-  a background test tab's picture from the cache ("captured just now"), and hover capture of a never-viewed test tab
-  (switched back to the tab in front). Not checked: Chrome, two profiles, a GlazeWM workspace switch on Enter from
-  another workspace, pictures of real pages over time, the extension's rows in `^` and the Browser tabs section live
-  (`scope`, added after the live check; covered by tests). With the extension connected, page aliases (`url:…`) and
-  favorites' open status
-  still come from the built-in reader. Superseding is per browser process, so a second profile of the same browser
-  without the extension loses its built-in rows too. Hover capture visibly switches tabs for about 200 ms and changes the
-  browser's last-used order. Edge shows its "Turn off developer mode extensions?" prompt at each start for an unpacked
-  extension.
+What is built but not yet checked by hand is listed in [`backlog.md`](backlog.md#check-by-hand) (Check by hand); what each
+change was checked with is in the git history of this file. The limits and behaviour to know about:
 
-- **Paths and environment variables (2026-12-07):** deployed and checked live on the work PC through the pipe (snapshots):
-  `%user` (USERNAME, USERDOMAIN, USERPROFILE… and the all-users folders), `%appd` (APPDATA and LOCALAPPDATA, with Open and
-  → browse), `C:\Win` (Windows on top), `~\Doc` (Documents, then .docker), a secret-named variable masked, and a pasted
-  `C:\\…\\…` path with doubled backslashes resolving to its folder. Not yet checked by hand:
-  the `%` chip with the real registry (a variable set while the launcher runs showing on the next open), `.\` typed in All
-  (the Apps chip giving way), → on a network folder and on a local one, `%appdata% code`, a path in the browse filter,
-  the private copy of a secret (absent from both clipboard histories), Edit environment variables, and the two Settings ›
-  Search rows. A share listed directly is capped at 2000 items and kept 30 s, so a file added meanwhile shows later.
-
-- **Window preview (2026-12-07):** deployed and checked live on the work PC (three 1920×1080 screens at 100 %) through
-  the pipe, with screen captures around the launcher: windows on other workspaces, a minimized (cloaked) window, an
-  active and a background Edge tab (its note), an Explorer window, a running app (Teams), `#` (the window in front);
-  right of the launcher (10 px gap, top-aligned), `left` and `below` (centred under it) through a hand edit of
-  `preview.position`; hidden when no row matches; Settings › General shows the switch, the width and the position boxes,
-  and Space on a position box saves it and unchecks the others. Not checked yet: arrowing fast with the real keyboard
-  (flicker), the auto fallback on a small or scaled screen, a monitor change while open, a plugin item with a window, an
-  elevated window, and whether a window on another workspace updates live or shows its last frame. A window DWM refuses
-  shows no preview.
-
-- **Order in All (2026-12-07):** built with unit tests; the Settings › Search list (Move up / down, Alt+↑ / ↓ keeping the
-  focus, Reset to default, the notes) isn't checked by hand yet, nor a hand edit of `search.sectionOrder` taking effect.
-
-- **The window in front (2026-12-07):** see the change log entry for what was checked live. Not yet checked by hand: `#`
-  and Alt+Shift+0–9 with the real keyboard (the hotkey reaching the launcher while it's open), Explorer with real
-  selections (many files, a zip, a share, This PC, a tabbed window whose active tab isn't the first), Duplicate
-  this folder landing next to the original, the VS Code rows' launch, Move to monitor's run (listed live, not run), Toggle
-  fullscreen and Minimize on real apps, and the home row with the switch on.
-  Explorer's selection is read when the launcher opens; a selection changed while it's open isn't seen until it reopens.
-  In the `#` list Ctrl+1–9 runs list rows (as in any Ctrl+K list), not workspaces; `#3` ↵ is the typed way. GlazeWM
-  3.10.1 reports `shownOnTop: false` for a window it keeps on top; the launcher reads `WS_EX_TOPMOST` instead, so a
-  floating window that is topmost on its own also shows "Stop keeping on top".
-
-- **Open another / Restart as administrator (2026-12-07):** checked live on the work PC through the pipe (`show`,
-  `query:`, `actions`, `enter`, `snapshot`): on a throwaway PowerShell WinForms window, Ctrl+K listed Open another as
-  administrator and Restart as administrator (`pwsh.exe`) between Open file location and Close window; filtering
-  `restart` and one Enter armed the red "Press ↵ again to restart pwsh.exe as administrator (closes its window; unsaved
-  work may be lost)", and Esc cancelled it (the window stayed open). An Explorer window had neither row. The real Win32
-  reads were checked on the running windows (elevation `No`, arguments read, msedge's same-exe children found). **Not
-  checked here, because this PC has no administrator rights (a UAC prompt asks for an administrator's password): check by
-  hand at home** the second Enter (UAC first, then the app closes and comes back elevated with its arguments, e.g. Notepad
-  with the hosts file), a declined prompt (nothing closed, nothing shown), Cancel on "Save changes?" (no relaunch after
-  `restartTimeoutSeconds`, tray notification), a browser or Terminal with several windows, Open another on a packaged app,
-  whether an elevated window's token can be read from the unelevated launcher (the `administrator` subtitle and no rows;
-  if not, only Open another shows there), and what the relaunch does when the helper runs as a different administrator
-  account (over-the-shoulder UAC: the app then runs as that account, as with any `runas`).
-- **Aliases for every kind (2026-12-07):** checked live on the work PC through the pipe with test aliases (all removed
-  after; `settings.json` put back from its copy): Ctrl+K › Add alias… on an indexed file (`?`), then the alias and a
-  prefix of it found it in All as the top hit with the tag; on a key in `!` (found in All, where keys are kept out); on a
-  browser window (the alias went on its app: the window and the app both found); on the active Edge tab (`url:` with the
-  full address; found the tab); on an Explorer tab (its folder's `path:`; found the tab and the folder). Hand-added a
-  missing file (not shown in search; "(not found)" on Settings › Aliases with Remove not found enabled) and a page that
-  isn't open (the "Page · not open" row). Settings › Aliases showed the switch, the kinds and targets; the `>` Aliases
-  command opened the page. Not checked live: clipboard entries (unit-tested; avoids pinning the user's entries), the
-  switch turned off, the Filter box, Rename and Remove not found clicked, folder browsing rows. A page alias is the exact
-  address, so a page whose address changes as you use it (a mail inbox) is found only at that address.
-- **Calculator (2026-12-07):** checked live on the work PC through the pipe (`show`, `query:`, `actions`, `enter`,
-  `snapshot`): `=12*7` (chip, row, `12 × 7 · 0x54 · 0b101_0100`, footer), `200 + 15%` typed in All (pinned row, 230, no
-  `* any order` hint), `note` in All (no calculator row), `=1/0` (the inert error row), `=1.5gb in mb` (1,536 MB with the
-  bytes; Ctrl+K lists Copy result, Paste into the previous window, Copy expression), Enter copying `1536 MB` into the
-  clipboard and its history (the test entry was deleted and the user's clipboard put back), and `ans*2 in kb` after it.
-  **To check by hand:** Ctrl+Enter pasting into real apps, the real keyboard (a Hebrew layout), whether the pinned row
-  ever gets in the way of an ordinary search in All.
-- **Present mode (2026-12-07):** checked live on the work PC through the pipe's `present:key:` (it goes through the real
-  catalog, overlay and outcome; synthetic keys are dropped, so an agent can't press real ones): GlazeWM keys with "also",
-  a real `→ <app>` outcome after GlazeWM moved focus, `resize` mode's plain keys with its tag and ×2, the roll, the inside
-  keys only while the launcher is open, typing and unknown chords showing nothing, the click ripple, the badge, following
-  the focused monitor, off removing the hooks; GlazeWM manages none of the windows. Installing the hooks raised nothing
-  in Defender's log. **To check by hand:** the real keyboard and mouse (holding a key, Alt+Tab, Win keys, AltGr on a Hebrew
-  layout), Enter in the launcher with its outcome, `top` position and the sizes, 125/150 % and mixed-DPI monitors, a
-  GlazeWM restart while it's on (the hook is reinstalled on reconnect), and screen sharing in a meeting. The display
-  choice (later the same day) was checked live on three 1080p monitors: a picked display (overlay, badge, ripples only
-  there), Primary, a missing display (follows focus), the settings page's list; "Keep the lines until the next key" kept a line
-  past 6 s. Still by hand: unplugging and replugging the picked display, docking, and mixed scaling.
-- **Fuzzy search (2026-12-07):** to check by hand: highlights of words-in-order and `*` matches in real rows (title and
-  URL both marked for a split match), the `loose` chip, the "Try *…" row clicked with the mouse, `^*base tfs` typed with the real keyboard,
-  and whether `*` rows feel too loose in All. A browser tab's URL is known only for the active tab of each window (UI
-  Automation reads one address bar), so `*repos _git` finds only active tabs by URL; favorites always have theirs.
-- **Tab workspace actions (2026-12-05):** both actions passed live with two tabs in disposable Chrome, Edge, and File
-  Explorer windows. Each test moved the same window between monitors and activated the tab selected in the launcher.
-  Browser tab moves on the Windows 10 1809 guest are pending.
-- **Workspace actions (2026-12-05):** verified at home with a disposable Notepad window across two monitors. App Enter
-  focused the existing window, Bring moved it to the current workspace, and Shift+Move sent it back while keeping
-  workspace focus. The Window result moved that same window back and followed it. The original ChatGPT scenario still
-  needs a check by hand.
-- **Focus border (2026-12-05): deployed and on at home (Windows 11), with GlazeWM's own borders off.** Checked: the
-  first build, with the border forced on for the test (the real `settings.json`, backed up): the log said "focus border: on", and the ring window sat 3 px around Chrome's visible frame
-  at 100 %, directly below it in the Z-order, not managed by GlazeWM. After the rounded corners: the four strips sat
-  around Chrome's frame (top and bottom 11 px tall), and a screen capture of the top-left corner showed the smooth 8 px
-  curve hugging Chrome's own rounded corner. With GlazeWM's borders off, a capture of the focused window's corner showed
-  only the ring (GlazeWM's thin inner line gone). Not checked yet: following a focus change,
-  a drag, a resize, a workspace switch and a closed window; a floating window over tiled ones; fullscreen and maximized;
-  125/150 % and mixed-DPI monitors; a DPI-unaware app; the Settings › General controls with the real mouse; and on
-  Windows 10 1809, where it matters. Windows 11 doesn't round every window (some apps opt out, and maximized windows have
-  no border): around a square window the ring's inner curve is hidden by the window, so only the outer edge is round.
-  A window that isn't GlazeWM's (the launcher, a tray menu) taking the foreground leaves the ring on GlazeWM's focused
-  window, as GlazeWM's own border does.
-- **Tray icon (2026-12-05): deployed; the real launcher's icon is registered** (`Shell_NotifyIconGetRect` found it at the
-  right of the primary taskbar). Not checked by hand: the left click opening Settings, the right-click menu and each of
-  its items, Enter on the focused icon, the icon's look at 100/125/150 % and on a secondary-monitor taskbar, re-adding
-  after Explorer restarts, and on Windows 10 1809. The menu is the plain Windows menu (light), not the launcher's
-  palette. A crashed launcher leaves its icon until the pointer passes over it (Windows removes it then).
-- The 1.0.2 self-contained launcher opened in the Windows 10 1809 guest after the installer retry in Hyper-V
-  Basic Session. Clean installation, sign-in startup, component upgrades, and Windows 11 verification are pending.
-- **Home rollout:** the launcher and supervisor are installed. The manual workflows in the backlog still need checks.
-- **Plugins (2026-12-04): VS Code 0.1.1 connected at home and published tabs and recent folders.** Multi-window focus,
-  action shortcuts, and Restricted Mode still need hands-on checks. Office checks through the pipe included
-  commands: the sample stdio plugin from its manifest (added to the plugins folder → picked up within a second; started on
-  `#alp`; its chip, row, folder icon, ↵ Open in VS Code, browse and Terminal shortcuts; started again by `refreshOnOpen`
-  when the launcher opened; ended with the old launcher by the job object; stopped when its manifest was removed); a
-  scripted live plugin on the pipe (its chip and `{` prefix, a "Live tabs" section in All with the `ws 11` chip from a
-  window reference, Ctrl+W → the plugin's error in red on the row, ↵ → invoke, the launcher closed and GlazeWM focused the
-  item's window, disconnect removed its chip); Settings › Search › Plugins (switches, states, rows, prefixes). Covered only
-  by tests: query searches, several instances of one plugin, switching a plugin off and on, prefix conflicts, misbehaving
-  plugins. Not checked: the switch and fields in Settings with the real mouse and keyboard, focusing a window GlazeWM
-  doesn't manage, the `text` and `window` bases with a real plugin. The first real plugin, the VS Code extension, is in
-  the separate repository [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins).
-- **Clipboard history store (2026-12-07): see the change log entry for what was checked live.** Known limits: the size cap
-  is kept approximately (each round removes the estimated excess, and the full-text index gives space back as it merges,
-  so the file may stay a little over the limit for a while); queries of 1–2 letters search only the newest 2,000 entries
-  (the trigram index can't look up shorter terms); the index's hits for several words can take up to about 0.1 s with
-  100,000 entries (in the background; every hit is checked with the launcher's own matching, reading a long text whole);
-  formats other than text, HTML, RTF, images and file lists aren't kept; an entry deleted or pinned
-  from a row that was bumped meanwhile (copied again) is left as it is until the list refreshes.
-- **Clipboard rich text (2026-12-07): not checked by hand.** Unit-tested with a fake clipboard. To check: copy formatted
-  text from Word, Outlook, Edge and VS Code, then paste it from `"` into Word and Outlook (the formatting should stay;
-  the launcher writes CF_HTML and RTF back as the exact bytes it read, through WPF `MemoryStream` data); copy a large
-  Excel range (the launcher must stay responsive while Excel renders its HTML: the read is on its own thread); and check
-  that the history still records copies after the reader-thread change (`OpenClipboard(NULL)`); Ctrl+Shift+Enter on a
-  Rich entry pasting plain text into Word, and `clipboard.pastePlainByDefault` swapping it with Enter.
-- **Clipboard preview (2026-12-07): not checked by hand.** The content model is unit-tested; the WPF view
-  (`PreviewWindow.ShowContent`) isn't. To check: arrowing through `"` (text, a long text with its footer, code in the
-  monospace font, an image, copied files, a Word copy as a white page, a browser copy with the HTML note), the shape
-  following the content, swapping between a window row and a clipboard row, and `preview.clipboard` off.
-- **Clipboard history (2026-12-02): pasting into real apps is unchecked.** Checked live with synthetic text: the listener
-  starts with the launcher; `"glz` lists the entries newest first with the right subtitles; a copy marked
-  `ExcludeClipboardContentFromMonitorProcessing` isn't kept; copying the same text again moves it up; a match deep in
-  multi-line text (`"needle`) shows and highlights; Shift+Enter copies; Ctrl+Delete forgets the entry; `>clear clip`
-  arms in red and the second Enter empties it ("Nothing copied yet"); no `clipboard.dat` is written while `persist` is off.
-  Real Alt+Space, typed `"needle` and Enter ran Paste, and Ctrl+V reached the window that had been in front. Not checked:
-  pasting into Notepad, a browser field and a terminal, a mouse click on a row, a real password manager, and
-  `clipboard.persist` across a restart (now replaced by the database, 2026-12-07). Known limits: an elevated window (an admin terminal) ignores the Ctrl+V (Windows blocks typed input from a
-  normal program into it), so the text is only on the clipboard; apps that paste with
-  another key (some terminals use Ctrl+Shift+V) get Ctrl+V.
-- **Windows Settings pages (2026-12-07):** checked live on the work PC (Windows 11, build 26300) through the pipe's
-  `query:` and one real open (Display). **To check by hand:** on Windows 10 1809 (the air-gapped PCs) that the Settings
-  binaries' page names are read (`settings pages: build 17763, N page names` in `launcher.log`; fewer than 100 falls back
-  to the table) and that the pages shown open the right page; a PC with `SettingsPageVisibility` or `NoControlPanel` set;
-  the UAC prompt for Disk Management and Windows Features at home (admin) and here (no admin: Windows asks for an
-  administrator's password); Run as administrator on a classic tool; and that the category glyphs read well on 1809's
-  Segoe MDL2 Assets.
-- **Windows actions (2026-12-02) were checked live only up to the confirmation step** (through the pipe). Lock, Sleep,
-  Hibernate, Shut down, Restart, Sign out, Turn off screen and Empty Recycle Bin have not been run by an agent, on
-  purpose. Unverified: Sleep on a Modern Standby PC (it turns the screen off; whether Windows then enters standby as
-  after the power button), `SC_MONITORPOWER` posted to the hidden launcher window, and what the supervisor does when the
-  launcher ends during sign-out or shutdown (the same as with the Start menu's).
-- **PowerToys Run must stay off** (it was turned off on 2026-11-27). If it is turned back on, it takes Alt+Space again:
-  `RegisterHotKey` fails with error 1409, and the launcher keeps retrying every 5 s.
-- Not yet checked: Ctrl+1…9 from the keyboard, and `@N` launches of apps that start slowly or
-  hand off to another process (only Notepad silent → ws 23 was tested). Store apps whose process name doesn't match their package
-  may need an entry in `PackagedProcessAliases`.
-- Browser tab search depends on the tab controls Chrome and Edge expose through accessibility. Fullscreen and collapsed tab groups have not been checked.
-- **Browser tabs v2 (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and a throwaway
-  harness calling the real read on an open Edge window: tabs, the active tab and its URL found (Edge's address bar
-  includes the scheme), 25–110 ms. Not yet checked: Chrome (its address bar leaves out `https://`), Edge with vertical
-  tabs, a window whose address bar is being typed in (its text is taken as the URL until the next open), PWA / app
-  windows without an address bar (the walk then runs its full 180 nodes), and the new checkbox from the real window.
-- **Site icons (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and a throwaway
-  harness on the open Edge window with the real databases (copied to a temp folder, deleted after): 5 of 6 tabs got an
-  icon, the active one included; the first pass (copies and lookups) took about 0.4 s on the background thread, cached
-  lookups 0 ms; deleting the copies worked while Edge ran. Not yet checked: Chrome, several browser profiles, the row
-  swapping glyph → icon in the real window, the icon at 125/150 % scaling, `cache\` gone after Quit and after a
-  supervisor restart, and turning the setting off. The copies can be large (History grows to tens of MB); they're
-  refreshed at most once a minute, only on launcher opens.
-- **Browser favorites (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests on generated
-  `Local State`, `Bookmarks` and `History` files, and an offscreen render of the Search page. Not yet checked: real
-  Edge and Chrome bookmark folders and several profiles, the badges against real tabs, Enter's live check (a candidate tab
-  is visibly selected for a moment, up to 600 ms each, and the original comes back when none is the page), the new tab
-  landing in the focused window (a 150 ms wait after focusing, as in the older launcher), `--profile-directory` with a
-  second profile, Shift+Enter and Ctrl+Enter, the Add/Remove folder buttons with the real mouse, and `cache\favorites\`
-  gone after Quit and when `detectOpen` is turned off. A favorite of another profile now goes to a window of its own
-  profile (2026-12-07; see the next item). With `detectOpen` on and favorites present, the address
-  bars are read on every open even when `browserTabs.matchUrls` and `siteIcons` are off.
-- **Background tab URLs (2026-12-07) are not deployed or checked live in the launcher.** Checked: unit tests, and the
-  rule against the live Edge window's 3 tabs and a copy of its History (deleted after). Not yet checked: the rows updating
-  when the guesses arrive, many tabs (the lookup time), Chrome, single-page apps whose title changes without a visit, and
-  a page alias on a background tab. A guess is the newest visit with that title, so a tab left open on an older page with
-  a title another page took since shows that page (marked `?` only when History has both).
-- **Window profiles (2026-12-07) are not deployed or checked live.** Checked: unit tests, and the live Edge window here
-  (one profile; title `… - Work - Microsoft​ Edge`, profile button `EdgeAvatarToolbarButton` "Work Profile", Local State
-  `name` "Profile 1" with `shortcut_name` "Work"). Not yet checked: two Edge profiles side by side, Chrome with several
-  profiles (its accessible window name and profile button), InPrivate and Incognito windows, a favorite of a profile
-  with no window (a new window on this workspace), and other languages (the private words are English).
-- **Tab screenshots (2026-12-07) are not deployed or checked live in the launcher.** Checked: unit tests and the real
-  capturer on the Edge window here. Not yet checked: the preview swapping to the picture (the window shows for a moment
-  first), a window on another workspace (cloaked) or minimized (no picture), Chrome, 125/150 % scaling, many windows
-  (one capture each per open, about 35 ms on the capture thread), and an InPrivate window left alone. A page that
-  changed without changing its title still shows the older picture, with its age.
-- **Favorites in Recent (2026-12-07, `home.favorites`, off by default) is not deployed or checked live.** Unit-tested in
-  the engine; not yet checked with the real home screen.
-- Windows a tray app hid before the launcher started (or while GlazeWM was down) aren't known, so they aren't listed; the
-  app result's Open relaunches the app instead. Not checked with a real tray app (no Signal or Discord here). Deployed
-  and checked live through the pipe (2026-12-07) with throwaway windows hidden by `SW_HIDE`: a WinForms window showed
-  as `hidden` / "Show on ws 31" and Enter brought it back managed and focused; Character Map's app row showed
-  `● hidden` / "running, window hidden" and Enter brought its window back; a minimized window showed `ws 31 · minimized`.
-- The Windows PowerShell app result never shows `●` for a PowerShell window (open or hidden), unlike Character Map; its
-  shortcut's match ids don't seem to include `powershell` (found 2026-12-07, not investigated; backlog).
-- **Shortcut folders (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests (real `.lnk`
-  and `.url` files in temp folders, a watcher, the engine) and an offscreen render of the Search page. Not yet checked:
-  a real shortcut folder with the user's shortcuts (an unreachable share among them: the launcher must stay quick), the
-  icons of `.lnk`/`.url` rows and the glyph on network rows, Enter on a network folder (Explorer opens and waits for
-  the server, the launcher doesn't) with `folders.openIn` `window` and `tab`, an app shortcut with arguments, a `.url`,
-  Add folder… with the real folder picker, editing a badge, and the watcher picking up a new shortcut while the
-  launcher is resident. Run as administrator on an app shortcut runs the target exe, so the shortcut's arguments are
-  not passed (backlog).
-- **Aliases and result actions (Ctrl+K)** were confirmed by the user with the real keyboard on 2026-11-28. Not yet checked:
-  hand edits of `aliases` in `settings.json`, a command alias, and Shift-click on action rows.
-- **The workspace keys need the launcher.** The supervisor restarts it after any crash at once and after a hang in about
-  11 s; keys pressed in between do nothing. If the supervisor itself isn't running (Quit, or it was never started), a
-  crash leaves the keys dead until GlazeWM is restarted or the supervisor is started again.
-- Workspace manager, checked by the user on 2026-11-27: the real keys, the snappier Alt+N, "PC screen only", "Second screen
-  only" (the primary going away) and back to Extend, with merge and restore. Not yet checked: three or more monitors, and
-  merges where the target slot already has windows on a real display change (the "moved" path; only seen in the first test).
-- The settle watch can only fix windows GlazeWM manages; an app that moves itself more than 30 s after a display change
-  needs Ctrl+Alt+R.
-- **The window rescue was checked end to end on the GlazeWM-exit path** (2026-11-28): `Stop-Process glazewm` with
-  Windows Terminal and Docker Desktop on a hidden workspace; both were uncloaked 3 s later and the next GlazeWM adopted them.
-  Not yet checked: the reconnect path (a new GlazeWM up within 3 s of the old one dying).
-- **Run as administrator was confirmed by the user** (2026-11-28) with the real keyboard: approving and cancelling UAC for
-  PowerShell 7 (Win32), Terminal and WhatsApp (packaged). `runas` on `shell:AppsFolder\<id>` worked for all of them; the exe
-  fallback never ran. **A cancelled prompt logs nothing:** no `UAC prompt cancelled` line appeared, so ShellExecute on an
-  AppsFolder item apparently returns success and the elevation (or cancel) happens later in the shell. The 1223 branch is
-  then only reached through the exe fallback. Harmless (nothing is logged as an error), but the log can't tell a cancel from
-  a launch. Not checked: whether GlazeWM, which runs unelevated, can tile or move the elevated window (Windows blocks
-  input from lower-integrity processes).
-
-- **Open with and the settings window** (2026-11-28) were checked through the pipe, snapshots and UI Automation only (see
-  the change log). Not yet checked with the real keyboard and mouse: Add app… and Browse… (file pickers), editing rule
-  fields, rename and remove of an alias, drive check boxes, Add folder… and Save names on the File index page, and
-  opening a file through a Windows handler (`IAssocHandler.Invoke`) and through a rule with a real app.
-- **Choose an app… lists every indexed copy of an exe** (`notepad` lists eight Wine `notepad.exe` files from Steam's
-  Proton folders). Ranking or grouping by folder is in the backlog.
-- **Opening through GlazeWM (`glazeSignalMode`, `--ensure`):** the home launcher took focus from the GlazeWM mode
-  event. Cold start through `--ensure` and Esc ending a mode left on still need checks. `--ensure` while the launcher is down starts
-  an unsupervised copy (as `--show` does); a supervisor restarting the launcher at the same moment replaces that copy
-  (exit code 3, 2026-12-02; before, its copy exited with 0 and ended the supervisor). Checked by unit tests only.
-- **The English keyboard switch (`switchToEnglish`, 2026-11-30) is not deployed or checked live.** It is the older
-  launcher's code, which the user used daily; checked here by unit tests only. To check: Hebrew → open (English) →
-  close with Esc and by clicking another window (Hebrew back in both), changing the language while open (left as set),
-  and a run with the setting off.
-- **The tab badge (2026-11-30) was checked offscreen only** (a throwaway harness rendering the real row template with
-  the Edge icon at 100 % and 150 %). Not yet checked in the installed launcher, and with Chrome's icon.
-- **Explorer tabs (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests, and a throwaway
-  harness on a real Explorer window through `ExplorerTabs` on an STA worker: read (folder, tab window, active tab), a new
-  tab with a folder (about 0.5 s) and selecting the first tab again (about 0.2 s, confirmed by the tab's window). Not yet
-  checked here: switching to a tab on a hidden workspace, two tabs with the same name, a network folder's tab, Explorer
-  set to show full paths, how long a read takes with many windows, and `folders.openIn = tab` from the real launcher
-  (Enter, Shift+Enter, the footer). Only Explorer windows GlazeWM manages are listed and reused. Reading and switching
-  share the shell worker with icon loading, so a hung Explorer delays icons (never typing); a new tab can hold the worker
-  for up to about 6 s if Explorer doesn't respond.
-- **The General and Search pages and the configurable hotkey (2026-11-30) are not deployed or checked live.** Checked:
-  unit tests, and an offscreen render of both pages. Not yet checked: Change… with the real keyboard (Win combinations,
-  and whether Alt+Space reaches the field instead of opening the window's system menu while it waits), a key another
-  program holds (the status line and keeping the old key), a hand edit of `hotkey`, hidden scope chips after switching a
-  provider off, and the window width on a monitor with different scaling.
-- **The Refined Steel restyle (2026-11-29) was checked offscreen only** (a throwaway harness rendering the real XAML with
-  fake results, plus a 100 % DPI on-screen capture of the window region). Not yet checked on the installed launcher:
-  the chamfered region at 125/150 % scaling and when moving between monitors with different scaling, the selection
-  motion with the real keyboard, and the Enter hint for files with an Open with Enter rule (it shows the rule's title).
-- **The keyboard-shortcut cheat sheet (`!`), the Keys hotkey, `--keys` and Ctrl+J / N / P (2026-11-30) are not deployed
-  or checked live.** Checked: unit tests; a read-only parse of the real `config.yaml` (35 GlazeWM rows, the Alt+Space
-  launcher binding and the `glazelauncher-open` mode left out, the file unchanged, about 50 ms on first use); an
-  offscreen render of the `!` list (empty, `move`, `ctrl+`) and of the General and Search pages. Not yet checked:
-  Enter on GlazeWM rows from the real launcher (focus goes back to the previous window first; a `focus --direction` or
-  `move --workspace` row should act on it), `shell-exec` rows (the program starts from GlazeWM), entering `resize` mode
-  from a row, the Keys hotkey with the real keyboard (open, switch to `!`, close) and Change…/Clear on its field, a key
-  another program holds, `--keys` from a GlazeWM keybinding, editing `config.yaml` while the launcher is resident (the
-  next open shows the change), Ctrl+J / N / P with the real keyboard in the results, the Ctrl+K list and while browsing,
-  and the keycaps at 125/150 % scaling. `InLauncher` (the in-launcher key list) is kept in step with `HandleKey` by hand.
-- **Fitting to the screen (2026-12-02) was checked live on one 1920×1200 screen at 150 %** (640×520 DIP, the list
-  scrolls, the footer stays, a short list still shrinks the window). Not yet checked: a real monitor change while the
-  launcher is open, opening on a monitor whose scaling differs from the one it last opened on (WPF rescales the window on
-  `WM_DPICHANGED`; the fit uses the target monitor's scale), and a visible taskbar (GlazeWM hides it on this PC, so the
-  work area equals the screen).
-
-- **The review fixes (2026-12-02) were checked live through the pipe only.** Not yet checked by hand: Alt+Space and the
-  workspace keys after the restart, a recent file on a share that's offline (the home screen should open at once and
-  leave it out), Enter on an Explorer tab right after start (no wait behind icon loads), Open with › a Windows app,
-  swapping the two hotkeys in `settings.json`, and a docking change where GlazeWM is slow to reload (the log says
-  "didn't answer the config reload; keeping the new config.yaml"). Network files now show a glyph, not their icon.
+- **The workspace keys need the launcher.** The supervisor restarts it at once after a crash and after a hang in about
+  11 s; keys pressed in between do nothing. Without the supervisor (Quit, or never started), a crash leaves the keys dead
+  until GlazeWM or the supervisor is started again. The settle watch only fixes windows GlazeWM manages; an app that
+  moves itself more than 30 s after a display change needs Ctrl+Alt+R.
+- **PowerToys Run must stay off.** It takes Alt+Space: `RegisterHotKey` fails with error 1409, and the launcher retries
+  every 5 s.
+- **Run as administrator:** a cancelled UAC prompt logs nothing (ShellExecute on an AppsFolder item returns success and
+  the prompt comes later), so the log can't tell a cancel from a launch. Whether GlazeWM, unelevated, can tile an elevated
+  window is unchecked. Run as administrator on an app shortcut runs its target exe without the shortcut's arguments.
+- **Opening through GlazeWM:** `--ensure` while the launcher is down starts an unsupervised copy (as `--show` does); a
+  supervisor restarting the launcher at that moment replaces it (exit code 3).
+- **Clipboard history:** the size cap is approximate (the full-text index gives space back as it merges); queries of 1–2
+  letters search only the newest 2,000 entries; several-word hits can take about 0.1 s with 100,000 entries (in the
+  background); formats other than text, HTML, RTF, images and file lists aren't kept; a row deleted or pinned after it was
+  bumped (copied again) stays as it is until the list refreshes. Paste into an elevated window only fills the clipboard
+  (Windows blocks the Ctrl+V); apps that paste with another key (some terminals) still get Ctrl+V.
+- **Browser tabs without the extension** come from the tab strips Chrome and Edge expose to accessibility (fullscreen
+  windows and collapsed tab groups unchecked). Only each window's active tab has a read URL; background tabs get a guess
+  from History, the newest visit with that title (marked `?` when History has several). An address bar being typed in is
+  taken as the URL until the next open. A window without an address bar (an app window) walks its whole tree (180 nodes).
+  The copies of `Favicons` and `History` can be tens of MB; they're refreshed at most once a minute. With
+  `favorites.detectOpen` on and favorites present, the address bars are read on every open.
+- **The browser extension:** page aliases (`url:`) and favorites' open status still come from the built-in reader.
+  Superseding is per browser process, so a second profile of the same browser without the extension loses its built-in
+  rows too. Hover capture switches tabs for about 200 ms and changes the browser's last-used order. Edge asks at each
+  start whether to turn off an unpacked extension. A launcher update leaves a running host on its old copy until the
+  browser closes the port; the renamed copy is deleted at a later start.
+- **Favorites:** Enter's check for an open tab selects each candidate tab for a moment (up to 600 ms each).
+- **Pictures and previews:** a page that changed without changing its title keeps its older picture (with its age); a
+  window DWM refuses has no preview.
+- **Explorer tabs:** only windows GlazeWM manages are listed and reused. Reading and switching share the shell worker with
+  icon loading, so a hung Explorer delays icons (never typing), and a new tab can hold the worker for about 6 s.
+- **The window in front (`#`):** Explorer's selection is read when the launcher opens. In the `#` list Ctrl+1–9 runs list
+  rows, not workspaces (`#3` ↵ is the typed way). GlazeWM 3.10.1 reports `shownOnTop: false` for windows it keeps on top,
+  so the launcher reads `WS_EX_TOPMOST`: a floating window that is topmost on its own also shows "Stop keeping on top".
+- **Typed paths:** a share listed directly is capped at 2,000 items and kept 30 s.
+- **Aliases:** a page alias is the exact address, so a page whose address changes as you use it (a mail inbox) is found
+  only at that address.
+- **Windows a tray app hid** before the launcher started (or while GlazeWM was down) aren't known, so the app's Open
+  relaunches it instead. Store apps whose process name doesn't match their package may need an entry in
+  `PackagedProcessAliases`.
+- **Choose an app…** lists every indexed copy of an exe (ranking by folder is in the backlog).
+- **The tray icon's** menu is the plain Windows menu (light). A crashed launcher's icon stays until the pointer passes over it.
+- **The focus border:** around a window Windows 11 doesn't round, only the ring's outer edge is round. A foreground window
+  GlazeWM doesn't manage (the launcher, a tray menu) leaves the ring on GlazeWM's focused window, as GlazeWM's border does.
+- **Windows actions** (Lock, Sleep, Shut down, …) have never been run by an agent, on purpose.
+- **The cheat sheet's** in-launcher key list (`InLauncher`) is kept in step with `HandleKey` by hand.
 
 **Testing tip:** a throwaway WinForms window (`[System.Windows.Forms.Application]::Run($form)` from a background PowerShell)
 is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out of the real `%LOCALAPPDATA%`
 (`command shell-exec --hide-window cmd.exe /c copy /y %LOCALAPPDATA%\GlazeLauncher\snapshot.png <folder>`), because the
 agent's shell only sees its redirected copy.
-
 ## Backups
 
+Live files are backed up before each change (the rule in `PROJECT_STATE.md`). On the work PC the installed folder is
+copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy since 2026-11-30); at home, up to
+2026-12-05, as `.glzr\launcher\before-<change>-<timestamp>\`. Launcher settings copied for a live check are
+`%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
+change has run for a while; the git history of this file lists each one.
+
+- On the work PC (2026-12-07), `<install>.before-launcher-polish-<timestamp>` before the polish series and the browser
+  host (see the change log); the relay's `*.old-20261207-230830` files were deleted then.
 - On the work PC (2026-12-07), `<install>.before-console-apps-20261207-230824` before console apps showed their open windows.
-  The browser extension's relay (a second `GlazeLauncher.exe` that Edge starts) kept `GlazeLauncher.exe` and `.dll` locked,
-  so those two were renamed to `*.old-20261207-230830` (the relay runs on from them) and can be deleted once Edge restarts it.
-- On the work PC (2026-12-07), `<install>.before-index-qos-20261207-224957` before power throttling was turned off at start.
-- On the work PC (2026-12-07), `<install>.before-paths-env-20261207-211743` before typed paths and environment variables (`%`),
-  and `<install>.before-paths-fix-20261207-212130` before the two typed-path fixes from the live check.
-- On the work PC (2026-12-07), `<install>.before-front-window-20261207-200403` before the window in front (`#`).
-- On the work PC (2026-12-07), `<install>.before-run-elevated-20261207-194025` before Open another / Restart as administrator.
-- On the work PC (2026-12-07), `<install>.before-aliases-20261207-191045` before aliases for every kind of result; the
-  launcher settings were copied to `settings.json.before-aliases-20261207-191028` before the live check and put back after.
-- On the work PC (2026-12-07), `<install>.before-calculator-20261207-184050` before the calculator (`=`).
-- On the work PC (2026-12-07), `<install>.before-settings-pages-20261207-180555` before the Windows Settings pages (`$`).
-- On the work PC (2026-12-07), `<install>.before-plugin-query-case-20261207-165705` before query-mode plugins got the typed text.
-- On the work PC (2026-12-07), `<install>.before-present-display-20261207-154355` before present mode's display choice; the launcher
-  settings were copied to `settings.json.before-present-display-20261207-154428` for the live check and put back after.
-- On the work PC (2026-12-07), `<install>.before-present-mode-20261207-152608` before present mode.
-- On the work PC (2026-12-07), `<install>.before-clipboard-db-20261207-144459` before the clipboard history store.
-- On the work PC (2026-12-07), `<install>.before-loose-hints-20261207-134408` before the loose-mode hints.
-- On the work PC (2026-12-07), the installed launcher folder was copied aside as `<install>.before-fuzzy-20261207-104134` before the
-  fuzzy search update (the office install has no supervisor; GlazeWM starts the launcher).
-- `.glzr\launcher\before-tab-workspace-actions-20261205-150914\`: top-level installed files before the tab actions update.
-- `.glzr\launcher\before-workspace-actions-20261205-143243\`: top-level installed files before the workspace actions update.
-- `.glzr\launcher\before-rounded-border-20261205-144203\`: before the rounded, anti-aliased border (top-level files).
-- `.glzr\launcher\before-focus-border-20261205-143109\`: before the focus border (top-level files). The launcher settings
-  backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-focus-border-20261205-143127` (before `focusBorder.mode`
-  was set to `on` for the live check). `settings.json.before-border-cleanup-20261205-145033`: before that test key was
-  removed again (the border is now on by default everywhere).
-- `.glzr\launcher\before-border-everywhere-20261205-145024\`: before the border became on by default on Windows 11 too.
-- `.glzr\launcher\before-tray-icon-20261205-135712\`: before the tray icon (top-level files of the installed folder).
-- `.glzr\launcher\before-office-release-20261204-232804\` holds the previous launcher and supervisor. The launcher
-  settings backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-office-release-20261204-232804`.
-- `.glzr\launcher\before-workspace-focus-20261127-150241\`: before the workspace focus fix
-- `.glzr\launcher\before-motion-and-matches-20261127-152447\`: before the animation and highlight update
-- `.glzr\launcher\before-provider-ranking-20261127-154402\`: before the provider and ranking update
-- `.glzr\launcher\before-store-filter-20261127-160536\`: before the Store placeholder filter
-- `.glzr\launcher\before-known-folders-20261127-161208\`: before the known-folder provider
-- `.glzr\launcher\before-folder-icons-20261127-161907\`: before the Windows folder icon update
-- `.glzr\launcher\before-browser-tabs-20261127-162737\`: before extension-free browser tab search
-- `.glzr\launcher\before-minimized-and-goto-20261127-181846\`: before minimized-window restore and the go-to-workspace result
-- `.glzr\launcher\before-crash-recovery-20261127-182352\`: before crash recovery
-- `.glzr\launcher\before-workspace-manager-20261127-185520\`: before the workspace manager
-- `.glzr\launcher\before-supervisor-20261127-192822\`: before the supervisor
-- `.glzr\launcher\before-result-actions-20261127-194948\`: before result actions and the settings file
-- `.glzr\launcher\before-aliases-20261127-224525\`: before aliases
-- `.glzr\launcher\before-window-rescue-20261128-100413\`: before the window rescue
-- `.glzr\launcher\before-file-search-20261128-110655\`: before file and folder results
-- `.glzr\launcher\before-run-as-admin-20261128-104516\`: before Run as administrator
-- `.glzr\launcher\before-list-wrap-20261128-112255\`: before ↑ ↓ wrap-around
-- `.glzr\launcher\before-file-shells-20261128-120346\`: before shells in a file's folder
-- `.glzr\launcher\before-action-list-20261128-155246\`: before the shell submenu, numbered rows and bold matches
-- `.glzr\launcher\before-folder-browse-20261128-160057\`: before folder browsing
-- `.glzr\launcher\before-scopes-20261128-162650\`: before sections, scope chips and prefixes
-- `.glzr\launcher\before-recent-exclude-20261128-163734\`: before recently opened files and Exclude from the index
-- `.glzr\launcher\before-open-with-settings-20261128-164636\`: before Open with and the settings window
 
 ## Change log
 
-Newest first.
+One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
+and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-07
+- **Polish series** (from a code review of the launcher): Win32 declarations in one place
+  (`Native.cs` with `Native.Dwm`, `.Gdi`, `.Process`, `.Shell`; shared `TryExtendedFrame`, `Cloaked`, `MonitorDpi`,
+  `IsKeyDown`, `CreateDib32`); `Background.Run` for work nobody awaits (failures logged by name, 18 places);
+  `Log.Init` rolls a large log over instead of deleting it; `ClipboardRetry`; one table for scopes and sections
+  (`Sections.cs`, persisted names unchanged, round-trip tests); the largest files split along their seams
+  (`SearchSettings.cs`, `SettingsStore.cs`, `Matching.cs`, `ResultItem.cs`, `ActionKits.cs`, `PluginHost.Stdio.cs`,
+  `ClipboardLegacyImport.cs`); `clipboard.maxSizeBytes` and `presentMode.scale` (computed values) no longer written to
+  `settings.json` and dropped from it; test helpers (`TestData.Usage`, `Actions`, `Shell`, `Sta`, `ScopedEnv`),
+  steadier timing tests and a `Category=Perf` trait; this file trimmed (change log, known issues, backups, the full
+  settings sample). Left for later (backlog): `MainWindow.Actions` execution apart from the list UI, named steps in
+  `App.Composition`, the calculator's parser and evaluator apart, shared line framing with the plugin connection.
 - **The browser extension's host no longer locks the launcher's folder.** Edge kept the relay (`GlazeLauncher.exe` started
   as the native messaging host) running from the installed folder, so deploys had to rename the locked exe and dll. The host
   is now `GlazeBrowserHost.exe`, a small Rust relay (new `browser-host/`, about 190 KB, `cargo test`: the same messages,
@@ -1720,884 +1450,42 @@ Newest first.
   `BrowserBridge.cs` and its tests (`BrowserHostTests.cs` is new). Installer: the launcher component carries the host,
   setup copies it the same way and the manifest names the copy (`Setup.psm1` `Copy-BrowserHost`); the plugins
   repository's `Register-Host.ps1` does the same (`-HostExe`, `-LauncherExe` still accepted).
-- **Console apps show their open windows** (backlog bug "Windows PowerShell app shows no open windows"). Two causes, both
-  confirmed on the work PC: the app provider gave each window to the *first* app (by name) sharing any of its IDs, and
-  Visual Studio's "Debuggable Package Manager" shortcut (`powershell.exe` with a script) sorts before "Windows PowerShell"
-  (the same for the Store PowerShell, whose family name adds `powershell`); and with Windows Terminal as the default
-  terminal, a shell's window belongs to `WindowsTerminal`. Now `AppMatcher` (new `AppMatcher.cs`) picks the best app
-  (AUMID, same exe path, no shortcut arguments, exe-name match), from an ID → apps index built once per app list, and
-  `TerminalShells` reads the shell from a Terminal window's title, so the window counts for Terminal and that shell.
-  `ShellIndex` reads `System.Link.Arguments` (`AppEntry.HasArguments`) and maps the Store PowerShell to `pwsh`; window
-  aliases (`WindowSearchProvider.AliasTarget`) use the same pick, and a pending `@N` launch also matches a Terminal
-  window by its shell. Tests in `ProviderTests.cs`. Classic consoles needed no process-tree walk: Windows reports a
-  console window's client process, so GlazeWM already says `powershell`. Checked live on the work PC through the pipe
-  with throwaway windows (a classic console, Terminal tabs of Windows PowerShell and cmd, the Store PowerShell): Windows
-  PowerShell `● · 2 open`, Command Prompt and the Store PowerShell `● · 1 open`, Terminal `3 open`, the Visual Studio
-  shortcuts none. Not done: shells in Terminal tabs other than the
-  active one, and shells whose prompt sets its own title.
-- **Plugin searches can join a built-in scope** (the coordinator's decision on the user's behalf: the extension's tabs
-  belong with the other tabs). A push search that declares `scope: "tabs"` shows in `^` and the Browser tabs section in
-  All, follows that section's size, order and switch, ranks like the built-in tab rows, and has no chip, prefix or
-  section of its own (`PluginScopeMember` in `PluginSearchProvider.cs`, built by `PluginHost.RebuildProviders`; the parser
-  accepts only `tabs`, and only for push searches). Settings › Plugins marks such a search "in tabs" with no size or prefix
-  of its own, and Settings › Search leaves it out of the section order. Tests in `PluginTests.cs`.
-- **Browser extension support: tab pictures in the preview, the relay, superseding** (user request: "will it be possible
-  for us to do browser tab preview as well", then "switch to the tab, take the screenshot… show a static image"; the
-  extension is in the plugins repository's `browser/`). Checked first in an isolated Edge profile: an unpacked
-  extension and a per-user native messaging host work under the work PC's policies; `captureVisibleTab` on a window
-  GlazeWM has cloaked returns only its last frame, and switching to a background tab there can't be captured at all
-  ("image readback failed"), so pictures are taken while a tab is in view, and on hover only for windows on screen.
-  Protocol additions (version 1, additive; `plugins.md` Previews and Browser extension relay): the item's `preview`
-  hint, the `preview` request, `supersedes`. New `BrowserBridge.cs` (`App.OnStartup` hands a `chrome-extension://` launch
-  to it). `PluginProtocol.cs` (`PluginPreview`, `ParsePreviewReply`, `Supersedes`), `PluginHost.cs` (`PreviewAsync`,
-  `SupersededProcesses`), `PluginSearchProvider.cs` (`PreviewPicture` per item), `WindowPreview.cs` (`ForPlugin` with a
-  picture), `BrowserTabSearchProvider.cs` and `App.Composition.cs` (superseded processes left out). Tests: new
-  `BrowserBridgeTests.cs`; `PluginTests.cs`, `WindowPreviewTests.cs`, `BrowserTabTests.cs`. On the
-  `feature/browser-preview` branch; not merged or deployed.
-- **Power throttling off at start** (with the GlazeIndex fix, see indexer.md). Started by GlazeWM, the launcher counts as
-  part of GlazeWM, so while it's hidden Windows ran it under EcoQoS (on a hybrid CPU: efficient cores at a low clock).
-  Measured on the work PC through the pipe's `reindex`, the same running launcher switched from outside: automatic
-  402–1157 ms (medians of two rounds about 600 and 430), power throttling off 324–504 ms (medians about 380 and 375). New
-  `ProcessQos.cs`: `FullSpeed` turns power throttling off (`SetProcessInformation(ProcessPowerThrottling)`) and raises an
-  inherited idle or below-normal priority class; `App.OnStartup` calls it once in the resident instance and logs
-  `quality of service: …`. Test: `ProcessQosTests` (reads the state back); all 1252 pass. The Zebar collector keeps the
-  default on purpose: a once-a-second sampler is what EcoQoS is for. Deployed on the work PC (`--quit`, copy, started
-  through GlazeWM); `launcher.log` says `quality of service: power throttling off`.
-- **Fixed: apps that minimize to the tray were missing from results** (backlog bug "Minimized apps sometimes missing").
-  Reproduced with a throwaway window: GlazeWM keeps **minimized** windows in its tree (state `minimized`, under their
-  workspace), so those were listed already; a window its app **hides** (`SW_HIDE`, what Signal, Discord, Teams and other
-  tray apps do) is dropped from the tree, so the window list lost it and its app looked closed. `SW_SHOW`/`SW_RESTORE` on
-  the hidden window makes GlazeWM manage it again. Picking a process's "main" hidden window by its style isn't safe: tray
-  apps here (Greenshot, OneDrive, CopyQ, PowerToys, Citrix) each keep several hidden, titled message windows. So the
-  launcher now remembers the windows GlazeWM managed that leave its tree while still existing hidden (new
-  `HiddenWindows.cs`, fed by the snapshots GlazeWM's events already trigger). Window results list them (`hidden` badge,
-  Show window on Enter); an app whose only window is hidden shows `● hidden` and Enter shows the window
-  (`ActionKits.App`, `ActionKits.HiddenWindow` in `ResultActions.cs`, `Actions.ShowHiddenWindow`); minimized windows' badge
-  says `ws N · minimized`. `SearchProviders.cs`, `App.Composition.cs`, `Native.cs` (`SW_SHOW`). Tests:
-  `HiddenWindowTests.cs`. Not covered: windows hidden before the launcher started (see Known issues). The restart/cloak
-  cause from the backlog note wasn't seen (no shell-cloaked unmanaged window but those Windows cloaks itself). Deployed
-  and checked live through the pipe with throwaway windows (Known issues).
-- **Screenshots of background tabs in the preview** (user request, extension-free tab work item 2). Built on the shared
-  picture preview (cherry-picked from the browser extension work: `PreviewTarget.Picture`, `PreviewPicture`,
-  `PreviewImage`, `PreviewWindow.ShowPicture`). New `TabCaptures.cs` (`TabCaptures`, `PrintWindowCapturer`): each
-  browser window's front tab captured with `PrintWindow(PW_RENDERFULLCONTENT)` when the launcher opens and when focus
-  leaves a browser window, in memory only (40 pictures, 8 MB, 2 h; least recently used first), never private windows; a
-  background tab with a picture previews it, "Edge · captured 4 min ago". `BrowserTabSearchProvider.cs` (`captures`),
-  `WindowPreview.cs` (`ForTab` takes a picture), `App.Composition.cs` (the focus trigger, the setting), `Settings.cs`
-  (`preview.tabCaptures`, on), Settings › General row. UI Automation tab-selection events were not used (they turn on
-  Chromium's page accessibility and slow it). Tests: `TabCaptureTests.cs`. Checked the real capturer on the Edge window
-  here (720×387, 33 KB). Not deployed.
-- **Favorites in Recent** (user request, extension-free tab work item 4; backlog "Favorites in Recent"). New setting
-  `home.favorites` (off by default, so the home screen stays as it was; Settings › General, "Favorites in Recent"): on,
-  favorites you've opened compete for the Recent rows by frecency like apps and commands (`FavoriteSearchProvider.Search`
-  yields those in `context.Recents` on the home screen). Tabs stay out of Recent (counted per browser; gone once closed).
-  Test in `FavoriteTests.cs`. Not deployed.
-- **URLs of background tabs from History** (user request, extension-free tab work item 1). New `BrowserTabUrls.cs`
-  (`TabUrls`, `InferredUrl`): the newest page with the tab's exact title in its window's profile (every profile when
-  unknown); 2–3 pages share the title → shown with ` ?`, 4+ → none; never private windows or browser pages.
-  `BrowserTabSearchProvider.cs`: `≈ example.com/page` in the subtitle, URL matching (−70), page aliases, `Changed` when
-  guesses arrive. `ResultActions.cs`: Copy URL on tab rows (also active tabs with a read URL). One History copy shared with
-  favorites (`FavoriteHistory.Copies`, `DatabaseCopies.ReadGate`, `Clear(deleteCopies)`), deleted once both settings are
-  off (`App.Composition.cs`). New setting `browserTabs.inferUrls` (on) with a Settings › Search row. Tests: `TabUrlTests.cs`,
-  `BrowserTabTests.cs`. Checked against the live Edge window here (3 tabs: 1 unique, 1 ambiguous, 1 none). Not deployed.
-- **Browser profiles per window, and private windows** (user request, extension-free tab work item 3; backlog "A window
-  of the favorite's own profile"). New `BrowserWindowProfile.cs` (`WindowProfile`, `BrowserWindowProfiles.Identify`):
-  a window's profile from its title or accessible name, else its profile button; InPrivate / Incognito windows.
-  `BrowserTabReader.cs`: `ProfileOf`, the profile on each `BrowserTab`, remembered per window. `BrowserData.cs`:
-  `BrowserProfileFolder.FromInfo` / `AllNames` (Edge's `shortcut_name`: "Work" instead of "Profile 1").
-  `BrowserTabSearchProvider.cs`: rows name the profile or private window. `FavoriteSearchProvider.cs`: `NewTabTarget`
-  (a window of the favorite's profile, else unknown, else a new window), `OtherProfile` in `FavoriteStatus` and `Find`.
-  `IBrowserTabControl.ProfileOf` (default: unknown). Tests: `BrowserWindowProfileTests.cs`, `FavoriteTests.cs`,
-  `BrowserTabTests.cs`. Not deployed; see Known issues.
-- **Clipboard: Paste as plain text no longer strips the entry's formatting** (found in the live check). The plain text
-  the launcher puts on the clipboard came back through its own listener as a new plain copy of the same text, and "the
-  newest copy wins" dropped the entry's HTML and RTF, so the next Enter pasted plain. `ClipboardListener.cs` marks the
-  launcher's own copies (`ClipboardCapture.FromLauncher`); `ClipboardStore.AddText(keepFormats)` moves the formats to
-  the bumped row instead. Test added to `ClipboardHistoryTests.cs`.
-- **Tests: each test run gets its own data folder; clipboard image files a delete couldn't remove are retried.**
-  `Over_the_size_cap_the_oldest_unpinned_entries_go` failed now and then with `DirectoryNotFoundException` on its
-  `clipboard-images` folder. Cause: every test run used `%TEMP%\GlazeLauncher.Tests` and emptied it at start and exit, so
-  a run from another checkout at the same time deleted this run's folders mid-test (the open database survived, the
-  images folder didn't). `TestData.cs`: `%TEMP%\GlazeLauncher.TestRuns\run-<pid>` per run (a new root, which older
-  checkouts don't touch), dead runs' folders deleted at start; `IndexStarterTests` uses it too. 15 runs in a row pass
-  while another checkout tests. Found on the way: an image file another program held (an antivirus scan) stayed on disk
-  forever after its entry went. `ClipboardStore.cs` now retries it after the transaction (about 0.2 s) and sweeps files
-  no row refers to when the history opens (`RetryUndeletedFiles`, `SweepOrphanImages`). Test in `ClipboardHistoryTests.cs`.
-- **Clipboard: paste as plain text** (user request, the last of the three clipboard items; backlog "Paste as plain text /
-  with another key", its plain-text part). A Rich entry gets "Paste as plain text" (Ctrl+Shift+Enter, free in the
-  clipboard scope: it used to fall through to Copy only) and "Copy as plain text"; `clipboard.pastePlainByDefault` (off)
-  swaps Enter with it ("Paste with formatting"). `ClipboardSearchProvider.cs` (`ActionsFor`, `SetClipboard(plain)`),
-  `ClipboardHistory.Options`, `Settings.cs`, Settings › Clipboard's check box. Test: 1 in `ClipboardHistoryTests.cs`.
-- **Clipboard: preview pane** (user request, the second of the last three clipboard items; backlog "Preview pane"). The
-  selected clipboard entry shows in the window preview's frame and place: the start of long text with a line count
-  (monospace for code), the image larger, the files, a rich entry's RTF as a page (HTML only as plain text with a note).
-  New `ClipboardPreview.cs`. `WindowPreview.cs`: `IPreviewSubject` (`PreviewTiming` compares with `Equals`).
-  `PreviewWindow.cs`: `ShowContent` and the content view. `MainWindow.Preview.cs`: content loaded off the UI thread.
-  `Search.cs`: `ResultItem.ContentPreview`. `ClipboardSearchProvider.cs` sets it. `ClipboardHistory.TextHead` /
-  `ClipboardStore.BodyHead` (the first 20,000 characters), `ClipboardImages.LoadFile`. `Settings.cs`: `preview.clipboard`,
-  and its check box under Settings › General › Window preview. User decisions: reuse the window preview; RTF rendered by
-  WPF's own reader, HTML never rendered (a safe HTML renderer is a backlog idea); its own switch. Tests: 9 in
-  `ClipboardHistoryTests.cs`. The WPF view isn't checked by hand yet (see Known issues).
-- **Clipboard: rich text and HTML** (user request, the first of the last three clipboard items; backlog "Rich text and
-  HTML"). A text copy's `HTML Format` and `Rich Text Format` are kept with it and pasted back with it. New `RichText.cs`
-  (formats, CF_HTML offsets, the wrapper-only check, Brotli). `ClipboardStore.cs`: schema version 2, table
-  `entry_formats` (a separate table, so existing rows keep their layout; version 1 databases get it added with every row
-  kept), the formats replaced on a repeat, counted in `bytes`, removed with their entry, the `Rich` flags read from its
-  index. `ClipboardListener.cs`: reads on a reader thread of its own (`OpenClipboard(NULL)`), so Office's slow rendering
-  of a big selection can't freeze the launcher, plus the two formats. `ClipboardHistory.cs` (`ClipboardEntry.Rich`,
-  `ClipboardCapture.Html` / `Rtf`, `Formats`), `ClipboardPaster.cs` (`IClipboardWriter.SetRich`), `ClipboardSearchProvider.cs`
-  (paste with the formats, the Rich badge), `Settings.cs` (`clipboard.richText`), Settings › Clipboard (its check box).
-  User decisions: 8 MB per format before compression; HTML that only wraps the text isn't kept; the newest copy's
-  formatting wins; a reader thread. Tests: 13 in `ClipboardHistoryTests.cs`. Not checked by hand yet (see Known issues).
-- **Typed paths: two fixes from the live check.** A window titled `C:\windows\system32\cmd.exe` was the top hit for
-  `C:\Win`, above the Windows folder: completions that start with the typed name now rank in the top tier
-  (`PathSearchProvider.cs`). The hidden `My Documents` junction showed for `~\Doc` as a substring match: hidden items now
-  show only when the typed part starts their name. Test in `PathAndEnvTests.cs`. Deployed.
-- **Paths and environment variables** (user request; the next launcher feature done one at a time; backlog "Paths and
-  environment variables"). Built on a branch, rebased onto the window preview and deployed. New `TypedPath.cs` (Win+R-style
-  path text: drive, UNC, `~`, `.\`/`..\`, `%VAR%`; pasted forms: quotes, doubled backslashes, `/`; `SplitScoped` for `~ words` / `%VAR% words`), `PathChildren.cs` (a
-  folder's items in the background: GlazeIndex `children`, else a direct read, network on its own thread),
-  `EnvironmentTable.cs` (process and registry variables merged, refreshed on open; `EnvSecrets`; `ShellFolders`),
-  `PathSearchProvider.cs` (`PathRows`, `PathSearchProvider`, `EnvSearchProvider`, `EnvActions`). `Search.cs`:
-  `ResultKind.Path` / `Env`, `SearchScope.Env` (`%`, after Files), the Paths section first and the Environment variables
-  section after Files, `ResultItem.CompletePath`. `Settings.cs`: switches `paths` / `env`, sizes `paths` 6 / `env` 0, section
-  keys. `FileSearchProvider.cs`: `Item` takes `browsable` / `completePath`; folder searches (`%appdata% code`) aren't sent
-  to the whole index. `FolderBrowser.cs`: `TypedPaths` (a path in the browse filter). `MainWindow`: → on `CompletePath`,
-  `.\` typed in All (the `.` chip gives way), footer "→ list it". `Actions.CopyPrivateText` (clipboard-history-private copy).
-  `KnownFolder.PathOf`. Settings › Search: "Typed paths" and "Environment variables" rows. User decisions: `%` is its own
-  chip; network folders are listed directly in the background and → completes them; `.\` from the Explorer folder in
-  front, else the profile; `%VAR% words` narrows file search; the secret rule as proposed (fixed); all the proposed
-  folders. Tests: new `PathAndEnvTests.cs`; the chip, scope, footer, section order and clamping tests updated on purpose.
-  Unchecked by hand: see Known issues.
-- **Window preview: two fixes from the live check.** The caption (title, program, note) was centred vertically behind
-  the thumbnail (its panel had a fixed height and no top alignment); it's at the top now. A minimized window showed no
-  preview: its window and frame rectangles are the minimized stub's, so the crop came out tiny; a minimized window now
-  shows DWM's whole source (`PreviewWindow.SourceRect`). Deployed; checked live (see Known issues).
-- **Window preview beside the launcher** (user request: "a preview of the window we are on, like … alt+tab … a small
-  preview to the side of the launcher"). New `WindowPreview.cs` (`PreviewTarget`, `PreviewTargets`, `PreviewFit`,
-  `PreviewTiming`), `PreviewWindow.cs` (the WPF window with the DWM thumbnail: `DwmRegisterThumbnail`,
-  `DwmUpdateThumbnailProperties`, the source cropped to `DWMWA_EXTENDED_FRAME_BOUNDS`; owned by the launcher, topmost,
-  `WS_EX_NOACTIVATE | TRANSPARENT | TOOLWINDOW`, the chamfered frame) and   `MainWindow.Preview.cs` (follows `Results.SelectionChanged` and the `#` action list through a `DispatcherTimer`, hides
-    with the launcher, placed again when the launcher moves or its HWND resizes). `ResultItem.Preview`, set by the window, browser tab, Explorer tab, app, favorite (new
-  `FavoriteStatus.Active`), front-window and plugin providers. `preview.enabled` / `width` / `position` in `Settings.cs`
-  and Settings › General › Window preview. User decisions: on by default; right, else left, else below; 360 DIPs; a
-  background tab shows its window with a note; a running app shows one window (the one Enter focuses: the user chose
-  "the most recent window", and this is that window unless it's the one in front, which Enter cycles away from) with
-  "1 of N"; the first preview after 150 ms. Feasibility probe first (see Known issues). Tests: `WindowPreviewTests.cs`
-  (15) and one in `FavoriteTests.cs`; all 1107 pass.
-- **Provider order in All** (user request; backlog "Search page: provider order and editable scope prefixes", the order
-  half). New setting `search.sectionOrder` and `SectionOrder` (`Clean`, `Resolve`) in `Settings.cs`; `SearchEngine.Search`
-  places the built-in and plugin sections in one loop over the resolved order (`SearchEngine.Sections` now carries each
-  section's key and is internal); `IScopedProvider.Key` ("plugin id:search id", already on `PluginSearchProvider`).
-  Settings › Search › Order in All (`SettingsWindow.Search.cs`, `.xaml`; refreshed with the plugin rows). User decisions:
-  only the sections move (not the top hit, not the scope chips; the calculator stays pinned on top); new plugin searches
-  go at the end, remembered as `plugin:<plugin id>:<search id>`; Move up / down, Alt+↑ / ↓ and Reset to default, no
-  drag; editable scope prefixes left for later (still in the backlog). Tests in `SearchOptionsTests`. Not deployed yet;
-  the Settings list is unchecked by hand.
-- **Actions on the window in front, and Explorer in front** (user request; the next launcher feature done one at a time;
-  covers the backlog's "Explorer in front"). New `FrontWindow.cs` (`FrontWindowSource`, `FrontWindow`, `ExplorerContext`,
-  `IWindowFacts`, `FrontWindowSearchProvider`); `ActionKits.FrontWindow` and its Explorer and Move to monitor rows in
-  `ResultActions.cs`; `Actions.ToggleFloating`, `ToggleFullscreen`, `Minimize`, `SetShownOnTop`, `OpenInVsCode`
-  (`FindVsCode`: per-user or machine install, else `code.cmd` on PATH), and `CloseWindow` falls back to `WM_CLOSE` for a
-  window without a GlazeWM ID; `ExplorerTabs.ReadFrontAsync`; `WmWindow.ShownOnTop` (GlazeWM's `state.shownOnTop`);
-  `Native.WindowText`; `MainWindow`: the capture in `ShowLauncher`, `#` in `QueryBox_TextChanged`, `OpenFrontActions` /
-  `OpenActionsFor`, Enter on an `OpensActions` row, the list rebuilt when Explorer's selection arrives;
-  `WorkspaceManager.MoveToSlot(slot, window)` and `App.MoveSlot` (Alt+Shift+N and `ws:move:N` while open); `#` added to
-  `PluginParser.TakenPrefixes` (`plugins.md`), the home footer and the Keys list; `frontWindow.enabled` / `homeRow` in
-  `Settings.cs` and Settings › General › The window in front. GlazeWM 3.10.1's `command --id <window>` was checked in its
-  source to take `move`, `close`, `toggle-floating`, `toggle-fullscreen`, `set-minimized` and `set-floating
-  --shown-on-top=…` for any window, so nothing gives focus back first. User decisions: all of general + Explorer folder +
-  Explorer selection; four entry points (`#`, Alt+Shift+N in the launcher, the `@N` row, a home row off by default); `#`
-  as the prefix; every extra offered (floating, fullscreen, minimize, keep on top, move to monitor, copy title and exe
-  path, duplicate folder, VS Code, the selection rows); ↵ follows a moved window, Shift+↵ stays. Found live: GlazeWM
-  3.10.1 keeps a window on top (`WS_EX_TOPMOST`) after `set-floating --shown-on-top=true` but its state still says
-  `shownOnTop: false`, so the front window also records `WS_EX_TOPMOST` (`Native.IsTopmost`) and a floating topmost
-  window gets "Stop keeping on top". Checked live on the work PC through the pipe, on a Notepad and an Explorer window
-  opened for the test through GlazeWM (only those; each step checked that the test window was the OS foreground first):
-  the `#` list (Notepad: Move to workspace ›, Move to monitor ›, the toggles, copy rows, the administrator rows, Close, End
-  task; no Open file location for its packaged exe), `ws:move:5` with the launcher open moved it 28 → 25 and followed,
-  `#8` ↵ moved it back to 28, `@4` ↓ Shift+↵ moved it to 24 and stayed on 28, `#float` and Toggle floating (tiling ↔
-  floating), Keep on top and Stop keeping on top (`WS_EX_TOPMOST` on and off), the Explorer list with one file selected
-  (Copy selected path, Open with ›, the VS Code rows, Open shell here ›, Copy folder path, Duplicate this folder), Copy
-  selected path (the clipboard had the file's path), and Close window on both. Tests: `FrontWindowTests.cs` (15); all 1087
-  pass.
-- **Open another as administrator / Restart as administrator on window results** (user request; the next launcher
-  feature done one at a time). New `WindowElevation.cs` (decision rules, Open another, Restart, the restart request, the
-  elevated `RestartHelper`, `CommandLine`, and `Win32Elevation` behind two seams); `Actions.Elevation`;
-  `ActionKits.Window` adds the two rows; `WindowSearchProvider` adds `· administrator` to elevated windows' subtitles;
-  `App.OnStartup` runs the helper for `--restart-elevated` before any instance check; `TrayIcon.Notify` (a warning
-  notification) for a restart that didn't happen; `windowActions.runAsAdmin` / `restartTimeoutSeconds` in `Settings.cs`
-  and on Settings › General › Window results; plugin `window` built-ins `window.runAsAdmin` and `window.restartAsAdmin`
-  (`plugins.md`). User decisions: UAC first through an elevated helper (a declined prompt closes nothing), multi-window
-  processes allowed with the window count in the confirm, arguments kept for both and never logged, on by default with a
-  switch, a tray notification for a restart that didn't happen. App results already had Run as administrator (unchanged).
-  Tests: `WindowElevationTests.cs` (33). Not checked by hand (needs administrator rights): see Known issues.
-- **Aliases for every kind of result** (user request; the third launcher feature done one at a time). Every provider can
-  take and show aliases through one mechanism: a result sets `ResultItem.AliasKey` (and `AliasTitle`), and
-  `SearchEngine.ActionsFor` adds Add alias… / Aliases › (`MainWindow` builds action lists through it); a provider
-  implements `IAliasTargets` (`Aliases.cs`) to describe its targets, add rows for alias hits its search wouldn't return,
-  and hear of new aliases. The engine also asks a kind kept out of All (Keys, Clipboard) for its alias rows and drops an
-  alias row whose id Search already returned. `App.DescribeTarget` and the Aliases page's `KindOf` are gone (the providers
-  and `AliasKinds` say it). New kinds, behind `aliasesEverywhere` (on): files and folders (`FileSearchProvider`, `path:`,
-  existence through `PathExistence`), Explorer tabs (their folder's `path:`), pages (`BrowserTabSearchProvider`, `url:`; a
-  "Page · not open" row opens it; addresses read while a page alias exists), windows (`WindowSearchProvider`: the app's
-  key or `win:<process>`), clipboard entries (`clip:<id>`: pinned on add, removed with the entry) and keys
-  (`KeySearchProvider`, `key:…`). Storage unchanged (alias → one target in `settings.json`), so existing aliases kept
-  their keys with no migration. Settings › Aliases: the switch, a Filter box, kinds for every prefix, not found / off
-  marks, Remove not found (only kinds where that means gone), a recheck 2 s after showing; new `>` command **Aliases**
-  (`aliases` internal command, opens the page). `PluginServices` lost its unused `AliasBook`; the Windows Settings
-  provider lets an alias find a Start-menu tool in All. User decisions: every recommendation (keys per kind as above;
-  aliases find hidden kinds in All but not switched-off providers; one target per alias; stale aliases kept and marked;
-  the list in Settings plus a command), and the new kinds behind a setting. Tests: new cases in `AliasTests.cs`,
-  `ClipboardHistoryTests.cs`, `KeyCatalogTests.cs`; provider tests no longer expect "Add alias…" in a provider's own
-  actions (the engine adds it); the command list gained "Aliases" (1039 in all). Deployed and checked live with test
-  aliases (Known issues lists what's left).
-- **Calculator (`=`)** (user request; the second of the launcher features done one at a time). New `Calculator.cs` (a
-  recursive-descent evaluator over a span: no `eval`, scripting engine, `DataTable.Compute` or package; `decimal` with a
-  `double` fallback on overflow, for tiny results and for functions; formatting to 15 significant digits, grouping, hex,
-  binary and byte units; the All pre-check) and `CalculatorSearchProvider.cs` (one pinned row: the result, or an inert
-  error row in `=`; `ans`; Copy result on Enter, Paste into the previous window on Ctrl+Enter through `ClipboardPaster`,
-  Copy expression, Copy as hex, Copy as binary). `Search.cs`: `ResultKind.Calculation`, `SearchScope.Calculator` with the
-  `=` chip, placeholder and footer legend (the Keys cheat sheet lists it from the scope table), and no "Try *…" row when a
-  pinned row answers the query. `Settings.cs`: `search.providers.calculator` (on) and `search.sectionSizes.calculator`
-  (1; 0 = only after `=`). Settings › Search: a "Calculator" row (rows 0–1). `PluginProtocol.cs`: `=` moved from the
-  reserved prefixes to the launcher's own. `MainWindow.Search.cs`: no `* any order` hint on the calculator's row.
-  `App.Composition.cs`: the provider. User decisions: `%` both ways (remainder between operands, percent after a number,
-  `x% of y`, `a + b%`); radians with `°`/`deg`; a pinned row in All for clear math; Enter copies and closes, Ctrl+Enter
-  pastes; `,` only in strict thousands groups and not inside function arguments, `_` anywhere, `.` always the decimal
-  point; extras `ans`, implicit multiplication, `in hex/bin/dec`, byte units (1024-based). Not included: factorial,
-  octal. Found live: a second `=` typed in the `=` scope was an error, so a leading or trailing `=` is now ignored. Tests:
-  new `CalculatorTests.cs` (about 200 cases); the scope, prefix, footer and section-size tests updated on purpose (1024
-  in all). Deployed and checked live (Known issues lists what's left).
-- **Windows Settings pages (`$`)** (user request; first of the launcher features done one at a time). New
-  `SettingsPages.cs` (the curated table: 122 Settings pages and 31 classic tools, each with min/max build, later titles by
-  build, Windows 10 and 11 categories, keywords; Control Panel canonical names, admin and Start-menu flags for tools),
-  `SettingsCatalog.cs` (which pages show: build, the `ms-settings:` names read from the Settings app's binaries with a
-  sanity fallback, battery, tool files, NoControlPanel / SettingsPageVisibility / DisallowCpl / RestrictCpl; the real
-  reads and the ShellExecute opener) and `SettingsPageSearchProvider.cs`. `Search.cs`: `ResultKind.Setting`,
-  `SearchScope.Settings` with the `$` chip, placeholder and footer legend, a "Settings" section after Commands.
-  `Settings.cs`: `search.providers.settingsPages` (on) and `search.sectionSizes.settings` (3). Settings › Search: a
-  "Windows Settings" row. `App.Composition.cs`: the provider, and alias names (`set:<id>`; "setting" on the Aliases page,
-  `SettingsWindow.Aliases.cs`). `PluginProtocol.cs`: `$` moved from the reserved to the launcher's own prefixes (still taken). The
-  Keys cheat sheet lists `$` from the scope table. User decisions: 3 rows in All; the binary scan as a second filter;
-  admin-only tools included (Enter elevates); the common Privacy pages only. Sources: Microsoft Learn's "Launch the
-  Windows Settings app", cross-checked against PowerToys Run's Windows settings list and this PC's Settings app. Tests:
-  new `SettingsPageTests.cs`; the scope, prefix, footer and section-size tests updated on purpose (820 in all).
-  Deployed and checked live (Known issues lists what's left).
-- **Query-mode plugins get the text as typed** (the backlog's "Plugin `query` arrives lower-cased"; the user chose to fix
-  the launcher, not the spec). `SearchEngine.Search` lower-cased the query before any provider saw it, so a plugin got
-  `getuser` for `GetUser`. `SearchContext.TypedText` now keeps the text before lower-casing (still without the scope
-  prefix, the loose `*` and an `@N` token), and `PluginSearchProvider` sends that as `query`; the launcher's own
-  matching, push-mode plugins and the built-in providers still use the lower-case text. Files: `Search.cs`,
-  `SearchProviders.cs`, `PluginSearchProvider.cs`. Test: one more in `PluginTests.cs` (`GetUser` → `GetUser`,
-  `*base TFS` → `base TFS` with `loose`).
-- **Present mode: the display to use, and a longer fade** (user request: they share a single screen in meetings). New
-  `Displays.cs` (the connected displays with their device paths and EDID names, labels, positions, `Resolve`,
-  `RippleShows`). `presentMode.display` (`focus`, the default and the earlier behaviour; `primary`; or a monitor's device
-  path, with `displayName` for the page) and `presentMode.keepUntilNextKey` (off by default); `idleSeconds` now goes up to
-  60 (default still 3). `PresentMode.cs` places the overlay and the badge on the chosen display, lists the displays again
-  after a display change, and shows ripples only on the chosen display (clicks elsewhere would ring on a screen nobody
-  watches). A missing display follows focus and the page says so. Matching is by device path only: two monitors of the
-  same model share a hardware ID, so a model fallback could pick the wrong one (this PC has two HP E27 G5s). The settings
-  page lists Follow focus, Primary display and each display with its position. Tests: 12 more in `PresentModeTests.cs`.
-- **Present mode** (user request: show the keys pressed during a demo, with their descriptions from the real GlazeWM
-  config and the launcher's keys, rolling like film credits, ×N for repeats; plus the user's chosen extras: keycaps
-  with a source tag, the outcome, common Windows shortcuts, a click ripple, a PRESENTING badge). New `PresentKeys.cs`
-  (chords, the catalog and its order, the privacy filter), `PresentInput.cs` (`KeyTracker`; `InputHooks`: low-level
-  keyboard and mouse hooks on their own thread, only while on, the hook procedures only post), `PresentLines.cs`
-  (`LineQueue`, `OutcomeTracker`), `PresentOverlay.cs` (click-through overlay windows, the cards, roll, badge,
-  ripples), `PresentMode.cs` (the controller), `SettingsWindow.Present.cs` and a Present mode page in
-  `SettingsWindow.xaml`. `Settings.cs`: `presentMode` (position, size, idleSeconds, maxLines, windowsShortcuts,
-  clickRipple, outcome; no on/off: it always starts off). `TrayIcon.cs`: a checked "Present mode" item and the tooltip.
-  `App.xaml.cs`: `--present` and the pipe's `present:on|off|key:|click:`. `App.Composition.cs`: `StartPresentMode`.
-  `GlazeClient.cs`: `SnapshotRefreshed`. `MainWindow`: `ResultRun` (what Enter ran). The user's choices: no hotkey and
-  no `>` command (tray and settings only); navigation keys only inside the launcher (not Bksp, ←, →); synthetic keys
-  ignored; Enter's outcome named only for apps, windows (the app), commands, keys and workspaces. A binding mode's keys
-  replace GlazeWM's normal ones while it's on, as GlazeWM does. The bottom position leaves room for an auto-hiding
-  taskbar (found live: it popped up over the newest line). Live checks and what's left to check by hand are in Known
-  issues. Tests: `PresentModeTests.cs` (60).
-- **Clipboard history: a SQLite store with images, files, pins and a size limit** (user request: persistent, long
-  history, images, a limit in MB/GB with oldest-first removal, manual clear, fast search). New `ClipboardStore.cs`
-  (`clipboard.db`: WAL, incremental auto-vacuum, small columns before the text, a SHA-256 per distinct content, a
-  contentless FTS5 trigram index; PNG files in `clipboard-images\` named by hash; `PrivateAcl`), `ClipboardImages.cs`
-  (decode `PNG` / `CF_DIB`, pixel hash, PNG, 64 px thumbnail, all on the writer thread), `ClipboardListener.cs` and
-  `ClipboardPaster.cs` (split out of `ClipboardHistory.cs`; the listener now also reads `CF_HDROP` and image bytes and
-  checks `excludedApps`; the paster sets images (bitmap + `PNG`) and file lists), `SettingsWindow.Clipboard.cs` (a new
-  Clipboard page; the section left the Search page). `ClipboardHistory.cs` rewritten: one writer thread with batched
-  transactions, the newest 2,000 entries (+ pinned) in memory with their first 8 KB, background full-text search for the
-  rest (`Older`, `Changed` when hits arrive), the older `clipboard.dat` imported once and deleted. `ClipboardSearchProvider.cs`:
-  image and file rows (thumbnail, `Image 1920×1080`, `report.txt + 2 more`), Pin / Unpin and the Pinned badge (pinned
-  first in an empty `"`), pasting reads long text and images from disk; `ClipboardCommandProvider`: clear the last hour,
-  the last day or all (pinned entries stay). `Settings.cs`: `clipboard.keepAfterRestart`, `maxSizeMB` (1024), `keepEntries`,
-  `keepDays` (0 = no limit), `images`, `files`, `excludedApps`; the old `persist`, `maxEntries` and `maxAgeDays` are dropped
-  (user decision: new keys, new defaults). User decisions: SQLite in the data folder, no new packages, persistent by default,
-  readable but this account only (no encryption), 1 GB, pinned entries never removed, password managers excluded by default,
-  1–2 letter queries search only the cache, a copy with text and an image keeps the text. Checked on this PC: the bundled
-  SQLite is 3.53.4 with FTS5 and the trigram tokenizer. Speed: see How it works, Clipboard history speed (100,000 texts and
-  2,000 images: startup 26–31 ms, adding 0.3 ms p50, a keystroke 6 ms p95 on the UI thread, the index part 6 ms p50 / 75 ms
-  p95 in the background). Installer: the prompt says "Enable clipboard history (kept on this PC, up to 1 GB)" (still no by
-  default) and no longer writes `clipboard.persist`. Tests: `ClipboardHistoryTests.cs` rewritten (23), new
-  `ClipboardPerfTests.cs`; all 718 pass. Deployed on the work PC (`--quit`, copy, started through GlazeWM) and checked live
-  with synthetic text, a generated 120×80 image (`CF_DIB`) and a temp file: all three stored (the image as a 585-byte PNG,
-  the database's access list this account, SYSTEM and Administrators), the empty `"` list with the thumbnail, `"image 120x80`
-  and `"alpha 7f3c` found, Ctrl+K shows Pin and the three clears, Enter pasted the text and the image into a test
-  RichTextBox and the file into an Explorer folder (a real copy), pasting the image again didn't add a second one, the
-  history survived a restart (3 entries, 44 ms), the Clipboard settings page renders with the space in use, Ctrl+Delete
-  removed all three and the image file. Not checked: a real screenshot and a browser image, a long session reaching the
-  limit, the settings page with the mouse (see the backlog's Check by hand).
-- **Loose mode made visible** (user request after a `*ds` screenshot showed no sign of it). `MainWindow.xaml`: a `loose`
-  chip next to the `ws` chip (`MainWindow.Search.cs` `UpdateLooseChip`). `Search.cs`: the All placeholder is "Apps,
-  windows, files…   * any order   @3 → ws 3" (fits at 560 px); `Scopes.ShownPlaceholder` adds `* any order` to the
-  scopes where it changes matching; the engine adds the "Try *… for a looser search" row (`ResultItem.LooseSuggestion`,
-  `SuggestsLoose`: 2+ words, not loose, at most `LooseSuggestionMaxResults` = 2 results all below Words; last row;
-  only when a provider was searched); `Query.WithLoose`. `MainWindow.Actions.cs` / `Input.cs`: Enter, → and a click apply
-  it. The footer adds `* any order` for 2+ words without `*`, and `*` is drawn as a keycap (`SteelControls.cs`). The Keys
-  row reads "Loose search: any word order, looser matching". Tests in `RankingTests` and `QueryAndScopeTests`; all 710
-  pass. Deployed and checked with snapshots (`*ds`, `tfs base`, `zqxw vbnm` then Enter, `^*base tfs`, the empty box).
-  With several hints the footer is cut at the right (`* any order` can push `Ctrl+Tab scope` off), as before for long footers.
-- **Fuzzier search: words in order, a loose `*` mode, subtitles and speed** (user request). `Search.cs`: a new tier,
-  **words in order** (each query word starts a word of the text, in the typed order: `tfs base` / `tfs repos` →
-  "TFS Contoso.Base - Repos"), between a whole-phrase word start and initials, shown in All by every provider; word starts
-  now include the capital after an acronym (`TFS|Base`). `Query.Parse` reads a leading **`*`** (not `*.`): words in any
-  order and anywhere (a new tier below substring), letter-by-letter title matches in All, words split between title and
-  subtitle, 2 more rows per All section; it works after a scope's prefix (`^*base tfs`). Within a tier a title match now
-  comes before a subtitle match; known folders match their path. `SearchTerms` splits the query once per keystroke;
-  `Fuzzy` no longer copies each text to lower case (the backlog's "Lower-cased search keys"); the engine keeps each
-  section's best few instead of sorting every match; `UsageStore.ForWorkspace` looks its key up without a new string.
-  Providers (`SearchProviders.cs`, browser tabs, favorites, Explorer tabs, shortcuts, keys, Windows actions, clipboard,
-  plugins) use `SearchContext.Match` / `MatchSubtitle` / `MatchAcross` / `Hides`. The file provider sends the text
-  without the `*` (`*.zip` unchanged), asks for one more row with it, and marks every word in a file's name. Plugin query
-  searches get `"loose": true` (`PluginHost.cs`); `*` is a taken prefix (`PluginProtocol.cs`); the home footer shows
-  `* loose` and the Keys list a `*` row (`KeyCatalog.cs`). Found in the live check: `*base tfs` made a weak file the top
-  hit (file hits always ranked as substring), so a file hit whose words aren't in the typed order along its path now
-  ranks as "any order" (`FileSearchProvider.InTypedOrder`). GlazeIndex ranks the typed order higher (`docs/indexer.md`).
-  Tests: `FuzzyTests`, `QueryAndScopeTests`, `RankingTests`, `BrowserTabTests`, `IndexClientTests`, `PluginTests`,
-  `SearchOptionsTests` (the footer, changed on purpose), new `SearchPerfTests` (see How it works › Search speed); all
-  693 pass. Deployed on the work PC (no supervisor there: `--quit`, copy, started through GlazeWM) and checked over the pipe
-  with snapshots: `tfs base` and `tfs repos` give the "TFS Contoso.Base - Repos" favorite as the top hit with each word
-  highlighted; `*base tfs` finds it (top hit after the file fix); `^*base tfs` opens the Tabs chip with it first.
+- Also: console apps show their open windows; plugin searches can join a built-in scope (tabs); browser extension support
+  (tab pictures in the preview, the relay, superseding); power throttling off at start; tray-hidden apps listed again;
+  screenshots of background tabs; favorites in Recent; background tab URLs from History; browser profiles per window and
+  private windows; clipboard rich text, preview pane and paste as plain text; typed paths and environment variables
+  (`%`); the window preview; provider order in All; actions on the window in front (`#`); Open another / Restart as
+  administrator; aliases for every kind; the calculator (`=`); Windows Settings pages (`$`); query-mode plugins get the
+  typed text; present mode and its display; clipboard history in SQLite (images, files, pins, a size limit); the loose
+  mode made visible; fuzzier search (words in order, `*`, subtitles, speed).
+
 ### 2026-12-05
-- **Added workspace moves to browser and Explorer tab results** in `ResultActions.cs`, `Actions.cs`,
-  `BrowserTabSearchProvider.cs`, and `ExplorerTabSearchProvider.cs`. The action follows the containing window and
-  selects the original tab. Updated `ActionTests.cs`, `BrowserTabTests.cs`, and `ExplorerTabTests.cs`. Published and
-  installed through the supervisor. All 650 tests passed. Both commands also passed live across two monitors in
-  Chrome, Edge, and File Explorer.
-- **Expanded workspace actions for apps and windows** in `ResultActions.cs` and `Actions.cs`. Running apps gained
-  Bring to this workspace and Move to workspace. The Open and Move pickers list all connected monitor groups and
-  retain the current monitor's number shortcuts. Added cross-monitor and existing-window cases to `ActionTests.cs`.
-  Published and installed through the supervisor. The full suite and the disposable-window smoke test passed.
-- **Added the focused-window border for Windows 10** (`FocusBorder.cs`; the `focusBorder` settings in `Settings.cs`;
-  `GlazeClient.FocusChanged` from `focus_changed` events; `App.StartFocusBorder` in `App.Composition.cs`; the "Focus border"
-  section on Settings › General). GlazeWM's own border is Windows 11 only, so on the Windows 10 1809 guest nothing showed
-  which window had focus. Chosen by the user over bundling tacky-borders: no third-party binary, and it follows GlazeWM's
-  own focus. A click-through ring right below the focused window, in GlazeWM's border colour. The first version was one
-  window shaped by a region (square corners only); at the user's request it became four layered strips with per-pixel
-  alpha, so the corners are rounded and anti-aliased (`cornerRadius`, default 8), and the settings page gained the corner
-  radius and a colour field (`#rrggbbaa` allowed) next to on/off and the thickness. Then, also at the user's request, one
-  border strategy for Windows 10 and 11: `focusBorder.enabled` (default on everywhere) replaced the `auto` / `on` / `off`
-  mode, and GlazeWM's own borders were turned off in the live config and the installer template (glazewm.md). Tests:
-  `FocusBorderTests.cs` (30).
-  Published and installed through the supervisor, and checked live on Windows 11 (Known issues lists what isn't checked
-  yet).
-- **Added a tray icon** (`TrayIcon.cs`, wired in `App.Composition.cs`; `App.xaml.cs` removes it on Quit and exit), so a
-  user who doesn't know the hotkey can find Settings and see that the launcher is running, as with GlazeWM and Zebar.
-  Left click opens Settings; the right-click menu has Open launcher, Settings…, Keyboard shortcuts and Quit. Plain Win32
-  (no WinForms); the icon is drawn at runtime at the taskbar's size, so no image file was added. Tests:
-  `TrayIconTests.cs` (5; 614 in all). Published and installed through the supervisor; the icon is registered. The clicks
-  and menu still need a check by hand (Known issues). No setting to hide it: Windows' own taskbar settings do that.
-- **Checked air-gapped launcher packaging.** Published x64 self-contained from the local NuGet cache and inspected
-  the runtime and native dependencies. Recorded the full and launcher-only bundle design and VM checks in
-  `docs/backlog.md`. The user chose Windows 10 1809 as the minimum installer target, matching the launcher's
-  declared minimum. Setup seeds launcher settings on first install and replaces the launcher and supervisor
-  together on upgrade. The launcher-only bundle passed plan validation.
+- Workspace moves for browser and Explorer tab results; more workspace actions for apps and windows; the focused-window
+  border; the tray icon; air-gapped launcher packaging checked.
 
 ### 2026-12-04
-- **Deployed the office launcher and supervisor at home** from `launcher/publish/` and `supervisor/target/release/`.
-  All 609 launcher tests passed. Verified supervised startup, the GlazeWM mode signal and foreground activation.
-  Installed the rebuilt VS Code 0.1.1 VSIX (25 tests passed) and verified that it published tabs and recent folders.
-- **Imported the office launcher and supervisor changes** in `launcher/`, `launcher.Tests/` and `supervisor/`.
-  Release builds passed, and all 609 launcher tests passed using standalone PowerShell 7 for the sample plugin.
-  The separate VS Code plugin passed 25 tests and built a 0.1.1 VSIX.
-- **Two bug fixes before the handoff** (user decisions after the investigation).
-  - **Wrong item on Enter** (reported by the VS Code plugin session): not a timing race. `{app-notes` matched
-    `app-notes.txt` and `my-app-notes.txt` equally well (both `Strong`), and on a tie "open windows first" put the tab whose
-    window was on another workspace first, so it depended on which workspace the launcher opened on. Now, within a tier, a
-    title that starts with the query comes first (`Search.cs`). Also fixed an older race: a provider answering late could
-    move the selection off the first row just before Enter; for 300 ms after a new query the selected row is kept
-    (`SelectionHold.cs`, `MainWindow.Search.cs`).
-  - **Closes right after opening over some windows:** a `Deactivated` while the launcher is still the foreground window
-    (once the activation messages settle) is ignored and logged ("deactivated while still in front; staying open"); a
-    real focus change still closes it. Every hide is logged with its reason (`hidden (lost focus)`, `hidden (Esc)`,
-    `hidden (ran 'Open')`…; `MainWindow.xaml.cs`, call sites).
-  - Tests: `SelectionTests.cs`. Checked live: three quick `{app-notes` + Enter runs picked `app-notes` with the other tab's
-    window on another workspace; `{notes` still ranks the other-workspace window first; opening over a WinForms dialog
-    window logged the spurious deactivation and stayed open, and a GlazeWM focus change closed it.
-- **Window references: `titleSegment` and `titleSeparator`** (user-approved, from the VS Code plugin's work): a plugin item's
-  window could match the wrong VS Code window (`app` inside `my-app - Visual Studio Code`). The new optional fields match a
-  whole part of the title split on the separator (default `" - "`). Additive; older launchers ignore them, so plugins also
-  send a `titleContains`. `PluginProtocol.cs` (`WindowRef`, `ParseWindow`), `PluginSearchProvider.cs`
-  (`PluginWindows.Matches`, so `Resolve` and `FindUnmanaged` both use it), `plugins.md`, tests in `PluginTests.cs`.
-- **The scope chip row scrolls when the chips don't fit** (user request: with the VS Code plugin connected, "VS Code
-  recent" was cut off). A scrolling row rather than a virtualized list (a few dozen chips at most). `MainWindow.xaml`
-  (`ScopeRow`: a `ScrollViewer` with no scrollbar around `ScopeStrip`, and two edge hints), `MainWindow.Scopes.cs` (wheel,
-  bring the selected chip into view after layout, hints, paging on a hint click), new `ChipScroll.cs` (the pure offset,
-  hint and wheel math) and `ChipScrollTests.cs`. Checked live with a stand-in for the VS Code plugin (VS Code is not
-  running on this PC): opens at the start with `›`, Ctrl+Shift+Tab to the last chip scrolls to the end with `‹`, `{`
-  shows the VS Code chip, reopening returns to the start. Not checked: the mouse wheel and hint clicks with a real mouse.
-- **Plugin protocol and host** (user request; design agreed with the user, spec reviewed before the code). New
-  [`plugins.md`](plugins.md): JSON-RPC 2.0, one message per line, the same over the pipe `\\.\pipe\GlazeLauncher.Plugins`
-  (live plugins announce themselves) and over stdio (plugins described by a manifest in `%LOCALAPPDATA%\GlazeLauncher\plugins\`,
-  started on demand); the handshake declares searches (push or query), result types extending `path` / `url` / `window` /
-  `text`, and actions per type; instances of one plugin merge; window references give rows a workspace chip and let an
-  action focus the plugin's window. New files: `PluginProtocol.cs` (parsing and checks), `PluginConnection.cs` (the line
-  framing, requests, timeouts, closing a misbehaving connection), `PluginHost.cs` (pipe, instances, manifests, stdio
-  processes in a job object, statuses), `PluginSearchProvider.cs` (a provider per plugin search, actions, window lookup),
-  `SettingsWindow.Plugins.cs`. Changed: `Search.cs` (plugin scopes and kinds above 1000 through `PluginKinds`,
-  `IScopedProvider`, `ScopeInfo`; the engine takes the plugin providers, lists their chips, prefixes and sections, and
-  catches a plugin provider's errors), `MainWindow.*` (chips rebuilt when plugins change, a scope that goes away falls back
-  to All, prefixes and placeholders from the engine, `ActionFlags.WaitForReply`: wait for the plugin, then close and
-  `ResultAction.Then`, or show the failure on the row for 4 s), `ResultActions.cs` (`WaitForReply`, `Then`,
-  `ActionFailedException`), `Actions.cs` (`RunWaiting`: usage only on success), `Settings.cs` (`plugins`), `App.*`
-  (composition, alias names for plugin items, `plugins` pipe command, `settings:plugins`, quitting tells plugins). Sample
-  plugin `docs/plugins/projects/` (PowerShell, stdio). Tests: `PluginTests.cs` (30, with a fake plugin on a real pipe and
-  the sample run through PowerShell 7). Deployed and checked live (see Known issues); the installed launcher was backed up
-  first. Left for later: the VS Code extension (separate repository), protocol additions (backlog).
+- The office launcher and supervisor deployed at home; two bug fixes; window references' `titleSegment` and
+  `titleSeparator`; the scope chip row scrolls; the plugin protocol and host.
+
 ### 2026-12-02
-- **Clipboard history** (user request; feature 2 of 5, after Windows actions). New `ClipboardHistory.cs` and
-  `ClipboardSearchProvider.cs`: the launcher listens for clipboard changes on its own window and keeps the text; the
-  Clipboard scope (`"`, last chip) searches it, Enter pastes into the window that was in front, Shift+Enter copies, Ctrl+Delete
-  forgets an entry, "Clear clipboard history" (↵ twice) in Ctrl+K and under `>`. User decisions: its own listener, not Windows'
-  Win+V history (on this PC that history was on and not blocked by policy, but read from a background process it came back empty);
-  prefix `"`; only in its own scope (`search.sectionSizes.clipboard` 0, changeable); 100 entries, 7 days; memory by
-  default with `clipboard.persist` for a DPAPI-encrypted file; the switch `search.providers.clipboard` on by default;
-  private entries always skipped; text only for now. New settings `clipboard.maxEntries`, `maxAgeDays`, `persist`
-  (`Settings.cs`, clamped); `ResultKind.Clipboard`, `SearchScope.Clipboard` (`Search.cs`); the Search page's row and a
-  "Clipboard history" section (`SettingsWindow.*`); `App.Composition.cs` (history, listener, paster, both providers,
-  the switch starting and stopping the listener), `App.xaml.cs` (saves at quit, the clear command's alias name),
-  `MainWindow` (`PreviousForeground`; an empty Clipboard scope says "Nothing copied yet"), `KeyCatalog.cs` (Ctrl+Del).
-  Tests: `ClipboardHistoryTests.cs`, and the scope, prefix, footer and section-size tables updated on purpose. Deployed
-  and checked live with synthetic text (see Known issues); pasting into real apps is left for the user.
-- **Windows actions** (user request; feature 1 of 5: Settings pages, calculator, web search and clipboard history come
-  later, each its own provider with its own switch). New `WindowsActionSearchProvider.cs` and `WindowsSession.cs`: Lock,
-  Sleep, Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin in `>` and All's Commands section,
-  subtitle `Windows`, with other words for each. User decisions: the switch `search.providers.windowsActions` is on by
-  default; no per-action hiding; a second Enter for shut down, restart, sign out, sleep, hibernate and emptying the bin;
-  shut down like the Start menu (hybrid when Fast Startup is on). New `ResultConfirmation` (`ResultActions.cs`): the
-  result list's second Enter, with the row red and reading "Press Enter again to shut down" (`ResultItem.ArmedTitle`,
-  `MainWindow.xaml` triggers; the action list's armed row is red now too). `MainWindow`: Enter arms or runs, other keys,
-  a new query or scope and hiding cancel, `Refresh` keeps it through late results. `Settings.cs` (switch and table
-  row), `SettingsWindow.Search.cs` (the row; "with Commands"), `App.Composition.cs`, `App.xaml.cs` (alias names). Tests:
-  `WindowsActionTests.cs`. Not run live (see Known issues).
-- **GlazeIndex review fixes, launcher side** (2 commits). `IndexStarter` no longer checks for an installed GlazeIndex
-  service (the service mode was removed; see indexer.md); the File index page and folder browsing no longer mention
-  `--install` or a service. A supervised start that finds another launcher running forwards nothing and exits with 3
-  (`App.AlreadyRunning`); GlazeSupervisor then replaces that launcher instead of ending (supervisor/main.rs). Tests in
-  `IndexStarterTests` and `GlazeSignalTests`.
-- **Review fixes: no freezes, robustness, smaller files** (user request, from a code review of all launcher code; 10
-  commits). Deployed and checked live through the pipe (home screen with recent files, file search, `!`, `^` with
-  favorites and site icons, a pipe client that sends nothing dropped after 2 s and the next command served).
-  - No disk or network waits on the UI thread: the home screen's recent files come from `PathExistence.cs` (checked in
-    the background; a path on a server that's gone used to freeze the launcher until the supervisor killed it, on every
-    open). Windows' recent items on the network aren't checked in the background read either. Icons: at most 1500
-    kept, misses retried after a minute, network paths show the row's glyph instead of a shell lookup. The shell worker
-    runs Enter's Explorer work ahead of queued icons; Open with a Windows handler runs on its own STA thread.
-  - Providers refresh independently when the launcher opens (one slow or failing provider, e.g. a busy browser whose UI
-    Automation times out, used to hold back or drop every refreshed result); UIA timeouts are caught.
-  - GlazeIndex requests time out (3 s; 10 s for settings requests) instead of stalling file search and browsing until a
-    restart; an unexpected reply reads as none.
-  - `settings.json`: a save that fails (a scanner holding the file) is retried, then reported as not saved and changes
-    nothing; `Changed` always carries the current settings, in order. A hand edit can swap the two hotkeys.
-  - Workspace sync: a reload GlazeWM doesn't answer keeps the new `config.yaml` (only a refusal reverts) and is retried;
-    the config written is the one GlazeWM reads (`GLAZEWM_CONFIG_PATH`); Ctrl+Alt+R syncs even when Windows and GlazeWM
-    disagree on the monitor count; `config.yaml` replacements retried, `workspace-merges.json` written through a temp file.
-  - GlazeWM's tree is read tolerantly (an odd node is skipped and logged once instead of failing every refresh); a reply
-    GlazeWM never sent no longer shifts later replies. The cheat sheet keeps its keys when `config.yaml` is briefly
-    unreadable.
-  - Favorites query History again only after a new copy or other favorites; site icon copies moved to `cache\icons\`;
-    copies cleared once when a setting turns off.
-  - Housekeeping: faded frecency scores dropped from `usage.json`, the log rolls over past 512 KB, the pipe is current
-    user only with a 2 s read timeout and backed-off errors, shell COM objects released.
-  - Files split, behaviour unchanged: `MainWindow.*.cs` and `SettingsWindow.*.cs` partials, `App.Composition.cs`,
-    one table each for provider switches and section sizes (`SaveToggle` for the settings window's check boxes).
-  - Tests: `BackgroundWorkTests`, `IndexClientTests`, `GlazeClientTests`, `WorkspaceSyncTests`, `HousekeepingTests`,
-    plus cases in the settings, hotkey, search options, cheat sheet, favorites and browser tab tests (520 in all).
-  - Not done (backlog): the `--ensure` fast path, gating the pipe's debug commands, a per-session pipe name, one shared
-    History copy, removing the static `Shared` instances, a key table for `HandleKey` / `InLauncher`.
-- **The launcher fits the screen it opens on** (user request, after going from three screens to one laptop screen at
-  150 %, where the fixed 720×~606 DIP window took 56 % × 76 % of the screen and would run off a 1080p screen at 150 %).
-  Diagnosed live: the snapshot, monitor and DPI were right; the window just never compared its size with the screen.
-  New `LauncherFit.cs` (`PixelRect`, `LauncherPlacement`): `windowWidth` is the maximum, a small screen gets at most
-  half its work area's width (not under 560 DIP while there's room) and 65 % of its height, inside the work area
-  (`Native.WorkArea`, `MonitorFromRect`). `MainWindow.PlaceOn` sets `Width` and `MaxHeight` from it; the list row in
-  `MainWindow.xaml` is now `*`, so a capped window scrolls the list and keeps the footer. An open launcher fits itself
-  again 1.2 s after GlazeWM's last `monitor_*` event. Large screens at 100 % are unchanged. Tests: `LauncherFitTests.cs`.
-  Deployed to the installed copy and checked live on 1920×1200 at 150 % (960×780 px at 480,240). Not yet checked: a
-  monitor change while open, mixed scaling, a visible taskbar.
+- Clipboard history; Windows actions; GlazeIndex review fixes (launcher side); review fixes (no freezes, robustness,
+  smaller files); the launcher fits the screen it opens on.
+
 ### 2026-11-30
-- **The launcher starts GlazeIndex when it isn't running** (user request, after file search silently stopped: the
-  per-user index had been started from an agent's shell and ended with it). New `IndexStarter.cs`; `IndexClient` calls
-  it when the pipe can't be reached, and `App` checks once at start. Settings `fileIndex.autoStart` (on) and
-  `fileIndex.exePath` (empty); a check box at the top of the File index page. Never runs when the GlazeIndex service is
-  installed, so a PC with the service behaves as before. Tests: `IndexStarterTests.cs` (candidates and order, the
-  once-a-minute limit, service installed, off, start failure, settings). Checked live: with the index stopped, a
-  launcher restart started it and it loaded its snapshot in 0.1 s.
-- **Keyboard-shortcut cheat sheet on `!` (the Keys scope), the Keys hotkey and Ctrl+J / N / P** (moved from the older
-  launcher's `ShortcutCatalog`, `ShortcutProvider` and key handling; the last of the migration sessions). The user's
-  choices: the prefix `!` with the chip "Keys" (not "Shortcuts", the shortcut-folder section), `cheatSheetHotkey` empty
-  by default, YamlDotNet as in the older launcher, a `--keys` option, Ctrl+K keeps opening the actions. New
-  `KeyCatalog.cs` (`KeyEntry`, `KeyCatalog`, `KeyCatalogCache`) and `KeySearchProvider.cs`. `Search.cs`:
-  `ResultKind.Key`, `SearchScope.Keys` (`!`, last chip), the "Keys" section, `ResultItem.Keys` (keycaps).
-  `SteelControls.cs`: `KeyHints.KeysOnly` (every word a key combination) and `!` as a leading key. `MainWindow`: the row
-  template draws `Keys` at the right; `ShowLauncher(scope)`, `ToggleKeys`; a default action that does nothing gets no
-  `↵` in the footer; `NavigationKeys` (Ctrl+J / N / P) before the other keys. `Hotkey.cs`: `HotkeySpec`, so
-  `HotkeyService` serves both keys (the launcher hotkey's behaviour, log lines and texts unchanged), `TryChange(null)`,
-  `Conflict`. `App.xaml.cs`: the provider (Enter sends commands through `GlazeClient.RunCommand`), the Keys hotkey
-  (id `0x4C32`), `--keys`. `Settings.cs`: `cheatSheetHotkey` (`""`), `search.providers.keys` (on),
-  `search.sectionSizes.keys` (0, keyword-only), `navigation.emacsKeys` (on). Settings window: a Keys hotkey field (the
-  shared key capture, Clear), the emacs-keys checkbox, a "Keyboard shortcuts" provider row. New package YamlDotNet
-  18.1.0 (publish adds `YamlDotNet.dll`). Pinned tests changed on purpose: `!` is now a prefix, the scope lists and the
-  home footer include Keys. Tests: `KeyCatalogTests.cs` (40), more in `ActionTests.cs`, `HotkeyTests.cs`,
-  `GlazeSignalTests.cs`; 465 in all. Not deployed; see Known issues.
-- **Shortcut folders** (moved from the older launcher's `ShortcutFolders` in `Places.cs`, `PlacesProvider` and
-  `ShellLink`; its `ShortcutCatalog` is the keybinding cheat sheet, not part of this). The existing `indexedFolders`
-  setting is now used (default still `[]`: no change until a folder is added). The user's choices: default empty, an
-  own "Shortcuts" section right after Apps with 4 rows, in the Files scope `?` only, and GlazeIndex hits inside the
-  folders hidden. New `ShellLink.cs`, `ShortcutFolders.cs` (`Shortcut`, `IPathProbe`, `ShortcutFolders`,
-  `ShortcutFolderIndex`) and `ShortcutSearchProvider.cs` (provider, `ShortcutActions`). Network targets (UNC or mapped
-  network drives) are never probed, resolved or given a shell icon; a network shortcut folder is refused. Folders open
-  through `ActionKits.OpenFolder` (`folders.openIn`, Shift+↵); other items open with ShellExecute on a pool thread.
-  `Search.cs`: `ResultKind.Shortcut`, the section, `?`. `Settings.cs`: `search.providers.shortcuts` (on),
-  `search.sectionSizes.shortcuts` (4), `IndexedFolder.Clean`. `ResultActions.cs`: `ActionKits.FileExtras` split out of
-  `File` (same actions in the same order); `ShowInFolder`, `CopyPath`, `ShellMenu` internal. `FileSearchProvider.cs`
-  drops hits inside the folders while the provider is on. `App.xaml.cs` wires the index and describes `shortcut:`
-  alias targets; the Aliases page tags them "shortcut". Settings › Search: a "Shortcut folders" provider row and a
-  SHORTCUT FOLDERS section (list with badge tags, Add folder…, Remove, badge field). Tests: `ShortcutFolderTests.cs`
-  (41), the scope table in `QueryAndScopeTests.cs`; 407 in all. Not deployed; see Known issues.
-- **Browser favorites** (moved from the older launcher's `ChromiumFavorites`, `FavoritesProvider`, `FavoriteLocator`,
-  `ChromiumHistory` and `UrlMatch.IsSameOrUnder`; the user's choices: an own "Favorites" section after Browser tabs with
-  3 rows, site icons follow `browserTabs.siteIcons`, a `detectOpen` switch, Ctrl+↵ new tab and aliases, the folder list
-  on Settings › Search). New `BrowserTabReader.cs` (the tab reading moved out of `BrowserTabSearchProvider.cs`, shared,
-  one read per open; tab rows unchanged), `BrowserFavorites.cs` (`Favorite`, `BrowserFavorites`, `FavoriteHistory`) and
-  `FavoriteSearchProvider.cs` (provider, `FavoriteStatus`, `FavoriteLocator`). `UrlMatch.IsSameOrUnder`;
-  `BrowserData.Profiles` (shown profile names); `DatabaseCopies` makes a copy again at once when it was deleted (site
-  icons' Clear removes all of `cache\`); `BrowserProfile.ResolveExecutable`. `Search.cs`: `ResultKind.Favorite`, in All
-  and `^`, the "Favorites" section. `ISearchProvider.Offers` (default true) so favorites without folders don't keep the
-  `^` chip. New settings `search.providers.favorites` (on), `search.sectionSizes.favorites` (3), `favorites.folders`
-  (`["Launcher favorites"]`), `favorites.detectOpen` (on); Settings › Search: a provider row, a FAVORITES section (folder
-  list, name box, Add, Remove) and "Detect open favorites". `App.xaml.cs` wires the provider, deletes the favorites'
-  History copies when `detectOpen` goes off, and describes `fav:` alias targets; the Aliases page tags them "favorite".
-  With no bookmark folder of those names the results and chips are as before (tested). The default-browser fallback
-  (browser exe can't start) opens only http/https pages. Tests: `FavoriteTests.cs` (51), one in `BrowserTabTests.cs`, and the
-  scope table in `QueryAndScopeTests.cs` updated. Not deployed; see Known issues.
-- **Site icons for browser tabs** (moved from the older launcher's `ChromiumIcons`): new `BrowserData.cs`
-  (`ProfileDirectories`, `DatabaseCopies`) and `SiteIcons.cs` (lookups on its own background thread). `Search.cs`:
-  `ResultItem.PreferredIcon` / `ResultIcon`, a generic "icon the provider finds itself"; `MainWindow.LoadIcon` shows it
-  at once when cached, otherwise swaps it in for the glyph. `BrowserTabSearchProvider.cs`: rows get a site icon request
-  (the active tab's URL and the title); the tabs just read are looked up in advance; the address bar is read when
-  `matchUrls` or `siteIcons` needs it; the browser table can be passed in (tests). New setting `browserTabs.siteIcons`
-  (on; Settings › Search › Browser tabs, "Show site icons"). `App.xaml.cs` deletes `cache\` at start, on exit and before a
-  crash replacement (only the resident instance, never a start that forwards its command), and when the setting goes
-  off. New package `Microsoft.Data.Sqlite` 11.0.0 (as the older launcher; publish adds `e_sqlite3.dll` and four managed
-  DLLs). Tests: `SiteIconTests.cs` (19). Not deployed; see Known issues.
-- **Browser tabs v2** (moved from the older launcher; the user's choices: title cleanup always on, `matchUrls` off means
-  rows exactly as before, only Edge and Chrome in the table): new `BrowserProfile.cs` (the browser table, `CleanTitle`) and
-  `UrlMatch.cs`. `BrowserTabSearchProvider.cs`: browsers from the table instead of a hard-coded switch; titles cleaned;
-  the bounded chrome walk also finds the address bar (`Edit` added to the walked types only when needed) and the tab
-  items' `IsSelected` is cached, so the active tab gets the window's URL; the active tab matches by URL (score −60 like
-  Explorer paths, so a title of the same quality wins; subsequence matches still dropped in All) and shows
-  `(active) · <url>` in its subtitle. Selection, IDs, section, size and scopes unchanged. New setting
-  `browserTabs.matchUrls` (on; `Settings.cs` `BrowserTabSettings`), a "Browser tabs" section on the Search page.
-  `App.xaml.cs` passes the settings. Tests: `BrowserTabTests.cs` (29). Not deployed; see Known issues.
-- **Folders open in an Explorer tab** (moved from the older launcher; the user's choices: default `window`, today's
-  behaviour, and in `window` mode Enter never looks for open tabs; Shift+Enter always a new window): new setting
-  `folders.openIn` (`window` | `tab`; Settings › General › Folders, "Open folders in an Explorer tab"). New
-  `ExplorerFolders.cs` (`Decide`, `OpenAsync`, `Shared`). `ResultActions.cs`: `ActionKits.OpenFolder` builds every folder
-  result's Enter (indexed folders, recents, browsing rows through `ActionKits.Folder`; known folders in
-  `SearchProviders.cs`), with a Shift variant only in `tab` mode; `ShiftHint` labels it in the footer
-  (`MainWindow.xaml.cs`; the workspace "stay" variants keep `+ ⇧ stay`). The other folder actions and their keys are
-  unchanged; Shift+Enter on a folder had no binding of its own (it ran Enter). `Settings.cs`: `FolderSettings`.
-  `App.xaml.cs` sets `ExplorerFolders.Shared`. Tests: `ExplorerFolderTests.cs` (15). Not deployed; see Known issues.
-- **Explorer tabs as results** (moved from the older launcher; the user's choices: provider on by default, its own
-  section): new `ExplorerTabs.cs` (the older launcher's `ExplorerTabs`, its Explorer tab source and `PathMatch`, now on the
-  shared shell STA worker) and `ExplorerTabSearchProvider.cs`. New settings `search.providers.explorerTabs` (on) and
-  `search.sectionSizes.explorerTabs` (3), with a row on the Search page. `Search.cs`: `ResultKind.ExplorerTab`, in the `^`
-  and `<` scopes, section "Explorer tabs" after "Browser tabs"; the `^` and `<` placeholders mention Explorer tabs.
-  `ResultActions.cs`: `ActionKits.ExplorerTab`. `Native.cs`: `FindWindowEx`. `App.xaml.cs` registers the provider.
-  Browser tabs, their section and size are unchanged. Tests: `ExplorerTabTests.cs` (24 tests);
-  `QueryAndScopeTests.cs` now expects the new kind in All, `<` and `^`. Not deployed; see Known issues.
-- **Tab badge** (moved from the older launcher, restyled): a result can name the app it lives in
-  (`ResultItem.SourceIconPath`, loaded into `SourceIcon` by `MainWindow.LoadIcon`); `MainWindow.xaml` draws it as a
-  16 px chamfered chip (cut 3, `FaceBrush` fill, `ChipEdgeBrush` steel edge) over the icon's bottom-right corner.
-  Browser tab rows now show the tab glyph as their icon and the browser as the badge (they showed the browser's icon
-  before), so tabs stand out from windows; the Explorer tabs work can set the same property. `WindowIdentity.Remember`
-  and `BrowserTabSearchProvider.Tabs` are test seams. The General page's binding-mode label is shorter so it doesn't
-  wrap. Tests: a tab row's shape in `ProviderTests.cs`. Not deployed.
-- **English keyboard while open** (moved from the older launcher, where the user relied on it): new setting
-  `switchToEnglish` (default on; Settings › General, "Keyboard"). New `KeyboardLayout.cs` (`KeyboardLayoutSwitcher`,
-  the older launcher's logic with the restore rule split out as `DecideRestore`); its Win32 imports are in `Native.cs`.
-  `MainWindow.xaml.cs` applies it after the window has focus and restores it as it hides. Tests:
-  `KeyboardLayoutTests.cs` (the older launcher's layout tests, the restore rule, the setting). Not deployed.
-- **Opening through GlazeWM** (moved from the older launcher): new setting `glazeSignalMode` (default
-  `glazelauncher-open`, empty = off; Settings › General, "Open through GlazeWM"). `GlazeClient.cs` subscribes to
-  `binding_modes_changed` on its existing connection (no second socket) and raises `BindingModesChanged` without a tree
-  re-query; `App.xaml.cs` toggles the launcher when the named mode turns on, like the hotkey. `--ensure` is a new command
-  line option: a fresh start opens the launcher (as `--show`), a second start sends nothing (`App.ForwardedCommand`).
-  The hotkey and every other command are unchanged, and nothing turns the mode on until the user adds the GlazeWM
-  keybinding (Using it). Tests: `GlazeSignalTests.cs` (the older launcher's signal cases on `GlazeClient.Dispatch`, the
-  setting, `--ensure`). Not deployed; see Known issues.
-- **Settings window: General and Search pages** (from the backlog; the user's choices for this step: "Open windows first"
-  as a switch, the home-screen sizes as the "max results", a scope with every provider off loses its chip and prefix,
-  section size 0 = keyword-only). New settings, all defaulting to the behaviour before: `windowWidth`, `home.*`,
-  `search.openWindowsFirst`, `search.providers.*`, `search.sectionSizes.*` (see Settings file); `hotkey` is now applied.
-  New `Hotkey.cs` (`LauncherHotkey`, `HotkeyService`) replaces the fixed Alt+Space registration in `App.xaml.cs` (same log
-  lines and 5 s retry at start). `Search.cs`: `SearchEngine` takes the `SettingsStore` and reads the switches, sizes, home
-  limits and ranking option on each search; skips refreshing providers that are off; `AvailableScopes()`;
-  `Scopes.HomeFooter` builds the empty-query legend (unchanged text by default). `ISearchProvider.SettingKey` (default
-  null = always on), set by the app, window, tab, folder, file and command providers. `FileSearchProvider` asks the index
-  for one more result than a files section above 11 rows. `MainWindow`: width, hidden chips, prefixes and Ctrl+Tab
-  follow the settings when the launcher opens. `SettingsWindow.xaml(.cs)`: the two pages in the existing style. Tests:
-  `HotkeyTests.cs`, `SearchOptionsTests.cs` (189 tests in all). Not deployed; see Known issues for what's unchecked.
-- **Test project** `launcher.Tests/` (see Tests): characterization tests for matching, query parsing and scopes, ranking
-  and sections, the home screen, providers, aliases, workspace groups, action lists and shortcuts, and settings, so the
-  features moving over from the older launcher can't change today's behaviour unnoticed. Ideas from the older launcher's
-  fuzzy, ranking and settings tests were adapted to this code. Production changes, none of them behavioural:
-  `GlazeLauncher.csproj` `InternalsVisibleTo`; `Paths.DataDir` is created on first use and `Paths.UseDataDir` can move
-  it; `Log` finds its file through `Paths` on each write; `UsageStore` takes an optional file path; `ShellIndex.Apps` and
-  `Folders` have internal setters. One bug found: `KeyChord.ToString()` recursed forever (the record printed its own
-  `WithoutShift`), which would have crashed any log line or message that formatted a chord; it now returns `Label`.
-  `.gitignore` ignores the test build output.
+- The launcher starts GlazeIndex; the keyboard-shortcut cheat sheet (`!`), the Keys hotkey and Ctrl+J / N / P; shortcut
+  folders; browser favorites; site icons; browser tabs v2; folders open in an Explorer tab; Explorer tabs as results; the
+  tab badge; an English keyboard while open; opening through GlazeWM; Settings › General and Search; the test project.
 
 ### 2026-11-29
-- **"Refined Steel" restyle of the launcher and its settings window** (the look the user chose from the style mockups,
-  matching the Zebar bar). `App.xaml`: the bar's tokens replace the navy/lavender palette (lavender is gone everywhere,
-  including the code-built scope chips and the match highlight). New `SteelControls.cs` (`ChamferBorder`, `KeyHints`,
-  `TrackedText`). `MainWindow.xaml`: chamfered window outline with accent notches, chamfered search box, selected row,
-  workspace and scope chips; keycap footer and action shortcuts; uppercase section headers with a rule and the prefix
-  keycap. `Native.cs`: `SquareWindow` (DWM rounding and border off) and `SetChamferRegion`; `MainWindow` clips the
-  window to a polygon region on `WM_SIZE`, so it stays an ordinary opaque window (no per-pixel transparency).
-  `HighlightedTextBlock.cs`: matches are bold accent text, no background box. Selection motion (from the older
-  launcher prototype): the 3 px accent bar springs up (BackEase, 180 ms) while the fill fades in (90 ms), only when
-  ↑ ↓ moves the selection, not when typing re-selects; it respects Windows' animation setting. Enter hint on the selected
-  row: `ResultAction.Glance` ("Open on ws 21", "Switch to ws 31", "Focus", "Move to ws 13", "Switch to tab · ws 31"),
-  set by `ActionKits.App`/`Window` and the tab provider, falling back to the action's title; `ResultItem.EnterHint` is set
-  only on the selected row from the actions the footer already builds, so unselected rows still build none.
-  `ResultItem.BadgeHere` highlights the chip of a window on the current workspace. `SettingsWindow.xaml`: same tokens and
-  chamfered text boxes, buttons, check boxes and rows; section headers like the launcher's; layout unchanged.
-  `Native.DarkTitleBar` uses the new background and a steel edge. The footer's "+Shift: stay" now reads "+ ⇧ stay".
-  Measured with a throwaway harness that compiles the launcher's sources against a fake GlazeWM snapshot (100 % DPI,
-  software rendering, medians of 20 opens, alternating builds): opening (the Alt+Space path) about 32 → 35 ms until
-  `ShowLauncher` returns, with the first frame 1–3 ms later than before; typing a query that changes the height about the same
-  (≈ 20 ms). The window region itself costs nothing measurable (same numbers with it removed); the extra few ms are the
-  richer row templates. Not deployed; checked offscreen only (see Known issues).
-- **Slot 0 (Alt+0, Alt+Shift+0, `@0`).** Each group gets a tenth workspace, `10` / `20` / …: the hotkeys, `WorkspaceGroups.TryParse`,
-  the pipe's `ws:focus:0` / `ws:move:0`, and the Move / Open on workspace › submenu (slot 0 last, Ctrl+0). Merges and
-  restores treat it like the other slots. Checked through the pipe (21 → 20 and back).
-- **`workspaceOrder` setting** (`Settings.cs`, `WorkspaceManager.cs` `WorkspaceGroups.LeftToRight`, `App.xaml.cs`):
-  `leftToRight` numbers the monitors by position only, so a GlazeWM config that binds `11`–`19` to the leftmost monitor
-  (while the primary is in the middle) works without the sync moving workspaces between monitors. The default
-  `primaryFirst` keeps the old behaviour. Not in the settings window yet (edit `settings.json`). Checked on three
-  monitors with the primary in the middle: the sync left `11`, `21`, `31` where the config puts them.
+- The "Refined Steel" restyle; slot 0 (Alt+0, Alt+Shift+0, `@0`); `workspaceOrder`.
 
 ### 2026-11-28
-- **Open with › and the settings window** (user request; the flow and the page list agreed with the user first). New
-  `OpenWith.cs` (rules, Windows' handlers, Choose an app…), `SettingsWindow.xaml(.cs)` (Open with, Aliases and File index
-  pages), `IndexClient.Settings.cs` (`IndexClient` made `partial`). `Settings.cs`: `OpenWithRule`, `openWith`.
-  `ResultActions.cs`: `ActionKits.File` starts with the Enter rule and adds Open with ›; `ActionFlags.NoShortcuts`, which
-  `ResultAction.FindExact` and the footer respect. `MainWindow.xaml.cs`: Ctrl+, (`SettingsRequested`) and
-  `RefreshActionInput`. `App.xaml.cs`: `OpenSettings`, `--settings`, pipe `settings`, `settings:<page>`,
-  `snapshot:settings`. `SearchProviders.cs`: the "Launcher settings" command. `Native.cs`: `DarkTitleBar`. Installed through
-  the supervisor (this build also carried the recently opened files and Exclude from the index changes, logged separately). Checked with pipe snapshots: `AGENTS.md` › Ctrl+K shows Open
-  with ›, which lists Visual Studio Code, Antigravity and Notepad (Windows) and Choose an app…; `notepad` there lists
-  indexed exes (the `WindowsApps` Notepad entry was removed after this check); a typed full path to `where.exe` › Always offer, and use for
-  Enter on .md saved `{"name": "where", …, "enter": true}`, opened the file, and then Ctrl+K began with "Open with where ·
-  your Enter app" and "Open with default app", the footer read "↵ Open with where", and Open with › listed it first as
-  "your app · ↵ default"; the settings window's three pages rendered (the File index page with C, D, E on, F and H off, G
-  greyed as exFAT); Remove (pressed through UI Automation) deleted the test rule and kept the alias; Ctrl+, opened the
-  window. Left: General (hotkey), Search and Workspaces pages.
-- **Recently opened files, Exclude from the index, quieter tab matches** (small backlog items). New `WindowsRecent.cs`;
-  `FileSearchProvider.Recents` adds its items; `ProviderResult` gained `HomeSection` / `HomeRank`, and `SearchEngine` shows
-  such results under their own header on the home screen. `ResultActions.cs`: `ActionKits.Folder` ends with Exclude from
-  the index (confirm) or Include in the index again (`excluded`, passed from browse rows); `IndexClient.Shared` and
-  `ExcludeAsync`. `BrowserTabSearchProvider.cs`: in the All scope, tabs need a substring match or better. Installed
-  through the supervisor. Checked with pipe snapshots: the home screen shows "Recently opened" (ComfyUI output folders and
-  images, opened 16:13); `chrome` no longer lists YouTube tabs by scattered letters; Ctrl+K › `exclude` on `mods` asked for
-  a second Enter, then GlazeIndex's settings listed the folder and browsing showed it as excluded; Include in the index
-  again emptied the list. GlazeIndex's `recent` request was tried first and dropped (app data, not opened files). The
-  settings-window session was told which files this touched.
-- **`^` selects the Tabs scope** (user request; Tabs had no prefix). `Search.cs` (`Scopes.List`) and the All footer.
-  Checked with a pipe snapshot: `^youtube` opens Tabs with the three YouTube tabs.
-- **Sections, scope chips and prefixes** (user request; prefixes agreed with the user after checking PowerToys Run's
-  docs). `Search.cs`: `ResultKind`, `SearchScope`, `Scopes` (chips, prefixes, placeholders), `SearchEngine.Search` takes a
-  scope and builds the top hit, sections and "Show all" rows, header rows (`ResultItem.IsHeader`, `ScopeLink`).
-  `SearchProviders.cs` / `BrowserTabSearchProvider.cs` / `FileSearchProvider.cs`: every provider has a `Kind`;
-  `SearchContext.Scope` and `ListAll` (an empty query in a scope lists everything); files ask for 60 in the Files scope.
-  `MainWindow.xaml`: header layout in the result template, a chip strip row. `MainWindow.xaml.cs`: prefixes in
-  `QueryBox_TextChanged`, Ctrl+Tab, Backspace back to All, ↑ ↓ skip headers, Enter / → on "Show all", scope-aware
-  footer and placeholder. Installed through the supervisor. Checked with pipe snapshots: the home screen's Recent / Open
-  windows headers; `chrome` → Top hit (the YouTube window), Apps, Browser tabs, Files and folders with their hints;
-  `>` lists all nine commands; `<` lists windows and tabs; `?dragon` searches files; ↑ from the top lands on "Show more
-  files and folders" and Enter opens the Files scope; Ctrl+Tab moves to Commands; `>chrome` says "No commands match".
-  Not checked with the real keyboard and mouse (chip clicks).
-- **Reverse the browse sort with Ctrl+Shift+S** (user request). `FolderBrowser.cs`: `Reversed` (reset by Ctrl+S), the
-  listing cache key includes it, reversed listings take the end of the service's order (`IndexClient.ChildrenAsync` gained
-  `offset`), name Z–A keeps folders first; the chip reads `name A–Z` / `name Z–A` / `largest first` / `smallest first` /
-  `newest first` / `oldest first`. Checked with pipe snapshots at `D:\`: smallest first starts with GoG (0 B), name Z–A with
-  wine_prefixes and the folders above the file. The user confirmed folder browsing works with the real keyboard.
-- **Folder browsing** (user request; design in `backlog.md`, "Navigation, scopes and settings"). New `FolderBrowser.cs`;
-  `IndexClient.cs` gained `ChildrenAsync` and `SearchInAsync` (JSON requests) and reads `files`, `hidden`, `excluded`;
-  `ResultItem.BrowsePath` marks folders (`FileSearchProvider.Item`, known folders in `SearchProviders.cs`); `MainWindow`:
-  → opens a folder, ← / Backspace go up, Ctrl+S sorts, Esc restores the search; the result footer shows `→ browse` on
-  folders; `App.xaml.cs` shares one `IndexClient`. Installed through the supervisor. Checked with pipe snapshots:
-  `dragon age mods` › → on `mods` lists `dazip` and `override` with sizes, counts and dates; Ctrl+S sorts by size;
-  `tooltip` finds `Detailed ToolTips.override` `in override`, highlighted; ← selects `mods` in its parent; Ctrl+K and Esc
-  come back to the listing; Esc again restores the search; `D:\` by size starts with SteamLibrary (904.6 GB); ← at the root
-  stays there; `windows` at `D:\` lists deep matches with their paths. Not checked with the real keyboard.
-- **Shell submenu, numbered action rows, bold matches** (user requests, the small items of the "Navigation, scopes and
-  settings" proposal in `backlog.md`). `ResultActions.cs`: `ShellMenu` replaces the six shell rows with one "Open shell
-  here ›" / "Open shell in its folder ›" row (Ctrl+↵ / Ctrl+Shift+↵ on folders still work, found in the submenu).
-  `MainWindow.xaml.cs`: the action filter also searches one submenu level (substring or better), Ctrl+1…9/0 run the rows
-  as numbered (`RunNumberedRow`), Ctrl+digit labels are hidden in the list, and the result footer lists a hint-less
-  submenu's shortcuts. `MainWindow.xaml`: a number column. `HighlightedTextBlock.cs`: matched letters Bold (were SemiBold).
-  Installed through the supervisor. Checked with pipe snapshots: a folder shows 4 numbered rows; `admin` lists the three
-  elevated shells with the path prefix; Ctrl+2 opens the shell submenu; a file's row carries its folder; `13` on a window
-  finds "Move to workspace 13"; the footer reads `Ctrl+↵ Terminal   Ctrl+Shift+↵ Terminal as administrator`. The user
-  confirmed the keys work with the real keyboard on a folder.
-- **Terminal, PowerShell and Command Prompt in a file's folder, each also as administrator** (user request: two
-  `GlazeIndex.exe` results, one in Program Files and one in the build folder, each needs a terminal in its own folder).
-  `ResultActions.cs`: new `ShellActions` builds the shell rows for both folders and files; every elevated variant is now a
-  row of its own (before, PowerShell and cmd had it only as Shift+↵), and folder rows read "Open Terminal here". Installed
-  through the supervisor. Checked through the pipe with snapshots: `glazeindex.exe` lists both copies; Ctrl+K on the build
-  copy shows the six shell rows with its folder, `admin` filters to the four elevated rows; folder shortcuts unchanged.
-  Not checked: opening the shells (elevated or not) with the real keyboard.
-- **↑ ↓ and Tab wrap around** in the results and the action list (user request). `MainWindow.xaml.cs`: `Move` takes
-  `wrap`; Page Up / Page Down still stop at the ends. Installed through the supervisor (this build also carries the file
-  search changes below; GlazeIndex wasn't running, so it logged `file search is off for now`). Checked through the pipe
-  with snapshots: ↑ on the first `command prompt` result selects the last, ↓ returns to the first, ↑ in Ctrl+K selects
-  "Add alias…".
-- **Added file and folder results from GlazeIndex** (the new file index service, `docs/indexer.md`). New `IndexClient.cs`
-  and `FileSearchProvider.cs`; `ActionKits.Folder` / `File` (`ResultActions.cs`); `Actions.OpenPath`, `OpenShell`
-  (Terminal / PowerShell / cmd here, also elevated), `RunFileAsAdmin`, `CopyText`; `TryRunAs` takes arguments and a
-  working directory; `ResultItem.FixedTitleMatches`; `MainWindow.RefreshResults`. Checked through the pipe with the service
-  running: `tooltips` and `dragon tooltips` (snapshots). Not yet checked: the terminal actions and Copy path with the
-  real keyboard, and file recents on the home screen.
-- **Added Run as administrator to app results** (Ctrl+Shift+↵). `ShellIndex.cs`: `AppEntry.IsPackaged` and
-  `CanRunAsAdmin` (`CanElevate`: program extension for Win32, `HostEnvironment` = 2 for packaged). `ResultActions.cs`:
-  `KeyChord.CtrlShiftEnter`, the action in `ActionKits.App` (a disabled row for UWP apps). `Actions.cs`: `RunAsAdmin`
-  (`runas` on the AppsFolder item, exe fallback, off the UI thread, error 1223 logged as a cancel). `MainWindow.xaml.cs`:
-  the footer skips inert actions and inert rows show no shortcut. Published and installed through the supervisor. Checked
-  through the pipe, then confirmed by the user with real UAC prompts (approve and cancel) on PowerShell 7, Terminal and
-  WhatsApp; a cancel on an AppsFolder item logs nothing (see Known issues).
-- **The user confirmed aliases and Ctrl+K with the real keyboard.** Known issues updated.
-- **Windows a dead GlazeWM left hidden come back.** Reported: ChatGPT was open and on the taskbar, but the launcher only
-  offered to launch it. Cause: the user turned GlazeWM off at 22:51 on 2026-11-27 while ChatGPT, Notepad, Signal, Steam and Task Manager were on hidden workspaces. GlazeWM's watcher doesn't
-  uncloak, and the GlazeWM started at 09:55 skipped the cloaked windows. Uncloaked those five by hand, and GlazeWM adopted
-  them. New `WindowRescue.cs` does this automatically (see How it works); `App.xaml.cs` creates it and adds the
-  `debug:rescue:` pipe command. The Settings app's frame window is also shell-cloaked and outside GlazeWM; it was left alone.
-  Tested end to end by killing GlazeWM: two hidden windows uncloaked after 3 s, adopted by the next GlazeWM (started
-  through the launcher's own search, since an agent's shell would start it inside the Claude app's package). GlazeWM's
-  watcher crashed during its cleanup in that test (access violation in `combase.dll`).
+- Open with › and the settings window; recently opened files and Exclude from the index; `^` for Tabs; sections, scope
+  chips and prefixes; folder browsing (Ctrl+Shift+S reverses the sort); the shell submenu, numbered action rows and bold
+  matches; terminals in a file's folder; ↑ ↓ and Tab wrap around; file and folder results from GlazeIndex; Run as
+  administrator on apps; the window rescue after GlazeWM dies.
 
 ### 2026-11-27
-- **Added aliases.** Design agreed with the user first: exact and prefix matching only; apps, folders and commands; a tag
-  when the alias matched, and per-result removal. New `Aliases.cs` (`AliasBook`). `Search.cs`: `ResultItem.MatchedAlias`
-  and `AliasText`, `SearchEngine` takes the `AliasBook`. `SearchProviders.cs`: `SearchContext.AliasHits` and `WithAlias`,
-  used by the app, folder and command providers. `ResultActions.cs`: `ResultAction.Input`, `InputPlaceholder` and
-  `ThenQuery`, flags `KeepOpen` and `Disabled`, `IsInert`, and `ActionKits.Aliases` / `WithAliases`. `MainWindow.xaml(.cs)`:
-  `ActionLevel` can rebuild itself and be a text-entry level, keep-open actions, the alias tag, muted inert rows.
-  `Settings.cs`: `SettingsStore.IsBroken`. `App.xaml.cs` builds the `AliasBook` and describes alias targets for "Move".
-  Published and installed through the supervisor; the user's `codex` → ChatGPT alias was added during testing and kept.
-  - Checked through the pipe with snapshots: Add alias on ChatGPT (the app's ID is `OpenAI.Codex_…!App`), `codex` finds it with
-    the tag, `cod` ranks it first, `dex` doesn't find it; the duplicate and `a@b` rows are inert; a second alias `gpt`, then
-    Aliases › showed both and removing `gpt` kept the list open with `codex`; on Downloads, `codex` offered "Move … from
-    ChatGPT"; `dl` on Downloads worked and removing it closed the submenu; `codex @3` defaulted to Open on workspace 13;
-    the alias survived a restart (`settings: loaded (1 aliases …)`).
-- **Added result actions and the settings file.** New `ResultActions.cs` (`ResultAction`, `KeyChord`, `ActionContext`,
-  `ActionKits` with app, window and workspace-slot actions) and `Settings.cs` (`LauncherSettings`, `SettingsStore`).
-  `ResultItem` (`Search.cs`) lost `Activate`, `FooterText` and `SupportsWorkspaceTarget` and gained `Actions`; every
-  provider (`SearchProviders.cs`, `BrowserTabSearchProvider.cs`) now supplies actions, and footers are built from them.
-  `Actions.cs` replaced `ActivateOptions` with explicit methods and added Close, End task and Open file location
-  (`Native.cs`: `PostMessage`, `WM_CLOSE`). `MainWindow.xaml(.cs)` shows the action list in place of the results with a
-  chip in the search box, submenus, filtering, the End task confirmation and the shortcut lookup; `App.xaml` adds
-  `DangerBrush`. `App.xaml.cs` loads and watches the settings and adds the `actions`, `back` and `key:` pipe commands.
-  Design agreed with the user first (Ctrl+K and → open the list; same window; providers own their actions).
-  Published and installed through the supervisor.
-  - Checked through the pipe on throwaway windows: filter + submenu; Ctrl+Shift+7 moved a window to 27 and stayed on 22;
-    Ctrl+3 moved one to 23 and followed; Ctrl+Enter brought one from 27 to 22; Ctrl+W closed one normally (its close
-    handler ran); End task armed on the first Enter (process alive) and killed it on the second (no close handler).
-    Open file location on Chrome opened Explorer in its Application folder, and Ctrl+W closed that Explorer window.
-    → opened the actions and then the submenu, ← ← went back to the results with the query and selection restored, Ctrl+K
-    then Esc Esc closed the launcher. `notepad @7` made "Move to workspace 27" the default with a Shift "stay here" variant.
-    `netflix` finds nothing (Store ads stay filtered).
-  - Settings checked with a harness on a temp file (defaults written, hand edit with comments loaded, broken JSON kept the
-    last good settings and blocked saving, unknown keys kept, own writes not reloaded). The installed launcher wrote the
-    default file on its first start.
-  - Fixed during testing: the pipe's `enter` acted on the stale selection while the launcher was hidden.
-  - Not yet checked: see Known issues.
-- **Added GlazeSupervisor**, a small Rust watcher in the new `supervisor/` folder, installed next to the launcher. GlazeWM now
-  starts it, and it starts the launcher with `--supervised`, restarts it after a crash or a kill (with backoff), ends and
-  restarts it when Windows reports it hung, and exits when the launcher quits normally. In supervised mode, `App.xaml.cs`
-  starts no replacement of its own and doesn't register Windows' restart. New `debug:hang` pipe command.
-  - Chose the watcher over a supervisor that owns the hotkeys (the user agreed): no extra hop on key presses and no
-    foreground-rights hand-off.
-  - Checked with the supervisor started by GlazeWM: `debug:crash` restarted at once (`0xE0434352`); `Stop-Process` restarted
-    after the 2 s backoff; `debug:hang` was reported not responding three times 2 s apart and ended about 11 s into the hang,
-    then restarted after the 10 s backoff; Quit made the supervisor exit; starting the supervisor while an unsupervised
-    launcher ran replaced it with a supervised one. The supervised launcher registered all hotkeys and synced.
-- **Added the workspace manager and took over the workspace keys.** New `WorkspaceManager.cs` (groups for up to six
-  monitors, target monitor from the foreground window or cursor, Alt+N, Alt+Shift+N, automatic sync with merge and restore).
-  `App.xaml.cs` registers Alt+1…9, Alt+Shift+1…9 and Ctrl+Alt+R while GlazeWM is connected, and adds `--sync` and the
-  `ws:focus:N` / `ws:move:N` pipe commands. `GlazeClient.cs` raises `EventReceived` and `ConnectionChanged`, subscribes to
-  `user_config_changed`, and `WmSnapshot.ResolveWorkspace` uses the group rule and `TargetMonitor`. `MainWindow.xaml.cs` opens
-  on the monitor you're on. `Native.cs` adds monitor and class-name helpers. The Sync command now runs in the launcher.
-  GlazeWM config changes are in [`glazewm.md`](glazewm.md). Published and installed.
-  - "PC screen only" test by the user: 21 merged into 11 (windows moved) and 22 into 12 (renamed). Two problems found and
-    fixed: Chrome on 19 had maximized itself during the display change, so GlazeWM treated it as fullscreen and Signal tiled
-    behind it (now re-tiled by the sync); and the emptied 21 stayed on the bar (now removed by the sync). Neither fix has been
-    through a real display change yet. `WmWindow` now carries GlazeWM's window state.
-  - Extend after that: 11 → 21 and 12 → 22 were renamed back (restore works). Then "Second screen only": the first sync timed
-    out while GlazeWM was busy; a later one merged 21 → 11 and 22 → 12 by rename. GlazeWM's layout was right, but the windows
-    sat where Windows had moved them (about two thirds of the screen). Added the timeout retry and redraws at 2 s and 5 s.
-  - Back to Extend: Jellyfin (22, left screen in GlazeWM) was physically on the right screen more than a minute later, so
-    something moved it after the redraws. `wm-redraw` put it back. Replaced the fixed redraws with the 30 s settle watch.
-    Checked with a throwaway window pushed out of its tile 1.5 s after a sync: the +2 s check logged it and put it back.
-  - Final round by the user (19:18 one screen, 19:19 back to two): merged by rename both times and renamed back, and the user
-    confirmed the windows landed right. No settle check had to step in on that run.
-  - Checked: the sync at connect and after the config reload found the anchors and changed nothing (the layout was already
-    right). Through the pipe, Alt+8 and Alt+4 went to 28 and 24 with Jellyfin (left screen) in front, which matches
-    Windows' foreground window. Alt+Shift+7 on a throwaway window moved it from 22 to 27 and followed it.
-  - Not yet checked: see Known issues.
-- **Added crash recovery.** `App.xaml.cs` logs UI-thread errors and keeps running, replaces itself after five within 10 s,
-  logs background-thread crashes and starts a replacement (`--detached --restart`) before the process ends, and registers
-  with Windows' application restart. `Native.cs` adds `RegisterApplicationRestart`. Debug pipe commands `debug:throw` and
-  `debug:crash` exist for testing. Published and installed.
-  - Checked on the installed launcher: one UI error left it running; a background crash after 67 s was replaced within about
-    a second; a burst of five UI errors after 66 s was replaced; a crash 5 s into a replacement was not restarted (loop guard).
-  - Found that Windows Error Reporting is disabled on this PC, so Windows' own restart never fires here. The first version
-    relied on it and left the launcher down after a crash; the self-replacement was added because of that.
-  - Fixed during testing: the uptime check first measured from the error instead of from process start.
-- **Restore minimized windows, and go to a workspace with a bare `@N`.** `Actions.cs` restores a minimized window after switching
-  to its workspace and waits for GlazeWM to see the restore before `focus --container-id` (`Native.cs` adds `IsIconic` and
-  `ShowWindow`; `GlazeClient.cs` adds `WindowStateAsync`). New `WorkspaceSearchProvider` in `SearchProviders.cs`, registered in
-  `App.xaml.cs`, shows "Go to workspace N" when the query is only `@N`; `ProviderResult.Pinned` puts it above ranked results
-  (`Search.cs`). Published and installed.
-  - Checked with a throwaway test window: minimized on ws 23 and picked from ws 22, then from ws 23 itself. Both times it came
-    back tiled, in the foreground, and focused in GlazeWM. Without the wait, Windows showed it but GlazeWM's focus stayed on
-    the previous window. `@19` + Enter switched to ws 19; a snapshot of `@3` on ws 19 showed "Go to workspace 13" on top.
-  - Not checked: a minimized floating window, and an app that minimizes to the tray.
-- **Added extension-free Chrome and Edge tab search.** `BrowserTabSearchProvider.cs` reads only tab titles and IDs from each GlazeWM-managed browser's Windows UI Automation tab strip. `SearchProviders.cs`, `Search.cs`, `App.xaml.cs`, and `MainWindow.xaml.cs` refresh provider data asynchronously on open. `Actions.cs` logs activation failures by usage key. Published and installed the build. Verified inactive tab selection and foreground focus on a hidden workspace in Chrome and in Edge with both horizontal and vertical tabs. Closed the isolated browser test windows and cleaned up their profiles.
-- **Use Windows icons for launcher folders.** `Native.cs` and `IconCache.cs` request each folder's icon by Known Folder ID on the shared background worker, fall back to the resolved folder path, and deliver cached images to all waiting results. `App.xaml.cs`, `SearchProviders.cs`, `Search.cs`, and `MainWindow.xaml.cs` pass the folder ID, warm the icons, and show the generic outline while the Windows image is unavailable. Published and installed the build. Verified distinct Windows icons for Downloads, Documents, Pictures, Desktop, Music, and Videos, and the standard Windows folder icon for Home.
-- **Added current-user folders to launcher search.** `KnownFolder.cs` resolves seven standard Windows folder IDs for the current account. `ShellIndex.cs` (formerly `AppIndex.cs`) caches them alongside the app catalog. `SearchProviders.cs`, `Search.cs`, `App.xaml.cs`, `Actions.cs`, and `MainWindow.xaml.cs` add the folder provider, shell activation, and result handling. Published and installed the build. Checked the Downloads, Documents, and Pictures results and verified that selecting Downloads opened its registered path in File Explorer.
-- **Filtered Store placeholders out of GlazeLauncher.** `launcher/AppIndex.cs` checks the current user's main and optional packages once per background index rebuild. It excludes missing packages, packages marked as stubs on supported Windows versions, and direct Store product links. If Windows denies or fails the package query, the launcher logs it and keeps the shell catalog available. `GlazeLauncher.csproj` targets the Windows SDK projection for the package APIs. Deployed the launcher and both WinRT assemblies. Six stubs went away on this PC, reducing the index from 267 to 261. Checked that Power Automate's stub disappears and that Microsoft Store, Calculator, and Visual Studio Code remain searchable.
-- **Added search providers and prioritized open windows.** `SearchProviders.cs` separates app, window and command results. `Search.cs` ranks a shared match tier and workspace ahead of provider priority and usage. `Actions.cs`, `App.xaml.cs` and `MainWindow.xaml.cs` use provider-owned actions and result metadata.
-  - Checked ranking, recents, provider priorities, activation callbacks and highlight fields with a local harness. Published and installed the launcher. From ws 14, `cla` selected Claude's Window result above its Application row, and Enter made the existing Claude window visible and foreground on ws 11.
-- **Added launcher transitions and match highlights.** `MainWindow.xaml` and `.xaml.cs` add a short opening effect and clearer selection and search focus, with motion controlled by Windows' animation setting. `Search.cs`, `HighlightedTextBlock.cs`, and `App.xaml` highlight the characters found by the existing matcher. The ranking comparison passed for 20,000 queries. Published and restarted the installed launcher.
-  - Checked the opening and settled frames, the `sig` prefix, the `vsc` initials with a workspace target, and a process-only `windowsterminal` match in the subtitle.
-- **Fixed switching to an open window on a hidden workspace.** GlazeWM 3.10.1's `focus --container-id` changed focus order without redrawing the old and new workspaces. `launcher/Actions.cs` now explicitly switches to a hidden workspace before focusing the selected window. The same path handles windows that the launcher moves and follows. Published and restarted the installed launcher through GlazeWM.
-  - Checked Signal from ws 11 through the launcher pipe. Before the fix, GlazeWM focused ws 19 while Windows kept Signal cloaked. After deployment, Signal was visible and foreground on ws 19. Re-selecting it on ws 19 kept it visible and focused.
-- **Added GlazeLauncher.** It finds apps, open windows and GlazeWM commands; focuses an app that's already open instead of starting another; launches or moves
-  to a workspace with `@N` / Ctrl+1…9 (+Shift to stay); and ranks results by per-workspace frecency. GlazeWM config changes are in [`glazewm.md`](glazewm.md).
-  - Checked: build and ReadyToRun publish; GlazeWM IPC connect and events; indexing (267 apps, ~400 ms); search ranking and icons via
-    `snapshot`; `notepad @3` + Shift opened on ws 23 (focus was on the secondary monitor) while the view stayed on 21; a start via GlazeWM
-    `shell-exec` relaunches detached; the real instance shows on the focused monitor, takes foreground and hides.
-  - Fixed along the way: black result text (ListBox default foreground), Google Chrome ranking below its own windows, and memory (software rendering).
-  - PowerToys Run held Alt+Space; the user turned it off, and **Alt+Space then opened the launcher** (confirmed by the user, no restart needed).
+- GlazeLauncher added: search providers with open windows first, transitions and match highlights, Store placeholders
+  filtered, known folders and their icons, extension-free Chrome and Edge tabs, minimized windows restored and a bare
+  `@N`, crash recovery, the workspace manager and its keys, GlazeSupervisor, result actions and the settings file, aliases.
