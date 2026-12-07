@@ -5,8 +5,50 @@ namespace GlazeLauncher;
 internal interface IPreviewSubject;
 
 /// <summary>The window a result's preview shows (<see cref="ResultItem.Preview"/>), and a note when the preview isn't
-/// exactly the result (a background tab shows its window's tab in front).</summary>
-internal sealed record PreviewTarget(long Handle, string? Note = null) : IPreviewSubject;
+/// exactly the result (a background tab shows its window's tab in front). With a <paramref name="Picture"/> the preview
+/// asks for the item's own picture (a plugin's screenshot of a background tab) and shows it once it comes; until then,
+/// or when there is none, the window (<paramref name="Handle"/>, 0 for none).</summary>
+internal sealed record PreviewTarget(long Handle, string? Note = null, PreviewPicture? Picture = null) : IPreviewSubject;
+
+/// <summary>An encoded picture (PNG or JPEG) for the preview, and when it was taken (Unix ms; 0 when unknown).</summary>
+internal sealed record PreviewImage(byte[] Bytes, long CapturedAt);
+
+/// <summary>
+/// A picture of a result that its window doesn't show (a background tab's screenshot), asked for when the row is selected.
+/// Equal by <see cref="Key"/>, which should change with the picture (a plugin's <c>capturedAt</c>), so a newer picture is a
+/// new target and the shown one is never asked for twice.
+/// </summary>
+/// <param name="Title">The preview's caption (the item's title).</param>
+/// <param name="Source">Who took it (a plugin's or the browser's name), for the caption.</param>
+/// <param name="WindowVisible">The item's window is on screen, so a new picture may be taken.</param>
+/// <param name="Fetch">Gets the picture; null when there is none.</param>
+internal sealed class PreviewPicture(string key, string title, string source, bool windowVisible,
+    Func<CancellationToken, Task<PreviewImage?>> fetch) : IEquatable<PreviewPicture>
+{
+    /// <summary>The largest side, in pixels, of a picture the preview decodes.</summary>
+    public const int MaxSide = 4096;
+
+    public string Key { get; } = key;
+    public string Title { get; } = title;
+    public string Source { get; } = source;
+    public bool WindowVisible { get; } = windowVisible;
+    public Task<PreviewImage?> Fetch(CancellationToken cancel) => fetch(cancel);
+
+    public bool Equals(PreviewPicture? other) => other is not null && other.Key == Key;
+    public override bool Equals(object? obj) => Equals(obj as PreviewPicture);
+    public override int GetHashCode() => Key.GetHashCode(StringComparison.Ordinal);
+
+    /// <summary>The caption's second line: who sent it and how old it is ("Edge · captured 3 min ago").</summary>
+    public static string Age(long capturedAt, DateTimeOffset now)
+    {
+        if (capturedAt <= 0) return "captured earlier";
+        var age = now - DateTimeOffset.FromUnixTimeMilliseconds(capturedAt);
+        if (age < TimeSpan.FromMinutes(1)) return "captured just now";
+        if (age < TimeSpan.FromHours(1)) return $"captured {(int)age.TotalMinutes} min ago";
+        if (age < TimeSpan.FromDays(1)) return $"captured {(int)age.TotalHours} h ago";
+        return $"captured {(int)age.TotalDays} d ago";
+    }
+}
 
 /// <summary>Which window each kind of result previews. Only top-level windows can be previewed (DWM thumbnails), so a
 /// tab previews its window, which shows the tab in front.</summary>

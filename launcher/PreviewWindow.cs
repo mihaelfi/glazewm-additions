@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace GlazeLauncher;
@@ -23,6 +24,7 @@ internal sealed class PreviewWindow : Window
 
     private readonly TextBlock _title, _detail;
     private readonly Border _body;
+    private readonly Image _picture;
     private IntPtr _hwnd, _thumb;
     private IPreviewSubject? _shown;
     private Native.RECT _source;
@@ -65,6 +67,13 @@ internal sealed class PreviewWindow : Window
         };
         // The thumbnail's backdrop: shows around a window whose shape doesn't fill the frame.
         var backdrop = new Rectangle { Fill = Brush("FaceBrush"), Margin = new(PreviewFit.Pad, PreviewFit.CaptionHeight, PreviewFit.Pad, PreviewFit.Pad) };
+        // A plugin's picture of its item (a background tab's screenshot) in place of the window's thumbnail.
+        _picture = new Image
+        {
+            Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed,
+            Margin = new(PreviewFit.Pad, PreviewFit.CaptionHeight, PreviewFit.Pad, PreviewFit.Pad),
+        };
+        RenderOptions.SetBitmapScalingMode(_picture, BitmapScalingMode.HighQuality);
         var accent = new Rectangle
         {
             Width = 40, Height = 2, Margin = new(18, 0, 0, 0), Fill = Brush("AccentBrush"),
@@ -81,7 +90,7 @@ internal sealed class PreviewWindow : Window
             Children =
             {
                 new ChamferBorder { Cut = MainWindow.FrameCut, BorderBrush = Brush("EdgeStrongBrush") },
-                accent, caption, backdrop, _body,
+                accent, caption, backdrop, _body, _picture,
             },
         };
 
@@ -98,7 +107,34 @@ internal sealed class PreviewWindow : Window
     /// <summary>What the preview shows now; null while hidden.</summary>
     public IPreviewSubject? Shown => IsVisible ? _shown : null;
 
+    /// <summary>A picture is shown (not a window's thumbnail or content).</summary>
+    public bool PictureShown => _picture.Visibility == Visibility.Visible;
+
     private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
+
+    /// <summary>Shows a plugin's picture of <paramref name="target"/>'s item in place of the window; false (and hidden) when
+    /// there's no room on the screen.</summary>
+    public bool ShowPicture(PreviewTarget target, ImageSource picture, string detail, IntPtr launcher, PreviewSettings settings)
+    {
+        if (_hwnd == IntPtr.Zero) new WindowInteropHelper(this).EnsureHandle();
+        var size = picture is BitmapSource bitmap ? (bitmap.PixelWidth, bitmap.PixelHeight) : ((int)picture.Width, (int)picture.Height);
+        var previous = _thumb;
+        _thumb = IntPtr.Zero;
+        _shown = target;
+        _contentMode = false;
+        _body.Child = null;
+        _body.Visibility = Visibility.Collapsed;
+        _source = new Native.RECT { Right = size.Item1, Bottom = size.Item2 };
+        _picture.Source = picture;
+        _picture.Visibility = Visibility.Visible;
+        bool placed = Place(launcher, settings);
+        if (previous != IntPtr.Zero) DwmUnregisterThumbnail(previous);
+        if (!placed) { HidePreview(); return false; }
+        _title.Text = target.Picture?.Title ?? "";
+        _detail.Text = detail;
+        if (!IsVisible) Show();
+        return true;
+    }
 
     /// <summary>Shows <paramref name="target"/> beside the launcher; false (and hidden) when it can't: the window is gone,
     /// DWM refused it, or there's no room on the screen.</summary>
@@ -129,6 +165,7 @@ internal sealed class PreviewWindow : Window
         _shown = target;
         _source = source;
         _contentMode = false;
+        HidePicture();
         if (!Place(launcher, settings))
         {
             if (previous != IntPtr.Zero) DwmUnregisterThumbnail(previous);
@@ -151,7 +188,7 @@ internal sealed class PreviewWindow : Window
     /// <summary>Places the shown preview again (the launcher moved or changed height); false when it no longer fits.</summary>
     public bool Place(IntPtr launcher, PreviewSettings settings)
     {
-        if ((!_contentMode && _thumb == IntPtr.Zero) || !Native.GetWindowRect(launcher, out var rect)) return false;
+        if ((!_contentMode && _thumb == IntPtr.Zero && !PictureShown) || !Native.GetWindowRect(launcher, out var rect)) return false;
         var launcherRect = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
         var work = Native.WorkArea(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
         if (work.Width <= 0) return false;
@@ -163,7 +200,8 @@ internal sealed class PreviewWindow : Window
 
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, fit.X, fit.Y, fit.Width, fit.Height, Native.SWP_NOACTIVATE);
         Native.SetChamferRegion(_hwnd, fit.Width, fit.Height, (int)Math.Round(MainWindow.FrameCut * scale));
-        if (_contentMode) return true;
+        // Content and pictures fill the same area through WPF layout.
+        if (_contentMode || _thumb == IntPtr.Zero) return true;
 
         // The window's shape inside the thumbnail area, centred.
         double s = Math.Min((double)fit.ThumbWidth / sourceWidth, (double)fit.ThumbHeight / sourceHeight);
@@ -194,7 +232,14 @@ internal sealed class PreviewWindow : Window
         _contentMode = false;
         _body.Child = null;
         _body.Visibility = Visibility.Collapsed;
+        HidePicture();
         if (IsVisible) Hide();
+    }
+
+    private void HidePicture()
+    {
+        _picture.Visibility = Visibility.Collapsed;
+        _picture.Source = null;
     }
 
     /// <summary>Shows a clipboard entry's content beside the launcher in the same frame (no thumbnail); false (and
@@ -208,6 +253,7 @@ internal sealed class PreviewWindow : Window
             _thumb = IntPtr.Zero;
         }
         _contentMode = true;
+        HidePicture();
         _shown = subject;
         _contentShape = (1000, (int)Math.Round(1000 * content.Aspect));
         if (!Place(launcher, settings)) { HidePreview(); return false; }
@@ -269,6 +315,27 @@ internal sealed class PreviewWindow : Window
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.IO.IOException or NotSupportedException)
         {
             Log.Info($"preview: the RTF couldn't be read ({e.GetType().Name})");
+            return null;
+        }
+    }
+
+    /// <summary>Decodes a plugin's picture (PNG or JPEG, checked by <see cref="PluginParser.ParsePreviewReply"/>) off the UI
+    /// thread; null when it doesn't decode or is larger than <see cref="PreviewPicture.MaxSide"/> on a side.</summary>
+    public static ImageSource? DecodePicture(byte[] bytes)
+    {
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile,
+                BitmapCacheOption.OnLoad);
+            if (decoder is not (PngBitmapDecoder or JpegBitmapDecoder) || decoder.Frames.Count == 0) return null;
+            var frame = decoder.Frames[0];
+            if (frame.PixelWidth is < 1 or > PreviewPicture.MaxSide || frame.PixelHeight is < 1 or > PreviewPicture.MaxSide) return null;
+            frame.Freeze();
+            return frame;
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or OverflowException)
+        {
             return null;
         }
     }

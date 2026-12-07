@@ -99,6 +99,29 @@ public sealed class WindowPreviewTests : IDisposable
         Assert.Null(PreviewTargets.ForWindow(0));
     }
 
+    private static PreviewPicture Picture(string key) =>
+        new(key, "Release plan", "Edge", windowVisible: false, _ => Task.FromResult<PreviewImage?>(null));
+
+    [Fact]
+    public void Pictures_are_the_same_target_until_the_plugin_takes_a_new_one()
+    {
+        Assert.Equal(new PreviewTarget(1, null, Picture("a@100")), new PreviewTarget(1, null, Picture("a@100")));
+        Assert.NotEqual(new PreviewTarget(1, null, Picture("a@100")), new PreviewTarget(1, null, Picture("a@200")));
+        Assert.Null(PreviewTiming.DelayFor(new PreviewTarget(1, null, Picture("a@100")), new PreviewTarget(1, null, Picture("a@100"))));
+    }
+
+    [Theory]
+    [InlineData(20, "captured just now")]
+    [InlineData(185, "captured 3 min ago")]
+    [InlineData(2 * 3600 + 5, "captured 2 h ago")]
+    [InlineData(3 * 86400, "captured 3 d ago")]
+    public void The_caption_says_how_old_the_picture_is(int secondsAgo, string expected)
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        Assert.Equal(expected, PreviewPicture.Age(now.AddSeconds(-secondsAgo).ToUnixTimeMilliseconds(), now));
+        Assert.Equal("captured earlier", PreviewPicture.Age(0, now));
+    }
+
     [Fact]
     public void Results_that_are_not_windows_have_no_preview()
     {

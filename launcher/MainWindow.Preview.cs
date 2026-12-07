@@ -1,9 +1,10 @@
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace GlazeLauncher;
 
-/// <summary>The launcher window: the preview beside it (<see cref="PreviewWindow"/>): the selected window, or the selected
-/// clipboard entry's content.</summary>
+/// <summary>The launcher window: the preview beside it (<see cref="PreviewWindow"/>): the selected window, the selected
+/// clipboard entry's content, or a picture of the selected item (a background tab's screenshot).</summary>
 public partial class MainWindow
 {
     private static readonly PreviewSettings DefaultPreview = new();
@@ -51,12 +52,31 @@ public partial class MainWindow
     private void ApplyPreview()
     {
         var wanted = WantedPreview();
+        if ((wanted as PreviewTarget)?.Picture?.Key != _pictureKey) CancelPicture();
         if (wanted is null) { _preview?.HidePreview(); return; }
-        if (Equals(_preview?.Shown, wanted)) return;
         _preview ??= new PreviewWindow(this);
-        if (wanted is ClipboardPreviewTarget content) { _ = ShowContentAsync(content); return; }
+        if (wanted is ClipboardPreviewTarget content)
+        {
+            if (!Equals(_preview.Shown, content)) _ = ShowContentAsync(content);
+            return;
+        }
         if (wanted is not PreviewTarget window) return;
-        try { _preview.ShowFor(window, _hwnd, PreviewOptions); }
+        if (Equals(_preview.Shown, window) && (window.Picture is null || _preview.PictureShown)) return;
+        try
+        {
+            if (window.Picture is { } picture && _pictures.TryGetValue(picture.Key, out var known))
+            {
+                ShowPicture(window, known.Image, known.CapturedAt);
+                return;
+            }
+            // The window (the tab in front) while the item's own picture is asked for, or for good when there's none.
+            if (!Equals(_preview.Shown, window))
+            {
+                if (window.Handle != 0) _preview.ShowFor(window, _hwnd, PreviewOptions);
+                else _preview.HidePreview();
+            }
+            if (window.Picture is { } wantedPicture && _pictureKey != wantedPicture.Key) FetchPicture(window, wantedPicture);
+        }
         catch (Exception e)
         {
             Log.Error("preview", e);
@@ -85,6 +105,49 @@ public partial class MainWindow
         }
     }
 
+    // ---- plugin pictures (a background tab's screenshot) ----
+
+    private const int PictureCacheSize = 24;
+    /// <summary>Pictures shown since the launcher opened, by <see cref="PreviewPicture.Key"/>; dropped when it hides.</summary>
+    private readonly Dictionary<string, (ImageSource Image, long CapturedAt)> _pictures = new(StringComparer.Ordinal);
+    private readonly Queue<string> _pictureOrder = new();
+    private CancellationTokenSource? _pictureFetch;
+    /// <summary>The picture asked for (or already answered) for the selected row.</summary>
+    private string? _pictureKey;
+
+    private async void FetchPicture(PreviewTarget target, PreviewPicture picture)
+    {
+        var cancel = _pictureFetch = new CancellationTokenSource();
+        _pictureKey = picture.Key;
+        PreviewImage? image = null;
+        ImageSource? bitmap = null;
+        try
+        {
+            image = await Task.Run(() => picture.Fetch(cancel.Token));
+            if (image is not null) bitmap = await Task.Run(() => PreviewWindow.DecodePicture(image.Bytes));
+        }
+        catch (Exception e) { Log.Error("preview picture", e); }
+        if (cancel.IsCancellationRequested || image is null || bitmap is null) return;
+        _pictures[picture.Key] = (bitmap, image.CapturedAt);
+        _pictureOrder.Enqueue(picture.Key);
+        while (_pictureOrder.Count > PictureCacheSize) _pictures.Remove(_pictureOrder.Dequeue());
+        if (Equals(WantedPreview(), target)) ShowPicture(target, bitmap, image.CapturedAt);
+    }
+
+    private void ShowPicture(PreviewTarget target, ImageSource image, long capturedAt)
+    {
+        if (_preview is null || target.Picture is not { } picture) return;
+        var detail = $"{picture.Source} · {PreviewPicture.Age(capturedAt, DateTimeOffset.Now)}";
+        if (!_preview.ShowPicture(target, image, detail, _hwnd, PreviewOptions)) _preview.HidePreview();
+    }
+
+    private void CancelPicture()
+    {
+        _pictureFetch?.Cancel();
+        _pictureFetch = null;
+        _pictureKey = null;
+    }
+
     /// <summary>The launcher moved or changed height: the shown preview follows, or hides when it no longer fits.</summary>
     private void PlacePreview()
     {
@@ -95,6 +158,9 @@ public partial class MainWindow
     private void HidePreview()
     {
         _previewTimer?.Stop();
+        CancelPicture();
+        _pictures.Clear();
+        _pictureOrder.Clear();
         _preview?.HidePreview();
     }
 }
