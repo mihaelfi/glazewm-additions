@@ -93,6 +93,10 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   power throttling off`, and the index started by `glazewm shell-exec` searches as fast as after a launcher start. Still
   to check: a first walk (new drive or `--rescan`) stays light on the CPU, and the home PC (a CPU without efficient
   cores should show no change).
+- **GlazeIndex: drives that come and go (2026-12-08)** · `verify`. Covered by unit tests only. With a USB drive
+  formatted NTFS and turned on in Settings › File index: plug it in (the log says `indexing on` and its files are found),
+  eject it from Explorer (no "in use" refusal; the log says it saved and let go), plug it in again (the snapshot loads),
+  pull it out without ejecting (`the drive went away`), and change its letter in Disk Management (it restarts there).
 - **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
   Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.
 - **Aliases for every kind (2026-12-07)** · `verify`. With the real keyboard: Ctrl+K › Add alias… on an indexed file, a
@@ -335,7 +339,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     path (`GetNamedPipeServerProcessId`) would close squatting while GlazeIndex isn't running.
   - **exFAT and ReFS drives** · `idea` · M. Today only NTFS; the folder walk already works there, changes would need
     `ReadDirectoryChangesW`.
-  - **Drives added while running** · `idea` · S. Watch for new volumes (`WM_DEVICECHANGE` / volume notifications).
   - **Ranking from use** · `idea` · S. Frecency already lifts opened results in the launcher; GlazeIndex could also learn
     which folders are opened and boost their contents.
   - **The measuring probe out of the default build** · `idea` · M (2026-12-07 review). `index-probe` (`probe.rs`, 40 KB,

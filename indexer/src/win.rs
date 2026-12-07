@@ -324,6 +324,66 @@ pub fn start_detached(args: &str) -> Result<(u32, OwnedHandle), String> {
 
 pub const WM_QUERYENDSESSION: u32 = 0x0011;
 pub const WM_ENDSESSION: u32 = 0x0016;
+pub const WM_DEVICECHANGE: u32 = 0x0219;
+
+/// WM_DEVICECHANGE events and the kinds of device they name.
+pub const DBT_DEVNODES_CHANGED: usize = 0x0007;
+pub const DBT_DEVICEARRIVAL: usize = 0x8000;
+pub const DBT_DEVICEQUERYREMOVE: usize = 0x8001;
+pub const DBT_DEVICEQUERYREMOVEFAILED: usize = 0x8002;
+pub const DBT_DEVICEREMOVEPENDING: usize = 0x8003;
+pub const DBT_DEVICEREMOVECOMPLETE: usize = 0x8004;
+pub const DBT_DEVTYP_VOLUME: u32 = 2;
+pub const DBT_DEVTYP_HANDLE: u32 = 6;
+
+/// DEV_BROADCAST_HDR: the start of every device change's data.
+#[repr(C)]
+pub struct DevBroadcastHdr {
+    pub size: u32,
+    pub device_type: u32,
+    pub reserved: u32,
+}
+
+/// DEV_BROADCAST_HANDLE: a removal notice for the device behind an open handle.
+#[repr(C)]
+pub struct DevBroadcastHandle {
+    pub size: u32,
+    pub device_type: u32,
+    pub reserved: u32,
+    pub handle: Handle,
+    /// The registration this event belongs to (what `RegisterDeviceNotificationW` returned).
+    pub notify: isize,
+    pub event_guid: [u8; 16],
+    pub name_offset: i32,
+    pub data: [u8; 1],
+}
+
+/// A registered removal notice for one drive (`RegisterDeviceNotificationW` on a handle); unregistered when dropped.
+pub struct DeviceNotify(pub isize);
+
+impl DeviceNotify {
+    /// Asks Windows to send `window` WM_DEVICECHANGE before and after the device behind `handle` is removed. Stays
+    /// registered after `handle` is closed, so the outcome of a removal is still heard. Err is the Windows error.
+    pub fn for_handle(window: isize, handle: Handle) -> Result<DeviceNotify, u32> {
+        let filter = DevBroadcastHandle {
+            size: size_of::<DevBroadcastHandle>() as u32, device_type: DBT_DEVTYP_HANDLE, reserved: 0, handle, notify: 0,
+            event_guid: [0; 16], name_offset: 0, data: [0],
+        };
+        // DEVICE_NOTIFY_WINDOW_HANDLE (0): events go to `window`'s procedure.
+        let notify = unsafe { RegisterDeviceNotificationW(window, &filter as *const _ as *const c_void, 0) };
+        if notify == 0 { Err(last_error()) } else { Ok(DeviceNotify(notify)) }
+    }
+}
+
+impl Drop for DeviceNotify {
+    fn drop(&mut self) {
+        unsafe { UnregisterDeviceNotification(self.0) };
+    }
+}
+
+// The registration is a plain token: Windows lets any thread unregister it.
+unsafe impl Send for DeviceNotify {}
+unsafe impl Sync for DeviceNotify {}
 
 pub type WndProc = unsafe extern "system" fn(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize;
 
@@ -366,6 +426,8 @@ unsafe extern "system" {
     pub fn GetMessageW(message: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
     pub fn DispatchMessageW(message: *const Msg) -> isize;
     pub fn DefWindowProcW(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> isize;
+    pub fn RegisterDeviceNotificationW(recipient: isize, filter: *const c_void, flags: u32) -> isize;
+    pub fn UnregisterDeviceNotification(notify: isize) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -381,3 +443,5 @@ const _: () = assert!(size_of::<MemoryCounters>() == 72); // PROCESS_MEMORY_COUN
 const _: () = assert!(size_of::<ProcessInformation>() == 24);
 const _: () = assert!(size_of::<WndClassEx>() == 80);
 const _: () = assert!(size_of::<Msg>() == 48);
+const _: () = assert!(size_of::<DevBroadcastHdr>() == 12);
+const _: () = assert!(size_of::<DevBroadcastHandle>() == 56);

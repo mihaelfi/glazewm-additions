@@ -196,7 +196,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("data")).unwrap();
         Settings::default().save(&base.join("settings.json")).unwrap();
-        (Engine::start(base.clone(), base.join("data")), base)
+        (Engine::start(base.clone(), base.join("data"), 0), base)
     }
 
     fn ask(engine: &Arc<Engine>, line: &str) -> Value {

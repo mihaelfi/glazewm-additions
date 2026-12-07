@@ -54,7 +54,7 @@ and C:, D:, and E: are ready and return search results.
 | Snapshots | `%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix` (only this user can read them: they list file names) |
 | Pipe | `\\.\pipe\GlazeIndex` (SYSTEM and this user; remote clients refused) |
 | Single instance | Mutex `Local\GlazeIndex.User`, and the pipe itself (claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE`) |
-| Tests | `cargo test` in `indexer/` (37, all on in-memory data, temp files or this process's own settings; see Tests) |
+| Tests | `cargo test` in `indexer/` (45, all on in-memory data, temp files or this process's own settings; see Tests) |
 
 ```powershell
 cd indexer
@@ -69,7 +69,13 @@ cargo build --release --offline
    already runs for this user).
 2. It reads the settings and finds the drives (`volumes.rs`: fixed and removable, keyed by volume serial), then runs one
    worker per drive that is turned on, present and NTFS. Changing the drive settings starts or stops workers on the fly
-   (stopping cancels the blocked journal read; turning a drive off drops its index and snapshot).
+   (stopping cancels the blocked journal read; turning a drive off drops its index and snapshot). **Drives that come and
+   go while it runs** are followed too: the session window hears Windows' `WM_DEVICECHANGE` (a drive letter added or
+   removed, or any device change that changed the letters), and a second later the drives are checked again: a new
+   turned-on drive starts, a drive that's gone saves its snapshot and stops, a drive under a new letter restarts there.
+   Each worker also registers its drive's handle for removal notices, so a safe eject ("Eject" in Explorer) saves the
+   index and closes every handle on the drive before Windows removes it, instead of failing with "in use"; if the
+   removal is cancelled, the drive is indexed again.
 3. Each worker opens the drive's root folder (any user can) and queries its USN journal. A drive without a journal says how
    to turn one on once from an admin terminal (`fsutil usn createjournal m=33554432 a=8388608 D:`); C: always has one.
 4. It loads the snapshot if it was saved against the same journal ID and its position is still in the journal. Otherwise it
@@ -197,14 +203,16 @@ E in 0.9 s, C (2.52 M entries) in 3.5 s; snapshots 31, 37 and 131 MB.
 
 ## Tests
 
-`cargo test` in `indexer/` (37 tests, about 0.4 s; no admin, no real drive): `Index::apply` (create, grow, rename, move of
+`cargo test` in `indexer/` (45 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
 resolution; snapshot round trip and damaged files; USN record parsing (nameless, other versions, bad lengths); folder
 listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
 search parsing, ranking and filters; settings normalization, field-by-field repair and unreadable files; 16 concurrent
 settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
 connections, under a test name); log rotation; the sizes of the structs passed to Windows; quality of service (the process
-reads back power throttling off, a walk thread EcoQoS and then automatic again, which priority classes are raised).
+reads back power throttling off, a walk thread EcoQoS and then automatic again, which priority classes are raised); which
+drives start and stop when the drives change (`plan`), reading `WM_DEVICECHANGE` data, and a removal notice registered on
+the system drive's root folder.
 
 ## How Everything-style indexing works
 
@@ -294,9 +302,9 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 - **A crash or kill costs a walk** at the next start (snapshots are only written at stop, log-off and shutdown; the user's
   choice). A log-off the session window doesn't hear in time (Windows gives it about 5 s before it may end the process)
   would do the same.
-- **Drives added while it runs** (a new disk, a USB drive plugged in) are picked up at the next settings change or start,
-  not when they appear.
-- **A drive letter that changes while it runs** keeps the old letter in paths until the drive's worker restarts.
+- **Drives added or removed while it runs** follow Windows' device broadcasts (see How it runs). A change Windows
+  doesn't broadcast (reformatting a drive in place to or from NTFS) is picked up at the next settings change or start.
+  Not yet checked with a real USB drive (backlog, Check by hand).
 - **`status` and drive changes touch every drive** (volume information, free space), which can wake a sleeping USB disk.
   `status` no longer tells USB drives apart (the bus query needs admin).
 - **Two users on one PC:** the pipe name is machine-wide, so only the first user's GlazeIndex runs; the second one's refuses
@@ -340,6 +348,13 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 Newest first.
 
 ### 2026-12-08 (hardening)
+- **Drives added or removed while it runs** (backlog item). The session window (`run.rs`, now created before the engine)
+  handles `WM_DEVICECHANGE`; a `drives` thread waits for a quiet second and checks the drives again (`engine.rs`:
+  `plan` decides what starts and stops; `volumes::letters` is the cheap drive-letter check for device changes that
+  aren't volume broadcasts). New: a drive under a new letter restarts there, and each worker registers its drive's
+  handle for removal notices (`win::DeviceNotify`), so a safe eject saves and lets go of the drive instead of being
+  refused. Tests: `plan` (new, gone, moved, turned off, `subst` duplicates, a drive being removed), reading the device
+  events, and the registration on a root folder handle. Not checked with a real USB drive yet.
 - **A thread that can't start no longer ends the process** (backlog item). A drive whose worker thread can't start is
   logged and left off until the next settings or drive change (`engine.rs`); without the pipe server thread GlazeIndex
   stops its drives and exits with an error in the log (`run.rs`); a walk runs with the threads it got, and fails (then

@@ -35,6 +35,9 @@ impl Volume {
         Ok(Volume { letter, handle: OwnedHandle(handle) })
     }
 
+    /// The root folder's handle, for a removal notice on its drive.
+    pub fn handle(&self) -> win::Handle { self.handle.0 }
+
     pub fn ioctl(&self, code: u32, input: &[u8], output: &mut [u8]) -> Result<usize, u32> {
         let mut returned = 0u32;
         let ok = unsafe {
@@ -272,5 +275,22 @@ mod tests {
         assert!(parse_usn_records(&output(1, &[long])).0.is_empty());
         let cut = output(1, &[record(2, 5, 5, 0, 0, "truncated")]);
         assert!(parse_usn_records(&cut[..cut.len() - 4]).0.is_empty());
+    }
+
+    #[test]
+    fn a_removal_notice_registers_on_the_root_folder() {
+        // The system drive's root folder, the handle a worker holds; any top-level window receives the notice.
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        let volume = Volume::open(system.chars().next().unwrap()).expect("open the system drive's root");
+        std::thread::spawn(move || {
+            let class = win::wide("STATIC");
+            // SAFETY: a plain hidden window of a system class; it's destroyed with this thread.
+            let window = unsafe {
+                win::CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, 0, 0, win::GetModuleHandleW(std::ptr::null()), null_mut())
+            };
+            assert_ne!(window, 0, "CreateWindow: error {}", win::last_error());
+            let notify = win::DeviceNotify::for_handle(window, volume.handle());
+            assert!(notify.is_ok(), "RegisterDeviceNotification: error {:?}", notify.err());
+        }).join().unwrap();
     }
 }

@@ -18,9 +18,14 @@ pub struct Drive {
     pub unsupported: Option<String>,
 }
 
+/// The drive letters in use, as a bit mask (A = bit 0). Cheap: it doesn't touch the drives.
+pub fn letters() -> u32 {
+    unsafe { win::GetLogicalDrives() }
+}
+
 /// Fixed and removable drives (not network, optical or RAM disks).
 pub fn detect() -> Vec<Drive> {
-    let mask = unsafe { win::GetLogicalDrives() };
+    let mask = letters();
     let mut out = Vec::new();
     for bit in 0..26 {
         if mask & (1 << bit) == 0 { continue; }

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{mpsc, Arc, Mutex, RwLock, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -32,9 +32,56 @@ pub struct VolumeState {
     forget: AtomicBool,
     rescan: AtomicBool,
     worker: Mutex<Option<JoinHandle<()>>>,
+    /// Windows asks the session window before it removes this drive (a safe eject), so the index can let go of it.
+    removal: Mutex<Option<win::DeviceNotify>>,
 }
 
 enum Exit { Stopped, Restart }
+
+/// Why a running drive's worker stops.
+#[derive(Debug, PartialEq)]
+enum StopReason {
+    /// Turned off in the settings: its index and snapshot are dropped.
+    TurnedOff,
+    /// The drive is gone: its snapshot is saved for when it's back.
+    Gone,
+    /// The drive is present under another letter: saved, then started again under the new one.
+    Moved(char),
+}
+
+/// What a drive check changes: the running drives (serial and letter) to stop, and the present drives to start.
+#[derive(Debug, PartialEq)]
+struct Plan {
+    stop: Vec<(u32, StopReason)>,
+    start: Vec<(u32, char)>,
+}
+
+/// Compares the running drives with the present ones and the settings. `released` are drives Windows is removing (their
+/// worker already let go), which aren't started again while they're still listed.
+fn plan(running: &[(u32, char)], drives: &[volumes::Drive], settings: &Settings, released: &[u32]) -> Plan {
+    let mut stop = Vec::new();
+    let mut kept = Vec::new();
+    for &(serial, letter) in running {
+        // The same serial can show under two letters (`subst`); the drive only moved when none of them is the old one.
+        let letters: Vec<char> = drives.iter().filter(|d| d.serial == serial).map(|d| d.letter).collect();
+        if !settings.drive_enabled(serial) {
+            stop.push((serial, StopReason::TurnedOff));
+        } else if letters.is_empty() {
+            stop.push((serial, StopReason::Gone));
+        } else if !letters.contains(&letter) {
+            stop.push((serial, StopReason::Moved(letters[0])));
+        } else {
+            kept.push(serial);
+        }
+    }
+    let mut start: Vec<(u32, char)> = Vec::new();
+    for d in drives {
+        if d.unsupported.is_some() || !settings.drive_enabled(d.serial) || released.contains(&d.serial) { continue; }
+        if kept.contains(&d.serial) || start.iter().any(|&(s, _)| s == d.serial) { continue; }
+        start.push((d.serial, d.letter));
+    }
+    Plan { stop, start }
+}
 
 pub struct Engine {
     volumes: RwLock<Vec<Arc<VolumeState>>>,
@@ -47,10 +94,22 @@ pub struct Engine {
     stop: AtomicBool,
     data: PathBuf,
     settings_path: PathBuf,
+    /// The hidden window that hears about drive changes and removals (0 in tests, or when it couldn't be created).
+    device_window: isize,
+    /// Drives Windows asked to remove: their worker let go, and their removal notice is kept to hear the outcome.
+    released: Mutex<Vec<Released>>,
+    /// Wakes the thread that checks the drives (`true`: a volume came or went; `false`: some device changed).
+    drives_changed: mpsc::Sender<bool>,
+}
+
+struct Released {
+    serial: u32,
+    letter: char,
+    notify: win::DeviceNotify,
 }
 
 impl Engine {
-    pub fn start(base: PathBuf, data: PathBuf) -> Arc<Engine> {
+    pub fn start(base: PathBuf, data: PathBuf, device_window: isize) -> Arc<Engine> {
         let settings_path = base.join("settings.json");
         let mut unreadable = false;
         let settings = match Settings::load(&settings_path) {
@@ -70,6 +129,7 @@ impl Engine {
                 s
             }
         };
+        let (drives_changed, changes) = mpsc::channel();
         let engine = Arc::new(Engine {
             volumes: RwLock::new(Vec::new()),
             rules: RwLock::new(Arc::new(Rules::from(&settings))),
@@ -79,41 +139,125 @@ impl Engine {
             stop: AtomicBool::new(false),
             data,
             settings_path,
+            device_window,
+            released: Mutex::new(Vec::new()),
+            drives_changed,
         });
         engine.sync_volumes();
+        let weak = Arc::downgrade(&engine);
+        let watcher = std::thread::Builder::new().name("drives".into()).spawn(move || watch_drives(&weak, &changes));
+        if let Err(e) = watcher { log!("can't start the drive watcher ({e}); drives added later wait for a restart"); }
         engine
     }
 
-    /// Starts workers for turned-on drives that are present, and stops the others.
+    /// A device change from the session window: `volume` when a drive letter came or went.
+    pub fn drives_changed(&self, volume: bool) {
+        let _ = self.drives_changed.send(volume);
+    }
+
+    /// Checks the drives again, one change at a time with the settings.
+    fn refresh_drives(self: &Arc<Self>) {
+        let _one_at_a_time = self.updating.lock().unwrap();
+        self.sync_volumes();
+    }
+
+    /// Windows asks to remove the drive behind `notify` (a safe eject): save its index and close every handle on it, or
+    /// the eject fails with "device in use". It isn't started again until the removal fails or the drive comes back.
+    pub fn removal_requested(&self, notify: isize) {
+        let _one_at_a_time = self.updating.lock().unwrap();
+        let Some(v) = self.volume_by_notify(notify) else { return };
+        log!("{}: Windows is removing the drive; saving and letting go of it", v.letter);
+        let kept = v.removal.lock().unwrap().take();
+        self.stop_volume(&v, false);
+        if let Some(notify) = kept { self.released.lock().unwrap().push(Released { serial: v.serial, letter: v.letter, notify }); }
+    }
+
+    /// The removal of the drive behind `notify` was refused or cancelled: index it again.
+    pub fn removal_failed(self: &Arc<Self>, notify: isize) {
+        let _one_at_a_time = self.updating.lock().unwrap();
+        let found = {
+            let mut released = self.released.lock().unwrap();
+            released.iter().position(|r| r.notify.0 == notify).map(|i| released.remove(i))
+        };
+        if let Some(r) = found {
+            log!("{}: the drive wasn't removed; indexing it again", r.letter);
+            drop(r);
+            self.sync_volumes();
+        }
+    }
+
+    /// The drive behind `notify` is gone (removed, or pulled out without an eject).
+    pub fn removed(&self, notify: isize) {
+        let _one_at_a_time = self.updating.lock().unwrap();
+        let mut released = self.released.lock().unwrap();
+        if let Some(i) = released.iter().position(|r| r.notify.0 == notify) {
+            log!("{}: drive removed", released.remove(i).letter);
+            return;
+        }
+        drop(released);
+        if let Some(v) = self.volume_by_notify(notify) {
+            log!("{}: the drive went away; indexing stopped", v.letter);
+            self.stop_volume(&v, false);
+        }
+    }
+
+    fn volume_by_notify(&self, notify: isize) -> Option<Arc<VolumeState>> {
+        self.volumes.read().unwrap().iter().find(|v| v.removal.lock().unwrap().as_ref().is_some_and(|n| n.0 == notify)).cloned()
+    }
+
+    /// Asks Windows to tell the session window before it removes `volume`'s drive (once per drive while it runs).
+    fn watch_removal(&self, v: &VolumeState, volume: &Volume) {
+        if self.device_window == 0 || v.removal.lock().unwrap().is_some() { return; }
+        // Registered without holding the lock, which the session window's thread may want meanwhile; only this drive's
+        // worker sets it.
+        match win::DeviceNotify::for_handle(self.device_window, volume.handle()) {
+            Ok(notify) => *v.removal.lock().unwrap() = Some(notify),
+            Err(e) => log!("{}: can't watch for the drive's removal (error {e}); ejecting it may say it's in use", v.letter),
+        }
+    }
+
+    /// Starts workers for turned-on drives that are present, and stops the others (a drive under a new letter restarts).
+    /// Callers hold `updating`, except at start.
     fn sync_volumes(self: &Arc<Self>) {
+        if self.stop.load(Ordering::SeqCst) { return; }
         let drives = volumes::detect();
         let settings = self.settings.lock().unwrap().clone();
+        let released: Vec<u32> = {
+            let mut released = self.released.lock().unwrap();
+            // A drive that's gone without a removal notice (or came back) is no longer held back.
+            released.retain(|r| drives.iter().any(|d| d.serial == r.serial));
+            released.iter().map(|r| r.serial).collect()
+        };
         let running: Vec<Arc<VolumeState>> = self.volumes.read().unwrap().clone();
-        for v in &running {
-            let present = drives.iter().any(|d| d.serial == v.serial);
-            if !settings.drive_enabled(v.serial) || !present {
-                self.stop_volume(v, !settings.drive_enabled(v.serial));
+        let running_ids: Vec<(u32, char)> = running.iter().map(|v| (v.serial, v.letter)).collect();
+        let plan = plan(&running_ids, &drives, &settings, &released);
+        for (serial, reason) in &plan.stop {
+            let Some(v) = running.iter().find(|v| v.serial == *serial) else { continue };
+            match reason {
+                StopReason::TurnedOff => {}
+                StopReason::Gone => log!("{}: the drive went away; indexing stopped", v.letter),
+                StopReason::Moved(to) => log!("{}: the drive is now {to}:; indexing it again there", v.letter),
             }
+            self.stop_volume(v, *reason == StopReason::TurnedOff);
         }
-        for d in drives {
-            if d.unsupported.is_some() || !settings.drive_enabled(d.serial) { continue; }
-            if self.volumes.read().unwrap().iter().any(|v| v.serial == d.serial) { continue; }
+        for (serial, letter) in plan.start {
             let v = Arc::new(VolumeState {
-                letter: d.letter, serial: d.serial, index: RwLock::new(None), state: Mutex::new("starting".into()),
+                letter, serial, index: RwLock::new(None), state: Mutex::new("starting".into()),
                 stop: AtomicBool::new(false), forget: AtomicBool::new(false), rescan: AtomicBool::new(false), worker: Mutex::new(None),
+                removal: Mutex::new(None),
             });
             self.volumes.write().unwrap().push(v.clone());
             let (engine, v2) = (self.clone(), v.clone());
-            match std::thread::Builder::new().name(format!("volume {}", d.letter)).spawn(move || engine.run_volume(&v2)) {
+            match std::thread::Builder::new().name(format!("volume {letter}")).spawn(move || engine.run_volume(&v2)) {
                 Ok(worker) => {
                     *v.worker.lock().unwrap() = Some(worker);
-                    log!("{}: indexing on", d.letter);
+                    log!("{letter}: indexing on");
                 }
                 Err(e) => {
                     // Out of threads or memory: leave this drive off rather than end the process; the next settings
                     // change or drive change tries again.
                     self.volumes.write().unwrap().retain(|x| !Arc::ptr_eq(x, &v));
-                    log!("{}: can't start its worker thread ({e}); indexing stays off for now", d.letter);
+                    log!("{letter}: can't start its worker thread ({e}); indexing stays off for now");
                 }
             }
         }
@@ -191,6 +335,7 @@ impl Engine {
     /// Loads or scans the volume, then applies journal changes until stopped, a rescan is asked for, or the journal is lost.
     fn follow_volume(&self, v: &VolumeState) -> Result<Exit, String> {
         let volume = Volume::open(v.letter)?;
+        self.watch_removal(v, &volume);
         let journal = ntfs::open_journal(&volume)?;
         let fresh = v.rescan.swap(false, Ordering::SeqCst);
 
@@ -426,6 +571,20 @@ fn settings_from_snapshots(data: &std::path::Path) -> Settings {
     settings
 }
 
+/// The drive watcher: after a device change, waits for a quiet second (Windows sends several messages per change, and a
+/// new drive may not answer at once), then checks the drives when a volume came or went or the drive letters changed.
+fn watch_drives(engine: &Weak<Engine>, changes: &mpsc::Receiver<bool>) {
+    let mut letters = volumes::letters();
+    while let Ok(mut volume) = changes.recv() {
+        while let Ok(more) = changes.recv_timeout(Duration::from_secs(1)) { volume |= more; }
+        let now = volumes::letters();
+        if !volume && now == letters { continue; }
+        letters = now;
+        let Some(engine) = engine.upgrade() else { return };
+        engine.refresh_drives();
+    }
+}
+
 /// Copies a settings file that needed repair to `settings.json.bad-<unix ms>` beside it.
 fn keep_bad_copy(path: &std::path::Path) -> Option<PathBuf> {
     let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
@@ -502,7 +661,7 @@ mod tests {
         std::fs::create_dir_all(base.join("data")).unwrap();
         // A settings file with no drive on, so no drive is indexed and nothing is imported.
         Settings::default().save(&base.join("settings.json")).unwrap();
-        let engine = Engine::start(base.clone(), base.join("data"));
+        let engine = Engine::start(base.clone(), base.join("data"), 0);
         let threads: Vec<_> = (0..16).map(|k| {
             let engine = engine.clone();
             std::thread::spawn(move || engine.change_settings("test", |s| { s.excluded.push(format!(r"Z:\Folder{k}")); Ok(()) }).unwrap())
@@ -525,5 +684,49 @@ mod tests {
         assert!(snapshot_usable(8, 2_000, &journal).unwrap_err().contains("recreated"));
         assert!(snapshot_usable(7, 999, &journal).unwrap_err().contains("older"));
         assert!(snapshot_usable(7, 5_001, &journal).unwrap_err().contains("ahead"));
+    }
+
+    fn drive(letter: char, serial: u32, file_system: &str) -> volumes::Drive {
+        volumes::Drive {
+            letter, serial, label: String::new(), file_system: file_system.into(), removable: false, total: 0, free: 0,
+            unsupported: (file_system != "NTFS").then(|| "not NTFS".into()),
+        }
+    }
+
+    fn settings_with(on: &[u32]) -> Settings {
+        let mut s = Settings::default();
+        for &serial in on { s.set_drive(serial, '?', true); }
+        s
+    }
+
+    #[test]
+    fn a_new_drive_starts_when_it_is_turned_on_and_ntfs() {
+        let drives = [drive('C', 1, "NTFS"), drive('E', 2, "NTFS"), drive('F', 3, "exFAT"), drive('G', 4, "NTFS")];
+        let p = plan(&[(1, 'C')], &drives, &settings_with(&[1, 2, 3]), &[]);
+        assert_eq!(p, Plan { stop: vec![], start: vec![(2, 'E')] }, "C runs, F isn't NTFS, G is off");
+    }
+
+    #[test]
+    fn running_drives_stop_when_turned_off_gone_or_moved() {
+        let drives = [drive('C', 1, "NTFS"), drive('F', 3, "NTFS")];
+        let running = [(1, 'C'), (2, 'E'), (3, 'D'), (4, 'G')];
+        let p = plan(&running, &drives, &settings_with(&[1, 2, 3]), &[]);
+        assert_eq!(p.stop, vec![(2, StopReason::Gone), (3, StopReason::Moved('F')), (4, StopReason::TurnedOff)]);
+        assert_eq!(p.start, vec![(3, 'F')], "a moved drive starts again under its new letter");
+    }
+
+    #[test]
+    fn a_drive_seen_under_two_letters_runs_once() {
+        // `subst X: C:\Work` shows C's serial under X too.
+        let drives = [drive('C', 1, "NTFS"), drive('X', 1, "NTFS")];
+        assert_eq!(plan(&[(1, 'C')], &drives, &settings_with(&[1]), &[]), Plan { stop: vec![], start: vec![] });
+        assert_eq!(plan(&[], &drives, &settings_with(&[1]), &[]).start, vec![(1, 'C')]);
+    }
+
+    #[test]
+    fn a_drive_being_removed_is_not_started_again() {
+        let drives = [drive('E', 2, "NTFS")];
+        assert!(plan(&[], &drives, &settings_with(&[2]), &[2]).start.is_empty());
+        assert_eq!(plan(&[], &drives, &settings_with(&[2]), &[]).start, vec![(2, 'E')]);
     }
 }
