@@ -321,6 +321,36 @@ public sealed class ClipboardHistoryTests : IDisposable
     }
 
     [Fact]
+    public void An_image_file_another_program_holds_is_deleted_once_it_lets_go_or_at_the_next_start()
+    {
+        var history = History();
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(30, 20, 1), ImageIsPng = true }));
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(30, 20, 2), ImageIsPng = true }));
+        history.Flush();
+        var (first, second) = (history.Entries[1], history.Entries[0]);
+
+        // Held briefly (as an antivirus scan does): deleted on the retry after the transaction.
+        var firstPath = history.ImagePath(first)!;
+        var scan = new FileStream(firstPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        _ = Task.Delay(30).ContinueWith(_ => scan.Dispose());
+        history.Delete(first.Id);
+        history.Flush();
+        Assert.False(File.Exists(firstPath));
+
+        // Held past the retries: left, and swept when the history opens again.
+        var secondPath = history.ImagePath(second)!;
+        using (new FileStream(secondPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            history.Delete(second.Id);
+            history.Flush();
+            Assert.True(File.Exists(secondPath));
+        }
+        history.Dispose();
+        History();
+        Assert.Empty(Directory.GetFiles(Images));
+    }
+
+    [Fact]
     public void Clearing_a_range_or_everything_keeps_pinned_entries()
     {
         var history = History();

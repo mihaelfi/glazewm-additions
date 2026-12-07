@@ -8,16 +8,47 @@ namespace GlazeLauncher.Tests;
 
 internal static class TestSetup
 {
-    public static readonly string DataDir = Path.Combine(Path.GetTempPath(), "GlazeLauncher.Tests");
+    /// <summary>The parent of every test run's folder. Not <c>GlazeLauncher.Tests</c>: older checkouts empty that one
+    /// whole at start and exit.</summary>
+    public static readonly string Root = Path.Combine(Path.GetTempPath(), "GlazeLauncher.TestRuns");
+
+    /// <summary>This test process's own folder. Test runs from several checkouts can run at once; a shared folder that
+    /// each run empties at start and exit deleted the other run's files mid-test (a test's image folder vanished).</summary>
+    public static readonly string DataDir = Path.Combine(Root, "run-" + Environment.ProcessId);
 
     /// <summary>Runs before any test: the launcher's log, usage and settings files go to a temp folder, never the real one.
-    /// It's emptied first, because the test host doesn't always run exit handlers.</summary>
+    /// It's emptied first, and so are folders of runs whose process is gone, because the test host doesn't always run
+    /// exit handlers.</summary>
     [ModuleInitializer]
     internal static void Init()
     {
+        DeleteDeadRuns();
         TestData.DeleteQuietly(DataDir);
         Paths.UseDataDir(DataDir);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => TestData.DeleteQuietly(DataDir);
+    }
+
+    private static void DeleteDeadRuns()
+    {
+        if (!Directory.Exists(Root)) return;
+        foreach (var dir in Directory.EnumerateDirectories(Root, "run-*"))
+        {
+            if (!int.TryParse(Path.GetFileName(dir)["run-".Length..], out int pid) || IsRunning(pid)) continue;
+            TestData.DeleteQuietly(dir);
+        }
+    }
+
+    private static bool IsRunning(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 }
 

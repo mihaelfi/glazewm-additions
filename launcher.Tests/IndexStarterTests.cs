@@ -106,7 +106,7 @@ public sealed class IndexStarterTests : IDisposable
     [Fact]
     public void Settings_default_on_and_path_is_cleaned()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "GlazeLauncher.Tests", "fileindex-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestSetup.DataDir, "fileindex-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

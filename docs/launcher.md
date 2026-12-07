@@ -1217,8 +1217,9 @@ dotnet test launcher.Tests
 
 They pin today's behaviour so a change can't break it unnoticed, and run in about a second. Every test runs on in-memory
 data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher's data folder (`Paths.UseDataDir`) at
-`%TEMP%\GlazeLauncher.Tests`, emptied at start, so tests never write the real `launcher.log`, `usage.json` or
-`settings.json`. Tests run one at a time, because `WorkspaceGroups.LeftToRight`, `OpenWith.Shared`, `ExplorerFolders.Shared` and `Log.MaxBytes` are static. One test (`HotkeyTests`, the swap) registers real keys: Ctrl+Alt+Shift+F23 and F24, which no ordinary keyboard has, released at the end.
+`%TEMP%\GlazeLauncher.TestRuns\run-<process id>`, its own per test run (emptied at start and exit; folders of runs whose
+process is gone are deleted at start), so tests never write the real `launcher.log`, `usage.json` or
+`settings.json`, and test runs from several checkouts at once don't delete each other's files. Tests run one at a time, because `WorkspaceGroups.LeftToRight`, `OpenWith.Shared`, `ExplorerFolders.Shared` and `Log.MaxBytes` are static. One test (`HotkeyTests`, the swap) registers real keys: Ctrl+Alt+Shift+F23 and F24, which no ordinary keyboard has, released at the end.
 
 | File | Covers |
 |---|---|
@@ -1398,10 +1399,6 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   Excel range (the launcher must stay responsive while Excel renders its HTML: the read is on its own thread); and check
   that the history still records copies after the reader-thread change (`OpenClipboard(NULL)`); Ctrl+Shift+Enter on a
   Rich entry pasting plain text into Word, and `clipboard.pastePlainByDefault` swapping it with Enter.
-- **Possibly flaky test (2026-12-07):** `Over_the_size_cap_the_oldest_unpinned_entries_go` failed once in about 21 runs
-  on the clipboard rich-text branch (the evicted image's PNG file was still in `clipboard-images\`), never in 13 runs at
-  the base commit; that delete path wasn't changed. A file briefly held by another process (an antivirus scan of the
-  freshly written PNG) would explain it: `File.Delete` fails, the store logs "image not deleted" and leaves the file.
 - **Clipboard preview (2026-12-07): not checked by hand.** The content model is unit-tested; the WPF view
   (`PreviewWindow.ShowContent`) isn't. To check: arrowing through `"` (text, a long text with its footer, code in the
   monospace font, an image, copied files, a Word copy as a white page, a browser copy with the HTML note), the shape
@@ -1603,13 +1600,20 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Tests: each test run gets its own data folder; clipboard image files a delete couldn't remove are retried.**
+  `Over_the_size_cap_the_oldest_unpinned_entries_go` failed now and then with `DirectoryNotFoundException` on its
+  `clipboard-images` folder. Cause: every test run used `%TEMP%\GlazeLauncher.Tests` and emptied it at start and exit, so
+  a run from another checkout at the same time deleted this run's folders mid-test (the open database survived, the
+  images folder didn't). `TestData.cs`: `%TEMP%\GlazeLauncher.TestRuns\run-<pid>` per run (a new root, which older
+  checkouts don't touch), dead runs' folders deleted at start; `IndexStarterTests` uses it too. 15 runs in a row pass
+  while another checkout tests. Found on the way: an image file another program held (an antivirus scan) stayed on disk
+  forever after its entry went. `ClipboardStore.cs` now retries it after the transaction (about 0.2 s) and sweeps files
+  no row refers to when the history opens (`RetryUndeletedFiles`, `SweepOrphanImages`). Test in `ClipboardHistoryTests.cs`.
 - **Clipboard: paste as plain text** (user request, the last of the three clipboard items; backlog "Paste as plain text /
   with another key", its plain-text part). A Rich entry gets "Paste as plain text" (Ctrl+Shift+Enter, free in the
   clipboard scope: it used to fall through to Copy only) and "Copy as plain text"; `clipboard.pastePlainByDefault` (off)
   swaps Enter with it ("Paste with formatting"). `ClipboardSearchProvider.cs` (`ActionsFor`, `SetClipboard(plain)`),
   `ClipboardHistory.Options`, `Settings.cs`, Settings › Clipboard's check box. Test: 1 in `ClipboardHistoryTests.cs`.
-  While testing, `Over_the_size_cap_the_oldest_unpinned_entries_go` failed once in about 21 runs (the evicted image's
-  file was still there) and never at the base commit in 13; that path isn't changed here; see Known issues.
 - **Clipboard: preview pane** (user request, the second of the last three clipboard items; backlog "Preview pane"). The
   selected clipboard entry shows in the window preview's frame and place: the start of long text with a line count
   (monospace for code), the image larger, the files, a rich entry's RTF as a page (HTML only as plain text with a note).

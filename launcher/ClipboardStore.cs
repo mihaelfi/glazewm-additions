@@ -120,6 +120,7 @@ internal sealed class ClipboardStore : IDisposable
         }
         _maxId = Scalar("SELECT coalesce(max(id), 0) FROM entries");
         Recount();
+        SweepOrphanImages();
     }
 
     private void Recount()
@@ -464,15 +465,68 @@ internal sealed class ClipboardStore : IDisposable
             {
                 Images--;
                 ImageBytes -= row.Bytes;
-                if (row.File is { } file)
-                {
-                    try { File.Delete(Path.Combine(ImageFolder, file)); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info($"clipboard: image not deleted ({e.Message})"); }
-                }
+                if (row.File is { } file) DeleteImageFile(file);
             }
             else TextBytes -= row.Bytes;
         }
         return rows.Select(r => r.Id).ToList();
+    }
+
+    /// <summary>Image files whose delete failed (another program, often an antivirus scan, had the new file open):
+    /// tried again after the transaction (<see cref="RetryUndeletedFiles"/>) and swept at the next open.</summary>
+    private readonly List<string> _undeleted = [];
+
+    public bool HasUndeletedFiles => _undeleted.Count > 0;
+
+    private void DeleteImageFile(string file)
+    {
+        try { File.Delete(Path.Combine(ImageFolder, file)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _undeleted.Add(file); }
+    }
+
+    /// <summary>Deletes the image files a delete couldn't, waiting briefly (up to about 0.2 s) for a program that holds
+    /// one to let go; a file copied again meanwhile (its row is back) stays. Outside a transaction.</summary>
+    public void RetryUndeletedFiles()
+    {
+        if (_undeleted.Count == 0) return;
+        var pending = _undeleted.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _undeleted.Clear();
+        using var used = Command("SELECT 1 FROM entries WHERE image_file = $f");
+        var name = used.Parameters.Add("$f", SqliteType.Text);
+        for (int attempt = 0; pending.Count > 0 && attempt < 4; attempt++)
+        {
+            if (attempt > 0) Thread.Sleep(25 << attempt);
+            pending.RemoveAll(file =>
+            {
+                name.Value = file;
+                if (used.ExecuteScalar() is not null) return true;
+                try { File.Delete(Path.Combine(ImageFolder, file)); return true; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+            });
+        }
+        if (pending.Count == 0) return;
+        Log.Info($"clipboard: {pending.Count} image file(s) still in use; deleted at the next start");
+    }
+
+    /// <summary>At open: image files no row refers to (a delete that never succeeded, a write cut short) go.</summary>
+    private void SweepOrphanImages()
+    {
+        try
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var cmd = Command("SELECT image_file FROM entries WHERE image_file IS NOT NULL"))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) used.Add(r.GetString(0));
+            int removed = 0;
+            foreach (var path in Directory.EnumerateFiles(ImageFolder))
+            {
+                if (used.Contains(Path.GetFileName(path))) continue;
+                try { File.Delete(path); removed++; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* next time */ }
+            }
+            if (removed > 0) Log.Info($"clipboard: {removed} leftover image file(s) deleted");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info($"clipboard: images not checked ({e.Message})"); }
     }
 
     // ------------------------------------------------------------ reading

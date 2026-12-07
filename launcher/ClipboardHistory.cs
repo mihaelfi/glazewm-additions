@@ -465,6 +465,11 @@ internal sealed class ClipboardHistory : IDisposable
 
     private void UpdateUsage()
     {
+        if (_store.IsOpen && _store.HasUndeletedFiles)
+        {
+            try { _store.RetryUndeletedFiles(); }
+            catch (Microsoft.Data.Sqlite.SqliteException e) { Log.Info($"clipboard: image files not retried ({e.Message})"); }
+        }
         if (_pendingReclaim && _store.IsOpen)
         {
             _pendingReclaim = false;

@@ -296,9 +296,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
-- **Possibly flaky test: `Over_the_size_cap_the_oldest_unpinned_entries_go`** · `bug` · S. Failed once in about 21 runs
-  on 2026-12-07 (the evicted image's PNG was still in the folder). Likely a file briefly held by another process; if it
-  recurs, retry the image delete once (or delete it at the next `Reclaim`) and make the test wait for it.
 - **Minimized apps sometimes missing from results** · `bug` · S–M, needs a repro. First check which apps: apps that
   "minimize" to the tray (Signal, Discord and others can) hide their window instead, and GlazeWM drops hidden windows from
   its tree, so the launcher never sees them. If that's the cause, the fix is in the app result (Enter on the app usually
