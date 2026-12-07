@@ -147,6 +147,25 @@ function Get-RegistryValue([string] $Path, [string] $Name) {
     if ($key -is [Microsoft.Win32.RegistryKey]) { $key.GetValue($(if ($Name -eq '(default)') { '' } else { $Name })) }
 }
 
+# Compares installed files with a bundle component's files under payload/<id>/<Prefix> (setup installs them below $Target).
+# Files in $Skip (relative to the prefix) are ones setup rewrites for the PC. Read-only; used by the installation check.
+function Compare-InstalledFiles($Component, [string] $Target, [string] $Prefix = '', [string[]] $Skip = @()) {
+    $start = "payload/$($Component.id)/$Prefix"
+    $missing = [Collections.Generic.List[string]]::new()
+    $different = [Collections.Generic.List[string]]::new()
+    $checked = 0
+    foreach ($file in $Component.files) {
+        if (!$file.path.StartsWith($start, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $relative = $file.path.Substring($start.Length)
+        if ($relative -in $Skip) { continue }
+        $checked++
+        $path = Join-Path $Target ($relative.Replace('/', '\'))
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { $missing.Add($relative) }
+        elseif ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.sha256) { $different.Add($relative) }
+    }
+    [pscustomobject] @{ Checked = $checked; Missing = @($missing); Different = @($different) }
+}
+
 function Assert-SetupDependencies($Components, [hashtable] $Versions) {
     foreach ($component in $Components) {
         foreach ($dependency in $component.requires.PSObject.Properties) {
@@ -529,4 +548,4 @@ function Read-VsCodeVsix([string] $Path) {
 }
 
 Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies,
-    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, Get-RegistryValue, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix
+    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, Get-RegistryValue, Compare-InstalledFiles, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix

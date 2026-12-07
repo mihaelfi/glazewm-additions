@@ -568,5 +568,24 @@ Assert ((@(Find-BuildPaths $leaky $buildPaths) -join '|') -eq 'C:\Users\builder|
 Assert ((@(Find-BuildPaths $leaky $buildPaths) -join '|') -eq 'C:\Users\builder') 'A mapped path is clean; a prefix still counts.'
 [IO.File]::WriteAllBytes($leaky, [Text.Encoding]::UTF8.GetBytes('/cargo/registry/src/serde/x.rs'))
 Assert (!@(Find-BuildPaths $leaky $buildPaths).Count) 'A mapped build must pass.'
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path checks, options, components, startup waits, uninstall targets, and the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles).'
+
+# The installation check compares installed files with the bundle's, leaving out the files setup rewrites.
+$installedRoot = Join-Path $root 'installed-widgets'
+$null = [IO.Directory]::CreateDirectory((Join-Path $installedRoot 'assets'))
+Set-Content -LiteralPath (Join-Path $installedRoot 'bar.html') -Value 'bar'
+Set-Content -LiteralPath (Join-Path $installedRoot 'shell-paths.json') -Value 'rewritten'
+$hashOf = { param($text) $file = Join-Path $root 'hash.tmp'; Set-Content -LiteralPath $file -Value $text; (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() }
+$widgetComponent = [pscustomobject] @{ id = 'widgets'; files = @(
+    [pscustomobject] @{ path = 'payload/widgets/dist/bar.html'; sha256 = (& $hashOf 'bar') }
+    [pscustomobject] @{ path = 'payload/widgets/dist/shell-paths.json'; sha256 = (& $hashOf 'original') }
+    [pscustomobject] @{ path = 'payload/widgets/dist/assets/a.js'; sha256 = (& $hashOf 'a') }
+    [pscustomobject] @{ path = 'payload/widgets/zpack.json'; sha256 = (& $hashOf 'z') }
+) }
+$compared = Compare-InstalledFiles $widgetComponent $installedRoot 'dist/' @('shell-paths.json')
+Assert ($compared.Checked -eq 2 -and (@($compared.Missing) -join ',') -eq 'assets/a.js' -and !$compared.Different.Count) 'Missing files are found; rewritten and other files are left out.'
+Set-Content -LiteralPath (Join-Path $installedRoot 'assets\a.js') -Value 'changed'
+Set-Content -LiteralPath (Join-Path $installedRoot 'bar.html') -Value 'changed'
+$compared = Compare-InstalledFiles $widgetComponent $installedRoot 'dist/' @('shell-paths.json')
+Assert ((@($compared.Different) -join ',') -eq 'bar.html,assets/a.js' -and !$compared.Missing.Count) 'Changed files are found.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, and the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles).'
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
