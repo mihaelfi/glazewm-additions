@@ -6,12 +6,15 @@
 //! Network panels can show each process's current, average and peak over the history
 //! window, including spikes that already ended.
 
-use std::{collections::HashMap, ptr, time::Instant};
+use std::{collections::HashMap, time::Instant};
 
 use serde::Serialize;
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 
-use crate::window::{Summary, Window, hundredths};
+use crate::{
+    log,
+    window::{Summary, Window, hundredths},
+};
 
 /// Processes below this share of total CPU are left out of a sample.
 const MIN_USAGE: f64 = 0.05;
@@ -37,6 +40,8 @@ const PROCESS_ID: usize = 80;
 const WORKING_SET: usize = 144;
 const READ_TRANSFER: usize = 232;
 const WRITE_TRANSFER: usize = 240;
+/// The fixed part of a record: every field above fits in it.
+const RECORD_SIZE: usize = WRITE_TRANSFER + 8;
 
 /// A process instance: the PID plus its creation time, so a reused PID isn't merged with an old process.
 type Key = (u32, i64);
@@ -94,6 +99,8 @@ pub struct ProcessSampler {
     /// Processes that read or wrote each second: bytes per second read and written.
     io_history: Window<Key, (u32, u32)>,
     names: HashMap<Key, String>,
+    /// A damaged process list was logged already; it is logged once per collector run.
+    logged_damage: bool,
 }
 
 impl ProcessSampler {
@@ -109,6 +116,7 @@ impl ProcessSampler {
             memory_history: Window::new(capacity),
             io_history: Window::new(capacity),
             names: HashMap::new(),
+            logged_damage: false,
         }
     }
 
@@ -129,45 +137,38 @@ impl ProcessSampler {
         let mut io_rates = Vec::new();
         let seconds = elapsed.map(|elapsed| elapsed / 10_000_000.0);
         let bytes = buffer_bytes(&self.buffer);
-        let mut offset = 0;
-        loop {
-            let entry = &bytes[offset..];
-            let pid = read::<usize>(entry, PROCESS_ID) as u32;
-            let key = (pid, read::<i64>(entry, CREATE_TIME));
-            let cpu_time = read::<i64>(entry, USER_TIME).max(0) as u64 + read::<i64>(entry, KERNEL_TIME).max(0) as u64;
-
+        let (records, damage) = records(bytes);
+        if let Some(damage) = damage
+            && !self.logged_damage
+        {
+            self.logged_damage = true;
+            log::write(&format!("process list: {damage}; using the {} records before it", records.len()));
+        }
+        for record in &records {
+            let key = (record.pid, record.create_time);
             // PID 0 is the idle process.
-            if pid != 0 {
-                if !self.names.contains_key(&key) {
-                    self.names.insert(key, image_name(entry));
-                }
-                let working_set = read::<usize>(entry, WORKING_SET) as u64;
-                memory.insert(key, working_set);
-                if working_set >= MIN_MEMORY {
-                    large.push((key, u32::try_from(working_set / 1024).unwrap_or(u32::MAX)));
-                }
-                if let (Some(elapsed), Some(previous)) = (elapsed, self.cpu_times.get(&key)) {
-                    let share = cpu_time.saturating_sub(*previous) as f64 / (elapsed * self.cores) * 100.0;
-                    if share >= MIN_USAGE {
-                        usage.push((key, (share * 100.0).round().min(f64::from(u16::MAX)) as u16));
-                    }
-                }
-                cpu_times.insert(key, cpu_time);
-
-                let io = (read::<u64>(entry, READ_TRANSFER), read::<u64>(entry, WRITE_TRANSFER));
-                if let (Some(seconds), Some(previous)) = (seconds, self.io_totals.get(&key))
-                    && let Some(rates) = io_rates_between(*previous, io, seconds)
-                {
-                    io_rates.push((key, rates));
-                }
-                io_totals.insert(key, io);
+            if record.pid == 0 {
+                continue;
             }
-
-            let next = read::<u32>(entry, NEXT_ENTRY) as usize;
-            if next == 0 {
-                break;
+            self.names.entry(key).or_insert_with(|| record.image_name(bytes).unwrap_or_default());
+            memory.insert(key, record.working_set);
+            if record.working_set >= MIN_MEMORY {
+                large.push((key, u32::try_from(record.working_set / 1024).unwrap_or(u32::MAX)));
             }
-            offset += next;
+            if let (Some(elapsed), Some(previous)) = (elapsed, self.cpu_times.get(&key)) {
+                let share = record.cpu_time.saturating_sub(*previous) as f64 / (elapsed * self.cores) * 100.0;
+                if share >= MIN_USAGE {
+                    usage.push((key, (share * 100.0).round().min(f64::from(u16::MAX)) as u16));
+                }
+            }
+            cpu_times.insert(key, record.cpu_time);
+
+            if let (Some(seconds), Some(previous)) = (seconds, self.io_totals.get(&key))
+                && let Some(rates) = io_rates_between(*previous, record.io, seconds)
+            {
+                io_rates.push((key, rates));
+            }
+            io_totals.insert(key, record.io);
         }
 
         self.cpu_times = cpu_times;
@@ -287,19 +288,81 @@ fn buffer_bytes(buffer: &[u64]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast(), std::mem::size_of_val(buffer)) }
 }
 
-fn read<T: Copy>(entry: &[u8], offset: usize) -> T {
-    assert!(offset + size_of::<T>() <= entry.len());
-    unsafe { ptr::read_unaligned(entry.as_ptr().add(offset).cast()) }
+/// The fields the sampler uses from one `SYSTEM_PROCESS_INFORMATION` record.
+#[derive(Debug, PartialEq)]
+struct Record {
+    pid: u32,
+    create_time: i64,
+    /// User plus kernel time, in 100 ns units.
+    cpu_time: u64,
+    working_set: u64,
+    /// Bytes read and written since the process started.
+    io: (u64, u64),
+    /// Where the image name is (an address in the same buffer) and its length in bytes.
+    name: (usize, usize),
 }
 
-/// The image name points into the same buffer the system call filled.
-fn image_name(entry: &[u8]) -> String {
-    let length = usize::from(read::<u16>(entry, IMAGE_NAME_LENGTH)) / 2;
-    let buffer = read::<*const u16>(entry, IMAGE_NAME_BUFFER);
-    if length == 0 || buffer.is_null() {
-        return String::new();
+impl Record {
+    /// Reads the record at the start of `entry`, or `None` when it doesn't fit.
+    fn parse(entry: &[u8]) -> Option<Self> {
+        if entry.len() < RECORD_SIZE {
+            return None;
+        }
+        Some(Self {
+            // UniqueProcessId is a handle-sized field; process IDs fit in 32 bits.
+            pid: field::<8>(entry, PROCESS_ID).map(u64::from_le_bytes)? as u32,
+            create_time: field::<8>(entry, CREATE_TIME).map(i64::from_le_bytes)?,
+            cpu_time: field::<8>(entry, USER_TIME).map(i64::from_le_bytes)?.max(0).cast_unsigned()
+                + field::<8>(entry, KERNEL_TIME).map(i64::from_le_bytes)?.max(0).cast_unsigned(),
+            working_set: field::<8>(entry, WORKING_SET).map(u64::from_le_bytes)?,
+            io: (
+                field::<8>(entry, READ_TRANSFER).map(u64::from_le_bytes)?,
+                field::<8>(entry, WRITE_TRANSFER).map(u64::from_le_bytes)?,
+            ),
+            name: (
+                usize::try_from(field::<8>(entry, IMAGE_NAME_BUFFER).map(u64::from_le_bytes)?).ok()?,
+                usize::from(field::<2>(entry, IMAGE_NAME_LENGTH).map(u16::from_le_bytes)?),
+            ),
+        })
     }
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(buffer, length) })
+
+    /// The image name, read only if it lies inside `buffer` (the system call points it there).
+    fn image_name(&self, buffer: &[u8]) -> Option<String> {
+        let (address, length) = self.name;
+        if length == 0 {
+            return Some(String::new());
+        }
+        let start = address.checked_sub(buffer.as_ptr() as usize)?;
+        let bytes = buffer.get(start..start.checked_add(length)?)?;
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|unit| u16::from_le_bytes([unit[0], unit[1]])).collect();
+        Some(String::from_utf16_lossy(&units))
+    }
+}
+
+/// `N` bytes at `offset`, or `None` past the end.
+fn field<const N: usize>(entry: &[u8], offset: usize) -> Option<[u8; N]> {
+    entry.get(offset..offset.checked_add(N)?)?.try_into().ok()
+}
+
+/// Walks the records the system call wrote. A record that doesn't fit, or a link that points outside the buffer
+/// or back into the record, ends the walk: the records before it are returned with a note of what was wrong.
+fn records(bytes: &[u8]) -> (Vec<Record>, Option<&'static str>) {
+    let mut records = Vec::new();
+    let mut offset = 0;
+    loop {
+        let Some(record) = bytes.get(offset..).and_then(Record::parse) else {
+            return (records, Some("a record runs past the end of the buffer"));
+        };
+        records.push(record);
+        let next = field::<4>(&bytes[offset..], NEXT_ENTRY).map_or(0, u32::from_le_bytes) as usize;
+        if next == 0 {
+            return (records, None);
+        }
+        if next < RECORD_SIZE {
+            return (records, Some("a record links into itself"));
+        }
+        offset += next;
+    }
 }
 
 /// The `limit` entries with the largest values.
@@ -323,6 +386,80 @@ fn io_rates_between(previous: (u64, u64), current: (u64, u64), seconds: f64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A buffer laid out like the system call's: one record per `(pid, link)` (a link of 0 ends the list,
+    /// `None` links to the next record), each record's name written right after it.
+    fn process_list(records: &[(u32, Option<u32>, &str)]) -> Vec<u64> {
+        const STRIDE: usize = RECORD_SIZE + 64;
+        let mut buffer = vec![0_u64; records.len() * STRIDE / 8];
+        let base = buffer.as_ptr() as usize;
+        let bytes: &mut [u8] =
+            unsafe { std::slice::from_raw_parts_mut(buffer.as_mut_ptr().cast(), std::mem::size_of_val(&buffer[..])) };
+        for (index, (pid, link, name)) in records.iter().enumerate() {
+            let record = &mut bytes[index * STRIDE..];
+            let last = index + 1 == records.len();
+            let next = link.unwrap_or(if last { 0 } else { STRIDE as u32 });
+            record[NEXT_ENTRY..NEXT_ENTRY + 4].copy_from_slice(&next.to_le_bytes());
+            record[PROCESS_ID..PROCESS_ID + 8].copy_from_slice(&u64::from(*pid).to_le_bytes());
+            record[USER_TIME..USER_TIME + 8].copy_from_slice(&1_000_i64.to_le_bytes());
+            record[KERNEL_TIME..KERNEL_TIME + 8].copy_from_slice(&(-5_i64).to_le_bytes());
+            record[WORKING_SET..WORKING_SET + 8].copy_from_slice(&4_096_u64.to_le_bytes());
+            record[READ_TRANSFER..READ_TRANSFER + 8].copy_from_slice(&7_u64.to_le_bytes());
+            let units: Vec<u16> = name.encode_utf16().collect();
+            let name_at = index * STRIDE + RECORD_SIZE;
+            for (unit_index, unit) in units.iter().enumerate() {
+                bytes[name_at + unit_index * 2..name_at + unit_index * 2 + 2].copy_from_slice(&unit.to_le_bytes());
+            }
+            let record = &mut bytes[index * STRIDE..];
+            record[IMAGE_NAME_LENGTH..IMAGE_NAME_LENGTH + 2].copy_from_slice(&((units.len() * 2) as u16).to_le_bytes());
+            record[IMAGE_NAME_BUFFER..IMAGE_NAME_BUFFER + 8].copy_from_slice(&((base + name_at) as u64).to_le_bytes());
+        }
+        buffer
+    }
+
+    #[test]
+    fn records_are_read_with_their_names() {
+        let buffer = process_list(&[(0, None, ""), (4, None, "System"), (1234, None, "code.exe")]);
+        let bytes = buffer_bytes(&buffer);
+        let (records, damage) = records(bytes);
+        assert_eq!(damage, None);
+        assert_eq!(records.iter().map(|record| record.pid).collect::<Vec<_>>(), [0, 4, 1234]);
+        assert_eq!(records[2].cpu_time, 1_000, "a negative time counts as zero");
+        assert_eq!((records[2].working_set, records[2].io), (4_096, (7, 0)));
+        assert_eq!(records[2].image_name(bytes).as_deref(), Some("code.exe"));
+        assert_eq!(records[0].image_name(bytes).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_damaged_list_keeps_the_records_before_the_damage() {
+        let past_the_end = process_list(&[(4, None, "System"), (8, Some(1 << 20), "a.exe"), (9, None, "b.exe")]);
+        let (kept, damage) = records(buffer_bytes(&past_the_end));
+        assert_eq!(kept.iter().map(|record| record.pid).collect::<Vec<_>>(), [4, 8]);
+        assert!(damage.is_some());
+
+        let into_itself = process_list(&[(4, Some(8), "System"), (8, None, "a.exe")]);
+        let (kept, damage) = records(buffer_bytes(&into_itself));
+        assert_eq!((kept.len(), damage.is_some()), (1, true));
+
+        let full = process_list(&[(4, None, "System")]);
+        let bytes = buffer_bytes(&full);
+        assert_eq!(records(&bytes[..RECORD_SIZE - 1]).0.len(), 0, "a record cut short");
+        assert!(records(&[]).1.is_some());
+    }
+
+    #[test]
+    fn a_name_outside_the_buffer_is_not_read() {
+        let buffer = process_list(&[(4, None, "System")]);
+        let bytes = buffer_bytes(&buffer);
+        let (mut records, _) = records(bytes);
+        let record = &mut records[0];
+        record.name = (bytes.as_ptr() as usize + bytes.len() - 2, 8);
+        assert_eq!(record.image_name(bytes), None, "runs past the end");
+        record.name = (16, 8);
+        assert_eq!(record.image_name(bytes), None, "before the buffer");
+        record.name = (usize::MAX - 1, 8);
+        assert_eq!(record.image_name(bytes), None, "no overflow");
+    }
 
     #[test]
     fn io_rates_are_per_second_and_skip_idle_processes() {
