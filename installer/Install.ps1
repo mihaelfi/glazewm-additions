@@ -62,6 +62,7 @@ $browserHostManifest = Join-Path $browserDir 'com.glazelauncher.browser.json'
 # The browser keeps its native messaging host running, so the host runs from a copy of its own, not the launcher's folder.
 $browserHostDir = Join-Path $launcherData 'browser-host'
 $browserHostExe = Join-Path $browserHostDir 'GlazeBrowserHost.exe'
+$deployedHost = Join-Path $launcherDir 'GlazeBrowserHost.exe'
 $machineBrowserDir = Join-Path $env:ProgramData 'GlazeLauncher\browser'
 $statePath = Join-Path $env:LOCALAPPDATA 'GlazeDesktop\installation.json'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -661,6 +662,7 @@ if ($PlanOnly -or $updateBrowser -or @($options.browserExtension).Count -or $pre
         Write-Host "  Would install the extension to $browserExtensionDir, its host to $browserHostDir and its host manifest to $browserHostManifest."
     }
     if ($registerBrowser) {
+        if (!$updateBrowser) { Write-Host "  Would copy the host to $browserHostDir and point $browserHostManifest at it." }
         foreach ($p in $browserTargets) {
             $hive = if ($p.HostScope -eq 'machine') { 'HKLM' } else { 'HKCU' }
             Write-Host "  Would register the host for $($p.Browser) under $hive."
@@ -777,7 +779,8 @@ try {
     if ($updateBrowser) {
         $changes += New-ChangeStage $browserExtensionDir $runId (Join-Path $bundleRoot 'payload\browser\extension')
     }
-    if ($updateBrowser -or ($registerBrowser -and !(Test-Path -LiteralPath $browserHostManifest))) {
+    # Rewritten on every registration, so a manifest that still names the launcher (an older setup) moves to the host's copy.
+    if ($updateBrowser -or $registerBrowser) {
         $change = New-ChangeStage $browserHostManifest $runId
         Write-SetupJson $change.Stage (Get-BrowserHostManifest $browserHostExe)
         $changes += $change
@@ -806,7 +809,15 @@ try {
 
     try {
         Stop-SetupApps
-        Invoke-SetupSwap $changes { Start-SetupApps } { Stop-SetupApps }
+        Invoke-SetupSwap $changes {
+            # The browser's host runs from a copy of its own (a browser would lock it in the launcher's folder). Copied before the
+            # launcher starts, which refreshes the copy too; a copy in use is renamed aside. A failure here only warns.
+            if ($registerBrowser -and (Test-Path -LiteralPath $deployedHost)) {
+                try { Copy-BrowserHost $deployedHost $browserHostExe }
+                catch { Write-Warning "Could not copy the browser host to $browserHostDir; the launcher copies it at its start. $_" }
+            }
+            Start-SetupApps
+        } { Stop-SetupApps }
     } catch {
         if (!$first) {
             $enableSystemDrive = $false
@@ -832,11 +843,6 @@ try {
             $result = Remove-BrowserRegistration $browserContext $drop
             if ($result.Left.Count) { Write-Warning ('Run setup as administrator to remove ' + ($result.Left -join ', ') + '.') }
         }
-    }
-    # The browser's host runs from a copy of its own (the browser would lock it in the launcher's folder).
-    $deployedHost = Join-Path $launcherDir 'GlazeBrowserHost.exe'
-    if ($registerBrowser -and (Test-Path -LiteralPath $deployedHost)) {
-        & $post 'Browser host' { Copy-BrowserHost $deployedHost $browserHostExe }
     }
     if ($registerBrowser) {
         & $post 'Browser extension' {

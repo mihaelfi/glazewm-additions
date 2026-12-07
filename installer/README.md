@@ -150,8 +150,11 @@ on a workgroup PC isn't enough; the browsers ignore it.
     `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser` (the same under `Google\Chrome`). The
     manifest `com.glazelauncher.browser.json` sits next to the extension folder.
   - The host is `GlazeBrowserHost.exe` from the launcher component, copied to `%LOCALAPPDATA%\GlazeLauncher\browser-host\`.
-    The browser keeps the host running, so it must not run from the launcher's folder. A running copy is renamed aside
-    and the new one takes its place, and the launcher refreshes the copy at each start.
+    The browser keeps the host running, so it must not run from the launcher's folder. Setup copies it after the files
+    are swapped and before the launcher starts. A running copy is renamed aside and the new one takes its place, and the
+    launcher refreshes the copy at each start too. Setup rewrites the manifest at each run, so one from an older setup
+    that still names GlazeLauncher.exe moves to the copy. Uninstalling the browser extension removes the copy (one a
+    browser still runs is reported; close the browser and delete it).
 - **Managed PC and setup running as administrator:**
   - The signed package and an update manifest go to `%ProgramData%\GlazeLauncher\browser\` (`GlazeLauncher.crx` and
     `updates.xml`, with `file:///` URLs).
@@ -457,6 +460,9 @@ Check that profiles, timer and user settings survive and that a failed startup r
   lack it get it with the next bundle that carries it.
 - **`-Reconfigure`** asks the wizard again and applies the changes: launcher settings, plugins, the sign-in entry, and
   the bar (Zebar's startup list and its GlazeWM commands, `Set-GlazeZebarCommands`).
+- **The browser host's own copy** (from `fb1e6e1`): setup copies `GlazeBrowserHost.exe` to
+  `%LOCALAPPDATA%\GlazeLauncher\browser-host\` before the launcher starts (a failure only warns), points the manifest at
+  it on every run, and removes it on uninstall.
 - **`-BrowserExtension None` and dropped browsers** now remove the registration (and, for none, the folders), even with
   a bundle that doesn't carry the extension. Earlier they did nothing.
 - **Registry entries and plugins** are applied after the swap, not inside its check, so a failure there no longer
