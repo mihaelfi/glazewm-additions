@@ -246,8 +246,15 @@ Assert (Test-EntraJoined "  AzureAdJoined : YES`n  DomainJoined : NO") 'dsregcmd
 Assert (!(Test-EntraJoined "  AzureAdJoined : NO")) 'dsregcmd output without Entra join.'
 
 # Manifests.
-$hostManifest = Get-BrowserHostManifest 'C:\Users\a b\.glzr\launcher\GlazeLauncher.exe'
-Assert ($hostManifest.path -eq 'C:\Users\a b\.glzr\launcher\GlazeLauncher.exe' -and $hostManifest.allowed_origins[0] -eq "chrome-extension://$extensionId/") 'The host manifest names the launcher and only the pinned extension.'
+$hostManifest = Get-BrowserHostManifest 'C:\Users\a b\AppData\Local\GlazeLauncher\browser-host\GlazeBrowserHost.exe'
+Assert ($hostManifest.path -eq 'C:\Users\a b\AppData\Local\GlazeLauncher\browser-host\GlazeBrowserHost.exe' -and $hostManifest.allowed_origins[0] -eq "chrome-extension://$extensionId/") 'The host manifest names the host''s copy and only the pinned extension.'
+$hostCopy = Join-Path $root 'browser-host\GlazeBrowserHost.exe'
+$hostSource = Join-Path $root 'GlazeBrowserHost.exe'
+[IO.File]::WriteAllBytes($hostSource, [byte[]] @(1, 2))
+Copy-BrowserHost $hostSource $hostCopy
+[IO.File]::WriteAllBytes($hostSource, [byte[]] @(3))
+Copy-BrowserHost $hostSource $hostCopy
+Assert (([IO.File]::ReadAllBytes($hostCopy) -join ',') -eq '3' -and !(Test-Path -LiteralPath "$hostCopy.new")) 'The browser host is copied to its own folder and replaced on update.'
 Assert ((ConvertTo-FileUrl 'C:\Program Data\G&L\updates.xml') -eq 'file:///C:/Program%20Data/G%26L/updates.xml') 'File URLs are escaped.'
 $updatesXml = [xml] (Get-BrowserUpdateManifest 'C:\ProgramData\GlazeLauncher\browser\GlazeLauncher.crx' '0.2.0')
 Assert ($updatesXml.gupdate.app.appid -eq $extensionId -and $updatesXml.gupdate.app.updatecheck.version -eq '0.2.0') 'The update manifest names the extension and version.'

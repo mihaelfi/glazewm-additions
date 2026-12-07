@@ -5,6 +5,7 @@
 /launcher.Tests/bin/
 /launcher.Tests/obj/
 /supervisor/target/
+/browser-host/target/
 /indexer/target/
 /indexer/out/
 /zebar-cpu/target/

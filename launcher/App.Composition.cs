@@ -198,6 +198,8 @@ public partial class App
             foreach (var app in shellIndex.Apps) icons.Request(app.IconPath);
         });
         _ = Task.Run(() => PipeServer(_cts.Token));
+        // The browser extension's host runs from a copy of its own, so a browser never locks this folder (BrowserHost.cs).
+        _ = Task.Run(() => Log.Info($"browser host: {BrowserHostSetup.Refresh(AppContext.BaseDirectory, Paths.DataDir, DateTime.Now)}"));
     }
 
     /// <summary>

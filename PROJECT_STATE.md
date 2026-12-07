@@ -63,6 +63,7 @@ Each area doc has its current state, known issues, backups and its own change lo
 | Installed index | `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe` | Runs as the user (`--user`, no admin); the launcher starts it. Update: `--stop`, copy, then a new search in the launcher starts it (`glazewm command shell-exec` works but searched about 2× slower, `docs/indexer.md`) |
 | Index data | `%LOCALAPPDATA%\GlazeIndex\` | `settings.json`, `index.log`, `data\` snapshots; pipe `\\.\pipe\GlazeIndex` |
 | Launcher tests | `launcher.Tests\` | xUnit, `dotnet test launcher.Tests`; the indexer and collector have `cargo test`, the widgets `npm test` |
+| Browser host source | `browser-host\` | Rust (`GlazeBrowserHost.exe`): the browser extension's native messaging host; runs from a copy in `%LOCALAPPDATA%\GlazeLauncher\browser-host\` the launcher refreshes, so browsers never lock the launcher's folder |
 | Supervisor source | `supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |
 | Installed launcher | `%USERPROFILE%\.glzr\launcher\` | Published output plus `GlazeSupervisor.exe`; GlazeWM starts the supervisor from here |
 | Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `clipboard.db` and `clipboard-images\` (clipboard history: SQLite with a full-text index, images as PNG; this account only, up to `clipboard.maxSizeMB`), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit), `plugins\` (stdio plugin manifests, see `docs/plugins.md`) |
@@ -80,7 +81,7 @@ monitors change, so those keys stop working while the launcher is down. Details:
 
 ## Repository
 
-Source paths above are relative to the repository root. `launcher/`, `launcher.Tests/`, `supervisor/`, `indexer/`,
+Source paths above are relative to the repository root. `launcher/`, `launcher.Tests/`, `supervisor/`, `browser-host/`, `indexer/`,
 `zebar-cpu/` and these docs share one Git repository. The public GitHub remote is
 [`mihaelfi/glazewm-additions`](https://github.com/mihaelfi/glazewm-additions), with `main` as the primary branch, under
 the MIT licence (`LICENSE`). Launcher plugins live in a separate public repository,

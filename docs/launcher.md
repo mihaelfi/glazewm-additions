@@ -194,8 +194,9 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **Browser extension** (Edge and Chrome, in the plugins repository's `browser/`): a plugin that lists **every** open tab
   with its URL (in `^` and the Browser tabs section, like the launcher's own tab rows: its search joins the Tabs scope,
   `scope` in [`plugins.md`](plugins.md#searches)), switches to (Enter) or closes (Ctrl+W) a tab exactly, and gives the
-  preview pictures of background tabs. The browser starts `GlazeLauncher.exe` as its native messaging host, which only
-  relays to the plugin pipe (`BrowserBridge.cs`). While the extension of a browser is connected, the built-in Browser
+  preview pictures of background tabs. The browser starts `GlazeBrowserHost.exe` (`browser-host/`) as its native
+  messaging host, which only relays to the plugin pipe; it runs from a copy in `%LOCALAPPDATA%\GlazeLauncher\browser-host\`
+  that the launcher refreshes at start (`BrowserHost.cs`), so a browser never locks the launcher's folder. While the extension of a browser is connected, the built-in Browser
   tabs rows of that browser's process are left out (`supersedes`); other browsers keep them.
 - **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
   filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
@@ -1242,9 +1243,12 @@ cd launcher        # from the repository root
 dotnet publish -c Release -r win-x64 --self-contained false -o publish   # ReadyToRun, framework-dependent
 cd ..\supervisor
 cargo build --release --offline                                          # only if supervisor/ changed
+cd ..\browser-host
+cargo build --release --offline                                          # only if browser-host/ changed
 & $env:USERPROFILE\.glzr\launcher\GlazeLauncher.exe --quit                # exit code 0: the supervisor exits too
 Copy-Item ..\launcher\publish\* $env:USERPROFILE\.glzr\launcher -Force
-Copy-Item target\release\GlazeSupervisor.exe $env:USERPROFILE\.glzr\launcher -Force   # only if it changed
+Copy-Item ..\supervisor\target\release\GlazeSupervisor.exe $env:USERPROFILE\.glzr\launcher -Force   # only if it changed
+Copy-Item target\release\GlazeBrowserHost.exe $env:USERPROFILE\.glzr\launcher -Force            # the launcher copies it on at start
 ```
 
 Back up the installed folder first as `.glzr\launcher\before-<change>-<timestamp>\`. Then start the **supervisor** again
@@ -1327,7 +1331,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text and images; a real SQLite database in a temp folder): the same content to the top keeping its source; private / blank / too-long text and excluded apps never kept; long text kept whole, its start in memory; optional count and age limits sparing pinned entries; settings defaults, clamping and the older keys dropped; switch off deletes the database and images; kept across a restart, or deleted at quit and start; the older `clipboard.dat` imported once (broken: skipped) and deleted; the size cap removes the oldest unpinned entries and their image files; clearing a range or all keeps pinned ones; older entries and deep matches found through the index (not under 3 letters, strict word order, `*`), arriving through `Changed`; images stored as PNG with a thumbnail, the same picture as a DIB deduplicated, found by word, size, program and date; images and files off, a huge or broken image skipped; copied files listed and pasted as files; matching, titles, subtitles and age; the engine (pinned then newest, Pinned badge, not in All at size 0, a section at size 1, the chip); Paste, Copy only (long text and images read from disk; a missing image file forgets the entry), nothing typed when the window is gone; Pin, Ctrl+Delete; the three clears need a second Enter (inert when empty, no usage from an entry's list); rich text: HTML and RTF stored compressed and counted, pasted with the text, the Rich badge, a plain copy of the same text dropping them and a rich one bringing them back, wrapper-only HTML / an oversize format / an excluded app / `richText` off keeping text only, deletes and clears removing them, a version 1 database upgraded with its rows, the wrapper check, CF_HTML offsets and compression; the preview: rows' content previews (equal for the same entry, the timing), long text's first 200 lines read past the cached start with the footer, a long line's character footer, code detection, image / files / RTF / HTML-only previews and a missing image file, the shape; paste as plain text: Ctrl+Shift+Enter and its copy put only the text, plain entries get no extra actions, `pastePlainByDefault` swapping Enter and Ctrl+Shift+Enter |
 | `ClipboardPerfTests.cs` | Startup, adding and every keystroke (the in-memory part and the index part) with 10,000 texts and 200 images, or 100,000 and 2,000 with `GLAZE_CLIPBOARD_BENCH=full`; prints p50 / p95 and the slowest index searches (see How it works, Clipboard history speed); generous bounds |
 | `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`, the text sent as typed with its case; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`). Previews and superseding: `supersedes` needs `plugin.pid` and only names `browserTabs`; the `preview` hint; `preview` replies (JPEG and PNG, no picture, another type, bad base64, bytes that aren't the type, too large); `PreviewAsync` asks the instance with the item's id, data, width and visibility, and is cancelled with `$/cancelRequest`; superseding lasts while the plugin is connected and switched on |
-| `BrowserBridgeTests.cs` | The browser relay on in-memory streams: messages both ways after `$/bridge/connected` (with the browser's pid; a pretty-printed message becomes one line), waiting for the launcher with back-off (1 s, 2 s), `$/bridge/disconnected` and a new connection after the launcher goes, lines over the browser's 1 MB dropped, the end when the browser closes the port, the launch recognised by its `chrome-extension://` argument |
+| `BrowserHostTests.cs` | The browser host's own copy: nothing copied while the host isn't registered, a manifest naming the launcher (an older build) moved to the copy, one naming another host left alone, no host next to the launcher leaves the manifest, a running copy (a mapped native DLL stands in) moved aside and deleted once free, the old `chrome-extension://` launch recognised. The relay itself is tested in `browser-host/` (`cargo test`). |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
@@ -1706,6 +1710,16 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **The browser extension's host no longer locks the launcher's folder.** Edge kept the relay (`GlazeLauncher.exe` started
+  as the native messaging host) running from the installed folder, so deploys had to rename the locked exe and dll. The host
+  is now `GlazeBrowserHost.exe`, a small Rust relay (new `browser-host/`, about 190 KB, `cargo test`: the same messages,
+  limits and back-off as the C# relay, with overlapped pipe I/O), deployed next to the launcher and run from a copy in
+  `%LOCALAPPDATA%\GlazeLauncher\browser-host\`. New `BrowserHost.cs` refreshes the copy at launcher start (a running copy is
+  renamed aside and deleted later) and moves a manifest that still names `GlazeLauncher.exe` to it; a browser starting
+  the launcher through such a manifest gets the same and the launcher exits (the extension reconnects). Removed
+  `BrowserBridge.cs` and its tests (`BrowserHostTests.cs` is new). Installer: the launcher component carries the host,
+  setup copies it the same way and the manifest names the copy (`Setup.psm1` `Copy-BrowserHost`); the plugins
+  repository's `Register-Host.ps1` does the same (`-HostExe`, `-LauncherExe` still accepted).
 - **Console apps show their open windows** (backlog bug "Windows PowerShell app shows no open windows"). Two causes, both
   confirmed on the work PC: the app provider gave each window to the *first* app (by name) sharing any of its IDs, and
   Visual Studio's "Debuggable Package Manager" shortcut (`powershell.exe` with a script) sorts before "Windows PowerShell"

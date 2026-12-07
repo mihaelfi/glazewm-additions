@@ -891,10 +891,11 @@ function connect(onMessage, delay = 1000) {
 ## Browser extension relay
 
 A browser extension can't open a named pipe; it can only talk to a **native messaging host**, a program the browser starts
-and talks to over stdin and stdout (each message a 4-byte little-endian length and UTF-8 JSON). `GlazeLauncher.exe` is that
-host: started with the extension's origin as its first argument (`chrome-extension://<id>/`), it skips everything else
-(no window, no single-instance check) and relays between the browser and the plugin pipe. The extension is the plugin and
-speaks this protocol unchanged, with two notifications from the relay itself:
+and talks to over stdin and stdout (each message a 4-byte little-endian length and UTF-8 JSON). `GlazeBrowserHost.exe`
+(repository folder `browser-host/`, a small Rust program deployed next to the launcher) is that host: started with the
+extension's origin as its first argument (`chrome-extension://<id>/`), it relays between the browser and the plugin pipe
+and does nothing else. The extension is the plugin and speaks this protocol unchanged, with two notifications from the
+relay itself:
 
 | Method | Meaning |
 |---|---|
@@ -904,8 +905,13 @@ speaks this protocol unchanged, with two notifications from the relay itself:
 The relay lives as long as the browser keeps the port open. Messages the extension sends while disconnected are dropped, and
 a launcher message larger than the browser's 1 MB limit is dropped (so keep previews small). The host is registered per user
 (`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser` and the same under `Google\Chrome`), with a
-manifest whose `path` is `GlazeLauncher.exe` and whose `allowed_origins` lists the extension's pinned id. The extension
-itself is in the plugins repository (`browser/`).
+manifest (`%LOCALAPPDATA%\GlazeLauncher\browser\com.glazelauncher.browser.json`) whose `allowed_origins` lists the
+extension's pinned id and whose `path` is a copy of the host in `%LOCALAPPDATA%\GlazeLauncher\browser-host\`: the browser
+keeps the host running while the port is open, and a host run from the launcher's folder would lock it against updates. The
+launcher refreshes that copy at each start (`BrowserHost.cs`; a running copy is renamed aside and deleted later) and moves a
+manifest from an older build, which named `GlazeLauncher.exe` itself, to the copy; an older registration that still starts
+the launcher makes it do that and exit, and the extension reconnects to the new host. The extension itself is in the plugins
+repository (`browser/`, with `Register-Host.ps1`).
 
 ## Reserved for later
 

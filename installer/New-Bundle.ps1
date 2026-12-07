@@ -70,6 +70,7 @@ if ('Launcher' -in $Include) {
         if ($file.Extension -ne '.pdb') { $inputs[$file.FullName.Substring($publishRoot.Length + 1)] = $file.FullName }
     }
     $inputs['GlazeSupervisor.exe'] = Join-Path $repo 'supervisor\target\release\GlazeSupervisor.exe'
+    $inputs['GlazeBrowserHost.exe'] = Join-Path $repo 'browser-host\target\release\GlazeBrowserHost.exe'
     $sources['launcher'] = @{ Version = $ReleaseVersion; Inputs = $inputs; Requires = @{} }
 }
 if ('Index' -in $Include) {

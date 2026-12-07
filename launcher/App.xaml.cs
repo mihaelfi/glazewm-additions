@@ -57,10 +57,12 @@ public partial class App : Application
             Shutdown(RestartHelper.Run(e.Args[1], new Win32Elevation()));
             return;
         }
-        // Started by Chrome or Edge as the browser extension's native messaging host: relay only (BrowserBridge.cs).
-        if (BrowserBridge.IsBrowserLaunch(e.Args))
+        // Started by Chrome or Edge through a host manifest from an older build, which named the launcher itself: move the
+        // manifest to GlazeBrowserHost.exe (BrowserHost.cs) and exit; the extension reconnects to the new host.
+        if (BrowserHostSetup.IsBrowserLaunch(e.Args))
         {
-            Shutdown(BrowserBridge.Run(e.Args));
+            Log.Info($"browser host: started as the old host; {BrowserHostSetup.Refresh(AppContext.BaseDirectory, Paths.DataDir, DateTime.Now)}");
+            Shutdown(1);
             return;
         }
         var command = ParseCommand(e.Args);

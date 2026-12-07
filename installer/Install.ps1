@@ -132,6 +132,10 @@ function Remove-BrowserExtensionSetup($Context) {
     if ($Context.IsAdmin -and (Test-Path -LiteralPath $machineBrowserDir)) { Remove-Item -LiteralPath $machineBrowserDir -Recurse; $machine += $machineBrowserDir }
     elseif (Test-Path -LiteralPath $machineBrowserDir) { $left += $machineBrowserDir }
     if (Test-Path -LiteralPath $browserDir) { Remove-Item -LiteralPath $browserDir -Recurse; $userKeys += $browserDir }
+    if (Test-Path -LiteralPath $browserHostDir) {
+        try { Remove-Item -LiteralPath $browserHostDir -Recurse -ErrorAction Stop; $userKeys += $browserHostDir }
+        catch { Write-Warning "$browserHostDir is in use (a browser has the extension open); delete it after closing the browser." }
+    }
     foreach ($item in $userKeys + $machine) { Write-Host "Removed $item." }
     if ($left.Count) { Write-Warning ('Run setup as administrator to remove ' + ($left -join ', ') + '.') }
 }
@@ -253,6 +257,8 @@ function Start-SetupApps {
 $browserDir = Join-Path $env:LOCALAPPDATA 'GlazeLauncher\browser'
 $browserExtensionDir = Join-Path $browserDir 'extension'
 $browserHostManifest = Join-Path $browserDir 'com.glazelauncher.browser.json'
+$browserHostDir = Join-Path $env:LOCALAPPDATA 'GlazeLauncher\browser-host'
+$browserHostExe = Join-Path $browserHostDir 'GlazeBrowserHost.exe'
 $machineBrowserDir = Join-Path $env:ProgramData 'GlazeLauncher\browser'
 $statePath = Join-Path $env:LOCALAPPDATA 'GlazeDesktop\installation.json'
 if ($RemoveBrowserExtension) {
@@ -391,7 +397,7 @@ if ($PlanOnly -or $updateBrowser -or @($options.browserExtension).Count) {
         Write-Warning 'This bundle has no browser extension; use a bundle that includes it to install the extension.'
     }
     if ($updateBrowser) {
-        Write-Host "  Would install the extension to $browserExtensionDir and its host manifest to $browserHostManifest."
+        Write-Host "  Would install the extension to $browserExtensionDir, its host to $browserHostDir and its host manifest to $browserHostManifest."
         foreach ($p in $browserTargets) {
             $hive = if ($p.HostScope -eq 'machine') { 'HKLM' } else { 'HKCU' }
             Write-Host "  Would register the host for $($p.Browser) under $hive."
@@ -484,7 +490,7 @@ try {
     if ($updateBrowser) {
         $changes += New-ChangeStage $browserExtensionDir $runId (Join-Path $bundleRoot 'payload\browser\extension')
         $change = New-ChangeStage $browserHostManifest $runId
-        Write-SetupJson $change.Stage (Get-BrowserHostManifest $launcherExe)
+        Write-SetupJson $change.Stage (Get-BrowserHostManifest $browserHostExe)
         $changes += $change
     }
     if ('widgets' -in $activeIds) {
@@ -515,6 +521,9 @@ try {
                 if (!(Test-Path -LiteralPath $runKey)) { $null = New-Item -Path $runKey }
                 $null = New-ItemProperty -Path $runKey -Name 'GlazeDesktop' -Value ('"' + $glazeExe + '"') -PropertyType String -Force
             }
+            # The browser's host runs from a copy of its own (the browser would lock it in the launcher's folder).
+            $deployedHost = Join-Path $launcherDir 'GlazeBrowserHost.exe'
+            if ((Test-Path -LiteralPath $browserHostManifest) -and (Test-Path -LiteralPath $deployedHost)) { Copy-BrowserHost $deployedHost $browserHostExe }
             if ($updateBrowser) {
                 foreach ($p in $browserPlan) {
                     if ($p.Browser -notin @($browserTargets | ForEach-Object { $_.Browser })) {

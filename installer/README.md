@@ -45,9 +45,12 @@ stores only on a managed PC (joined to an AD domain or Entra ID, or enrolled in 
 administrator on a workgroup PC isn't enough; the browsers ignore it.
 
 - **Always (no administrator rights):** the extension's folder goes to `%LOCALAPPDATA%\GlazeLauncher\browser\extension`,
-  and GlazeLauncher is registered as its native messaging host for the user
+  and GlazeBrowserHost is registered as its native messaging host for the user
   (`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser`, the same under `Google\Chrome`), with
-  the manifest `com.glazelauncher.browser.json` next to the folder. The launcher's exe is the host.
+  the manifest `com.glazelauncher.browser.json` next to the folder. The host is `GlazeBrowserHost.exe` from the launcher
+  component, copied to `%LOCALAPPDATA%\GlazeLauncher\browser-host\` (the browser keeps it running, so it must not run from
+  the launcher's folder); a running copy is renamed aside and the new one takes its place. The launcher refreshes the
+  copy at each start too.
 - **Managed PC and setup running as administrator:** the signed package and an update manifest go to
   `%ProgramData%\GlazeLauncher\browser\` (`GlazeLauncher.crx`, `updates.xml`, `file:///` URLs), and an
   `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...` (the next free number; other entries

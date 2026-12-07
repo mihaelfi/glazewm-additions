@@ -550,12 +550,13 @@ function Format-BrowserExtensionPlan($Plan) {
     }
 }
 
-# The native messaging host manifest: GlazeLauncher.exe relays the extension to the launcher.
-function Get-BrowserHostManifest([string] $LauncherExe) {
+# The native messaging host manifest: GlazeBrowserHost.exe relays the extension to the launcher. It names the host's copy in
+# its own folder (Copy-BrowserHost), never the launcher's folder, which a running host would lock.
+function Get-BrowserHostManifest([string] $HostExe) {
     [ordered]@{
         name = $script:BrowserHostName
         description = 'GlazeLauncher: relays the browser extension to the launcher'
-        path = $LauncherExe
+        path = $HostExe
         type = 'stdio'
         allowed_origins = @("chrome-extension://$($script:BrowserExtensionId)/")
     }
@@ -577,6 +578,23 @@ function Get-BrowserUpdateManifest([string] $CrxPath, [string] $Version) {
   </app>
 </gupdate>
 "@
+}
+
+# Copies the host deployed with the launcher to its own folder. A copy a browser is running can be renamed but not replaced:
+# it's moved aside (deleted on a later run, or by the launcher) and the new one takes its name. The launcher does the same at
+# each start (BrowserHost.cs).
+function Copy-BrowserHost([string] $Source, [string] $Target) {
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Target))
+    $staged = "$Target.new"
+    Copy-Item -LiteralPath $Source -Destination $staged -Force
+    try { Move-Item -LiteralPath $staged -Destination $Target -Force -ErrorAction Stop }
+    catch {
+        Move-Item -LiteralPath $Target -Destination "$Target.old-$(Get-Date -Format 'yyyyMMdd-HHmmss')" -Force -ErrorAction Stop
+        Move-Item -LiteralPath $staged -Destination $Target -ErrorAction Stop
+    }
+    Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($Target)) -Filter "$([IO.Path]::GetFileName($Target)).old-*" | ForEach-Object {
+        try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch { }
+    }
 }
 
 # Registers the host for a browser under a Software root (HKCU:\Software, HKLM:\SOFTWARE, or a test key).
@@ -735,7 +753,7 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
     }
 }
 
-Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-SetupIdentityDecision, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached,
+Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-SetupIdentityDecision, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Copy-BrowserHost, Start-SetupAppDetached,
     Get-BrowserExtensionId, Get-SupportedBrowsers, Get-InstalledBrowsers, Read-BrowserPolicy, Get-BrowserPolicyBlocks, Get-DeviceJoinDescription, Test-EntraJoined,
     Get-BrowserExtensionPlan, Format-BrowserExtensionPlan, Get-BrowserHostManifest, ConvertTo-FileUrl, Get-BrowserUpdateManifest,
     Set-BrowserHostKey, Remove-BrowserHostKey, Set-BrowserForceInstall, Remove-BrowserForceInstall

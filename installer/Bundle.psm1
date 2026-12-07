@@ -40,7 +40,7 @@ function Read-SetupBundle([string] $Root) {
 
     $required = @{
         glazewm = 'setup.msi'; zebar = 'setup.msi'; webview2 = 'setup.exe'; vcredist = 'setup.exe'
-        launcher = 'GlazeLauncher.exe', 'GlazeLauncher.runtimeconfig.json', 'GlazeSupervisor.exe', 'coreclr.dll', 'e_sqlite3.dll'
+        launcher = 'GlazeLauncher.exe', 'GlazeLauncher.runtimeconfig.json', 'GlazeSupervisor.exe', 'GlazeBrowserHost.exe', 'coreclr.dll', 'e_sqlite3.dll'
         index = 'GlazeIndex.exe'; collector = 'zebar-cpu-collector.exe'; widgets = 'dist/bar.html'
         browser = 'extension/manifest.json', 'GlazeLauncher.crx'
     }
