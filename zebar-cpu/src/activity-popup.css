@@ -199,8 +199,10 @@
 }
 .panel-section-heading button:hover { background: var(--activity-section-hover); }
 .panel-section-heading button:focus-visible { outline-color: var(--activity-accent); }
+/* A card's heading: chamfered at the top (the I/O list's heading in io-processes.css looks the same). */
 .activity-card > .panel-section-heading button,
-.activity-card > .panel-section:first-child > .panel-section-heading button {
+.activity-card > .panel-section:first-child > .panel-section-heading button,
+.io-heading {
   clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%, 0 7px);
 }
 .activity-card.collapsed > .panel-section-heading button {

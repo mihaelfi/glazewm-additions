@@ -54,7 +54,7 @@
 .battery .metric-value { min-width: 3.4ch; }
 
 .bar :is(.metric-button, .clock-button, .workspace, .bar-control, .bar-status-card) {
-  --bar-cut: 6px;
+  --cut: 6px;
   --bar-accent: #9badc5;
   --bar-edge: color-mix(in srgb, var(--bar-accent) 35%, #1e2a3b);
   --bar-face: color-mix(in srgb, var(--bar-accent) 7%, var(--face));
@@ -75,11 +75,6 @@
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  clip-path: polygon(
-    var(--bar-cut) 0, calc(100% - var(--bar-cut)) 0, 100% var(--bar-cut),
-    100% calc(100% - var(--bar-cut)), calc(100% - var(--bar-cut)) 100%,
-    var(--bar-cut) 100%, 0 calc(100% - var(--bar-cut)), 0 var(--bar-cut)
-  );
   content: "";
 }
 .bar :is(.metric-button, .clock-button, .workspace, .bar-control, .bar-status-card)::before { inset: 0; background: var(--bar-edge); }
@@ -89,7 +84,7 @@
   --bar-face: color-mix(in srgb, var(--bar-accent) 13%, var(--face));
 }
 .bar :is(.workspace, .bar-control) {
-  --bar-cut: 4px;
+  --cut: 4px;
   min-width: 24px;
   height: max(21px, calc(100dvh - 12px));
   padding-inline: 6px;
@@ -102,7 +97,7 @@
   color: var(--selected-text);
 }
 .bar .layout-control {
-  --bar-cut: 6px;
+  --cut: 6px;
   --bar-accent: #9badc5;
   justify-content: center;
   width: var(--bar-control-height);

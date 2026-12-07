@@ -8,7 +8,6 @@
   min-height: 27px;
   padding: 3px 6px 3px 9px;
   background: var(--activity-section-face);
-  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%, 0 7px);
 }
 .io-heading h2 { font-size: 13px; font-weight: 650; white-space: nowrap; }
 .io-metrics { display: flex; flex: none; gap: 3px; }

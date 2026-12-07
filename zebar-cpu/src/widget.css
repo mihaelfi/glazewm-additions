@@ -107,6 +107,13 @@ h1, h2, p { margin: 0; }
   position: absolute;
   z-index: -1;
   pointer-events: none;
+}
+/* The chamfered octagon of every frame, its corners set by --cut: popup frames and tiles, the bar's controls
+   (bar.css), and .chamfer for small chips. ::before and ::after take --cut from their element. */
+.popup-frame::before, .popup-frame::after,
+.bar :is(.metric-button, .clock-button, .workspace, .bar-control, .bar-status-card)::before,
+.bar :is(.metric-button, .clock-button, .workspace, .bar-control, .bar-status-card)::after,
+.chamfer {
   clip-path: polygon(
     var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut),
     100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%,

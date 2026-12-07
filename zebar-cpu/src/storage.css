@@ -27,7 +27,7 @@
 .drive-letter {
   flex: none;
   padding: 3px 5px 4px;
-  clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px);
+  --cut: 3px;
   background: #1e3651;
   color: #e0f1ff;
   font-size: 14px;

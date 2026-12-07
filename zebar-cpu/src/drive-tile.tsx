@@ -40,7 +40,7 @@ export function DriveTile(props: {
       >
         <span class="drive-tile-info">
           <span class="drive-tile-id">
-            <b class="drive-letter">{drive.letter}:</b>
+            <b class="drive-letter chamfer">{drive.letter}:</b>
             <span class="drive-name" title={drive.label}>{drive.label}</span>
             <Show when={lowSpace()} fallback={
               <span class="drive-filesystem" title={drive.removable ? `${drive.fileSystem} · removable` : undefined}>
