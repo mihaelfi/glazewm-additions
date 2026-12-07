@@ -97,7 +97,7 @@ internal sealed class InputHooks : IDisposable
     private readonly Action<MouseButton, int, int> _onClick;
     private readonly HookProc _keyboardProc, _mouseProc;
     private readonly ManualResetEventSlim _started = new();
-    private readonly KeyTracker _tracker = new(vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
+    private readonly KeyTracker _tracker = new(Native.IsKeyDown);
     private Thread? _thread;
     private uint _threadId;
     private IntPtr _keyboardHook, _mouseHook;
@@ -135,7 +135,7 @@ internal sealed class InputHooks : IDisposable
         _started.Reset();
         _thread = new Thread(() =>
         {
-            _threadId = GetCurrentThreadId();
+            _threadId = Native.GetCurrentThreadId();
             ok = Install();
             _started.Set();
             if (!ok) return;
@@ -178,7 +178,7 @@ internal sealed class InputHooks : IDisposable
 
     private bool Install()
     {
-        var module = GetModuleHandle(null);
+        var module = Native.GetModuleHandle(null);
         _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, module, 0);
         if (_keyboardHook == IntPtr.Zero)
         {
@@ -207,7 +207,7 @@ internal sealed class InputHooks : IDisposable
     {
         foreach (var vk in new[] { PresentKeys.VK_LSHIFT, PresentKeys.VK_RSHIFT, PresentKeys.VK_LCONTROL, PresentKeys.VK_RCONTROL,
                      PresentKeys.VK_LMENU, PresentKeys.VK_RMENU, PresentKeys.VK_LWIN, PresentKeys.VK_RWIN })
-            if ((GetAsyncKeyState(vk) & 0x8000) != 0) yield return vk;
+            if (Native.IsKeyDown(vk)) yield return vk;
     }
 
     private void Handle(MSG msg)
@@ -283,7 +283,4 @@ internal sealed class InputHooks : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
     [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint threadId, int msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
 }

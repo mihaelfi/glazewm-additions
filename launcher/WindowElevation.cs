@@ -301,7 +301,7 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
         if (pid == 0) return null;
         var (exe, aumid) = Native.GetProcessIdentity(hwnd);
         if (exe is null) return null;
-        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        var h = Native.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
         if (h == IntPtr.Zero) return null;
         try
         {
@@ -309,15 +309,15 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
             var arguments = ReadCommandLine(h) is { } line ? CommandLine.WithoutProgram(line) : null;
             return new ProcessFacts(new ProcessStamp(pid, start), exe, arguments, Elevation(h), aumid);
         }
-        finally { CloseHandle(h); }
+        finally { Native.CloseHandle(h); }
     }
 
     public ElevationState ElevationOf(int pid)
     {
-        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        var h = Native.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
         if (h == IntPtr.Zero) return ElevationState.Unknown;
         try { return Elevation(h); }
-        finally { CloseHandle(h); }
+        finally { Native.CloseHandle(h); }
     }
 
     public int CountWindows(int pid) => TopLevelWindows(pid).Count;
@@ -335,7 +335,7 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
             {
                 if (entry.th32ParentProcessID != process.Process.Pid || !string.Equals(entry.szExeFile, name, StringComparison.OrdinalIgnoreCase))
                     continue;
-                var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID);
+                var h = Native.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID);
                 if (h == IntPtr.Zero) continue;
                 try
                 {
@@ -343,10 +343,10 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
                     if (StartTime(h) is { } start && start >= process.Process.StartTime)
                         children.Add(new ProcessStamp((int)entry.th32ProcessID, start));
                 }
-                finally { CloseHandle(h); }
+                finally { Native.CloseHandle(h); }
             }
         }
-        finally { CloseHandle(snapshot); }
+        finally { Native.CloseHandle(snapshot); }
         return children;
     }
 
@@ -377,10 +377,10 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
 
     public bool IsRunning(ProcessStamp process)
     {
-        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, (uint)process.Pid);
+        var h = Native.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, (uint)process.Pid);
         if (h == IntPtr.Zero) return false;
         try { return StartTime(h) == process.StartTime && WaitForSingleObject(h, 0) == WAIT_TIMEOUT; }
-        finally { CloseHandle(h); }
+        finally { Native.CloseHandle(h); }
     }
 
     public void CloseWindows(int pid)
@@ -390,14 +390,14 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
 
     public bool WaitForExit(ProcessStamp process, TimeSpan timeout)
     {
-        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, (uint)process.Pid);
+        var h = Native.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, (uint)process.Pid);
         if (h == IntPtr.Zero) return true;
         try
         {
             if (StartTime(h) != process.StartTime) return true;
             return WaitForSingleObject(h, (uint)Math.Min(timeout.TotalMilliseconds, uint.MaxValue - 1)) != WAIT_TIMEOUT;
         }
-        finally { CloseHandle(h); }
+        finally { Native.CloseHandle(h); }
     }
 
     public int Start(string file, string arguments, string workingDirectory)
@@ -418,7 +418,7 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
     private static List<IntPtr> TopLevelWindows(int pid)
     {
         var windows = new List<IntPtr>();
-        EnumWindows((hwnd, _) =>
+        Native.EnumWindows((hwnd, _) =>
         {
             Native.GetWindowThreadProcessId(hwnd, out uint owner);
             if (owner == pid && Native.IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) == IntPtr.Zero) windows.Add(hwnd);
@@ -432,14 +432,14 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
 
     private static ElevationState Elevation(IntPtr process)
     {
-        if (!OpenProcessToken(process, TOKEN_QUERY, out var token)) return ElevationState.Unknown;
+        if (!Native.OpenProcessToken(process, TOKEN_QUERY, out var token)) return ElevationState.Unknown;
         try
         {
             return GetTokenInformation(token, TokenElevationClass, out int elevated, sizeof(int), out _)
                 ? elevated != 0 ? ElevationState.Yes : ElevationState.No
                 : ElevationState.Unknown;
         }
-        finally { CloseHandle(token); }
+        finally { Native.CloseHandle(token); }
     }
 
     /// <summary>The process's command line (Windows 8.1 and later, with limited query rights only); null when unreadable.</summary>
@@ -496,16 +496,11 @@ internal sealed class Win32Elevation : IElevationSystem, IRestartSystem
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
     }
 
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
-    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")]
     private static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
-    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
     [DllImport("ntdll.dll")]

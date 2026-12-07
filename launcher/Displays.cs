@@ -73,12 +73,12 @@ internal static class Displays
         var list = new List<DisplayInfo>();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
         {
-            var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
-            if (!GetMonitorInfo(monitor, ref info)) return true;
+            var info = new Native.MONITORINFOEX { cbSize = Marshal.SizeOf<Native.MONITORINFOEX>() };
+            if (!Native.GetMonitorInfo(monitor, ref info)) return true;
             var gdi = info.szDevice ?? "";
             names.TryGetValue(gdi, out var target);
             int number = int.TryParse(new string(gdi.Reverse().TakeWhile(char.IsAsciiDigit).Reverse().ToArray()), out int n) ? n : list.Count + 1;
-            double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;
+            double scale = Native.MonitorDpi(monitor) / 96.0;
             var r = info.rcMonitor;
             list.Add(new DisplayInfo(target.Path is { Length: > 0 } path ? path : gdi, number, target.Name ?? "",
                 new PixelRect(r.Left, r.Top, r.Right, r.Bottom), scale, (info.dwFlags & 1) != 0));
@@ -154,15 +154,6 @@ internal static class Displays
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string monitorDevicePath;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct MONITORINFOEX
-    {
-        public int cbSize;
-        public Native.RECT rcMonitor, rcWork;
-        public uint dwFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
-    }
-
     private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
 
     [DllImport("user32.dll")] private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
@@ -172,6 +163,4 @@ internal static class Displays
     [DllImport("user32.dll")] private static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME request);
     [DllImport("user32.dll")] private static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_DEVICE_NAME request);
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
-    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
 }

@@ -28,11 +28,8 @@ internal sealed record KnownFolder(Guid Id, string Name, string Path)
     public static string? PathOf(Guid id)
     {
         // Default flags verify the current path and allow Windows folder redirection.
-        int result = SHGetKnownFolderPath(in id, 0, IntPtr.Zero, out var pathPointer);
+        int result = Native.SHGetKnownFolderPath(in id, 0, IntPtr.Zero, out var pathPointer);
         try { return result >= 0 && Marshal.PtrToStringUni(pathPointer) is { Length: > 0 } path ? path : null; }
         finally { Marshal.FreeCoTaskMem(pathPointer); }
     }
-
-    [DllImport("shell32.dll", ExactSpelling = true)]
-    private static extern int SHGetKnownFolderPath(in Guid folderId, uint flags, IntPtr token, out IntPtr path);
 }

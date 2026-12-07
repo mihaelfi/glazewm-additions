@@ -273,9 +273,7 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
     {
         if (Path.IsPathFullyQualified(id)) return id;
         if (id.Length < 40 || id[0] != '{' || id[37] != '}' || !Guid.TryParse(id[1..37], out var folderId)) return null;
-        if (SHGetKnownFolderPath(in folderId, 0, IntPtr.Zero, out var p) < 0) return null;
-        try { return Marshal.PtrToStringUni(p) is { } root ? root + id[38..] : null; } // id[38..] starts with '\'
-        finally { Marshal.FreeCoTaskMem(p); }
+        return KnownFolder.PathOf(folderId) is { } root ? root + id[38..] : null; // id[38..] starts with '\'
     }
 
     // ---- Windows' handlers ---------------------------------------------------------------------------
@@ -357,7 +355,7 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
     {
         Log.Info($"open with {handler.UiName} ({handler.Name}): {path}");
         var iid = typeof(IShellItem).GUID;
-        Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var item));
+        Marshal.ThrowExceptionForHR(Native.ShellItemFromParsingName(path, IntPtr.Zero, ref iid, out var item));
         var bhid = BhidDataObject;
         var iidData = typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID;
         item.BindToHandler(IntPtr.Zero, ref bhid, ref iidData, out var data);
@@ -371,13 +369,6 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHAssocEnumHandlers(string extension, int filter, out IEnumAssocHandlers handlers);
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid,
-        [MarshalAs(UnmanagedType.Interface)] out IShellItem item);
-
-    [DllImport("shell32.dll", ExactSpelling = true)]
-    private static extern int SHGetKnownFolderPath(in Guid folderId, uint flags, IntPtr token, out IntPtr path);
 
     [ComImport, Guid("973810ae-9599-4b88-9e4d-6ee98c9552da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IEnumAssocHandlers

@@ -132,7 +132,7 @@ internal sealed class Win32PasteInput : IPasteInput
         var inputs = new List<INPUT>();
         // Keys still held from the launcher (Shift from a Shift+click) would turn Ctrl+V into something else.
         foreach (ushort held in new ushort[] { VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN })
-            if ((GetAsyncKeyState(held) & 0x8000) != 0) inputs.Add(Key(held, up: true));
+            if (Native.IsKeyDown(held)) inputs.Add(Key(held, up: true));
         inputs.Add(Key(VK_CONTROL, up: false));
         inputs.Add(Key(VK_V, up: false));
         inputs.Add(Key(VK_V, up: true));
@@ -187,5 +187,4 @@ internal sealed class Win32PasteInput : IPasteInput
     }
 
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
-    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);
 }

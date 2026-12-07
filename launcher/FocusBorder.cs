@@ -131,7 +131,7 @@ internal sealed class FocusBorder : IDisposable
     {
         _wndProc = WndProc;
         _winEvent = OnWinEvent;
-        var instance = GetModuleHandle(null);
+        var instance = Native.GetModuleHandle(null);
         var wc = new WNDCLASSEX
         {
             cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>(),
@@ -151,7 +151,7 @@ internal sealed class FocusBorder : IDisposable
             }
             // No fade when it shows or moves, and no DWM rounding or border of its own on Windows 11.
             int on = 1;
-            DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref on, sizeof(int));
+            Native.DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref on, sizeof(int));
             Native.SquareWindow(hwnd);
             _strips[i] = new Strip(hwnd);
         }
@@ -238,14 +238,13 @@ internal sealed class FocusBorder : IDisposable
         if (!Native.IsWindow(target) || !Native.IsWindowVisible(target) || Native.IsIconic(target) || Native.IsCloaked(target))
             return null;
         // The visible frame: GetWindowRect would include Windows 10's invisible resize borders (7 px a side at 100 %).
-        if (DwmGetWindowAttribute(target, DWMWA_EXTENDED_FRAME_BOUNDS, out Native.RECT frame, Marshal.SizeOf<Native.RECT>()) != 0
-            && !Native.GetWindowRect(target, out frame))
+        if (!Native.TryExtendedFrame(target, out var frame) && !Native.GetWindowRect(target, out frame))
             return null;
         var monitor = Native.MonitorFromWindow(target, Native.MONITOR_DEFAULTTONEAREST);
         var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
         if (!Native.GetMonitorInfo(monitor, ref info)) return null;
         // The monitor's DPI, not the window's: a DPI-unaware app reports 96 wherever it is.
-        uint dpi = GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out uint x, out _) == 0 ? x : 96;
+        uint dpi = Native.MonitorDpi(monitor);
         return FocusBorderLayout.For(
             new PixelRect(frame.Left, frame.Top, frame.Right, frame.Bottom),
             new PixelRect(info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Right, info.rcMonitor.Bottom),
@@ -294,7 +293,7 @@ internal sealed class FocusBorder : IDisposable
             var blend = new BLENDFUNCTION { BlendOp = 0 /* AC_SRC_OVER */, SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
             UpdateLayeredWindow(Hwnd, IntPtr.Zero, ref at, ref size, _dc, ref from, 0, ref blend, ULW_ALPHA);
             // Right below the target (hWndInsertAfter = target): above whatever was under it, under whatever covers it.
-            SetWindowPos(Hwnd, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+            Native.SetWindowPos(Hwnd, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
             _shown = true;
         }
 
@@ -302,17 +301,12 @@ internal sealed class FocusBorder : IDisposable
         {
             int w = piece.Source.Width, h = piece.Source.Height;
             Release();
-            var screen = GetDC(IntPtr.Zero);
-            _dc = CreateCompatibleDC(screen);
-            ReleaseDC(IntPtr.Zero, screen);
-            var info = new BITMAPINFOHEADER
-            {
-                biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, // top-down
-                biPlanes = 1, biBitCount = 32,
-            };
-            _bitmap = CreateDIBSection(_dc, ref info, 0 /* DIB_RGB_COLORS */, out var bits, IntPtr.Zero, 0);
+            var screen = Native.GetDC(IntPtr.Zero);
+            _dc = Native.CreateCompatibleDC(screen);
+            Native.ReleaseDC(IntPtr.Zero, screen);
+            _bitmap = Native.CreateDib32(_dc, w, h, out var bits);
             if (_bitmap == IntPtr.Zero || bits == IntPtr.Zero) { Release(); return false; }
-            _oldBitmap = SelectObject(_dc, _bitmap);
+            _oldBitmap = Native.SelectObject(_dc, _bitmap);
             var pixels = layout.Paint(piece.Source, argb);
             Marshal.Copy((int[])(object)pixels, 0, bits, pixels.Length);
             return true;
@@ -327,9 +321,9 @@ internal sealed class FocusBorder : IDisposable
 
         private void Release()
         {
-            if (_dc != IntPtr.Zero && _oldBitmap != IntPtr.Zero) SelectObject(_dc, _oldBitmap);
+            if (_dc != IntPtr.Zero && _oldBitmap != IntPtr.Zero) Native.SelectObject(_dc, _oldBitmap);
             if (_bitmap != IntPtr.Zero) Native.DeleteObject(_bitmap);
-            if (_dc != IntPtr.Zero) DeleteDC(_dc);
+            if (_dc != IntPtr.Zero) Native.DeleteDC(_dc);
             _dc = _bitmap = _oldBitmap = IntPtr.Zero;
             _painted = default;
         }
@@ -378,7 +372,7 @@ internal sealed class FocusBorder : IDisposable
     private const uint WS_POPUP = 0x80000000;
     private const uint WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
     private const uint ULW_ALPHA = 0x2;
-    private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3, DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200;
     private const uint WM_NCHITTEST = 0x84, WM_MOUSEACTIVATE = 0x21;
     private static readonly IntPtr HTTRANSPARENT = -1, MA_NOACTIVATE = 3;
@@ -405,39 +399,16 @@ internal sealed class FocusBorder : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BITMAPINFOHEADER
-    {
-        public uint biSize;
-        public int biWidth, biHeight;
-        public ushort biPlanes, biBitCount;
-        public uint biCompression, biSizeImage;
-        public int biXPelsPerMeter, biYPelsPerMeter;
-        public uint biClrUsed, biClrImportant;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClassExW")] private static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateWindowExW")]
     private static extern IntPtr CreateWindowEx(uint exStyle, string className, string title, uint style, int x, int y, int w, int h,
         IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] private static extern IntPtr DefWindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")]
     private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr dst, ref Native.POINT at, ref SIZE size, IntPtr src,
         ref Native.POINT from, uint key, ref BLENDFUNCTION blend, uint flags);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")]
-    private static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Native.RECT value, int size);
-    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll")]
     private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventDelegate callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);

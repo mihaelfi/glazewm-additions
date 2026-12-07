@@ -26,15 +26,12 @@ internal static class ProcessQos
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetProcessInformation(IntPtr process, int infoClass, ref PowerThrottlingState info, int size);
 
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr GetCurrentProcess();
-
     /// <summary>No power throttling, and at least normal priority (an idle or below-normal parent's class is inherited).
     /// Returns a line for the log; a failure is reported there, not thrown.</summary>
     public static string FullSpeed()
     {
         var state = new PowerThrottlingState { Version = 1, ControlMask = ExecutionSpeed, StateMask = 0 };
-        string result = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, ref state, Marshal.SizeOf<PowerThrottlingState>())
+        string result = SetProcessInformation(Native.GetCurrentProcess(), ProcessPowerThrottling, ref state, Marshal.SizeOf<PowerThrottlingState>())
             ? "power throttling off"
             : $"power throttling: error {Marshal.GetLastWin32Error()}";
         try
@@ -57,7 +54,7 @@ internal static class ProcessQos
     internal static PowerThrottlingState Current()
     {
         var state = new PowerThrottlingState { Version = 1 };
-        if (!GetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, ref state, Marshal.SizeOf<PowerThrottlingState>()))
+        if (!GetProcessInformation(Native.GetCurrentProcess(), ProcessPowerThrottling, ref state, Marshal.SizeOf<PowerThrottlingState>()))
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         return state;
     }

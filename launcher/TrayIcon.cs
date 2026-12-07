@@ -168,7 +168,7 @@ internal sealed class TrayIcon : IDisposable
             // The menu closes when it loses focus only if its owner is in front (documented TrackPopupMenu behaviour);
             // the shell let this process take the foreground for the click.
             var owner = _source.Handle;
-            SetForegroundWindow(owner);
+            Native.SetForegroundWindow(owner);
             uint picked = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, owner, IntPtr.Zero);
             Native.PostMessage(owner, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
             if (picked != 0) _run((Command)picked);
@@ -297,5 +297,4 @@ internal sealed class TrayIcon : IDisposable
     private static extern bool AppendMenu(IntPtr menu, uint flags, nuint id, string? text);
     [DllImport("user32.dll")] private static extern bool SetMenuDefaultItem(IntPtr menu, uint item, uint byPosition);
     [DllImport("user32.dll")] private static extern uint TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr owner, IntPtr parameters);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
 }

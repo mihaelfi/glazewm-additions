@@ -129,7 +129,7 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
 
     private static void EnableShutdownPrivilege()
     {
-        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out var token))
+        if (!Native.OpenProcessToken(Native.GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out var token))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenProcessToken failed");
         try
         {
@@ -141,7 +141,7 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
             // Succeeds without assigning when the account doesn't hold the privilege.
             if (!ok || error == ERROR_NOT_ALL_ASSIGNED) throw new Win32Exception(error, "this account can't shut down Windows");
         }
-        finally { CloseHandle(token); }
+        finally { Native.CloseHandle(token); }
     }
 
     // ---- interop -----------------------------------------------------------------
@@ -171,9 +171,6 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
     [DllImport("powrprof.dll")] private static extern bool GetPwrCapabilities([Out] byte[] capabilities);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHEmptyRecycleBin(IntPtr hwnd, string? rootPath, int flags);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHQueryRecycleBin(string? rootPath, ref SHQUERYRBINFO info);
-    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
-    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool LookupPrivilegeValue(string? system, string name, out long luid);
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TOKEN_PRIVILEGES state, uint length, IntPtr previous, IntPtr returnLength);

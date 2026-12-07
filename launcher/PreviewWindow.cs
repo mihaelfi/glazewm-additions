@@ -97,8 +97,8 @@ internal sealed class PreviewWindow : Window
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
-            long ex = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
-            SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
+            long ex = Native.GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
+            Native.SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
             Native.SquareWindow(_hwnd);
             HwndSource.FromHwnd(_hwnd)!.AddHook(Hook);
         };
@@ -363,7 +363,7 @@ internal sealed class PreviewWindow : Window
         // A minimized window's rectangles are its minimized stub's, while DWM still has its restored content.
         if (Native.IsIconic(hwnd)) return whole;
         if (!Native.GetWindowRect(hwnd, out var window)
-            || DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var frame, Marshal.SizeOf<Native.RECT>()) != 0)
+            || !Native.TryExtendedFrame(hwnd, out var frame))
             return whole;
         var crop = new Native.RECT
         {
@@ -388,7 +388,6 @@ internal sealed class PreviewWindow : Window
         return IntPtr.Zero;
     }
 
-    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     private const int DWM_TNP_RECTDESTINATION = 0x1, DWM_TNP_RECTSOURCE = 0x2, DWM_TNP_OPACITY = 0x4, DWM_TNP_VISIBLE = 0x8,
         DWM_TNP_SOURCECLIENTAREAONLY = 0x10;
 
@@ -406,7 +405,4 @@ internal sealed class PreviewWindow : Window
     [DllImport("dwmapi.dll")] private static extern int DwmUnregisterThumbnail(IntPtr thumbnail);
     [DllImport("dwmapi.dll")] private static extern int DwmQueryThumbnailSourceSize(IntPtr thumbnail, out Native.POINT size);
     [DllImport("dwmapi.dll")] private static extern int DwmUpdateThumbnailProperties(IntPtr thumbnail, ref DWM_THUMBNAIL_PROPERTIES properties);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Native.RECT value, int size);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
 }

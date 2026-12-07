@@ -4,7 +4,7 @@ using System.Text;
 namespace GlazeLauncher;
 
 /// <summary>Win32 / shell interop used by the launcher.</summary>
-internal static class Native
+internal static partial class Native
 {
     // ---- hotkeys -------------------------------------------------------------
     public const int WM_HOTKEY = 0x0312;
@@ -40,15 +40,25 @@ internal static class Native
     public const int SM_CMONITORS = 80;
 
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
-
-    /// <summary>Hidden by DWM cloaking (how GlazeWM hides windows of workspaces that aren't displayed).</summary>
-    public static bool IsCloaked(IntPtr hwnd) => DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
-
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT point, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor, rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+    }
+
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
+
+    /// <summary>The monitor's effective DPI (96 at 100 % scaling), or 96 when Windows can't say.</summary>
+    public static uint MonitorDpi(IntPtr monitor) => GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dpi, out _) == 0 && dpi > 0 ? dpi : 96;
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -73,7 +83,8 @@ internal static class Native
         return GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
     }
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
 
     /// <summary>The window has <c>WS_EX_TOPMOST</c> (always on top).</summary>
     public static bool IsTopmost(IntPtr hwnd) => (GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x8 /* WS_EX_TOPMOST */) != 0;
@@ -108,6 +119,14 @@ internal static class Native
             : default;
     }
 
+    // ---- keyboard ------------------------------------------------------------
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+
+    /// <summary>The key is down right now (the physical state, not the message queue's).</summary>
+    public static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
+
     // ---- keyboard layout ------------------------------------------------------
     [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint threadId);
     [DllImport("user32.dll")] public static extern int GetKeyboardLayoutList(int count, [Out] IntPtr[]? layouts);
@@ -122,6 +141,9 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
 
     /// <summary>Explorer's active tab is its window's topmost <c>ShellTabWindowClass</c> child.</summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -158,181 +180,5 @@ internal static class Native
             SetForegroundWindow(hwnd);
             AttachThreadInput(me, fgThread, false);
         }
-    }
-
-    // ---- DWM -----------------------------------------------------------------
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-
-    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWA_BORDER_COLOR = 34;
-    private const int DWMWCP_DONOTROUND = 1;
-    private const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
-
-    /// <summary>No DWM rounding and no DWM border: the window draws its own chamfered frame and is clipped to it
-    /// with <see cref="SetChamferRegion"/>.</summary>
-    public static void SquareWindow(IntPtr hwnd)
-    {
-        int corner = DWMWCP_DONOTROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
-        int none = DWMWA_COLOR_NONE;
-        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref none, sizeof(int));
-    }
-
-    [DllImport("gdi32.dll")] private static extern IntPtr CreatePolygonRgn(POINT[] points, int count, int fillMode);
-    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
-
-    /// <summary>Clips the window to a rectangle with its corners cut by <paramref name="cut"/> pixels.
-    /// The system owns the region afterwards.</summary>
-    public static void SetChamferRegion(IntPtr hwnd, int width, int height, int cut)
-    {
-        if (width <= 0 || height <= 0) return;
-        cut = Math.Clamp(cut, 0, Math.Min(width, height) / 2);
-        POINT[] points =
-        [
-            new() { X = cut, Y = 0 }, new() { X = width - cut, Y = 0 }, new() { X = width, Y = cut },
-            new() { X = width, Y = height - cut }, new() { X = width - cut, Y = height }, new() { X = cut, Y = height },
-            new() { X = 0, Y = height - cut }, new() { X = 0, Y = cut },
-        ];
-        var region = CreatePolygonRgn(points, points.Length, 1 /* ALTERNATE */);
-        if (region != IntPtr.Zero && SetWindowRgn(hwnd, region, true) == 0) DeleteObject(region);
-    }
-
-    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20, DWMWA_CAPTION_COLOR = 35;
-
-    /// <summary>A dark title bar in the launcher's background colour and a steel edge, for normal windows (the settings window).</summary>
-    public static void DarkTitleBar(IntPtr hwnd)
-    {
-        int on = 1;
-        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int));
-        int caption = 0x0A | (0x11 << 8) | (0x1B << 16); // #0a111b as COLORREF (0x00BBGGRR)
-        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref caption, sizeof(int));
-        int border = 0x24 | (0x36 << 8) | (0x4A << 16); // #24364a
-        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref border, sizeof(int));
-    }
-
-    // ---- process identity ----------------------------------------------------
-    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr h);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool QueryFullProcessImageName(IntPtr hProcess, int flags, StringBuilder exeName, ref int size);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetApplicationUserModelId(IntPtr hProcess, ref int length, StringBuilder? aumid);
-
-    /// <summary>Returns (exe path, packaged AUMID) for the process owning a window; either may be null.</summary>
-    public static (string? ExePath, string? PackagedAumid) GetProcessIdentity(IntPtr hwnd)
-    {
-        GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == 0) return (null, null);
-        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-        if (h == IntPtr.Zero) return (null, null);
-        try
-        {
-            string? path = null, aumid = null;
-            var sb = new StringBuilder(1024);
-            int size = sb.Capacity;
-            if (QueryFullProcessImageName(h, 0, sb, ref size)) path = sb.ToString();
-
-            int len = 0;
-            const int ERROR_INSUFFICIENT_BUFFER = 122;
-            if (GetApplicationUserModelId(h, ref len, null) == ERROR_INSUFFICIENT_BUFFER && len > 0)
-            {
-                var a = new StringBuilder(len);
-                if (GetApplicationUserModelId(h, ref len, a) == 0) aumid = a.ToString();
-            }
-            return (path, aumid);
-        }
-        finally { CloseHandle(h); }
-    }
-
-    // Window-level AppUserModelID (set by apps like Chrome/Explorer via the property store).
-    [DllImport("shell32.dll")]
-    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
-
-    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPropertyStore
-    {
-        void GetCount(out uint count);
-        void GetAt(uint index, out PropertyKey key);
-        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
-        void SetValue(ref PropertyKey key, ref PropVariant value);
-        void Commit();
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PropertyKey { public Guid fmtid; public uint pid; }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct PropVariant
-    {
-        [FieldOffset(0)] public ushort vt;
-        [FieldOffset(8)] public IntPtr p;
-        [FieldOffset(16)] public IntPtr p2; // keeps the struct 24 bytes on x64
-    }
-
-    [DllImport("ole32.dll")]
-    private static extern int PropVariantClear(ref PropVariant pvar);
-
-    public static string? GetWindowAumid(IntPtr hwnd)
-    {
-        var iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
-        if (SHGetPropertyStoreForWindow(hwnd, ref iid, out var store) != 0 || store is null) return null;
-        try
-        {
-            // PKEY_AppUserModel_ID = {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5
-            var key = new PropertyKey { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
-            if (store.GetValue(ref key, out var pv) != 0) return null;
-            try
-            {
-                const ushort VT_LPWSTR = 31;
-                return pv.vt == VT_LPWSTR && pv.p != IntPtr.Zero ? Marshal.PtrToStringUni(pv.p) : null;
-            }
-            finally { PropVariantClear(ref pv); }
-        }
-        finally { Marshal.ReleaseComObject(store); }
-    }
-
-    // ---- shell item icons ----------------------------------------------------
-    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    public interface IShellItemImageFactory
-    {
-        [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr phbm);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct SIZE { public int cx, cy; }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    public static extern int SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
-
-    [DllImport("shell32.dll", ExactSpelling = true)]
-    public static extern int SHGetKnownFolderItem(in Guid folderId, uint flags, IntPtr token, in Guid riid,
-        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
-
-    public const int SIIGBF_BIGGERSIZEOK = 0x1, SIIGBF_ICONONLY = 0x4;
-
-    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr h);
-    [DllImport("gdi32.dll")] public static extern int GetObject(IntPtr h, int size, out BITMAP bmp);
-    [DllImport("gdi32.dll")] public static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint lines, byte[] bits, ref BITMAPINFOHEADER bi, uint usage);
-    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
-    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct BITMAP { public int bmType, bmWidth, bmHeight, bmWidthBytes; public ushort bmPlanes, bmBitsPixel; public IntPtr bmBits; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct BITMAPINFOHEADER
-    {
-        public int biSize, biWidth, biHeight;
-        public ushort biPlanes, biBitCount;
-        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
-        // GetDIBits writes colour masks/table after the header for some formats; pad generously.
-        public long pad0, pad1;
     }
 }

@@ -1,6 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows.Input;
 
 namespace GlazeLauncher;
@@ -467,11 +465,11 @@ internal static class PluginWindows
         if (reference.Hwnd is { } h) return Native.IsWindow(new IntPtr(h)) ? new IntPtr(h) : IntPtr.Zero;
         IntPtr found = IntPtr.Zero;
         var names = new Dictionary<uint, string>();
-        EnumWindows((hwnd, _) =>
+        Native.EnumWindows((hwnd, _) =>
         {
-            if (!Native.IsWindowVisible(hwnd) || GetWindowTextLength(hwnd) == 0) return true;
-            var text = new StringBuilder(GetWindowTextLength(hwnd) + 1);
-            GetWindowText(hwnd, text, text.Capacity);
+            if (!Native.IsWindowVisible(hwnd)) return true;
+            var text = Native.WindowText(hwnd);
+            if (text.Length == 0) return true;
             Native.GetWindowThreadProcessId(hwnd, out uint pid);
             if (!names.TryGetValue(pid, out var process))
             {
@@ -479,15 +477,10 @@ internal static class PluginWindows
                 catch (Exception) { process = ""; }
                 names[pid] = process;
             }
-            if (!Matches(reference, text.ToString(), process, pid)) return true;
+            if (!Matches(reference, text, process, pid)) return true;
             found = hwnd;
             return false;
         }, IntPtr.Zero);
         return found;
     }
-
-    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr hwnd);
 }

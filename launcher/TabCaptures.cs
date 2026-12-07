@@ -200,16 +200,15 @@ internal sealed class PrintWindowCapturer : IWindowCapturer
         int width = window.Right - window.Left, height = window.Bottom - window.Top;
         if (width < MinSize || height < MinSize || width > 16384 || height > 16384) return null;
 
-        var screen = GetDC(IntPtr.Zero);
-        var dc = CreateCompatibleDC(screen);
-        var info = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = width, biHeight = -height, biPlanes = 1, biBitCount = 32 };
-        var bitmap = CreateDIBSection(dc, ref info, 0, out var bits, IntPtr.Zero, 0);
+        var screen = Native.GetDC(IntPtr.Zero);
+        var dc = Native.CreateCompatibleDC(screen);
+        var bitmap = Native.CreateDib32(dc, width, height, out var bits);
         try
         {
             if (bitmap == IntPtr.Zero) return null;
-            var old = SelectObject(dc, bitmap);
+            var old = Native.SelectObject(dc, bitmap);
             bool printed = PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
-            SelectObject(dc, old);
+            Native.SelectObject(dc, old);
             if (!printed) return null;
 
             var pixels = new byte[width * height * 4];
@@ -221,9 +220,9 @@ internal sealed class PrintWindowCapturer : IWindowCapturer
         }
         finally
         {
-            if (bitmap != IntPtr.Zero) DeleteObject(bitmap);
-            DeleteDC(dc);
-            ReleaseDC(IntPtr.Zero, screen);
+            if (bitmap != IntPtr.Zero) Native.DeleteObject(bitmap);
+            Native.DeleteDC(dc);
+            Native.ReleaseDC(IntPtr.Zero, screen);
         }
     }
 
@@ -240,7 +239,7 @@ internal sealed class PrintWindowCapturer : IWindowCapturer
     /// <summary>The window's visible frame inside its rectangle (without the invisible resize borders).</summary>
     private static System.Windows.Int32Rect VisibleFrame(IntPtr hwnd, Native.RECT window, int width, int height)
     {
-        if (DwmGetWindowAttribute(hwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out var frame, Marshal.SizeOf<Native.RECT>()) == 0)
+        if (Native.TryExtendedFrame(hwnd, out var frame))
         {
             int left = frame.Left - window.Left, top = frame.Top - window.Top;
             int w = frame.Right - frame.Left, h = frame.Bottom - frame.Top;
@@ -265,21 +264,5 @@ internal sealed class PrintWindowCapturer : IWindowCapturer
         return stream.ToArray();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BITMAPINFOHEADER
-    {
-        public int biSize, biWidth, biHeight;
-        public short biPlanes, biBitCount;
-        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
-    }
-
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
-    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Native.RECT value, int size);
 }

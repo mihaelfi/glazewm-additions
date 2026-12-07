@@ -86,7 +86,7 @@ internal sealed class WindowRescue
             foreach (long handle in handles)
             {
                 var hwnd = new IntPtr(handle);
-                if (!IsWindow(hwnd) || CloakReason(hwnd) != DWM_CLOAKED_SHELL) continue;
+                if (!Native.IsWindow(hwnd) || CloakReason(hwnd) != DWM_CLOAKED_SHELL) continue;
                 if (desktops.IsWindowOnCurrentVirtualDesktop(hwnd, out int onCurrent) != 0 || onCurrent == 0) continue;
 
                 views ??= ViewCollection();
@@ -117,11 +117,11 @@ internal sealed class WindowRescue
     }
 
     private static int CloakReason(IntPtr hwnd) =>
-        DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int reason, sizeof(int)) == 0 ? reason : 0;
+        Native.Cloaked(hwnd);
 
     private static string ProcessName(IntPtr hwnd)
     {
-        GetWindowThreadProcessId(hwnd, out uint pid);
+        Native.GetWindowThreadProcessId(hwnd, out uint pid);
         try { using var p = Process.GetProcessById((int)pid); return p.ProcessName; }
         catch { return $"0x{hwnd.ToInt64():X}"; }
     }
@@ -132,9 +132,6 @@ internal sealed class WindowRescue
     private static readonly Guid CLSID_ImmersiveShell = new("C2F03A33-21F5-47FA-B4BB-156362A2F239");
     private static readonly Guid CLSID_VirtualDesktopManager = new("AA509086-5CA9-4C25-8F95-589D3C07B48A");
 
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
     [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IServiceProvider

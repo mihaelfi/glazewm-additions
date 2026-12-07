@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -37,8 +36,8 @@ internal class ClickThroughWindow : Window
         SourceInitialized += (_, _) =>
         {
             Handle = new WindowInteropHelper(this).Handle;
-            long ex = GetWindowLongPtr(Handle, GWL_EXSTYLE).ToInt64();
-            SetWindowLongPtr(Handle, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE));
+            long ex = Native.GetWindowLongPtr(Handle, GWL_EXSTYLE).ToInt64();
+            Native.SetWindowLongPtr(Handle, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE));
             HwndSource.FromHwnd(Handle)!.AddHook(Hook);
         };
     }
@@ -74,12 +73,9 @@ internal class ClickThroughWindow : Window
     public static double ScaleAt(int x, int y)
     {
         var monitor = Native.MonitorFromPoint(new Native.POINT { X = x, Y = y }, Native.MONITOR_DEFAULTTONEAREST);
-        return monitor != IntPtr.Zero && GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;
+        return monitor != IntPtr.Zero ? Native.MonitorDpi(monitor) / 96.0 : 1.0;
     }
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
-    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
 }
 
 /// <summary>
