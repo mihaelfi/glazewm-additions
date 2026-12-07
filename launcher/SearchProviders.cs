@@ -86,7 +86,8 @@ internal interface IRefreshableSearchProvider : ISearchProvider
     Task RefreshAsync(WmSnapshot snapshot);
 }
 
-internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identity, Actions actions) : ISearchProvider, IAliasTargets
+internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identity, Actions actions, HiddenWindows? hidden = null)
+    : ISearchProvider, IAliasTargets
 {
     private WmSnapshot? _previousSnapshot;
     private IReadOnlyList<AppEntry>? _previousApps;
@@ -103,6 +104,8 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
     {
         var apps = index.Apps;
         var runningByApp = RunningWindows(apps, context.Wm);
+        // Windows their app hid (tray apps): the app counts as open, and Enter shows the window again.
+        var hiddenByApp = hidden?.Current() is { Count: > 0 } hiddenWindows ? ByApp(apps, hiddenWindows) : null;
         foreach (var app in apps)
         {
             var match = default(TextMatch);
@@ -122,41 +125,50 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
             }
 
             IReadOnlyList<WmWindow> running = runningByApp.GetValueOrDefault(app) ?? [];
-            string badge = running.Count == 0 ? "" : "● " + string.Join(" ", running
-                .Select(window => context.Wm.LabelFor(window.WorkspaceName))
-                .Distinct().OrderBy(label => label, StringComparer.Ordinal));
+            IReadOnlyList<WmWindow> hiddenOnes = running.Count == 0 ? hiddenByApp?.GetValueOrDefault(app) ?? [] : [];
+            string badge = running.Count > 0 ? "● " + string.Join(" ", running
+                    .Select(window => context.Wm.LabelFor(window.WorkspaceName))
+                    .Distinct().OrderBy(label => label, StringComparer.Ordinal))
+                : hiddenOnes.Count > 0 ? "● hidden" : "";
             yield return new ProviderResult(new ResultItem
             {
                 Id = app.UsageKey,
                 Title = app.Name,
-                Subtitle = running.Count == 0 ? "Application" : $"Application · {running.Count} open",
+                Subtitle = running.Count > 0 ? $"Application · {running.Count} open"
+                    : hiddenOnes.Count > 0 ? "Application · running, window hidden" : "Application",
                 Badge = badge,
                 UsageKey = app.UsageKey,
                 MatchedAlias = alias,
                 AliasKey = app.UsageKey,
                 IconPath = app.IconPath,
                 Preview = PreviewTargets.ForApp(running, context.Wm),
-                Actions = ctx => ActionKits.App(actions, app, running, ctx),
+                Actions = ctx => ActionKits.App(actions, app, running, ctx, hiddenOnes),
             }, match);
         }
+    }
+
+    private Dictionary<AppEntry, List<WmWindow>> ByApp(IReadOnlyList<AppEntry> apps, IEnumerable<WmWindow> windows)
+    {
+        var byApp = new Dictionary<AppEntry, List<WmWindow>>();
+        foreach (var window in windows)
+        {
+            var ids = identity.For(window);
+            foreach (var app in apps)
+            {
+                if (!app.MatchIds.Overlaps(ids)) continue;
+                if (!byApp.TryGetValue(app, out var list)) byApp[app] = list = [];
+                list.Add(window);
+                break;
+            }
+        }
+        return byApp;
     }
 
     private Dictionary<AppEntry, List<WmWindow>> RunningWindows(IReadOnlyList<AppEntry> apps, WmSnapshot wm)
     {
         if (ReferenceEquals(apps, _previousApps) && ReferenceEquals(wm, _previousSnapshot)) return _running;
 
-        var running = new Dictionary<AppEntry, List<WmWindow>>();
-        foreach (var window in wm.Windows)
-        {
-            var ids = identity.For(window);
-            foreach (var app in apps)
-            {
-                if (!app.MatchIds.Overlaps(ids)) continue;
-                if (!running.TryGetValue(app, out var windows)) running[app] = windows = [];
-                windows.Add(window);
-                break;
-            }
-        }
+        var running = ByApp(apps, wm.Windows);
         _previousApps = apps;
         _previousSnapshot = wm;
         _running = running;
@@ -166,7 +178,8 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
 
 /// <summary>Open windows. A window's aliases are its app's (<c>app:…</c>, so an app alias finds the app and its windows),
 /// or <c>win:&lt;process&gt;</c> for a window of no known app; only while <see cref="AliasBook.Everywhere"/> is on.</summary>
-internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions, ShellIndex? index = null, AliasBook? aliases = null)
+internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions, ShellIndex? index = null, AliasBook? aliases = null,
+    HiddenWindows? hidden = null)
     : ISearchProvider, IAliasTargets
 {
     private const string SubtitlePrefix = "Window · ";
@@ -189,29 +202,37 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
         var apps = index?.Apps ?? [];
         if (ReferenceEquals(wm, _aliasSnapshot) && ReferenceEquals(apps, _aliasApps)) return _aliasTargets;
         var targets = new Dictionary<string, (string Key, string Title)>(StringComparer.Ordinal);
-        foreach (var window in wm.Windows)
-        {
-            var ids = identity.For(window);
-            var app = apps.FirstOrDefault(a => a.MatchIds.Overlaps(ids));
-            targets[window.Id] = app is not null
-                ? (app.UsageKey, app.Name)
-                : (AliasKinds.Window + window.ProcessName.ToLowerInvariant(), window.ProcessName);
-        }
+        foreach (var window in wm.Windows) targets[window.Id] = AliasTarget(window, apps);
         _aliasSnapshot = wm;
         _aliasApps = apps;
         return _aliasTargets = targets;
     }
 
+    private (string Key, string Title) AliasTarget(WmWindow window, IReadOnlyList<AppEntry> apps)
+    {
+        var ids = identity.For(window);
+        var app = apps.FirstOrDefault(a => a.MatchIds.Overlaps(ids));
+        return app is not null
+            ? (app.UsageKey, app.Name)
+            : (AliasKinds.Window + window.ProcessName.ToLowerInvariant(), window.ProcessName);
+    }
+
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         var targets = aliases?.Everywhere == true ? AliasTargets(context.Wm) : null;
-        foreach (var window in context.Wm.Windows)
+        // Windows their app hid (tray apps): searchable, and listed by "<" alone, but not among the home screen's open windows.
+        IEnumerable<WmWindow> windows = context.Wm.Windows;
+        if (hidden is not null && (!context.IsHome || context.ListAll)) windows = windows.Concat(hidden.Current());
+        foreach (var window in windows)
         {
+            bool isHidden = window.State == HiddenWindows.HiddenState;
             var title = string.IsNullOrWhiteSpace(window.Title) ? window.ProcessName : window.Title;
             var match = default(TextMatch);
             bool matchedProcess = false;
             string? alias = null;
-            (string Key, string Title)? target = targets is not null && targets.TryGetValue(window.Id, out var t) ? t : null;
+            (string Key, string Title)? target = targets is null ? null
+                : isHidden ? AliasTarget(window, index?.Apps ?? [])
+                : targets.TryGetValue(window.Id, out var t) ? t : null;
             if (!context.IsHome)
             {
                 match = context.Match(title);
@@ -239,19 +260,22 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
 
             yield return new ProviderResult(new ResultItem
             {
-                Id = "window:" + window.Id,
+                Id = isHidden ? $"hidden:{window.Handle:X}" : "window:" + window.Id,
                 Title = title,
                 Subtitle = SubtitlePrefix + window.ProcessName
-                    + (actions.Elevation?.IsElevated(window) == true ? " · administrator" : ""),
+                    + (actions.Elevation?.IsElevated(window) == true ? " · administrator" : "")
+                    + (isHidden ? " · hidden by its app" : ""),
                 SubtitleMatchStart = matchedProcess ? SubtitlePrefix.Length : null,
-                Badge = "ws " + context.Wm.LabelFor(window.WorkspaceName),
-                BadgeHere = window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
+                Badge = isHidden ? "hidden"
+                    : "ws " + context.Wm.LabelFor(window.WorkspaceName) + (window.State == "minimized" ? " · minimized" : ""),
+                BadgeHere = !isHidden && window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
                 UsageKey = "win:" + window.ProcessName,
                 MatchedAlias = alias,
                 AliasKey = target?.Key,
                 AliasTitle = target?.Title,
                 IconPath = identity.ExePath(window),
-                Preview = PreviewTargets.ForWindow(window),
+                // A hidden window has nothing for DWM to show.
+                Preview = isHidden ? null : PreviewTargets.ForWindow(window),
                 Actions = ctx => ActionKits.Window(actions, window, identity.ExePath(window), ctx),
             }, match, window);
         }

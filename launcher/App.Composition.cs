@@ -43,6 +43,9 @@ public partial class App
         var glaze = _glaze;
         var identity = new WindowIdentity();
         var actions = new Actions(_glaze, _usage, identity);
+        // Windows their app hid (tray apps), which GlazeWM drops from its tree: remembered from its snapshots.
+        var hiddenWindows = actions.Hidden = new HiddenWindows(Win32WindowStates.Instance);
+        hiddenWindows.Attach(_glaze);
         // Open another / Restart as administrator on window results; a restart that didn't happen is said in the tray.
         var settingsForElevation = _settings;
         var elevation = actions.Elevation = new WindowElevation(new Win32Elevation(), () => settingsForElevation.Current.WindowActions,
@@ -117,8 +120,8 @@ public partial class App
             captures: tabCaptures);
         search = new SearchEngine(
             [
-                new AppSearchProvider(shellIndex, identity, actions),
-                new WindowSearchProvider(identity, actions, shellIndex, aliases),
+                new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),
+                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows),
                 tabProvider,
                 favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),

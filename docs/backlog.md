@@ -22,6 +22,10 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Apps hidden to the tray (2026-12-07)** · `verify`. With a real tray app (Signal, Discord, Teams, Slack): close its
+  window to the tray, then type its name: the app shows `● hidden` and Enter brings the window back on the current
+  workspace, focused; in `<` the window shows with the `hidden` badge; a minimized window shows `ws N · minimized` and
+  Enter restores it. An app hidden before the launcher started still shows Open (does relaunching bring it back?).
 - **Clipboard rich text (2026-12-07)** · `verify`. Copy formatted text from Word, Outlook, Edge and VS Code (Rich badge),
   paste it from `"` into Word and Outlook (the formatting stays); a large Excel range (the launcher stays responsive while
   Excel renders); copies still recorded after the move to a reader thread; Settings › Clipboard's formatting check box;
@@ -307,14 +311,16 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
-- **Minimized apps sometimes missing from results** · `bug` · S–M, needs a repro. First check which apps: apps that
-  "minimize" to the tray (Signal, Discord and others can) hide their window instead, and GlazeWM drops hidden windows from
-  its tree, so the launcher never sees them. If that's the cause, the fix is in the app result (Enter on the app usually
-  brings its window back) rather than the window list. Also check whether the reports followed a GlazeWM restart (a
-  window GlazeWM left cloaked; the launcher now uncloaks those, `WindowRescue.cs`).
-- **Show hidden windows (manual)** · `idea` · S. A command that finds shell-cloaked, unmanaged windows on the current
+- **Tray apps hidden before the launcher started** · `idea` · S–M. The fix for "minimized apps missing" (2026-12-07)
+  only knows windows it saw GlazeWM manage before their app hid them. Finding the others means guessing a process's main
+  window among its hidden ones; on the work PC every tray app (Greenshot, OneDrive, CopyQ, PowerToys, Citrix) keeps
+  several hidden, titled, captioned message windows, so a style filter isn't enough. Possible signals: the window's
+  taskbar/Alt+Tab eligibility when last shown, or persisting the remembered handles across launcher restarts.
+- **Show hidden windows (manual)** · `idea` · S–M. A command that finds shell-cloaked, unmanaged windows on the current
   desktop without the remembered handles (for when the launcher wasn't running when GlazeWM died). Needs a filter for
-  windows Windows cloaks on purpose (suspended UWP frames, input panels).
+  windows Windows cloaks on purpose (suspended UWP frames, input panels). On the work PC (2026-12-07) the only such
+  windows were SystemSettings and TextInputHost `CoreWindow`s and an `ApplicationFrameWindow`, which is also what a
+  Store app GlazeWM left cloaked looks like, so the filter is the hard part. Separate from tray apps (hidden, not cloaked).
 - **Left from the 2026-12-02 code review** (each `idea`):
   - **`--ensure` fast path** · M. The GlazeWM keybinding starts a full WPF process on every Alt+Space just to see that
     the launcher runs; a custom `Main` that forwards before WPF loads (or the supervisor owning it) would avoid that.

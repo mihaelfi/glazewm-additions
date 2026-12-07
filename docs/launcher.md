@@ -453,8 +453,16 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   The matching characters are highlighted in result titles, including non-adjacent fuzzy matches. When a window only matches by process name, the highlight is in its subtitle. The `@N` workspace token is separate from the text match.
 - **Apps:** Enter opens it. If it is already open, Enter focuses its window instead; pressing it again cycles through that app's windows.
   Ctrl+Enter opens a new window. The badge `● 12 21` shows the workspaces where it's open. For an existing window, use
-  Ctrl+K and choose **Bring to this workspace** or **Move to workspace**.
-- **Windows:** Enter switches to the window's workspace if hidden and focuses the selected window. A minimized window is restored first, to the state it had before (tiling or floating). Ctrl+Enter brings it to the current workspace.
+  Ctrl+K and choose **Bring to this workspace** or **Move to workspace**. An app whose only window it hid itself (an app
+  that "minimizes to the tray") shows `● hidden` and "running, window hidden"; Enter (**Show window**) shows that window on
+  the current workspace and focuses it. This works for windows the launcher saw GlazeWM manage before they were hidden; an
+  app hidden before the launcher started still shows **Open**, which for single-instance apps (Signal, Discord, Teams)
+  usually brings its window back.
+- **Windows:** Enter switches to the window's workspace if hidden and focuses the selected window. A minimized window is
+  restored first, to the state it had before (tiling or floating); its badge says `ws 12 · minimized`. Ctrl+Enter brings
+  it to the current workspace. A window its app hid (see Apps) is listed too, badge `hidden`, subtitle "hidden by its
+  app", no preview; when searching and in `<` on its own, not among the home screen's open windows. Its actions: Show
+  window (Enter), Open file location, Close window, End task.
 - **Go to a workspace:** a query that is only `@N` shows **Go to workspace N** at the top; Enter switches to it. The same one-digit/two-digit rule as below applies. The usual list stays below it, so ↓ still picks a window or app to send there.
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
   bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
@@ -1118,6 +1126,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SteelControls.cs` | Drawn elements for the look: `ChamferBorder` (cut-corner frame, 1 device-pixel edge), `KeyHints` (`"↵ Open   Ctrl+K actions"` as keycaps; layouts and drawings cached, so a repeated footer costs a lookup), `TrackedText` (letter-spaced uppercase labels) |
 | `HighlightedTextBlock.cs` | Renders matching characters as WPF runs and keeps Unicode text elements intact |
 | `WindowRescue.cs` | Uncloaks windows a dead GlazeWM left hidden (see below) |
+| `HiddenWindows.cs` | Windows their app hid (tray apps), which GlazeWM drops from its tree: `Observe` diffs consecutive snapshots (`GlazeClient.SnapshotRefreshed`, so no polling) and remembers a managed window that left the tree while it still exists, not visible (state `hidden`, empty id; at most 32); reset on a disconnect; `Current()` re-checks them through `IWindowStates` (`Win32WindowStates`: `IsWindow`, `IsWindowVisible`, show with `SW_SHOW` or `SW_RESTORE` if it was minimized). `Actions.ShowHiddenWindow` shows one, waits up to 1 s for GlazeWM's `window_managed` with its handle and focuses it by the new container id (else `ForceForeground`). Used by the app and window providers |
 | `IndexClient.cs` | Client for GlazeIndex on `\\.\pipe\GlazeIndex` (`search<TAB>limit<TAB>text`, JSON reply); 150 ms connect timeout, a 3 s limit per request (10 s for settings requests), 15 s back-off when the service is down or doesn't answer; an unexpected reply reads as none |
 | `WindowsRecent.cs` | Windows' Recent items: the newest `.lnk` files in the Recent folder resolved with `IShellLinkW` on a background thread, at most every 5 s; existing targets only (targets on the network aren't checked there: `Unchecked`, the provider checks them through `PathExistence`); `Changed` refreshes the home screen. `FileSearchProvider.Recents` shows them under "Recently opened" (`ProviderResult.HomeSection`) |
 | `FolderBrowser.cs` | Folder browsing: the current folder and sort, the listing (`children`) and deeper matches (`search` with `in`) from GlazeIndex, fetched in the background with the newest request winning; builds the rows. `MainWindow` owns the keys and the chrome (`OpenFolder`, `BrowseUp`, `CloseBrowse`, `RenderBrowse`) |
@@ -1297,6 +1306,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `BackgroundWorkTests.cs` | Nothing waits on a disk or server on the UI thread: `PathExistence` (unknown until checked in the background, a hanging server holds back neither the caller nor other paths, stale answers checked again), the home screen's recent files and Windows' recent items on the network, the icon cache (network paths never loaded, least recently used evicted at 1500, a miss retried after a minute), urgent shell-worker work ahead of queued icons |
 | `IndexClientTests.cs` | The GlazeIndex client against a fake service on a pipe of its own: a service that never answers gives up after the request timeout, an unexpected reply is null (not an exception), a normal reply; the file provider sends `*base tfs` without the `*` (and asks one row more), `*.zip base` as typed, marks every query word in a file's name, and ranks a hit whose words aren't in the typed order along its path as "any order" |
 | `GlazeClientTests.cs` | GlazeWM's tree read tolerantly (missing fields get defaults, a nameless workspace or a window without an id is skipped, monitors always kept), a reply without monitors is an error, a reply GlazeWM never sent doesn't shift later replies |
+| `HiddenWindowTests.cs` | Windows their app hid (fake `IWindowStates`): remembered when a managed window leaves the tree hidden, forgotten when back in the tree, shown, closed or after a disconnect; window results (`hidden` badge, Show window, no preview, not on the home screen, listed by `<`) and the `ws N · minimized` badge; an app with only a hidden window (`● hidden`, Show window first, an open window still wins); Show window focusing the new container id after `window_managed`, and doing nothing for a closed window |
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
 | `HousekeepingTests.cs` | Faded frecency scores left out of `usage.json`; the log rolling over past its size limit |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
@@ -1508,7 +1518,10 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   changed without changing its title still shows the older picture, with its age.
 - **Favorites in Recent (2026-12-07, `home.favorites`, off by default) is not deployed or checked live.** Unit-tested in
   the engine; not yet checked with the real home screen.
-- Minimized windows are sometimes missing from results (needs a repro). Tracked in the backlog.
+- Windows a tray app hid before the launcher started (or while GlazeWM was down) aren't known, so they aren't listed; the
+  app result's Open relaunches the app instead. Not checked live with a real tray app (no Signal or Discord here); checked
+  with a throwaway WinForms window hidden by `SW_HIDE` (the Win32 path and GlazeWM re-managing it) and unit tests. The
+  launcher's own rows (badge, Show window) weren't driven through the pipe: other sessions' test launchers were running.
 - **Shortcut folders (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests (real `.lnk`
   and `.url` files in temp folders, a watcher, the engine) and an offscreen render of the Search page. Not yet checked:
   a real shortcut folder with the user's shortcuts (an unreachable share among them: the launcher must stay quick), the
@@ -1656,6 +1669,19 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Fixed: apps that minimize to the tray were missing from results** (backlog bug "Minimized apps sometimes missing").
+  Reproduced with a throwaway window: GlazeWM keeps **minimized** windows in its tree (state `minimized`, under their
+  workspace), so those were listed already; a window its app **hides** (`SW_HIDE`, what Signal, Discord, Teams and other
+  tray apps do) is dropped from the tree, so the window list lost it and its app looked closed. `SW_SHOW`/`SW_RESTORE` on
+  the hidden window makes GlazeWM manage it again. Picking a process's "main" hidden window by its style isn't safe: tray
+  apps here (Greenshot, OneDrive, CopyQ, PowerToys, Citrix) each keep several hidden, titled message windows. So the
+  launcher now remembers the windows GlazeWM managed that leave its tree while still existing hidden (new
+  `HiddenWindows.cs`, fed by the snapshots GlazeWM's events already trigger). Window results list them (`hidden` badge,
+  Show window on Enter); an app whose only window is hidden shows `● hidden` and Enter shows the window
+  (`ActionKits.App`, `ActionKits.HiddenWindow` in `ResultActions.cs`, `Actions.ShowHiddenWindow`); minimized windows' badge
+  says `ws N · minimized`. `SearchProviders.cs`, `App.Composition.cs`, `Native.cs` (`SW_SHOW`). Tests:
+  `HiddenWindowTests.cs`. Not covered: windows hidden before the launcher started (see Known issues). The restart/cloak
+  cause from the backlog note wasn't seen (no shell-cloaked unmanaged window but those Windows cloaks itself).
 - **Screenshots of background tabs in the preview** (user request, extension-free tab work item 2). Built on the shared
   picture preview (cherry-picked from the browser extension work: `PreviewTarget.Picture`, `PreviewPicture`,
   `PreviewImage`, `PreviewWindow.ShowPicture`). New `TabCaptures.cs` (`TabCaptures`, `PrintWindowCapturer`): each

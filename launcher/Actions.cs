@@ -27,6 +27,42 @@ internal sealed class Actions
     /// <summary>Open another / Restart as administrator on window results; null (tests) leaves those rows out.</summary>
     public WindowElevation? Elevation { get; set; }
 
+    /// <summary>Windows their app hid (tray apps); null (tests) shows none.</summary>
+    public HiddenWindows? Hidden { get; set; }
+
+    private static readonly TimeSpan ShowTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Shows a window its app hid, as the app's tray icon would. GlazeWM manages it again (on the focused workspace);
+    /// once it has, it gets the usual focus. A window GlazeWM doesn't take within a second is brought to the front as is.
+    /// </summary>
+    public async Task ShowHiddenWindow(WmWindow w)
+    {
+        var states = Hidden?.States ?? Win32WindowStates.Instance;
+        Hidden?.Forget(w.Handle);
+        if (!states.Exists(w.Handle)) { Log.Info($"show window: {w.ProcessName} 0x{w.Handle:X} is gone"); return; }
+
+        var managed = new TaskCompletionSource<WmWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnManaged(WmWindow window) { if (window.Handle == w.Handle) managed.TrySetResult(window); }
+        _glaze.WindowManaged += OnManaged;
+        try
+        {
+            states.Show(w.Handle);
+            Log.Info($"showed hidden window {w.ProcessName} 0x{w.Handle:X}");
+            if (_glaze.IsConnected)
+            {
+                try
+                {
+                    await FocusWindow(await managed.Task.WaitAsync(ShowTimeout));
+                    return;
+                }
+                catch (TimeoutException) { Log.Info($"show window: GlazeWM didn't manage 0x{w.Handle:X}; bringing it to the front"); }
+            }
+        }
+        finally { _glaze.WindowManaged -= OnManaged; }
+        Native.ForceForeground(new IntPtr(w.Handle));
+    }
+
     /// <summary>Runs one of a result's actions and records it for frecency.</summary>
     public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm)
     {

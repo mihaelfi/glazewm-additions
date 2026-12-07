@@ -179,8 +179,10 @@ internal static class ActionKits
         string? detail = null) => new("Bring to this workspace", "\uE896", () => actions.MoveWindow(window, here, follow: true),
             Shortcut: shortcut, Detail: detail, UsageWorkspace: here);
 
-    /// <summary>Actions for an application. <paramref name="running"/> are its open windows.</summary>
-    public static IReadOnlyList<ResultAction> App(Actions actions, AppEntry app, IReadOnlyList<WmWindow> running, ActionContext ctx)
+    /// <summary>Actions for an application. <paramref name="running"/> are its open windows; <paramref name="hidden"/> the
+    /// ones its app hid (tray apps), offered only when none is open.</summary>
+    public static IReadOnlyList<ResultAction> App(Actions actions, AppEntry app, IReadOnlyList<WmWindow> running, ActionContext ctx,
+        IReadOnlyList<WmWindow>? hidden = null)
     {
         var list = new List<ResultAction>(5);
         var here = ctx.Wm.FocusedWorkspace?.Name;
@@ -196,6 +198,12 @@ internal static class ActionKits
         {
             list.Add(new ResultAction(running.Count == 1 ? "Focus open window" : "Focus next open window", "\uE8A7",
                 () => actions.FocusOrCycle(running, ctx.Wm), Glance: running.Count == 1 ? FocusGlance(ctx.Wm, running[0], here) : null));
+            list.Add(new ResultAction("Open new window", "\uE710", () => { actions.Launch(app); return Task.CompletedTask; },
+                Shortcut: KeyChord.CtrlEnter));
+        }
+        else if (hidden is { Count: > 0 })
+        {
+            list.Add(ShowHidden(actions, hidden[0], here is null ? null : $"Show on ws {ctx.Wm.LabelFor(here)}"));
             list.Add(new ResultAction("Open new window", "\uE710", () => { actions.Launch(app); return Task.CompletedTask; },
                 Shortcut: KeyChord.CtrlEnter));
         }
@@ -244,6 +252,7 @@ internal static class ActionKits
     /// <summary>Actions for an open window.</summary>
     public static IReadOnlyList<ResultAction> Window(Actions actions, WmWindow window, string? exePath, ActionContext ctx)
     {
+        if (window.State == HiddenWindows.HiddenState) return HiddenWindow(actions, window, exePath, ctx);
         var list = new List<ResultAction>(7);
         var here = ctx.Wm.FocusedWorkspace?.Name;
         if (ctx.TargetWorkspace is { } target)
@@ -285,10 +294,31 @@ internal static class ActionKits
         }
         list.Add(new ResultAction("Close window", "\uE8BB", () => actions.CloseWindow(window),
             Shortcut: new KeyChord(Key.W, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus));
-        list.Add(new ResultAction("End task", "\uE71A", () => { actions.EndTask(window); return Task.CompletedTask; },
+        list.Add(EndTask(actions, window));
+        return list;
+    }
+
+    private static ResultAction EndTask(Actions actions, WmWindow window) =>
+        new("End task", "\uE71A", () => { actions.EndTask(window); return Task.CompletedTask; },
             Detail: window.ProcessName + ".exe",
             ConfirmTitle: $"Press ↵ again to end {window.ProcessName}.exe (unsaved work is lost)",
-            Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.NoUsage | ActionFlags.RestoreFocus));
+            Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.NoUsage | ActionFlags.RestoreFocus);
+
+    private static ResultAction ShowHidden(Actions actions, WmWindow window, string? glance) =>
+        new("Show window", "\uE8A7", () => actions.ShowHiddenWindow(window), Glance: glance);
+
+    /// <summary>A window its app hid (GlazeWM no longer manages it): show it here, or close or end it. Nothing that needs
+    /// a GlazeWM container until it's shown.</summary>
+    private static IReadOnlyList<ResultAction> HiddenWindow(Actions actions, WmWindow window, string? exePath, ActionContext ctx)
+    {
+        var here = ctx.Wm.FocusedWorkspace?.Name;
+        var list = new List<ResultAction>(4) { ShowHidden(actions, window, here is null ? null : $"Show on ws {ctx.Wm.LabelFor(here)}") };
+        if (exePath is not null && Actions.CanShowInExplorer(exePath))
+            list.Add(new ResultAction("Open file location", "\uE838", () => { Actions.ShowInExplorer(exePath); return Task.CompletedTask; },
+                Detail: exePath, Flags: ActionFlags.NoUsage));
+        list.Add(new ResultAction("Close window", "\uE8BB", () => actions.CloseWindow(window),
+            Shortcut: new KeyChord(Key.W, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus));
+        list.Add(EndTask(actions, window));
         return list;
     }
 
