@@ -59,7 +59,7 @@ function Read-SetupChoice([string] $Label, [string[]] $Choices, [string] $Defaul
         $answer = (Read-Host ("$Label (" + ($Choices -join '/') + ") [$Default]")).Trim()
         if (!$answer) { return $Default }
         if ($answer -in $Choices) { return $Choices.Where({ $_ -eq $answer })[0] }
-        Write-Host 'Enter one of the listed choices.'
+        Write-Host ("Type one of: $($Choices -join ', '). Or press Enter for [$Default].")
     } while ($true)
 }
 
@@ -103,6 +103,7 @@ function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(
     if ($Defaults) { return [pscustomobject] $options }
     $yesNo = { param($value) if ($value) { 'yes' } else { 'no' } }
     Write-Host 'Glaze desktop setup'
+    Write-Host 'Press Enter on a question to keep the answer in [brackets].'
     $hadBar = $Current -and $Current.zebar
     $options.zebar = (Read-SetupChoice 'Enable the Zebar status bar' @('yes', 'no') (& $yesNo $options.zebar)) -eq 'yes'
     if ($options.zebar -and !$hadBar) {

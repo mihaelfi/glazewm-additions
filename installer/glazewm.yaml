@@ -1,3 +1,6 @@
+# GlazeWM settings written by Glaze desktop setup. Every binding below and GlazeLauncher's own keys are listed in the
+# launcher: press Alt+Space (its hotkey), then F1 or type !. Enter on a GlazeWM row there runs it.
+
 general:
   startup_commands:
 __STARTUP__
