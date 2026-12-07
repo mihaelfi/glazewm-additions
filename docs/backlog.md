@@ -263,6 +263,9 @@ and actions around it.
   template lacked the `zebar` ignore rule (`glazewm.md`, change log). Installer 1.0.6 adds it. On the air-gapped PC, apply
   a 1.0.6 update and check that `-PlanOnly` lists the rules and the backup appears. Then sign out and back in several
   times: the bar should stay at the top.
+- **Installer accepts administrators** · `verify` · 2026-12-07. 1.0.6 setup no longer refuses an administrator token,
+  only another account than the desktop's (installer/README.md). On the air-gapped PC, run the 1.0.6 update unchanged
+  (without the hand edit) and check that it installs. On a PC with UAC on, check the warning after "Run as administrator".
 
 ## Portability: other screens and a new PC
 

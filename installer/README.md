@@ -18,6 +18,11 @@ Zebar. An entry the config already has, in any quoting or style, isn't added aga
 
 The shared prerequisite installers request UAC elevation. If a prerequisite needs a reboot, restart and rerun
 setup. Full bundles use the upstream default installation directories under `Program Files\glzr.io`.
+Setup installs into the profile of the account that runs it, so it must run as the user of the desktop it runs on.
+Administrator rights are fine. It compares its account with the owner of Explorer in the same session and refuses a
+different account, for example one entered in a "Run as administrator" prompt. If setup runs elevated while UAC is on,
+it warns that GlazeWM, Zebar and the launcher start with administrator rights until you sign out and back in. With UAC
+off, every app runs that way, so there's no warning.
 Before starting GlazeWM, setup checks that Windows trusts its Authenticode signature. If the pinned GlazeWM 3.10.1
 binary has a trust error, the interactive installer offers to add its verified CA certificates to the machine stores
 with administrator approval. With `-Defaults`, setup reports the error and directs you to
@@ -84,7 +89,9 @@ presets or shell permissions. If the collector version changes, package the widg
 in the same bundle. Version and compatibility checks run before any target files change.
 
 Every bundle carries the installer scripts and `glazewm.yaml`, so an update can also deliver installer fixes. Release
-1.0.6 changes only those, the Zebar ignore rule above. Its smallest carrier on a 1.0.5 installation is a widget-only update
+1.0.6 changes only those: the Zebar ignore rule above, and setup accepting administrators who install for their own
+desktop (until 1.0.5 it refused any account with an administrator token, which on PCs with UAC off is every
+administrator). Its smallest carrier on a 1.0.5 installation is a widget-only update
 of the current widgets (`-Include Widgets -CollectorVersion 1.0.5`). The collector alone doesn't work, because the
 installed widgets require collector 1.0.5. An index-only update fails where indexing was turned off.
 
@@ -190,6 +197,15 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-07
+- **Administrators can run setup for their own desktop.** On the air-gapped PCs, a regular sign-in has a full
+  administrator token (UAC off or similar), so 1.0.5's check refused it, and the install worked once the check was removed by
+  hand. `Install.ps1` now refuses only an account other than the owner of Explorer in setup's session, because per-user
+  files and the startup entry would go to the wrong profile. Elevated with UAC on, it warns that the apps start with
+  administrator rights until the next sign-in. The decision is `Get-SetupIdentityDecision` in `Setup.psm1`, with cases in
+  `Test-Setup.ps1` (pass). A read-only probe of the Explorer owner lookup on a test PC passed. Part of release 1.0.6;
+  checking it on the air-gapped PC is pending.
 
 ### 2026-12-06
 - **GlazeWM now ignores Zebar's windows** (the user's report from the air-gapped PC: the bar sometimes slid to the middle

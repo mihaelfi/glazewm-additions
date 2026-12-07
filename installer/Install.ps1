@@ -223,9 +223,26 @@ if ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE') -ne 'AMD64' 
     [Environment]::OSVersion.Version.Build -lt 17763) {
     throw 'The offline installer requires x64 Windows 10 build 17763 (1809) or later.'
 }
-$identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-if (!$PlanOnly -and $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Run Install.cmd as the desktop user. Setup will request elevation for shared prerequisites.'
+$identityWarning = $null
+if (!$PlanOnly) {
+    # Per-user files and the startup entry go to the account that runs setup, so it must own this desktop.
+    $current = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $uacValue = Get-RegistryValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA'
+    $owners = @(
+        foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name = 'explorer.exe' AND SessionId = $sessionId" -ErrorAction SilentlyContinue)) {
+            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+            if ($owner -and $owner.ReturnValue -eq 0 -and $owner.Sid) {
+                $name = try { ([Security.Principal.SecurityIdentifier] $owner.Sid).Translate([Security.Principal.NTAccount]).Value } catch { $owner.Sid }
+                [pscustomobject] @{ Sid = $owner.Sid; Name = $name }
+            }
+        }
+    )
+    $decision = Get-SetupIdentityDecision ([pscustomobject] @{ Sid = $current.User.Value; Name = $current.Name }) $owners `
+        ([Security.Principal.WindowsPrincipal]::new($current).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) `
+        ($null -eq $uacValue -or [int] $uacValue -ne 0)
+    if (!$decision.Allowed) { throw $decision.Error }
+    $identityWarning = $decision.Warning
+    if ($identityWarning) { Write-Warning $identityWarning }
 }
 if (!$PlanOnly -and $env:GLAZEWM_CONFIG_PATH -and
     [IO.Path]::GetFullPath($env:GLAZEWM_CONFIG_PATH) -ne $glazeConfig) {
@@ -385,6 +402,7 @@ try {
         throw
     }
     Write-Host 'Glaze desktop setup finished.'
+    if ($identityWarning) { Write-Warning $identityWarning }
 } finally {
     $lock.Dispose()
 }

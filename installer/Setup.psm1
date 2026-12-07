@@ -368,6 +368,22 @@ function Update-GlazeIgnoreRules([string] $Path, [string] $Destination) {
     return $result
 }
 
+function Get-SetupIdentityDecision($User, [object[]] $DesktopOwners, [bool] $IsAdmin, [bool] $UacEnabled) {
+    # $User and each desktop owner have Sid and Name. The owners are the accounts running Explorer in setup's session.
+    $owners = @($DesktopOwners | Where-Object { $_ -and $_.Sid })
+    if ($owners.Count -and !($owners | Where-Object { $_.Sid -eq $User.Sid })) {
+        $desktop = ($owners | ForEach-Object { $_.Name } | Select-Object -Unique) -join ', '
+        return [pscustomobject] @{ Allowed = $false; Warning = $null; Error =
+            "Setup runs as $($User.Name), but this desktop belongs to $desktop. Setup installs into the profile of the " +
+            "account that runs it. Run Install.cmd as $desktop (administrator rights are fine)." }
+    }
+    $warning = if ($IsAdmin -and $UacEnabled) {
+        'Setup runs as administrator, so GlazeWM, Zebar and the launcher start with administrator rights until you sign ' +
+        'out and back in. Run Install.cmd without "Run as administrator" to avoid this.'
+    }
+    return [pscustomobject] @{ Allowed = $true; Warning = $warning; Error = $null }
+}
+
 function Get-LauncherPreferences($Options) {
     @{
         version = 1; hotkey = 'Alt+Space'; glazeSignalMode = 'glazelauncher-open'
@@ -485,4 +501,4 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
     }
 }
 
-Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached
+Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-SetupIdentityDecision, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Start-SetupAppDetached

@@ -98,6 +98,21 @@ $bytes = [IO.File]::ReadAllBytes("$glazeFile.out")
 Assert ($bytes[0] -eq 0xEF -and $bytes[3] -eq [byte][char]'g') 'Patching must keep a UTF-8 BOM exactly once.'
 Assert ([IO.File]::ReadAllText($glazeFile) -eq $older) 'Patching writes only the staged copy.'
 
+# Administrators may install for themselves; setup refuses only another account than the desktop's owner.
+$me = [pscustomobject] @{ Sid = 'S-1-5-21-1-1001'; Name = 'PC\user' }
+$admin = [pscustomobject] @{ Sid = 'S-1-5-21-1-500'; Name = 'PC\admin' }
+$decision = Get-SetupIdentityDecision $me @($me) $false $true
+Assert ($decision.Allowed -and !$decision.Warning) 'A standard desktop user must be allowed without a warning.'
+$decision = Get-SetupIdentityDecision $me @($me, $me) $true $false
+Assert ($decision.Allowed -and !$decision.Warning) 'An administrator with UAC off must be allowed without a warning.'
+$decision = Get-SetupIdentityDecision $me @($me) $true $true
+Assert ($decision.Allowed -and $decision.Warning -like '*sign out*') 'An elevated desktop user must be allowed with a warning.'
+$decision = Get-SetupIdentityDecision $admin @($me) $true $true
+Assert (!$decision.Allowed -and $decision.Error -like '*runs as PC\admin*belongs to PC\user*') 'Another account must be refused.'
+Assert (!(Get-SetupIdentityDecision $admin @($me) $false $true).Allowed) 'Another standard account must be refused too.'
+Assert ((Get-SetupIdentityDecision $admin @($me, $admin) $true $true).Allowed) 'An account with its own Explorer in the session may install.'
+Assert ((Get-SetupIdentityDecision $me @() $true $false).Allowed) 'Without Explorer, setup cannot compare and must not block.'
+
 $repo = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $repo 'zebar-cpu\dist'
 $widgetStage = New-ChangeStage (Join-Path $root 'staged-widgets') 'explorer' $build
@@ -171,4 +186,4 @@ try {
 } catch {
     if ($_.Exception.Message -notlike 'SHA-256 mismatch*') { throw }
 }
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule updates, widget entry points, rollback, preference preservation and hash rejection.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule updates, the installing account, widget entry points, rollback, preference preservation and hash rejection.'
