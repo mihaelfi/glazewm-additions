@@ -325,6 +325,10 @@
           </CheckBox>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="F1 in the launcher, or ! in the search box, lists every key. Ctrl+, opens these settings."/>
+          <CheckBox x:Name="HomeKeysTip" Click="HomeKeysTip_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Show the tip on top of the home screen: F1 lists every key, Ctrl+K acts on a result. It goes away by itself once you use either key, or with Ctrl+K › Hide this tip."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="FOLDERS"/>
           <CheckBox x:Name="OpenFoldersInTab" Click="OpenFoldersInTab_Click">

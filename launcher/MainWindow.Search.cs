@@ -79,7 +79,7 @@ public partial class MainWindow
         // refresh (a provider answering late) keeps the selected row even when it's the first, so the row the user
         // sees selected is the one Enter runs.
         if (!keepSelection) _freshRender = DateTime.UtcNow;
-        int firstRow = (Results.ItemsSource as List<ResultItem>)?.FindIndex(i => !i.IsHeader) ?? 0;
+        int firstRow = Results.ItemsSource is List<ResultItem> shown ? ResultItem.FirstSelectable(shown) : 0;
         var previousId = SelectionHold.KeepId(keepSelection, Results.SelectedIndex, firstRow, (Results.SelectedItem as ResultItem)?.Id,
             DateTime.UtcNow - _freshRender);
         var items = _search.Search(query, _wm, _scope);
@@ -92,8 +92,8 @@ public partial class MainWindow
         if (items.Count > 0)
         {
             int kept = previousId is null ? -1 : items.FindIndex(item => item.Id == previousId);
-            Results.SelectedIndex = kept >= 0 ? kept : Math.Max(0, items.FindIndex(item => !item.IsHeader));
-            if (Results.SelectedIndex <= 1) Results.ScrollIntoView(items[0]); // the "Top hit" header too
+            Results.SelectedIndex = kept >= 0 ? kept : Math.Max(0, ResultItem.FirstSelectable(items));
+            if (Results.SelectedIndex <= 2) Results.ScrollIntoView(items[0]); // the "Top hit" header (or the tip) too
             Results.ScrollIntoView(Results.SelectedItem);
         }
         // A pending second Enter stays on the same result through late results; a new query or scope cancels it.

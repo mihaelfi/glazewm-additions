@@ -418,6 +418,11 @@ internal sealed class HomeSettings
     /// screen stays as it was.</summary>
     public bool Favorites { get; set; }
 
+    /// <summary>The first-run tip on top of the home screen ("F1 lists every key, Ctrl+K acts on a result",
+    /// <see cref="KeysTipSearchProvider"/>). Turned off once either key is used or the tip is hidden; Settings › General
+    /// turns it back on.</summary>
+    public bool KeysTip { get; set; } = true;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 

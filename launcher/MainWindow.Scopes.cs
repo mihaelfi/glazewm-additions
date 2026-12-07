@@ -123,6 +123,8 @@ public partial class MainWindow
     private void SetScope(SearchScope scope, string? text = null)
     {
         _scope = scope;
+        // The cheat sheet found (F1, !, the tip's own Enter): the home screen's tip has done its job.
+        if (scope == SearchScope.Keys) KeysTipUsed();
         if (text is not null) SetQueryText(text);
         Placeholder.Text = PlaceholderText;
         Refresh(keepSelection: false);

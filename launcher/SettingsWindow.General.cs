@@ -39,6 +39,7 @@ public partial class SettingsWindow
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
         HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
         HomeFavorites.IsChecked = s.Home.Favorites;
+        HomeKeysTip.IsChecked = s.Home.KeysTip;
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
         FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
         FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
@@ -276,6 +277,9 @@ public partial class SettingsWindow
 
     private void HomeFavorites_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(HomeFavorites, (s, on) => s.Home.Favorites = on, GeneralStatus);
+
+    private void HomeKeysTip_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(HomeKeysTip, (s, on) => s.Home.KeysTip = on, GeneralStatus);
 
     private void PreviewOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(PreviewOn, (s, on) => s.Preview.Enabled = on, GeneralStatus);

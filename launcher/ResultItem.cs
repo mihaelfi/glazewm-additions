@@ -53,6 +53,23 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public bool LooseSuggestion { get; init; }
     /// <summary>Enter opens the action list instead of running the first action (the front window's "This window" row).</summary>
     public bool OpensActions { get; init; }
+    /// <summary>Never the first selection (the home screen's tip): the list selects the next row, so Enter runs what it
+    /// did before the row was there.</summary>
+    public bool NotDefault { get; init; }
+
+    /// <summary>The row a new list selects: the first that isn't a header or <see cref="NotDefault"/> (else the first
+    /// that isn't a header), or -1.</summary>
+    public static int FirstSelectable(IReadOnlyList<ResultItem> items)
+    {
+        int fallback = -1;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i].IsHeader) continue;
+            if (!items[i].NotDefault) return i;
+            if (fallback < 0) fallback = i;
+        }
+        return fallback;
+    }
     /// <summary>The window shown in the preview beside the launcher while this row is selected (<see cref="PreviewTargets"/>);
     /// null for none.</summary>
     public PreviewTarget? Preview { get; init; }

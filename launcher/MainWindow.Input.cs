@@ -116,6 +116,14 @@ public partial class MainWindow
         SetScope(back ? SearchScope.All : SearchScope.Keys, "");
     }
 
+    /// <summary>F1 or Ctrl+K was used (or the home screen's tip was hidden): the tip has done its job, so
+    /// <c>home.keysTip</c> turns off. Saves only when it was on.</summary>
+    internal void KeysTipUsed()
+    {
+        if (_settings is not { Current.Home.KeysTip: true } settings) return;
+        if (settings.Update(s => s.Home.KeysTip = false)) Log.Info("home: the keys tip was used; hiding it");
+    }
+
     /// <summary>Ctrl+1‒9 and Ctrl+0 in the action list: run (or open, or arm) the row with that number, as Enter would.</summary>
     private void RunNumberedRow(int number, bool shift)
     {

@@ -46,6 +46,7 @@ public partial class MainWindow
         if (InActionMode) return;
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
+        KeysTipUsed();
         // The search box becomes the filter, so the "@N" context is captured now for rebuilding the list.
         OpenActionsFor(item, CurrentContext(), QueryBox.Text, "");
     }
