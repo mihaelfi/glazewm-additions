@@ -436,28 +436,6 @@
                        Text="Detect open favorites. The badge says where a favorite is already open (from the active tabs' addresses, and page titles in a private copy of the browser history, deleted when the launcher exits), and Enter goes to that tab, briefly trying tabs with a matching title. Off: Enter always opens a new tab."/>
           </CheckBox>
 
-          <ContentControl Style="{StaticResource Section}" Content="CLIPBOARD HISTORY"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
-                     Text="Type &quot; for the text you copied: Enter pastes it into the window you were in, Shift+Enter only copies it, Ctrl+Delete forgets it. Text that password managers and other apps mark as private is never kept. Images aren't kept yet."/>
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <TextBox x:Name="ClipboardEntriesBox" Width="80" Margin="0,0,0,6" Tag="clipboard.maxEntries" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="10,0,0,6" VerticalAlignment="Center" Text="entries kept (1–1000), newest first"/>
-            <TextBox Grid.Row="1" x:Name="ClipboardDaysBox" Width="80" Tag="clipboard.maxAgeDays" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center" Text="days an entry is kept (0 = until it's pushed out)"/>
-          </Grid>
-          <CheckBox x:Name="ClipboardPersist" Click="ClipboardPersist_Click" Margin="0,10,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Keep the history after the launcher or the PC restarts, encrypted for your Windows account (clipboard.dat in the launcher's data folder). Off: memory only, and the file is deleted."/>
-          </CheckBox>
-
           <ContentControl Style="{StaticResource Section}" Content="SHORTCUT FOLDERS"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="Everything in these folders becomes a result (type ? for files and shortcuts): shortcuts to folders, network shares, files and apps, web links, and plain files. Subfolders show as groups. Network targets are never contacted until you open one. Changes in the folders show up by themselves."/>
@@ -475,8 +453,74 @@
           <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 
-        <!-- ======================= Open with ======================= -->
-        <StackPanel x:Name="OpenWithPage" Visibility="Collapsed">
+        <!-- ======================= Clipboard ======================= -->
+        <StackPanel x:Name="ClipboardPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Clipboard history"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="Type &quot; in the launcher for what you copied: text, images and files. Enter pastes it into the window you were in, Shift+Enter only copies it, Ctrl+K pins it (never removed by the limits below) or deletes it. Copies that password managers and other apps mark as private are never kept. The history is plain readable data in the launcher's data folder (clipboard.db and clipboard-images), which only your Windows account can open."/>
+          <CheckBox x:Name="ClipboardOn" Click="ClipboardOn_Click" Margin="0,12,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Keep a clipboard history. Off: the launcher stops listening and deletes the history."/>
+          </CheckBox>
+          <CheckBox x:Name="ClipboardKeep" Click="ClipboardKeep_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Keep it after the launcher or the PC restarts. Off: it is deleted when the launcher quits or starts."/>
+          </CheckBox>
+          <CheckBox x:Name="ClipboardImagesOn" Click="ClipboardImagesOn_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Keep images (as PNG files). Search them by &quot;image&quot;, their size (1920x1080), the app or the date."/>
+          </CheckBox>
+          <CheckBox x:Name="ClipboardFilesOn" Click="ClipboardFilesOn_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Keep copied files (Ctrl+C in Explorer): their paths only. Enter pastes the files again."/>
+          </CheckBox>
+
+          <ContentControl Style="{StaticResource Section}" Content="SPACE"/>
+          <StackPanel Orientation="Horizontal">
+            <TextBox x:Name="ClipboardSizeBox" Width="80" LostKeyboardFocus="ClipboardSize_LostFocus" KeyDown="Field_KeyDown"/>
+            <Button x:Name="ClipboardSizeUnit" Content="GB" MinWidth="50" Margin="8,0,0,0" Click="ClipboardSizeUnit_Click"
+                    ToolTip="Switch between MB and GB"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="at most on disk, images included (10 MB – 1024 GB; 1 GB by default)"/>
+          </StackPanel>
+          <TextBlock x:Name="ClipboardUsage" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="Past the limit, the oldest entries that aren't pinned are removed until the history is back under 90 % of it."/>
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBox x:Name="ClipboardEntriesBox" Width="80" Margin="0,0,0,6" Tag="clipboard.keepEntries" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center" Text="entries at most, newest kept (0 = no limit, the default)"/>
+            <TextBox Grid.Row="1" x:Name="ClipboardDaysBox" Width="80" Tag="clipboard.keepDays" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" Text="days an entry is kept (0 = no limit, the default)"/>
+          </Grid>
+
+          <ContentControl Style="{StaticResource Section}" Content="NEVER RECORD COPIES FROM"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
+                     Text="Programs by their process name, without .exe (KeePass, not KeePass.exe). Most password managers already mark their copies as private; this makes sure."/>
+          <ListBox x:Name="ClipboardAppList" ItemTemplate="{StaticResource RowTemplate}" MaxHeight="160"/>
+          <TextBlock x:Name="ClipboardAppsEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4" Text="No programs: copies from every program are kept."/>
+          <DockPanel Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveClipboardApp_Click"/>
+            <Button DockPanel.Dock="Right" Content="Add" Click="AddClipboardApp_Click"/>
+            <TextBox x:Name="ClipboardAppName" KeyDown="ClipboardAppName_KeyDown" VerticalAlignment="Center" Margin="0,0,8,0"
+                     ToolTip="A process name; Enter adds it"/>
+          </DockPanel>
+
+          <ContentControl Style="{StaticResource Section}" Content="CLEAR"/>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="ClipboardClearHour" Content="Clear the last hour" Tag="hour" Click="ClipboardClear_Click"/>
+            <Button x:Name="ClipboardClearDay" Content="Clear the last day" Tag="day" Click="ClipboardClear_Click"/>
+            <Button x:Name="ClipboardClearAll" Content="Clear everything" Tag="all" Click="ClipboardClear_Click"/>
+          </StackPanel>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0"
+                     Text="Click twice to clear. Pinned entries stay. The same commands are in the launcher (&gt; clear clipboard)."/>
+          <TextBlock x:Name="ClipboardStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Open with ======================= -->        <StackPanel x:Name="OpenWithPage" Visibility="Collapsed">
           <TextBlock Style="{StaticResource PageTitle}" Text="Open with"/>
           <TextBlock Style="{StaticResource Muted}"
                      Text="Your apps for Ctrl+K › Open with › on files, listed before the apps Windows offers. With “Use for Enter”, Enter opens those files with the app, and Ctrl+K keeps “Open with default app”. You can also add an app from the launcher: Open with › Choose an app…"/>

@@ -66,10 +66,10 @@ public partial class App
         // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
         var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
         shortcuts = new ShortcutSearchProvider(shortcutIndex, aliases);
-        // Clipboard history: in memory, or DPAPI-encrypted on disk with clipboard.persist; the listener starts below.
-        var clipboard = _clipboard = new ClipboardHistory(() => settingsStore.Current.Clipboard,
-            new DpapiClipboardVault(Paths.File("clipboard.dat")));
-        clipboard.Configure(_settings.Current.Search.Providers.Clipboard, _settings.Current.Clipboard.Persist);
+        // Clipboard history: clipboard.db and clipboard-images\ in the data folder, written on its own thread; the
+        // listener starts below.
+        var clipboard = _clipboard = new ClipboardHistory(() => settingsStore.Current.Clipboard, Paths.DataDir);
+        clipboard.Configure(_settings.Current.Search.Providers.Clipboard, _settings.Current.Clipboard.KeepAfterRestart);
         var paster = new ClipboardPaster(new WpfClipboardWriter(), new Win32PasteInput());
         // Plugins (docs/plugins.md): live ones connect to their pipe, stdio ones are described in the plugins folder.
         var plugins = _plugins = new PluginHost(_settings,
@@ -110,12 +110,12 @@ public partial class App
         var hwnd = _window.Prepare();
         HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
         // WM_CLIPBOARDUPDATE on the launcher's own window (no polling); the switch starts and stops it.
-        var clipboardListener = new ClipboardListener(hwnd, capture => clipboard.Add(capture));
+        var clipboardListener = new ClipboardListener(hwnd, capture => clipboard.Add(capture), () => settingsStore.Current.Clipboard);
         clipboardListener.SetListening(_settings.Current.Search.Providers.Clipboard);
         _settings.Changed += s => Dispatcher.BeginInvoke(() =>
         {
             clipboardListener.SetListening(s.Search.Providers.Clipboard);
-            clipboard.Configure(s.Search.Providers.Clipboard, s.Clipboard.Persist);
+            clipboard.Configure(s.Search.Providers.Clipboard, s.Clipboard.KeepAfterRestart);
         });
         clipboard.Changed += _window.RefreshResults;
         plugins.ResultsChanged += _window.RefreshResults;

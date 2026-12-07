@@ -53,7 +53,10 @@ items below track additional desktop verification.
 - **Keys cheat sheet (`!`):** Enter on GlazeWM rows and `shell-exec` rows, entering `resize` mode, the Keys hotkey,
   `--keys`, and editing `config.yaml` while the launcher runs.
 - **Clipboard history:** pasting into Notepad, a browser field and a terminal; a mouse click on a row; a password
-  manager's private copy; `clipboard.persist` across a restart.
+  manager's private copy. **The SQLite store (2026-12-07)** · `verify`: a real screenshot (Win+Shift+S) and an image
+  copied from a browser, pasted into Paint and a chat; Explorer Ctrl+C on files, then Enter pastes them into another
+  folder; the history after a reboot; a long session reaching the size limit (the space shown on the Clipboard page goes
+  down); the Clipboard settings page with the mouse (size unit, excluded apps, the Clear buttons).
 - **Windows actions**, each for real: Lock, Sleep (on a Modern Standby PC: does Windows enter standby as after the power
   button?), Hibernate, Shut down, Restart, Sign out, Turn off screen, Empty Recycle Bin; and the supervisor at sign-out.
 - **Plugins:** the installed VS Code 0.1.1 extension connected and published tabs and recent folders. Check `{` tabs
@@ -204,15 +207,18 @@ and actions around it.
   - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
     browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.
-- **Clipboard history follow-ups:**
-  - **Images in the history** · `idea` · M. `CF_DIB` / PNG entries with a thumbnail as the row's icon; they need a size
-    cap of their own and, with `persist`, a larger file (or images kept in memory only).
-  - **Pin entries** · `idea` · S. Pinned entries never age out or count against the limit (Ditto and Win+V have this).
+- **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
+  2026-12-07; see `launcher.md`):
+  - **Text inside images (OCR)** · `idea` · M · 2026-12-07 (user idea). Search a screenshot by the words in it.
+    `Windows.Media.Ocr` works offline on Windows 10/11; run it on the writer thread after storing the image and index the
+    text in the same full-text index (a `body` for images), with a switch, since it costs CPU per image.
+  - **Rich text and HTML** · `idea` · S–M. Keep `CF_HTML` / RTF next to the plain text (Paste keeps formatting,
+    Ctrl+Shift+Enter pastes plain); they cost space and need their own size accounting.
+  - **Preview pane** · `idea` · M. A larger view of the selected entry (the whole text, the full image) beside the list,
+    loaded lazily from the database.
   - **Paste as plain text / with another key** · `idea` · S. Some terminals paste with Ctrl+Shift+V; a per-app paste key
     (by process name) or a "Type it" action (`SendInput` with Unicode characters) would cover them. An elevated window
     can't be typed into by a normal program at all; the text stays on the clipboard for a manual paste there.
-  - **Skip copies from chosen apps** · `idea` · S. A list of programs (by exe name) whose copies are never kept, for apps
-    that don't mark their private copies.
 - **Windows actions: Open Recycle Bin, UEFI firmware settings, Lock and turn off screen together** · `idea` · S.
   PowerToys has the first two; the third is one row more.
 - **Older ideas:** user-defined script commands (JSON), per-workspace "default apps". Both `idea`.

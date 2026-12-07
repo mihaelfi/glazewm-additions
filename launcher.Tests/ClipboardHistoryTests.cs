@@ -1,8 +1,11 @@
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
 namespace GlazeLauncher.Tests;
 
-/// <summary>Clipboard history: the store, the encrypted file, the provider, its actions and pasting. The clipboard and the
-/// keyboard are fakes (<see cref="FakeClipboard"/>, <see cref="FakeInput"/>): no test reads, writes or types anything real.
-/// All text is synthetic.</summary>
+/// <summary>Clipboard history: the SQLite store, limits, migration, images and files, the provider, its actions and
+/// pasting. The clipboard and the keyboard are fakes (<see cref="FakeClipboard"/>, <see cref="FakeInput"/>): no test reads,
+/// writes or types anything real. All text and images are synthetic; each test has its own data folder.</summary>
 public sealed class ClipboardHistoryTests : IDisposable
 {
     private readonly TempDir _dir = new();
@@ -27,6 +30,8 @@ public sealed class ClipboardHistoryTests : IDisposable
     {
         public List<string> Log { get; init; } = [];
         public void SetText(string text) => Log.Add("set:" + text);
+        public void SetImage(byte[] png) => Log.Add($"image:{png.Length}");
+        public void SetFiles(IReadOnlyList<string> paths) => Log.Add("files:" + string.Join("|", paths));
     }
 
     private sealed class FakeInput(List<string> log) : IPasteInput
@@ -42,19 +47,28 @@ public sealed class ClipboardHistoryTests : IDisposable
         public void SendPaste() => log.Add("ctrl+v");
     }
 
-    private ClipboardSettings Options => _settings.Current.Clipboard;
-
     private readonly List<ClipboardHistory> _histories = [];
 
-    /// <summary>A history on the test clock; its delayed save never fires during a test (tests call SaveNow).</summary>
-    private ClipboardHistory History(IClipboardVault? vault = null)
+    private string Db => _dir.File("clipboard.db");
+    private string Images => _dir.File("clipboard-images");
+
+    /// <summary>A history in the test folder on the test clock, switched on and kept after restarts unless told otherwise.</summary>
+    private ClipboardHistory History(bool enabled = true, bool keep = true)
     {
-        var history = new ClipboardHistory(() => Options, vault, () => _now, saveDelay: TimeSpan.FromHours(1));
+        var history = new ClipboardHistory(() => _settings.Current.Clipboard, _dir.Path, () => _now);
         _histories.Add(history);
+        history.Configure(enabled, keep);
+        history.Flush();
         return history;
     }
 
     private static ClipboardCapture Copy(string text, string? source = null) => new(text, Source: source);
+
+    private static void Add(ClipboardHistory history, params string[] texts)
+    {
+        foreach (var text in texts) Assert.True(history.Add(Copy(text)));
+        history.Flush();
+    }
 
     private static SearchContext Context(string query, SearchScope scope = SearchScope.Clipboard) =>
         new(Query.Parse(query).ToLower(), TestData.Snapshot(), NoRecents, AliasBook.NoHits, scope);
@@ -69,128 +83,342 @@ public sealed class ClipboardHistoryTests : IDisposable
         return (new ClipboardSearchProvider(history, paster, () => input.Target, () => _now), log, input);
     }
 
+    /// <summary>A synthetic PNG: a gradient with a seed-dependent pattern (each seed a different picture).</summary>
+    internal static byte[] Png(int width, int height, int seed = 0) => ClipboardImages.Encode(Bitmap(width, height, seed));
+
+    internal static BitmapSource Bitmap(int width, int height, int seed)
+    {
+        var pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                pixels[i] = (byte)(x * 7 + seed);
+                pixels[i + 1] = (byte)(y * 5 + seed * 3);
+                pixels[i + 2] = (byte)((x ^ y) + seed * 11);
+                pixels[i + 3] = 255;
+            }
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    /// <summary>The same picture as <c>CF_DIB</c> bytes: a BITMAPINFOHEADER and bottom-up 32-bit rows.</summary>
+    private static byte[] Dib(int width, int height, int seed)
+    {
+        var source = Bitmap(width, height, seed);
+        var top = new byte[width * height * 4];
+        source.CopyPixels(top, width * 4, 0);
+        var dib = new byte[40 + top.Length];
+        BitConverter.GetBytes(40).CopyTo(dib, 0);
+        BitConverter.GetBytes(width).CopyTo(dib, 4);
+        BitConverter.GetBytes(height).CopyTo(dib, 8);
+        BitConverter.GetBytes((short)1).CopyTo(dib, 12);
+        BitConverter.GetBytes((short)32).CopyTo(dib, 14);
+        for (int y = 0; y < height; y++) Array.Copy(top, (height - 1 - y) * width * 4, dib, 40 + y * width * 4, width * 4);
+        return dib;
+    }
+
     // ---- the store ----
 
     [Fact]
     public void The_same_text_moves_to_the_top_instead_of_repeating()
     {
         var history = History();
-        history.Add(Copy("alpha", "notepad"));
+        Assert.True(history.Add(Copy("alpha", "notepad")));
         history.Add(Copy("beta"));
+        history.Flush();
         _now = _now.AddMinutes(5);
-        history.Add(Copy("alpha")); // pasted again from the history: the launcher itself, no source
+        Add(history, "alpha"); // pasted again from the history: the launcher itself, no source
 
         Assert.Equal(["alpha", "beta"], history.Entries.Select(e => e.Text));
         Assert.Equal("notepad", history.Entries[0].Source);
         Assert.Equal(_now, history.Entries[0].Copied);
+        Assert.Equal(2, history.Usage.Entries);
     }
 
     [Fact]
-    public void Private_blank_and_huge_text_is_never_kept()
+    public void Private_blank_huge_and_excluded_app_copies_are_never_kept()
     {
         var history = History();
         Assert.False(history.Add(new ClipboardCapture("hunter2-synthetic", Excluded: true)));   // a password manager's copy
-        Assert.False(history.Add(new ClipboardCapture(null)));                                    // an image, files…
+        Assert.False(history.Add(new ClipboardCapture(null)));                                    // nothing usable
         Assert.False(history.Add(Copy("  \r\n\t ")));
         Assert.False(history.Add(Copy(new string('x', ClipboardHistory.MaxTextLength + 1))));
+        Assert.False(history.Add(Copy("from the vault", "keepass")));                             // in excludedApps (any case)
         Assert.True(history.Add(Copy(new string('x', ClipboardHistory.MaxTextLength))));
-        Assert.Single(history.Entries);
+        history.Flush();
+        var entry = Assert.Single(history.Entries);
+        Assert.True(entry.IsPartial);                       // only the start is in memory…
+        Assert.Equal(ClipboardHistory.MaxTextLength, history.FullText(entry).Length);   // …the rest is read for pasting
     }
 
     [Fact]
-    public void It_keeps_the_newest_entries_within_the_count_and_age_limits()
+    public void Count_and_age_limits_are_optional_and_spare_pinned_entries()
     {
-        Assert.True(_settings.Update(s => { s.Clipboard.MaxEntries = 3; s.Clipboard.MaxAgeDays = 2; }));
         var history = History();
-        history.Add(Copy("old"));
+        Add(history, "old");
+        history.SetPinned(history.Entries[0].Id, true);
         _now = _now.AddDays(1);
-        foreach (var text in new[] { "one", "two", "three" }) history.Add(Copy(text));
-        Assert.Equal(["three", "two", "one"], history.Entries.Select(e => e.Text));
+        Add(history, "one", "two", "three");
+        Assert.Equal(4, history.Entries.Count);              // no limits by default
 
-        Assert.True(_settings.Update(s => s.Clipboard.MaxEntries = 10));
-        history.Add(Copy("four"));
-        _now = _now.AddDays(1.5);          // "old"… gone already; the day-1 entries are 1.5 days old
-        Assert.Equal(4, history.Entries.Count);
-        _now = _now.AddDays(1);            // now 2.5 days old
-        Assert.Empty(history.Entries);
+        Assert.True(_settings.Update(s => s.Clipboard.KeepEntries = 2));
+        history.Configure(true, true);
+        history.Flush();
+        Assert.Equal(["three", "two", "old"], history.Entries.Select(e => e.Text));
 
-        Assert.True(_settings.Update(s => s.Clipboard.MaxAgeDays = 0));   // 0: no age limit
-        history.Add(Copy("kept"));
-        _now = _now.AddDays(400);
-        Assert.Single(history.Entries);
+        Assert.True(_settings.Update(s => { s.Clipboard.KeepEntries = 0; s.Clipboard.KeepDays = 1; }));
+        _now = _now.AddDays(1.5);
+        history.Configure(true, true);
+        history.Flush();
+        Assert.Equal(["old"], history.Entries.Select(e => e.Text));   // pinned: kept past the age limit
+        Assert.Equal(1, history.Usage.Entries);
     }
 
     [Fact]
-    public void Settings_clamp_the_limits()
+    public void Settings_defaults_clamping_and_the_older_keys()
     {
-        var store = TestData.Settings(_dir, """{ "clipboard": { "maxEntries": 0, "maxAgeDays": 9999 } }""");
-        Assert.Equal(1, store.Current.Clipboard.MaxEntries);
-        Assert.Equal(ClipboardSettings.MaxAgeDaysLimit, store.Current.Clipboard.MaxAgeDays);
-        var defaults = new LauncherSettings();
-        Assert.Equal((100, 7, false), (defaults.Clipboard.MaxEntries, defaults.Clipboard.MaxAgeDays, defaults.Clipboard.Persist));
-        Assert.True(defaults.Search.Providers.Clipboard);
-        Assert.Equal(0, defaults.Search.SectionSizes.Clipboard);
+        var defaults = new LauncherSettings().Clipboard;
+        Assert.Equal((true, 1024, 0, 0, true, true), (defaults.KeepAfterRestart, defaults.MaxSizeMB, defaults.KeepEntries,
+            defaults.KeepDays, defaults.Images, defaults.Files));
+        Assert.Contains("KeePass", defaults.ExcludedApps);
+        Assert.True(new LauncherSettings().Search.Providers.Clipboard);
+        Assert.Equal(0, new LauncherSettings().Search.SectionSizes.Clipboard);
+
+        var store = TestData.Settings(_dir, """
+            { "clipboard": { "maxSizeMB": 1, "keepEntries": -5, "keepDays": 99999, "excludedApps": [" Foo.exe ", "foo", ""],
+                             "persist": false, "maxEntries": 100, "maxAgeDays": 7 } }
+            """);
+        var clipboard = store.Current.Clipboard;
+        Assert.Equal((ClipboardSettings.MinSizeMB, 0, ClipboardSettings.KeepDaysLimit), (clipboard.MaxSizeMB, clipboard.KeepEntries, clipboard.KeepDays));
+        Assert.Equal(["Foo"], clipboard.ExcludedApps);
+        Assert.True(clipboard.KeepAfterRestart);             // the old "persist: false" doesn't carry over
+        Assert.True(store.Update(s => s.Clipboard.Images = false));
+        var saved = File.ReadAllText(store.FilePath);
+        Assert.DoesNotContain("persist", saved);
+        Assert.DoesNotContain("maxEntries", saved);
+        Assert.DoesNotContain("maxAgeDays", saved);
     }
 
     [Fact]
-    public void Turning_it_off_forgets_everything_and_ignores_new_copies()
+    public void Turning_it_off_deletes_the_history_and_ignores_new_copies()
     {
         var history = History();
-        history.Add(Copy("alpha"));
-        history.Configure(enabled: false, persist: false);
+        Add(history, "alpha");
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(8, 8), ImageIsPng = true }));
+        history.Flush();
+        Assert.NotEmpty(Directory.GetFiles(Images));
+
+        history.Configure(enabled: false, keepAfterRestart: true);
+        history.Flush();
         Assert.Empty(history.Entries);
+        Assert.False(File.Exists(Db));
+        Assert.False(Directory.Exists(Images));
         Assert.False(history.Add(Copy("beta")));
-        history.Configure(enabled: true, persist: false);
+
+        history.Configure(enabled: true, keepAfterRestart: true);
+        history.Flush();
         Assert.True(history.Add(Copy("gamma")));
-    }
-
-    // ---- the encrypted file ----
-
-    [Fact]
-    public void Persisted_history_is_encrypted_read_back_and_deleted_when_persist_turns_off()
-    {
-        var path = _dir.File("clipboard.dat");
-        var history = History(new DpapiClipboardVault(path));
-        history.Configure(enabled: true, persist: false);
-        history.Add(Copy("synthetic secret line", "notepad"));
-        history.SaveNow();
-        Assert.False(File.Exists(path));                   // memory only by default
-
-        history.Configure(enabled: true, persist: true);
-        history.SaveNow();
-        Assert.True(File.Exists(path));
-        Assert.DoesNotContain("synthetic", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)));
-
-        var again = History(new DpapiClipboardVault(path));
-        again.Configure(enabled: true, persist: true);
-        var entry = Assert.Single(again.Entries);
-        Assert.Equal(("synthetic secret line", "notepad"), (entry.Text, entry.Source));
-
-        again.Configure(enabled: true, persist: false);
-        Assert.False(File.Exists(path));
+        history.Flush();
+        Assert.Equal(["gamma"], history.Entries.Select(e => e.Text));
     }
 
     [Fact]
-    public void Clearing_or_switching_off_removes_the_file_and_a_broken_file_starts_empty()
+    public void The_history_survives_a_restart_unless_it_shouldnt()
     {
-        var path = _dir.File("clipboard.dat");
-        var history = History(new DpapiClipboardVault(path));
-        history.Configure(enabled: true, persist: true);
-        history.Add(Copy("alpha"));
-        history.SaveNow();
+        var first = History();
+        Add(first, "kept across restarts");
+        first.Dispose();
+
+        var second = History();
+        Assert.Equal(["kept across restarts"], second.Entries.Select(e => e.Text));
+
+        second.Configure(enabled: true, keepAfterRestart: false);   // deleted at quit…
+        second.Dispose();
+        Assert.False(File.Exists(Db));
+
+        var third = History(keep: true);
+        Add(third, "copied while not kept");
+        third.Dispose();
+        var fourth = History(keep: false);                          // …and at start
+        Assert.Empty(fourth.Entries);
+    }
+
+    [Fact]
+    public void The_older_encrypted_file_is_imported_once_then_deleted()
+    {
+        var legacy = _dir.File("clipboard.dat");
+        DpapiClipboardVault.Save(legacy,
+        [
+            new("newer synthetic line", _now.AddMinutes(-1), "notepad"),
+            new("older synthetic line", _now.AddHours(-2), null),
+        ]);
+        Assert.DoesNotContain("synthetic", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(legacy)));
+
+        var history = History();
+        Assert.Equal(["newer synthetic line", "older synthetic line"], history.Entries.Select(e => e.Text));
+        Assert.Equal("notepad", history.Entries[0].Source);
+        Assert.Equal(_now.AddHours(-2), history.Entries[1].Copied);
+        Assert.False(File.Exists(legacy));
+
+        File.WriteAllBytes(legacy, [1, 2, 3, 4]);                    // a broken file: skipped and deleted
+        history.Dispose();
+        var again = History();
+        Assert.Equal(2, again.Entries.Count);
+        Assert.False(File.Exists(legacy));
+    }
+
+    [Fact]
+    public void Over_the_size_cap_the_oldest_unpinned_entries_go()
+    {
+        Assert.True(_settings.Update(s => s.Clipboard.MaxSizeMB = ClipboardSettings.MinSizeMB));
+        var history = History();
+        var random = new Random(7);
+        string Block(int i) => $"block {i} " + string.Concat(Enumerable.Range(0, 60_000).Select(_ => (char)('a' + random.Next(26))));
+        Add(history, Block(0));
+        long pinned = history.Entries[0].Id;
+        history.SetPinned(pinned, true);
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(300, 200, 1), ImageIsPng = true }));
+        for (int i = 1; i <= 300; i++) history.Add(Copy(Block(i)));
+        history.Flush();
+
+        var usage = history.Usage;
+        Assert.True(usage.Bytes <= _settings.Current.Clipboard.MaxSizeBytes, $"{usage.Bytes / 1024} KB in use");
+        Assert.Contains(history.Entries, e => e.Id == pinned);
+        Assert.Contains(history.Entries, e => e.Text.StartsWith("block 300 "));
+        Assert.DoesNotContain(history.Entries, e => e.Text.StartsWith("block 1 "));
+        Assert.DoesNotContain(history.Entries, e => e.Kind == ClipboardKind.Image);
+        Assert.Empty(Directory.GetFiles(Images));                   // the evicted image's file went too
+        Assert.True(usage.Entries < 301);
+    }
+
+    [Fact]
+    public void Clearing_a_range_or_everything_keeps_pinned_entries()
+    {
+        var history = History();
+        _now = _now.AddHours(-3);
+        Add(history, "three hours ago", "pinned long ago");
+        history.SetPinned(history.Entries[0].Id, true);
+        _now = _now.AddHours(2.5);
+        Add(history, "half an hour ago");
+        _now = _now.AddMinutes(30);
+
+        Assert.Equal(1, history.Clearable(TimeSpan.FromHours(1)));
+        history.Clear(TimeSpan.FromHours(1));
+        history.Flush();
+        Assert.Equal(["pinned long ago", "three hours ago"], history.Entries.Select(e => e.Text));
+
         history.Clear();
-        Assert.False(File.Exists(path));
+        history.Flush();
+        Assert.Equal(["pinned long ago"], history.Entries.Select(e => e.Text));
+        Assert.Equal(0, history.Clearable(null));
+    }
 
-        history.Add(Copy("beta"));
-        history.SaveNow();
-        history.Configure(enabled: false, persist: true);
-        Assert.False(File.Exists(path));
+    [Fact]
+    public void Older_entries_and_deep_matches_come_from_the_full_text_index()
+    {
+        var history = History();
+        Add(history, "an early needle-in-haystack note");
+        // Push it out of the in-memory cache.
+        for (int i = 0; i < ClipboardHistory.CacheSize; i++) history.Add(Copy($"filler entry number {i}"));
+        // A long entry whose match is past the cached start.
+        history.Add(Copy(new string('a', 20_000) + " a deep marker word " + new string('b', 100)));
+        history.Flush();
+        Assert.DoesNotContain(history.Entries, e => e.Text.Contains("needle"));
 
-        File.WriteAllBytes(path, [1, 2, 3, 4]);
-        var broken = History(new DpapiClipboardVault(path));
-        broken.Configure(enabled: true, persist: true);
-        Assert.Empty(broken.Entries);
-        Assert.True(broken.Add(Copy("gamma")));
+        var terms = new SearchTerms("needle");
+        var hit = Assert.Single(history.SearchDatabase(terms));
+        Assert.Equal("an early needle-in-haystack note", hit.Title);
+
+        var deep = Assert.Single(history.SearchDatabase(new SearchTerms("marker word")));
+        Assert.StartsWith("…", deep.Title);
+        Assert.Contains("deep marker word", deep.Title);
+
+        Assert.Empty(history.SearchDatabase(new SearchTerms("ne")));          // under 3 letters: the cache only
+        Assert.Empty(history.SearchDatabase(new SearchTerms("word marker"))); // strict: words in order
+        Assert.Single(history.SearchDatabase(new SearchTerms("word marker", loose: true)));
+
+        // Through the provider: the first keystroke shows the cache, the index's hits follow with Changed.
+        var (provider, _, _) = Provider(history);
+        using var arrived = new ManualResetEventSlim();
+        history.Changed += arrived.Set;
+        Assert.Empty(provider.Search(Context("needle")));
+        Assert.True(arrived.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal("an early needle-in-haystack note", Assert.Single(provider.Search(Context("needle"))).Item.Title);
+    }
+
+    // ---- images and files ----
+
+    [Fact]
+    public void Images_are_stored_as_PNG_files_with_a_thumbnail_and_found_by_size_and_word()
+    {
+        var history = History();
+        var png = Png(40, 30, seed: 5);
+        Assert.True(history.Add(new ClipboardCapture(null, Source: "mspaint") { Image = png, ImageIsPng = true }));
+        history.Flush();
+        var entry = Assert.Single(history.Entries);
+        Assert.Equal((ClipboardKind.Image, 40, 30, png.Length), (entry.Kind, entry.Width, entry.Height, (int)entry.Bytes));
+        Assert.NotNull(entry.Thumbnail);
+        Assert.True(File.Exists(history.ImagePath(entry)));
+        Assert.Equal(png, File.ReadAllBytes(history.ImagePath(entry)!));   // a PNG from the clipboard is kept as it came
+
+        // The same picture as a bitmap (CF_DIB) is the same entry, moved to the top.
+        _now = _now.AddMinutes(1);
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Dib(40, 30, 5) }));
+        history.Flush();
+        Assert.Equal(_now, Assert.Single(history.Entries).Copied);
+        Assert.Single(Directory.GetFiles(Images));
+
+        var (provider, _, _) = Provider(history);
+        foreach (var query in new[] { "image", "40x30", "40×30", "mspaint", _now.ToLocalTime().ToString("yyyy-MM-dd") })
+            Assert.Equal("Image 40×30", Assert.Single(provider.Search(Context(query))).Item.Title);
+        Assert.Empty(provider.Search(Context("notepad")));
+        var row = provider.Search(Context("image")).Single().Item;
+        Assert.StartsWith("Clipboard · PNG · ", row.Subtitle);
+        Assert.NotNull(row.PreferredIcon?.Cached());
+
+        history.Delete(history.Entries[0].Id);
+        history.Flush();
+        Assert.Empty(Directory.GetFiles(Images));
+    }
+
+    [Fact]
+    public void Images_and_files_can_be_switched_off_and_huge_images_are_skipped()
+    {
+        var history = History();
+        Assert.True(_settings.Update(s => { s.Clipboard.Images = false; s.Clipboard.Files = false; }));
+        Assert.False(history.Add(new ClipboardCapture(null) { Image = Png(4, 4), ImageIsPng = true }));
+        Assert.False(history.Add(new ClipboardCapture(null) { Files = [@"C:\Data\a.txt"] }));
+        Assert.True(_settings.Update(s => s.Clipboard.Images = true));
+
+        var huge = new byte[40];
+        BitConverter.GetBytes(40).CopyTo(huge, 0);
+        BitConverter.GetBytes(10_000).CopyTo(huge, 4);
+        BitConverter.GetBytes(10_000).CopyTo(huge, 8);           // 100 MP
+        Assert.False(history.Add(new ClipboardCapture(null) { Image = huge }));
+        var broken = Png(4, 4)[..40].Concat(new byte[60]).ToArray();   // a PNG header, then junk: accepted, not decodable
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = broken, ImageIsPng = true }));
+        history.Flush();
+        Assert.Empty(history.Entries);                            // nothing decodable was kept
+    }
+
+    [Fact]
+    public async Task Copied_files_are_kept_as_paths_and_pasted_as_files()
+    {
+        var history = History();
+        Assert.True(history.Add(new ClipboardCapture(null, Source: "explorer") { Files = [@"C:\Data\report.txt", @"C:\Data\notes.md"] }));
+        history.Flush();
+        var entry = Assert.Single(history.Entries);
+        Assert.Equal(ClipboardKind.Files, entry.Kind);
+
+        var (provider, log, _) = Provider(history);
+        var row = Assert.Single(provider.Search(Context("notes"))).Item;
+        Assert.Equal("report.txt + 1 more", row.Title);
+        Assert.Equal(@"Clipboard · 2 files · C:\Data · just now · explorer", row.Subtitle);
+
+        await provider.ActionsFor(entry)[0].Run!();
+        Assert.Equal([@"files:C:\Data\report.txt|C:\Data\notes.md", "ctrl+v"], log);
     }
 
     // ---- the provider ----
@@ -199,8 +427,7 @@ public sealed class ClipboardHistoryTests : IDisposable
     public void Entries_match_anywhere_in_the_text_but_not_loosely()
     {
         var history = History();
-        history.Add(Copy("first line\nsecond line with a needle in it"));
-        history.Add(Copy("Quarterly numbers"));
+        Add(history, "first line\nsecond line with a needle in it", "Quarterly numbers");
         var (provider, _, _) = Provider(history);
 
         var start = Assert.Single(provider.Search(Context("quarter")));
@@ -218,7 +445,7 @@ public sealed class ClipboardHistoryTests : IDisposable
     public void A_match_far_into_long_text_shows_the_text_around_it()
     {
         var history = History();
-        history.Add(Copy(new string('a', 500) + " the marker word " + new string('b', 50)));
+        Add(history, new string('a', 500) + " the marker word " + new string('b', 50));
         var (provider, _, _) = Provider(history);
 
         var hit = Assert.Single(provider.Search(Context("marker")));
@@ -237,6 +464,9 @@ public sealed class ClipboardHistoryTests : IDisposable
         var entry = new ClipboardEntry(1, "one\ntwo\nthree\n", _now.AddMinutes(-5), "Notepad");
         Assert.Equal("Clipboard · 3 lines · 14 bytes · 5 min ago · Notepad", ClipboardSearchProvider.Describe(entry, _now));
         Assert.Equal("Clipboard · just now", ClipboardSearchProvider.Describe(new ClipboardEntry(2, "short", _now, null), _now));
+        // Only the start in memory: the size and lines are the whole text's.
+        var partial = new ClipboardEntry(3, "head", _now, null) { Length = 50_000, Lines = 900, Bytes = 50_000 };
+        Assert.Equal("Clipboard · 900 lines · 48.8 KB · just now", ClipboardSearchProvider.Describe(partial, _now));
         Assert.Equal("3 h ago", ClipboardSearchProvider.Age(TimeSpan.FromHours(3.5)));
         Assert.Equal("yesterday", ClipboardSearchProvider.Age(TimeSpan.FromHours(30)));
         Assert.Equal("4 days ago", ClipboardSearchProvider.Age(TimeSpan.FromDays(4.2)));
@@ -250,10 +480,10 @@ public sealed class ClipboardHistoryTests : IDisposable
     }
 
     [Fact]
-    public void Entries_show_only_in_their_scope_newest_first_unless_All_gets_rows()
+    public void Entries_show_only_in_their_scope_pinned_then_newest_unless_All_gets_rows()
     {
         var history = History();
-        foreach (var text in new[] { "zeta report", "alpha report", "mid report" }) history.Add(Copy(text));
+        Add(history, "zeta report", "alpha report", "mid report");
         var engine = Engine(history);
 
         Assert.Equal(["mid report", "alpha report", "zeta report"],
@@ -264,6 +494,13 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.Empty(engine.Search(Query.Parse(""), TestData.Snapshot()));            // never on the home screen
         Assert.Contains(SearchScope.Clipboard, engine.AvailableScopes());
 
+        history.SetPinned(history.Entries.Single(e => e.Text == "zeta report").Id, true);
+        history.Flush();
+        var listed = engine.Search(Query.Parse(""), TestData.Snapshot(), SearchScope.Clipboard);
+        Assert.Equal(["zeta report", "mid report", "alpha report"], listed.Select(r => r.Title));
+        Assert.Equal(ClipboardSearchProvider.PinnedBadge, listed[0].Badge);
+        Assert.Equal("", listed[1].Badge);
+
         Assert.True(_settings.Update(s => s.Search.SectionSizes.Clipboard = 1));
         var all = engine.Search(Query.Parse("report"), TestData.Snapshot()).Select(r => r.Title).ToList();
         Assert.Equal(["Top hit", "mid report", "Clipboard", "alpha report", "Show all 3 clipboard"], all);
@@ -271,10 +508,10 @@ public sealed class ClipboardHistoryTests : IDisposable
     }
 
     [Fact]
-    public void The_switch_off_hides_the_chip_and_the_clear_command()
+    public void The_switch_off_hides_the_chip_and_the_clear_commands()
     {
         var history = History();
-        history.Add(Copy("alpha"));
+        Add(history, "alpha");
         var engine = Engine(history);
         Assert.Contains("Clear clipboard history",
             engine.Search(Query.Parse("clear clip"), TestData.Snapshot(), SearchScope.Commands).Select(r => r.Title));
@@ -291,7 +528,7 @@ public sealed class ClipboardHistoryTests : IDisposable
     public async Task Enter_pastes_into_the_previous_window_and_Shift_Enter_only_copies()
     {
         var history = History();
-        history.Add(Copy("alpha"));
+        Add(history, "alpha");
         var (provider, log, input) = Provider(history, target: 42);
         input.Front = 7;
         input.FrontAfter = 3;   // the launcher is still in front for a few polls
@@ -307,7 +544,34 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.Equal("Copy only", paste.Shifted!.Title);
         await paste.Shifted.Run!();
         Assert.Equal(["set:alpha"], log);
-        Assert.All(actions, a => Assert.True(a.Flags.HasFlag(ActionFlags.NoUsage)));
+        Assert.All(actions, a => Assert.True(a.Flags.HasFlag(ActionFlags.NoUsage) || a.IsInert));
+    }
+
+    [Fact]
+    public async Task Pasting_long_text_or_an_image_reads_it_from_disk_then()
+    {
+        var history = History();
+        var text = new string('q', 30_000) + " end";
+        Add(history, text);
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(12, 9, 3), ImageIsPng = true }));
+        history.Flush();
+        var (provider, log, _) = Provider(history);
+
+        await provider.ActionsFor(history.Entries.Single(e => e.Kind == ClipboardKind.Text))[0].Shifted!.Run!();
+        Assert.Equal("set:" + text, Assert.Single(log));
+
+        log.Clear();
+        var image = history.Entries.Single(e => e.Kind == ClipboardKind.Image);
+        await provider.ActionsFor(image)[0].Run!();
+        Assert.Equal([$"image:{image.Bytes}", "ctrl+v"], log);
+
+        // The file is gone (deleted by hand): nothing is pasted and the entry goes.
+        log.Clear();
+        File.Delete(history.ImagePath(image)!);
+        await provider.ActionsFor(image)[0].Run!();
+        Assert.DoesNotContain(log, l => l.StartsWith("image:"));
+        history.Flush();
+        Assert.DoesNotContain(history.Entries, e => e.Kind == ClipboardKind.Image);
     }
 
     [Fact]
@@ -332,17 +596,25 @@ public sealed class ClipboardHistoryTests : IDisposable
     }
 
     [Fact]
-    public async Task Ctrl_Delete_forgets_an_entry_and_the_launcher_stays_open()
+    public async Task Ctrl_Delete_forgets_an_entry_and_Ctrl_K_pins_it()
     {
         var history = History();
-        history.Add(Copy("alpha"));
-        history.Add(Copy("beta"));
+        Add(history, "alpha", "beta");
         var (provider, _, _) = Provider(history);
+
+        var actions = provider.ActionsFor(history.Entries[0]);
+        var pin = actions.Single(a => a.Title.StartsWith("Pin"));
+        Assert.True(pin.Flags.HasFlag(ActionFlags.KeepOpen));
+        await pin.Run!();
+        history.Flush();
+        Assert.True(history.Entries[0].Pinned);
+        Assert.Contains(provider.ActionsFor(history.Entries[0]), a => a.Title == "Unpin");
 
         var delete = provider.ActionsFor(history.Entries[0]).Single(a => a.Title == "Delete entry");
         Assert.Equal(new KeyChord(System.Windows.Input.Key.Delete, System.Windows.Input.ModifierKeys.Control), delete.Shortcut);
         Assert.True(delete.Flags.HasFlag(ActionFlags.KeepOpen));
         await delete.Run!();
+        history.Flush();
         Assert.Equal(["alpha"], history.Entries.Select(e => e.Text));
     }
 
@@ -351,28 +623,39 @@ public sealed class ClipboardHistoryTests : IDisposable
     {
         var history = History();
         var command = new ClipboardCommandProvider(history, _aliases);
-        var empty = Assert.Single(command.Search(Context("clear clipboard", SearchScope.Commands)));
-        Assert.Equal("Clipboard · empty", empty.Item.Subtitle);
-        Assert.True(empty.Item.Actions(default)[0].IsInert);
+        var rows = command.Search(Context("clear clipboard", SearchScope.Commands)).Select(r => r.Item).ToList();
+        Assert.Equal(["Clear clipboard history: last hour", "Clear clipboard history: last day", "Clear clipboard history"],
+            rows.Select(r => r.Title));
+        Assert.Equal("Clipboard · empty", rows[2].Subtitle);
+        Assert.All(rows, r => Assert.True(r.Actions(default)[0].IsInert));
 
-        history.Add(Copy("alpha"));
-        history.Add(Copy("beta"));
-        var row = Assert.Single(command.Search(Context("clear clipboard", SearchScope.Commands)));
-        Assert.Equal("Clipboard · 2 entries", row.Item.Subtitle);
-        var clear = row.Item.Actions(default)[0];
+        _now = _now.AddHours(-30);
+        Add(history, "older");
+        _now = _now.AddHours(30);
+        Add(history, "alpha", "beta");
+        rows = command.Search(Context("clear clipboard", SearchScope.Commands)).Select(r => r.Item).ToList();
+        Assert.Equal(["Clipboard · 2 entries from the last hour", "Clipboard · 2 entries from the last day", "Clipboard · 3 entries"],
+            rows.Select(r => r.Subtitle));
+        var clear = rows[2].Actions(default)[0];
         Assert.True(clear.Flags.HasFlag(ActionFlags.Confirm));
         Assert.False(clear.Flags.HasFlag(ActionFlags.NoUsage));
-        Assert.False(new ResultConfirmation().Press(row.Item, clear));   // the first Enter only arms it
+        Assert.False(new ResultConfirmation().Press(rows[2], clear));   // the first Enter only arms it
+
+        await rows[0].Actions(default)[0].Run!();
+        history.Flush();
+        Assert.Equal(["older"], history.Entries.Select(e => e.Text));
 
         // From an entry's Ctrl+K list it never records usage (its key would be the entry's).
         var (provider, _, _) = Provider(history);
         var fromEntry = provider.ActionsFor(history.Entries[0]).Last();
         Assert.True(fromEntry.Flags.HasFlag(ActionFlags.NoUsage | ActionFlags.Confirm));
         await fromEntry.Run!();
+        history.Flush();
         Assert.Empty(history.Entries);
 
         Assert.Equal("Clear clipboard history", ClipboardCommandProvider.Describe(ClipboardCommandProvider.UsageKey));
+        Assert.Equal("Clear clipboard history: last day", ClipboardCommandProvider.Describe("cmd:clipboard:clear-day"));
         Assert.Empty(command.Search(Context("clh", SearchScope.All)));    // in All, a loose match doesn't count…
-        Assert.Single(command.Search(Context("clh", SearchScope.Commands)));
+        Assert.NotEmpty(command.Search(Context("clh", SearchScope.Commands)));
     }
 }

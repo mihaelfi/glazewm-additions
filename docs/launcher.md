@@ -151,31 +151,49 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     it's already empty. Windows doesn't ask again (the second Enter was the confirmation); its progress window stays.
   - **Turn off screen** waits half a second (so the Enter key's release doesn't wake it) and sends `SC_MONITORPOWER` to
     the launcher's own window.
-- **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text you copy while the
-  launcher runs. An empty `"` lists it newest first; typing searches the whole text (a word or substring anywhere;
-  several words anywhere in the typed order, or with `*` in any order; no loose subsequence matches, since long text
-  matches almost anything), newer entries winning a tie. Each row shows the text on
-  one line (line breaks as `⏎`, at most 240 characters; when the match is further in, the text from a little before it,
-  starting with `…`) and `Clipboard · 12 lines · 3.4 KB · 5 min ago · Notepad` (lines and size only for multi-line or
-  long text; the program that copied it when Windows says). Not on the home screen, and not in All unless
-  `search.sectionSizes.clipboard` is above 0 (a "Clipboard" section last).
-  - **Enter pastes** into the window that was in front when the launcher opened: the launcher puts the text on the
-    clipboard, closes and gives that window the focus back, waits until it really is in front (up to 600 ms), then sends
-    Ctrl+V (`SendInput`; a held Shift or Win is released first). If that window is gone or doesn't come back, nothing is
-    typed and the text is just on the clipboard. **Shift+Enter** only copies it. **Ctrl+Delete** forgets the entry (the
-    launcher stays open). Ctrl+K also has **Clear clipboard history** (↵ twice), which is a command under `>` too
-    (`Clipboard · 12 entries`; inert when empty; aliases work). Pasting moves the entry to the top again.
-  - **What's kept:** Unicode text only (no images or files yet), at most `clipboard.maxEntries` entries (100) for
-    `clipboard.maxAgeDays` days (7; 0 = until pushed out), each at most 1,000,000 characters, 16,000,000 in all (the
-    oldest go first). The same text again moves to the top instead of repeating. **Never kept:** anything a program marks
-    as private, as password managers do (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0,
-    `Clipboard Viewer Ignore`), whitespace-only text. Nothing is ever recorded in `usage.json` for an entry.
-  - **Memory only by default.** `clipboard.persist` keeps it across restarts in `%LOCALAPPDATA%\GlazeLauncher\clipboard.dat`,
-    encrypted with DPAPI for the current Windows user (written 2 s after a change and at quit); turning it off deletes
-    the file. Turning the switch off stops listening at once and forgets everything, file included.
+- **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text, images and copied
+  files, kept on this PC across restarts (`clipboard.db` and `clipboard-images\` in the data folder) up to a size limit
+  (1 GB by default). An empty `"` lists pinned entries first, then the newest; typing searches all of it (a word or
+  substring anywhere in the text; several words anywhere in the typed order, or with `*` in any order; no loose
+  subsequence matches, since long text matches almost anything), newer entries winning a tie. Each text row shows the
+  text on one line (line breaks as `⏎`, at most 240 characters; when the match is further in, the text from a little
+  before it, starting with `…`) and `Clipboard · 12 lines · 3.4 KB · 5 min ago · Notepad` (lines and size only for
+  multi-line or long text; the program that copied it when Windows says). An **image** row shows its thumbnail,
+  `Image 1920×1080` and `Clipboard · PNG · 412 KB · 5 min ago · SnippingTool`; images match `image`, `png`, their size
+  (`1920x1080` or `1920×1080`), the program and the date (`2026-12-07`). A **files** row shows `report.txt + 2 more` and
+  `Clipboard · 3 files · C:\Folder · …`, and matches the paths. A **Pinned** badge marks pinned entries. Not on the home
+  screen, and not in All unless `search.sectionSizes.clipboard` is above 0 (a "Clipboard" section last).
+  - **Enter pastes** into the window that was in front when the launcher opened: the launcher puts the entry on the
+    clipboard (the whole text, read from the database if only its start is in memory; an image as a bitmap and as `PNG`;
+    files as Explorer's Ctrl+C puts them), closes and gives that window the focus back, waits until it really is in front
+    (up to 600 ms), then sends Ctrl+V (`SendInput`; a held Shift or Win is released first). If that window is gone or
+    doesn't come back, nothing is typed and the entry is just on the clipboard. **Shift+Enter** only copies it.
+    **Ctrl+Delete** forgets the entry (the launcher stays open). Ctrl+K also has **Pin** / **Unpin** (a pinned entry is
+    never removed by the limits or the clears) and the three clears below. Pasting moves the entry to the top again.
+  - **Clear:** "Clear clipboard history: last hour", "…: last day" and "Clear clipboard history" (all) are commands under
+    `>` and in an entry's Ctrl+K (↵ twice; `Clipboard · 12 entries from the last hour`; inert when there's nothing to
+    clear; aliases work), and buttons on the Settings window's Clipboard page. **Pinned entries stay.**
+  - **What's kept:** Unicode text up to 1,000,000 characters; images (the clipboard's `PNG` format, else `CF_DIB`) up to
+    64 megapixels, stored as PNG files named by a hash of their pixels; copied files (`CF_HDROP`) as their paths (up to
+    10,000). A copy with both text and an image (Excel cells) keeps the text. The same content again moves to the top
+    instead of repeating (the same picture as PNG or as a bitmap counts as the same). **Never kept:** anything a program
+    marks as private, as password managers do (`ExcludeClipboardContentFromMonitorProcessing`,
+    `CanIncludeInClipboardHistory` = 0, `Clipboard Viewer Ignore`); copies from the programs in `clipboard.excludedApps`
+    (KeePass, KeePassXC, 1Password and Bitwarden by default); whitespace-only text. Nothing is ever recorded in
+    `usage.json` for an entry.
+  - **Limits:** `clipboard.maxSizeMB` (1024) counts the database plus the image files. Past it, the oldest unpinned
+    entries go until the history is under 90 % of it, and the freed space goes back to the disk in steps (incremental
+    vacuum, never a blocking full one). `clipboard.keepEntries` and `clipboard.keepDays` are optional extra limits
+    (0 = none, the default).
+  - **Not plain memory any more, and not encrypted:** the database is readable by this Windows account only (the data
+    folder's access list; the database file and the images folder get one explicitly: this user, SYSTEM and
+    Administrators). With `clipboard.keepAfterRestart` off, the history is still on disk while the launcher runs, and
+    deleted when it quits or starts. Turning the switch off stops listening at once and deletes the database and the
+    images. The older DPAPI-encrypted `clipboard.dat` (from `clipboard.persist`) is imported once and deleted.
   - **How:** the launcher's own window is a clipboard format listener (`AddClipboardFormatListener`, `WM_CLIPBOARDUPDATE`):
     no polling, and it doesn't depend on Windows' own history (Win+V), which a user or policy may turn off and which a
-    background program can't read reliably.
+    background program can't read reliably. The UI thread only copies the clipboard's bytes; hashing, PNG encoding,
+    thumbnails and writes happen on the history's writer thread (see How it works, Clipboard history store).
 - **Plugins** (other programs' results; the protocol is [`plugins.md`](plugins.md)): a plugin running inside another app
   (a VS Code extension) connects to the pipe `\\.\pipe\GlazeLauncher.Plugins`; a script or CLI tool is described by a
   manifest in `%LOCALAPPDATA%\GlazeLauncher\plugins\` (`*.json` or `<folder>\plugin.json`, watched) and started on demand
@@ -375,7 +393,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Shortcut (shortcut folders) | Folder target: Open (↵, `folders.openIn`, Shift+↵ new window in `tab` mode) · Open shell here › (local only, Ctrl+↵) · Open file location · Copy path · Open shortcut location. File or app target: Open (↵, the `.lnk`) · for a local target the indexed file's other actions on the target (Open file location Ctrl+↵, Open with ›, Run as administrator Ctrl+Shift+↵ for programs, Open shell in its folder ›, Copy path); for a network target Open file location (Ctrl+↵) and Copy path · Open shortcut location. Web link: Open (↵) · Copy URL · Open file location (Ctrl+↵, the `.url`). Plain file: as an indexed file. All: aliases |
 | Go to workspace | Switch to the workspace (↵) |
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
-| Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history (↵ twice) |
+| Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · Pin / Unpin · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history: last hour / last day / all (↵ twice; pinned entries stay) |
 | Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
 
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
@@ -551,8 +569,8 @@ is the launcher's behaviour from before the key existed.
   folders again), `keys` the keyboard-shortcut cheat sheet (default on; behind `!`; off hides the Keys chip, and a typed
   `!` is then plain text). Turning `keys` off also stops the config.yaml check on open. `windowsActions` the Windows
   actions (default on; behind `>`, sharing the Commands section and its size; off also stops the Recycle Bin check on open).
-  `clipboard` clipboard history (default on; behind `"`, plus the "Clear clipboard history" command under `>`; off stops
-  listening and forgets the history, memory and `clipboard.dat`).
+  `clipboard` clipboard history (default on; behind `"`, plus the three "Clear clipboard history" commands under `>`; off
+  stops listening and deletes the history: `clipboard.db` and `clipboard-images\`).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
   the Search page.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
@@ -562,8 +580,11 @@ is the launcher's behaviour from before the key existed.
   "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4); `keys` the "Keys" section,
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
   (copied text shows only after `"`).
-- `clipboard`: `maxEntries` (100, 1–1000), `maxAgeDays` (7, 0–365; 0 = no age limit), `persist` (`false`: memory only;
-  `true`: DPAPI-encrypted `clipboard.dat`, deleted again when set back to `false`). See Using it, Clipboard history.
+- `clipboard`: `keepAfterRestart` (`true`; `false`: on disk only while the launcher runs, deleted at quit and start),
+  `maxSizeMB` (1024, 10–1,048,576: database plus images), `keepEntries` (0 = no limit, up to 10,000,000), `keepDays`
+  (0 = no limit, up to 36,500), `images` (`true`), `files` (`true`), `excludedApps` (process names without `.exe`, any
+  case; default `KeePass`, `KeePassXC`, `1Password`, `Bitwarden`). The text-only history's `persist`, `maxEntries` and
+  `maxAgeDays` are ignored and dropped on the next save (the new defaults apply). See Using it, Clipboard history.
 - `plugins` (default `{}`: every plugin on with its own defaults): by plugin id, `{ "enabled": true, "searches": { "<search id>":
   { "sectionSize": 3, "prefix": "{" } } }`. `sectionSize` 0–20 (clamped; 0 = only through its chip or prefix), `prefix` one
   character (`""` = none; longer text keeps its first character; one that's taken is ignored). Missing values use the plugin's
@@ -610,8 +631,12 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
   Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
-  Clipboard history: entries kept and days kept (saved on leaving the field or Enter, clamped), and "Keep the history
-  after the launcher or the PC restarts" (`clipboard.persist`).
+- **Clipboard** (`SettingsWindow.Clipboard.cs`): the history's switch (the same as the Search page's row), "Keep it after
+  the launcher or the PC restarts", images, copied files; the size limit (a number and an MB / GB button, saved on leaving the
+  field, Enter or switching the unit) with the space in use (`Using 312 MB of 1 GB · 12,345 entries · 210 images · 3
+  pinned`, updated as the history changes); entries and days kept (0 = no limit); the programs never recorded (Add /
+  Remove, Enter adds); and Clear the last hour / the last day / everything (a second click within 4 s clears; pinned
+  entries stay).
   Plugins (`SettingsWindow.Plugins.cs`): each plugin that is connected (or was, since the launcher started), has a manifest
   or has settings, with its switch,
   its id and state (`connected · 2 instances`, `running`, `not running`, `off · …`, `not answering`, a declaration error)
@@ -694,8 +719,12 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
 | `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
-| `ClipboardHistory.cs` | `ClipboardHistory` (the store: newest first, the same text to the top, count / age / size limits, `Configure` for the switch and `persist`, a debounced save), `DpapiClipboardVault` (`clipboard.dat`, DPAPI for the current user through `Dpapi`: `CryptProtectData` without a package, temp file then replace), `ClipboardListener` (`AddClipboardFormatListener` on the launcher window; on `WM_CLIPBOARDUPDATE` opens the clipboard, retrying while another program holds it, skips the private formats, reads `CF_UNICODETEXT` and the owner's program name), `ClipboardPaster` (set the clipboard, wait for the previous window, Ctrl+V) with the test seams `IClipboardWriter` and `IPasteInput` (`Win32PasteInput`: `SendInput`) |
-| `ClipboardSearchProvider.cs` | Clipboard entries as results (the `"` scope): matching anywhere (no subsequence), the one-line title and snippet, the subtitle, newest first for an empty `"`, actions (Paste, Copy only, Delete entry, Clear). `ClipboardCommandProvider`: "Clear clipboard history" under `>` (Commands), on the same switch |
+| `ClipboardHistory.cs` | `ClipboardEntry` (text, image or files; only the first 8 KB of text in memory), `ClipboardCapture`, `ClipboardHistory` (one writer thread fed by a queue: batched transactions, then the limits; the in-memory cache of the newest 2,000 and pinned entries; `Configure` for the switch and `keepAfterRestart`; `Flush` / `Shutdown`; `Older` and `SearchDatabase`: the full-text search on a background task, newest query only, paging within a 40 ms budget, `Changed` when hits arrive; `FullText` for pasting), `DpapiClipboardVault` (reads the older `clipboard.dat` once, through `Dpapi`) |
+| `ClipboardStore.cs` | The SQLite store (`clipboard.db`, WAL, incremental auto-vacuum, small columns before the text): upsert by SHA-256 (a repeat gets a new, higher id: id order is recency), a contentless FTS5 trigram index with the id as rowid, PNG files named by hash, eviction by size (estimated per entry from the database's share per text byte), count and age, clears, merge + incremental vacuum + checkpoint after deletes, a read-only connection for searches; `PrivateAcl` (user, SYSTEM, Administrators; not inherited) |
+| `ClipboardImages.cs` | On the writer thread: the size from a PNG or DIB header without decoding, decoding (`CF_DIB` gets a BMP file header), a hash of the pixels as BGRA (PNG and bitmap copies of a picture hash the same), PNG encoding, the 64 px thumbnail; `Load` for a row's thumbnail |
+| `ClipboardListener.cs` | `AddClipboardFormatListener` on the launcher window; on `WM_CLIPBOARDUPDATE` opens the clipboard (retrying while another program holds it), skips the private formats and `excludedApps`, reads `CF_HDROP` (`DragQueryFile`), else `CF_UNICODETEXT`, else the `PNG` format or `CF_DIB` as raw bytes, and the owner's program name |
+| `ClipboardPaster.cs` | `ClipboardPaster` (set the clipboard, wait for the previous window, Ctrl+V) with the test seams `IClipboardWriter` (text, image: bitmap + `PNG`, files: drop list + `Preferred DropEffect` copy) and `IPasteInput` (`Win32PasteInput`: `SendInput`) |
+| `ClipboardSearchProvider.cs` | Clipboard entries as results (the `"` scope): the cache matched at once, then the database's hits for the same query (checked again if they're for an earlier one); matching anywhere (no subsequence), images and files by their search text; the one-line title and snippet, the subtitle, thumbnails (decoded once, a few hundred kept), the Pinned badge; pinned first then newest for an empty `"`; actions (Paste, Copy only, Pin / Unpin, Delete entry, the clears). `ClipboardCommandProvider`: the three "Clear clipboard history" commands under `>` (Commands), on the same switch |
 | `PluginProtocol.cs` | The plugin protocol's data ([`plugins.md`](plugins.md)), parsed and checked without I/O: declarations (searches, types, actions, allowed shortcuts and prefixes, base types and their built-in ids), items (lengths cut, invalid ones dropped one by one, paths and URL schemes checked), window references, manifests |
 | `PluginConnection.cs` | JSON-RPC 2.0, one compact message per line, over a pipe or a process's stdin/stdout: a reader task handing messages over in order, requests with timeouts and `$/cancelRequest`, replies, and closing on an over-size line (8 MiB), 10 bad lines a minute, or a write that doesn't get through in 5 s |
 | `PluginHost.cs` | The plugin host: the pipe `GlazeLauncher.Plugins` (this user only, network denied, up to 32 connections), `initialize` within 5 s (declaration checked, merged with a manifest for stdio), instances per plugin id, pushed lists applied at most every 100 ms, query and invoke requests (invoke waits 1.5 s; errors become `ActionFailedException`, -32002 hides the item), the providers (prefixes by plugin id, settings overrides), switches (`setEnabled`), statuses for Settings and the `plugins` pipe command; the manifest folder (scan, watcher, last good version) and `PluginRunner` (start without a shell in a job object, stderr to the log, idle stop, 3 crashes in 10 min stop it). `JobObject` ends stdio plugins with the launcher |
@@ -707,7 +736,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `KeyboardLayout.cs` | `KeyboardLayoutSwitcher`: switches to the first installed English layout once the launcher has focus (`ActivateKeyboardLayout`; the previous language is read from the launcher's own thread, which now holds the shared language), and on hide restores it per `DecideRestore`: not if the user changed it while open, not in per-window language mode; if focus already moved, posts `WM_INPUTLANGCHANGEREQUEST` to the new foreground window too. `MainWindow` calls `Apply` at Input priority after showing and `Restore` before hiding |
 | `OpenWith.cs` | Open with ›: rules for a file, the Enter rule, Windows' handlers (`SHAssocEnumHandlers`, `IAssocHandler`), Choose an app… candidates, `AddRule`; `OpenWith.Shared` is what `ActionKits.File` uses |
 | `ExplorerFolders.cs` | `folders.openIn = tab`: `Decide` (pure: an Explorer tab showing the folder, preferring this workspace, then a shown one; else a window for a new tab in that order; else a new window), `OpenAsync` (reads the tabs live, then `Actions.FocusWindow` and `ExplorerTabs.SelectAsync` / `OpenInNewTabAsync`, falling back to the result's own new-window open). `ExplorerFolders.Shared` is what `ActionKits.OpenFolder` reads; in `window` mode the folder actions are the same objects as before |
-| `SettingsWindow.xaml(.cs)` | The settings window (see Settings window); one partial file per page (`SettingsWindow.General.cs`, `.Search.cs`, `.OpenWith.cs`, `.Aliases.cs`, `.Index.cs`); check boxes save through `SaveToggle` |
+| `SettingsWindow.xaml(.cs)` | The settings window (see Settings window); one partial file per page (`SettingsWindow.General.cs`, `.Search.cs`, `.Clipboard.cs`, `.OpenWith.cs`, `.Aliases.cs`, `.Index.cs`); check boxes save through `SaveToggle` |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
 | `BrowserTabSearchProvider.cs` | Browser tab rows from the shared `BrowserTabReader` cache (refreshed when the launcher opens; asks for the address bar when `matchUrls` or `siteIcons` needs it). Titles go through `BrowserProfile.CleanTitle`. Enter selects the tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
@@ -807,6 +836,17 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   copying it; subtitles skip the letter-by-letter tier in All (it would be hidden); the cross-field check builds its
   subtitle only for a loose query of several words; the engine keeps each section's best few instead of sorting every
   match; the workspace frecency lookup builds its key on the stack.
+- **Clipboard history speed** (`ClipboardPerfTests` with `GLAZE_CLIPBOARD_BENCH=full`, Release build, 2026-12-07, on a
+  busy work PC): 100,000 texts (57.7 M characters: 84 % short, 15 % up to 3,000 characters, 1 % 5,000–50,000) and 2,000
+  images make a 233 MB history. **Startup** (open, load the newest 2,000): 26–31 ms cold, 20 ms warm. **Adding** a text
+  (until written): p50 0.26 ms, p95 1.8–2.1 ms; a 1920×1080 PNG 14–16 ms on the writer thread. **A keystroke** in `"`
+  (the in-memory part, on the UI thread): p50 1.9 ms, p95 6 ms. The **full-text index** part (a background task; its hits
+  show when they arrive): p50 6 ms, p95 75 ms, max about 115 ms, the slow ones being several words whose matches lie deep
+  in long texts. Normal test runs use 10,000 texts and 200 images. Design: the cache keeps typing instant whatever the
+  history's size; small columns before the text (counting and listing never read long text); the index counts by
+  `(kind, bytes)`; the images folder's access list is set only when it's created (setting it walks every file: 260 ms
+  with 2,000 images). Tried and dropped: an index without positions (`detail=none`, half the size, 112 MB) returned so
+  many false candidates for several words that weeding them out made the slow keystrokes slower (p95 96 ms).
 
 ## Build and deploy
 
@@ -885,7 +925,8 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
 | `HousekeepingTests.cs` | Faded frecency scores left out of `usage.json`; the log rolling over past its size limit |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
-| `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text): the same text to the top keeping its source, private / empty / blank / too-long text never kept, count and age limits (0 = no age limit), settings defaults and clamping, switch off forgets and ignores; the DPAPI file (not plain text, read back, deleted when `persist` turns off, on Clear and switch off, a broken file starts empty); matching (start, deep with a `…` snippet, no subsequence, `@N`), the one-line title, subtitle and age; the engine (an empty `"` newest first, not in All at size 0, not on the home screen, a section at size 1, the chip; switch off hides the chip and the clear command); Paste sets then waits then sends Ctrl+V, Copy only sends no keys, nothing typed when the window is gone or stays behind, Ctrl+Delete, Clear needs a second Enter (inert when empty, no usage from an entry's list) |
+| `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text and images; a real SQLite database in a temp folder): the same content to the top keeping its source; private / blank / too-long text and excluded apps never kept; long text kept whole, its start in memory; optional count and age limits sparing pinned entries; settings defaults, clamping and the older keys dropped; switch off deletes the database and images; kept across a restart, or deleted at quit and start; the older `clipboard.dat` imported once (broken: skipped) and deleted; the size cap removes the oldest unpinned entries and their image files; clearing a range or all keeps pinned ones; older entries and deep matches found through the index (not under 3 letters, strict word order, `*`), arriving through `Changed`; images stored as PNG with a thumbnail, the same picture as a DIB deduplicated, found by word, size, program and date; images and files off, a huge or broken image skipped; copied files listed and pasted as files; matching, titles, subtitles and age; the engine (pinned then newest, Pinned badge, not in All at size 0, a section at size 1, the chip); Paste, Copy only (long text and images read from disk; a missing image file forgets the entry), nothing typed when the window is gone; Pin, Ctrl+Delete; the three clears need a second Enter (inert when empty, no usage from an entry's list) |
+| `ClipboardPerfTests.cs` | Startup, adding and every keystroke (the in-memory part and the index part) with 10,000 texts and 200 images, or 100,000 and 2,000 with `GLAZE_CLIPBOARD_BENCH=full`; prints p50 / p95 and the slowest index searches (see How it works, Clipboard history speed); generous bounds |
 | `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`) |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
@@ -936,6 +977,14 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   plugins. Not checked: the switch and fields in Settings with the real mouse and keyboard, focusing a window GlazeWM
   doesn't manage, the `text` and `window` bases with a real plugin. The first real plugin, the VS Code extension, is in
   the separate repository [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins).
+- **Clipboard history store (2026-12-07): see the change log entry for what was checked live.** Known limits: the size cap
+  is kept approximately (each round removes the estimated excess, and the full-text index gives space back as it merges,
+  so the file may stay a little over the limit for a while); queries of 1–2 letters search only the newest 2,000 entries
+  (the trigram index can't look up shorter terms); the index's hits for several words can take up to about 0.1 s with
+  100,000 entries (in the background; every hit is checked with the launcher's own matching, reading a long text whole);
+  rich text, HTML and other formats aren't kept (only plain text, images and file lists); an entry deleted or pinned
+  from a row that was bumped meanwhile (copied again) is left as it is until the list refreshes. Text inside images
+  (OCR) is a backlog idea.
 - **Clipboard history (2026-12-02): pasting into real apps is unchecked.** Checked live with synthetic text: the listener
   starts with the launcher; `"glz` lists the entries newest first with the right subtitles; a copy marked
   `ExcludeClipboardContentFromMonitorProcessing` isn't kept; copying the same text again moves it up; a match deep in
@@ -943,8 +992,8 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   arms in red and the second Enter empties it ("Nothing copied yet"); no `clipboard.dat` is written while `persist` is off.
   Real Alt+Space, typed `"needle` and Enter ran Paste, and Ctrl+V reached the window that had been in front. Not checked:
   pasting into Notepad, a browser field and a terminal, a mouse click on a row, a real password manager, and
-  `clipboard.persist` across a restart. Known limits: an elevated window (an admin terminal) ignores the Ctrl+V (Windows blocks typed input from a
-  normal program into it), so the text is only on the clipboard; text only, no images or files; apps that paste with
+  `clipboard.persist` across a restart (now replaced by the database, 2026-12-07). Known limits: an elevated window (an admin terminal) ignores the Ctrl+V (Windows blocks typed input from a
+  normal program into it), so the text is only on the clipboard; apps that paste with
   another key (some terminals use Ctrl+Shift+V) get Ctrl+V.
 - **Windows actions (2026-12-02) were checked live only up to the confirmation step** (through the pipe). Lock, Sleep,
   Hibernate, Shut down, Restart, Sign out, Turn off screen and Empty Recycle Bin have not been run by an agent, on
@@ -1070,6 +1119,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-clipboard-db-20261207-144459` before the clipboard history store.
 - On the work PC (2026-12-07), `<install>.before-loose-hints-20261207-134408` before the loose-mode hints.
 - On the work PC (2026-12-07), the installed launcher folder was copied aside as `<install>.before-fuzzy-20261207-104134` before the
   fuzzy search update (the office install has no supervisor; GlazeWM starts the launcher).
@@ -1113,6 +1163,35 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Clipboard history: a SQLite store with images, files, pins and a size limit** (user request: persistent, long
+  history, images, a limit in MB/GB with oldest-first removal, manual clear, fast search). New `ClipboardStore.cs`
+  (`clipboard.db`: WAL, incremental auto-vacuum, small columns before the text, a SHA-256 per distinct content, a
+  contentless FTS5 trigram index; PNG files in `clipboard-images\` named by hash; `PrivateAcl`), `ClipboardImages.cs`
+  (decode `PNG` / `CF_DIB`, pixel hash, PNG, 64 px thumbnail, all on the writer thread), `ClipboardListener.cs` and
+  `ClipboardPaster.cs` (split out of `ClipboardHistory.cs`; the listener now also reads `CF_HDROP` and image bytes and
+  checks `excludedApps`; the paster sets images (bitmap + `PNG`) and file lists), `SettingsWindow.Clipboard.cs` (a new
+  Clipboard page; the section left the Search page). `ClipboardHistory.cs` rewritten: one writer thread with batched
+  transactions, the newest 2,000 entries (+ pinned) in memory with their first 8 KB, background full-text search for the
+  rest (`Older`, `Changed` when hits arrive), the older `clipboard.dat` imported once and deleted. `ClipboardSearchProvider.cs`:
+  image and file rows (thumbnail, `Image 1920×1080`, `report.txt + 2 more`), Pin / Unpin and the Pinned badge (pinned
+  first in an empty `"`), pasting reads long text and images from disk; `ClipboardCommandProvider`: clear the last hour,
+  the last day or all (pinned entries stay). `Settings.cs`: `clipboard.keepAfterRestart`, `maxSizeMB` (1024), `keepEntries`,
+  `keepDays` (0 = no limit), `images`, `files`, `excludedApps`; the old `persist`, `maxEntries` and `maxAgeDays` are dropped
+  (user decision: new keys, new defaults). User decisions: SQLite in the data folder, no new packages, persistent by default,
+  readable but this account only (no encryption), 1 GB, pinned entries never removed, password managers excluded by default,
+  1–2 letter queries search only the cache, a copy with text and an image keeps the text. Checked on this PC: the bundled
+  SQLite is 3.53.4 with FTS5 and the trigram tokenizer. Speed: see How it works, Clipboard history speed (100,000 texts and
+  2,000 images: startup 26–31 ms, adding 0.3 ms p50, a keystroke 6 ms p95 on the UI thread, the index part 6 ms p50 / 75 ms
+  p95 in the background). Installer: the prompt says "Enable clipboard history (kept on this PC, up to 1 GB)" (still no by
+  default) and no longer writes `clipboard.persist`. Tests: `ClipboardHistoryTests.cs` rewritten (23), new
+  `ClipboardPerfTests.cs`; all 718 pass. Deployed on the work PC (`--quit`, copy, started through GlazeWM) and checked live
+  with synthetic text, a generated 120×80 image (`CF_DIB`) and a temp file: all three stored (the image as a 585-byte PNG,
+  the database's access list this account, SYSTEM and Administrators), the empty `"` list with the thumbnail, `"image 120x80`
+  and `"alpha 7f3c` found, Ctrl+K shows Pin and the three clears, Enter pasted the text and the image into a test
+  RichTextBox and the file into an Explorer folder (a real copy), pasting the image again didn't add a second one, the
+  history survived a restart (3 entries, 44 ms), the Clipboard settings page renders with the space in use, Ctrl+Delete
+  removed all three and the image file. Not checked: a real screenshot and a browser image, a long session reaching the
+  limit, the settings page with the mouse (see the backlog's Check by hand).
 - **Loose mode made visible** (user request after a `*ds` screenshot showed no sign of it). `MainWindow.xaml`: a `loose`
   chip next to the `ws` chip (`MainWindow.Search.cs` `UpdateLooseChip`). `Search.cs`: the All placeholder is "Apps,
   windows, files…   * any order   @3 → ws 3" (fits at 560 px); `Scopes.ShownPlaceholder` adds `* any order` to the

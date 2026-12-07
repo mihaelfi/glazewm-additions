@@ -80,7 +80,7 @@ function Get-SetupOptions([switch] $Defaults) {
             $options.barHeight = [int] $height
         }
         $options.index = (Read-SetupChoice 'Index files on the Windows system drive' @('yes', 'no') 'no') -eq 'yes'
-        $options.clipboard = (Read-SetupChoice 'Enable clipboard history for this session' @('yes', 'no') 'no') -eq 'yes'
+        $options.clipboard = (Read-SetupChoice 'Enable clipboard history (kept on this PC, up to 1 GB)' @('yes', 'no') 'no') -eq 'yes'
         $options.browserTabs = (Read-SetupChoice 'Show local browser tabs in launcher search' @('yes', 'no') 'yes') -eq 'yes'
         $options.autostart = (Read-SetupChoice 'Start GlazeWM when you sign in' @('yes', 'no') 'yes') -eq 'yes'
     }
@@ -389,7 +389,6 @@ function Get-LauncherPreferences($Options) {
         version = 1; hotkey = 'Alt+Space'; glazeSignalMode = 'glazelauncher-open'
         fileIndex = @{ autoStart = $Options.index }
         search = @{ providers = @{ files = $Options.index; tabs = $Options.browserTabs; clipboard = $Options.clipboard } }
-        clipboard = @{ persist = $false }
     }
 }
 

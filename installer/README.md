@@ -4,7 +4,9 @@ Run `Install.cmd` from the extracted release folder as the intended Windows user
 1809 (build 17763) and later, including Windows 11. It asks about the Zebar bar, graph or compact metrics, bar height,
 system-drive indexing, clipboard history, browser tabs and starting at sign-in. GlazeWM and GlazeLauncher are the
 core of the setup. `Install.cmd -Defaults` enables the bar, local browser tabs and sign-in startup, with indexing and
-clipboard history off. Setup launches the desktop stack after installing it.
+clipboard history off. Clipboard history, when enabled, is kept on this PC across restarts (text, images and copied
+files, up to 1 GB by default; the launcher's Settings › Clipboard page changes that). Setup launches the desktop stack
+after installing it.
 
 `Install.cmd -PlanOnly` checks the entire bundle without running installers or editing the machine. For an existing
 GlazeWM config, `-ReplaceGlazeConfig` explicitly selects the generated profile and saves the previous YAML next to

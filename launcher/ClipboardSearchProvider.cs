@@ -1,24 +1,31 @@
 using System.Text;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace GlazeLauncher;
 
 /// <summary>
 /// Clipboard history as results, in its own scope (<c>"</c>, the "Clipboard" chip; a "Clipboard" section in All only when
 /// <c>search.sectionSizes.clipboard</c> is above 0, never on the home screen). Text matches anywhere in the entry; loose
-/// subsequence matches don't count, since long text matches almost anything. An empty <c>"</c> lists everything, newest first.
+/// subsequence matches don't count, since long text matches almost anything. An image matches "image", its size, the
+/// program and the date; copied files match their paths. An empty <c>"</c> lists pinned entries, then the newest.
+/// The in-memory entries are matched at once; older ones come from the history's full-text index a moment later.
 /// Enter pastes into the window that was in front, Shift+Enter only copies, Ctrl+Delete forgets the entry.
 /// </summary>
 internal sealed class ClipboardSearchProvider(ClipboardHistory history, ClipboardPaster paster, Func<IntPtr> previousWindow,
     Func<DateTime>? now = null) : ISearchProvider
 {
     public const string Source = "Clipboard";
-    internal const string PasteGlyph = "\uE77F", CopyGlyph = "\uE8C8", DeleteGlyph = "\uE74D", ClearGlyph = "\uE894";
+    public const string PinnedBadge = "Pinned";
+    internal const string PasteGlyph = "\uE77F", CopyGlyph = "\uE8C8", DeleteGlyph = "\uE74D", ClearGlyph = "\uE894",
+        PinGlyph = "\uE718", UnpinGlyph = "\uE77A", ImageGlyph = "\uEB9F", FilesGlyph = "\uE8B7";
     /// <summary>The one-line title shows at most this much of the text.</summary>
     private const int PreviewLength = 240;
     private const int SnippetLead = 30;
+    private const int ThumbnailCacheSize = 400;
 
     private readonly Func<DateTime> _now = now ?? (() => DateTime.UtcNow);
+    private readonly Dictionary<long, ImageSource?> _thumbnails = [];
 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.Clipboard;
@@ -29,21 +36,41 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         if (context.Query.WorkspaceToken is not null || context.IsHome && !context.ListAll) yield break;
         var entries = history.Entries;
         var now = _now();
+        if (context.IsHome)
+        {
+            // Pinned first, then newest first (the engine orders a scope's listing by HomeRank).
+            var ordered = entries.Where(e => e.Pinned).Concat(entries.Where(e => !e.Pinned)).ToList();
+            for (int i = 0; i < ordered.Count; i++)
+                yield return new ProviderResult(Item(ordered[i], DefaultTitle(ordered[i]), now), default,
+                    HomeSection: Source, HomeRank: ordered.Count - i);
+            yield break;
+        }
+        var shown = new HashSet<long>();
         for (int i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
-            if (context.IsHome)
-            {
-                // Newest first (the engine orders a scope's listing by HomeRank for results with a HomeSection).
-                yield return new ProviderResult(Item(entry, OneLine(entry.Text, 0), now), default,
-                    HomeSection: Source, HomeRank: entries.Count - i);
-                continue;
-            }
-            if (Match(context.Terms, entry.Text) is not { } hit) continue;
+            if (Match(context.Terms, entry) is not { } hit) continue;
+            shown.Add(entry.Id);
             // Newer entries win a tie of the same kind of match.
             var match = hit.Match with { Score = hit.Match.Score + Math.Max(0, 40 - i) };
             yield return new ProviderResult(Item(entry, hit.Title, now), match);
         }
+        var (older, current) = history.Older(context.Terms);
+        foreach (var hit in older)
+        {
+            if (!shown.Add(hit.Entry.Id)) continue;
+            // Hits for an earlier query (the new ones are on their way) count only if they still match.
+            if (current) yield return new ProviderResult(Item(hit.Entry, hit.Title, now), hit.Match);
+            else if (Match(context.Terms, hit.Entry) is { } again) yield return new ProviderResult(Item(hit.Entry, again.Title, now), again.Match);
+        }
+    }
+
+    /// <summary>How an entry matches, and its title: text as below; an image or a file list by its search text, with its
+    /// own title.</summary>
+    internal static (TextMatch Match, string Title)? Match(SearchTerms terms, ClipboardEntry entry)
+    {
+        if (entry.Kind == ClipboardKind.Text) return Match(terms, entry.Text);
+        return Match(terms, entry.SearchText) is { } hit ? (hit.Match, DefaultTitle(entry)) : null;
     }
 
     /// <summary>How <paramref name="query"/> (lower case) matches an entry, and the title to show: the start of the text,
@@ -115,14 +142,38 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         return builder.ToString().Trim();
     }
 
-    /// <summary>"Clipboard · 12 lines · 3.4 KB · 5 min ago · Notepad": lines and size only for long or multi-line text.</summary>
+    /// <summary>An entry's title without a query: the start of the text, "Image 1920×1080", or the first file's name.</summary>
+    internal static string DefaultTitle(ClipboardEntry entry) => entry.Kind switch
+    {
+        ClipboardKind.Image => $"Image {entry.Width}×{entry.Height}",
+        ClipboardKind.Files => entry.Files is { Count: > 0 } files
+            ? Path.GetFileName(files[0].TrimEnd('\\')) is { Length: > 0 } name ? files.Count > 1 ? $"{name} + {files.Count - 1} more" : name : files[0]
+            : "(no files)",
+        _ => OneLine(entry.Text, 0),
+    };
+
+    /// <summary>"Clipboard · 12 lines · 3.4 KB · 5 min ago · Notepad" (lines and size only for long or multi-line text);
+    /// "Clipboard · PNG · 412 KB · …" for an image; "Clipboard · 3 files · C:\Folder · …" for copied files.</summary>
     internal static string Describe(ClipboardEntry entry, DateTime now)
     {
-        var parts = new List<string>(5) { Source };
-        int lines = entry.Text.AsSpan().TrimEnd("\r\n").Count('\n') + 1;
-        if (lines > 1) parts.Add($"{lines} lines");
-        if (lines > 1 || entry.Text.Length > 100)
-            parts.Add(WindowsActionSearchProvider.FormatSize(Encoding.UTF8.GetByteCount(entry.Text)));
+        var parts = new List<string>(6) { Source };
+        switch (entry.Kind)
+        {
+            case ClipboardKind.Image:
+                parts.Add("PNG");
+                parts.Add(WindowsActionSearchProvider.FormatSize(entry.Size));
+                break;
+            case ClipboardKind.Files:
+                var files = entry.Files;
+                parts.Add(files.Count == 1 ? "file" : $"{files.Count} files");
+                if (files.Count > 0 && Path.GetDirectoryName(files[0]) is { Length: > 0 } folder) parts.Add(folder);
+                break;
+            default:
+                int lines = entry.LineCount;
+                if (lines > 1) parts.Add($"{lines} lines");
+                if (lines > 1 || entry.FullLength > 100) parts.Add(WindowsActionSearchProvider.FormatSize(entry.Size));
+                break;
+        }
         parts.Add(Age(now - entry.Copied));
         if (entry.Source is { Length: > 0 } source) parts.Add(source);
         return string.Join(" · ", parts);
@@ -142,82 +193,156 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         Id = "clip:" + entry.Id,
         Title = title.Length > 0 ? title : "(blank)",
         Subtitle = Describe(entry, now),
-        Glyph = PasteGlyph,
+        Badge = entry.Pinned ? PinnedBadge : "",
+        Glyph = entry.Kind switch { ClipboardKind.Image => ImageGlyph, ClipboardKind.Files => FilesGlyph, _ => PasteGlyph },
+        PreferredIcon = entry.Thumbnail is null ? null : new ResultIcon(() => Thumbnail(entry), show =>
+        {
+            if (Thumbnail(entry) is { } image) show(image);
+        }),
         // Never recorded (every action is NoUsage): usage.json never sees clipboard text or IDs.
         UsageKey = "clip:" + entry.Id,
         Actions = _ => ActionsFor(entry),
     };
 
+    /// <summary>The row's thumbnail, decoded once (a few KB of PNG) and kept for the newest few hundred.</summary>
+    private ImageSource? Thumbnail(ClipboardEntry entry)
+    {
+        lock (_thumbnails)
+        {
+            if (_thumbnails.TryGetValue(entry.Id, out var known)) return known;
+            if (_thumbnails.Count >= ThumbnailCacheSize) _thumbnails.Clear();
+            var image = entry.Thumbnail is { } png ? ClipboardImages.Load(png) : null;
+            _thumbnails[entry.Id] = image;
+            return image;
+        }
+    }
+
+    /// <summary>Puts the entry on the clipboard: the whole text (read now if only its start is in memory), the image file,
+    /// or the file list. A missing image file forgets the entry.</summary>
+    internal void SetClipboard(IClipboardWriter clipboard, ClipboardEntry entry)
+    {
+        switch (entry.Kind)
+        {
+            case ClipboardKind.Image:
+                var path = history.ImagePath(entry);
+                if (path is null || !File.Exists(path))
+                {
+                    Log.Info("clipboard: the image file is gone; forgetting the entry");
+                    history.Delete(entry.Id);
+                    return;
+                }
+                clipboard.SetImage(File.ReadAllBytes(path));
+                break;
+            case ClipboardKind.Files:
+                clipboard.SetFiles(entry.Files);
+                break;
+            default:
+                clipboard.SetText(history.FullText(entry));
+                break;
+        }
+    }
+
     internal IReadOnlyList<ResultAction> ActionsFor(ClipboardEntry entry)
     {
-        var copy = new ResultAction("Copy only", CopyGlyph, () => { paster.Copy(entry.Text); return Task.CompletedTask; },
+        var copy = new ResultAction("Copy only", CopyGlyph, () => { paster.Copy(c => SetClipboard(c, entry)); return Task.CompletedTask; },
             Hint: "Shift+↵", Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus);
         return
         [
-            new ResultAction("Paste", PasteGlyph, () => paster.PasteAsync(entry.Text, previousWindow()),
+            new ResultAction("Paste", PasteGlyph, () => paster.PasteAsync(c => SetClipboard(c, entry), previousWindow()),
                 Shifted: copy, Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus, Glance: "Paste"),
             copy,
+            entry.Pinned
+                ? new ResultAction("Unpin", UnpinGlyph, () => { history.SetPinned(entry.Id, false); return Task.CompletedTask; },
+                    Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen)
+                : new ResultAction("Pin (never removed by the limits)", PinGlyph,
+                    () => { history.SetPinned(entry.Id, true); return Task.CompletedTask; }, Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen),
             new ResultAction("Delete entry", DeleteGlyph, () => { history.Delete(entry.Id); return Task.CompletedTask; },
                 Shortcut: new KeyChord(Key.Delete, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen),
-            ClipboardCommandProvider.ClearAction(history, recordUsage: false),
+            .. ClipboardCommandProvider.Commands.Select(c => ClipboardCommandProvider.ClearAction(history, c, recordUsage: false)),
         ];
     }
 }
 
-/// <summary>"Clear clipboard history" as a command (<c>&gt;</c> and All's Commands section), on the clipboard switch.
-/// A second Enter clears it, in memory and on disk.</summary>
+/// <summary>"Clear clipboard history" (all), "…: last hour" and "…: last day" as commands (<c>&gt;</c> and All's
+/// Commands section), on the clipboard switch. A second Enter clears; pinned entries stay.</summary>
 internal sealed class ClipboardCommandProvider(ClipboardHistory history, AliasBook aliases) : ISearchProvider
 {
+    internal sealed record ClearCommand(string UsageKey, string Title, TimeSpan? Within, string Range);
+
     public const string UsageKey = "cmd:clipboard:clear";
     public const string Title = "Clear clipboard history";
-    private const string ConfirmTitle = "Press Enter again to clear the clipboard history";
+
+    internal static readonly ClearCommand[] Commands =
+    [
+        new("cmd:clipboard:clear-hour", "Clear clipboard history: last hour", TimeSpan.FromHours(1), "from the last hour"),
+        new("cmd:clipboard:clear-day", "Clear clipboard history: last day", TimeSpan.FromDays(1), "from the last day"),
+        new(UsageKey, Title, null, ""),
+    ];
+
     private static readonly string[] Keywords = ["clipboard", "forget clipboard", "delete clipboard history"];
 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.Command;
     public string SettingKey => ProviderSwitches.ClipboardKey;
 
-    /// <summary>The command's title by its usage key (an alias's target), or null.</summary>
-    public static string? Describe(string usageKey) => usageKey == UsageKey ? Title : null;
+    /// <summary>A command's title by its usage key (an alias's target), or null.</summary>
+    public static string? Describe(string usageKey) => Commands.FirstOrDefault(c => c.UsageKey == usageKey)?.Title;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         if (context.Query.WorkspaceToken is not null) yield break;
-        var match = context.WithAlias(UsageKey, context.Match(Title), out var alias);
-        string? keyword = null;
-        if (!context.IsHome && alias is null)
+        foreach (var command in Commands)
         {
-            foreach (var word in Keywords)
+            var match = context.WithAlias(command.UsageKey, context.Match(command.Title), out var alias);
+            string? keyword = null;
+            if (!context.IsHome && alias is null)
             {
-                var hit = context.Match(word);
-                hit = hit with { Score = hit.Score - 30 };
-                if (hit.CompareTo(match) > 0) { match = hit; keyword = word; }
+                foreach (var word in Keywords)
+                {
+                    var hit = context.Match(word);
+                    hit = hit with { Score = hit.Score - 30 };
+                    if (hit.CompareTo(match) > 0) { match = hit; keyword = word; }
+                }
             }
-        }
-        if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(UsageKey) : !match.Found) yield break;
-        if (!context.IsHome && context.Hides(match)) yield break;
+            if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(command.UsageKey) : !match.Found) continue;
+            if (!context.IsHome && context.Hides(match)) continue;
 
-        int count = history.Entries.Count;
-        var source = ClipboardSearchProvider.Source;
-        yield return new ProviderResult(new ResultItem
-        {
-            Id = UsageKey,
-            Title = Title,
-            Subtitle = keyword is not null ? $"{source} · {keyword}"
-                : $"{source} · {(count == 0 ? "empty" : count == 1 ? "1 entry" : $"{count} entries")}",
-            SubtitleMatchStart = keyword is not null ? source.Length + 3 : null,
-            Glyph = ClipboardSearchProvider.ClearGlyph,
-            UsageKey = UsageKey,
-            MatchedAlias = alias,
-            Actions = ActionKits.WithAliases(aliases, UsageKey, Title, _ => [ClearAction(history, recordUsage: true)]),
-        }, match);
+            long count = history.Clearable(command.Within);
+            var source = ClipboardSearchProvider.Source;
+            var key = command.UsageKey;
+            var title = command.Title;
+            yield return new ProviderResult(new ResultItem
+            {
+                Id = key,
+                Title = title,
+                Subtitle = keyword is not null ? $"{source} · {keyword}" : $"{source} · {Count(count, command)}",
+                SubtitleMatchStart = keyword is not null ? source.Length + 3 : null,
+                Glyph = ClipboardSearchProvider.ClearGlyph,
+                UsageKey = key,
+                MatchedAlias = alias,
+                Actions = ActionKits.WithAliases(aliases, key, title, _ => [ClearAction(history, command, recordUsage: true)]),
+            }, match);
+        }
     }
 
-    /// <summary>Clears the history after a second Enter; inert when it's already empty. <paramref name="recordUsage"/>:
-    /// false on an entry's Ctrl+K list, whose usage key must never reach usage.json.</summary>
-    internal static ResultAction ClearAction(ClipboardHistory history, bool recordUsage) => history.Entries.Count == 0
-        ? new ResultAction("The clipboard history is empty", ClipboardSearchProvider.ClearGlyph, null, Flags: ActionFlags.Disabled)
-        : new ResultAction(Title, ClipboardSearchProvider.ClearGlyph, () => { history.Clear(); return Task.CompletedTask; },
-            Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.RestoreFocus | (recordUsage ? 0 : ActionFlags.NoUsage),
-            ConfirmTitle: ConfirmTitle);
+    private static string Count(long count, ClearCommand command)
+    {
+        var range = command.Range.Length > 0 ? " " + command.Range : "";
+        if (count == 0) return command.Within is null ? "empty" : $"nothing{range}";
+        var more = command.Within is not null && count >= ClipboardHistory.CacheSize ? "+" : "";
+        return count == 1 ? $"1 entry{range}" : $"{count:N0}{more} entries{range}";
+    }
+
+    /// <summary>Clears after a second Enter; inert when there's nothing to clear. <paramref name="recordUsage"/>: false on
+    /// an entry's Ctrl+K list, whose usage key must never reach usage.json.</summary>
+    internal static ResultAction ClearAction(ClipboardHistory history, ClearCommand command, bool recordUsage) =>
+        history.Clearable(command.Within) == 0
+            ? new ResultAction(command.Within is null ? "The clipboard history is empty" : $"Nothing to clear {command.Range}",
+                ClipboardSearchProvider.ClearGlyph, null, Flags: ActionFlags.Disabled)
+            : new ResultAction(command.Title, ClipboardSearchProvider.ClearGlyph,
+                () => { history.Clear(command.Within); return Task.CompletedTask; },
+                Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.RestoreFocus | (recordUsage ? 0 : ActionFlags.NoUsage),
+                ConfirmTitle: command.Within is null
+                    ? "Press Enter again to clear the clipboard history (pinned entries stay)"
+                    : $"Press Enter again to clear the clipboard history {command.Range} (pinned entries stay)");
 }

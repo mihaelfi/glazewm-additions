@@ -110,19 +110,50 @@ internal sealed class PluginSearchSettings
 /// <see cref="SearchSettings"/>.</summary>
 internal sealed class ClipboardSettings
 {
-    public const int MaxEntriesLimit = 1000, MaxAgeDaysLimit = 365;
+    public const int DefaultSizeMB = 1024, MinSizeMB = 10, MaxSizeLimitMB = 1024 * 1024;
+    public const int KeepEntriesLimit = 10_000_000, KeepDaysLimit = 36_500;
+    /// <summary>Password managers: their copies are usually marked private already; these make sure.</summary>
+    public static readonly string[] DefaultExcludedApps = ["KeePass", "KeePassXC", "1Password", "Bitwarden"];
+    /// <summary>Keys of the older text-only history (memory or <c>clipboard.dat</c>), dropped on the next save.</summary>
+    internal static readonly string[] RetiredKeys = ["persist", "maxEntries", "maxAgeDays"];
 
-    /// <summary>Entries kept, newest first (1–1000).</summary>
-    public int MaxEntries { get; set; } = 100;
+    /// <summary>Keep the history (<c>clipboard.db</c> and <c>clipboard-images\</c> in the launcher's data folder) after the
+    /// launcher or the PC restarts. Off: it is on disk only while the launcher runs, and deleted at start and quit.</summary>
+    public bool KeepAfterRestart { get; set; } = true;
 
-    /// <summary>Entries older than this many days are dropped; 0 keeps them until <see cref="MaxEntries"/> pushes them out.</summary>
-    public int MaxAgeDays { get; set; } = 7;
+    /// <summary>The most the history may take on disk (database plus images), in MB (10 MB – 1 TB). Past it, the oldest
+    /// unpinned entries go first.</summary>
+    public int MaxSizeMB { get; set; } = DefaultSizeMB;
 
-    /// <summary>Keep the history across restarts, encrypted for this Windows user (DPAPI) in
-    /// <c>%LOCALAPPDATA%\GlazeLauncher\clipboard.dat</c>. Off (the default): memory only; turning it off deletes the file.</summary>
-    public bool Persist { get; set; }
+    /// <summary>At most this many entries (pinned ones don't count and are never removed); 0 = no limit.</summary>
+    public int KeepEntries { get; set; }
+
+    /// <summary>Entries older than this many days are removed (not pinned ones); 0 = no limit.</summary>
+    public int KeepDays { get; set; }
+
+    /// <summary>Keep copied images (as PNG files).</summary>
+    public bool Images { get; set; } = true;
+
+    /// <summary>Keep copied files (Explorer's Ctrl+C): their paths, not their contents.</summary>
+    public bool Files { get; set; } = true;
+
+    /// <summary>Programs whose copies are never kept, by process name without .exe (case doesn't matter).</summary>
+    public List<string> ExcludedApps { get; set; } = [.. DefaultExcludedApps];
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    public long MaxSizeBytes => (long)MaxSizeMB * 1024 * 1024;
+
+    public bool IsExcluded(string? app) => app is { Length: > 0 }
+        && ExcludedApps.Any(a => string.Equals(a, app, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Trimmed, without ".exe", no blanks or repeats.</summary>
+    public static List<string> CleanApps(IEnumerable<string?>? apps) => (apps ?? [])
+        .Select(a => a?.Trim() ?? "")
+        .Select(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a[..^4].TrimEnd() : a)
+        .Where(a => a.Length > 0)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
 }
 
 /// <summary>
@@ -251,8 +282,8 @@ internal sealed class ProviderSwitches
     /// <summary>Windows' power and session actions as commands (<see cref="WindowsActionSearchProvider"/>): lock, sleep,
     /// shut down, restart, sign out, hibernate, screen off, empty the Recycle Bin.</summary>
     public bool WindowsActions { get; set; } = true;
-    /// <summary>Clipboard history (<see cref="ClipboardSearchProvider"/>): text copied while the launcher runs, in the
-    /// Clipboard scope (<c>"</c>). Off: the launcher stops listening and forgets the history (memory and file).</summary>
+    /// <summary>Clipboard history (<see cref="ClipboardSearchProvider"/>): text, images and files copied while the launcher
+    /// runs, in the Clipboard scope (<c>"</c>). Off: the launcher stops listening and deletes the history.</summary>
     public bool Clipboard { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
@@ -668,8 +699,12 @@ internal sealed class SettingsStore : IDisposable
         border.Width = Math.Clamp(border.Width, FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth);
         border.CornerRadius = Math.Clamp(border.CornerRadius, 0, FocusBorderSettings.MaxRadius);
         var clipboard = s.Clipboard ??= new();
-        clipboard.MaxEntries = Math.Clamp(clipboard.MaxEntries, 1, ClipboardSettings.MaxEntriesLimit);
-        clipboard.MaxAgeDays = Math.Clamp(clipboard.MaxAgeDays, 0, ClipboardSettings.MaxAgeDaysLimit);
+        clipboard.MaxSizeMB = Math.Clamp(clipboard.MaxSizeMB, ClipboardSettings.MinSizeMB, ClipboardSettings.MaxSizeLimitMB);
+        clipboard.KeepEntries = Math.Clamp(clipboard.KeepEntries, 0, ClipboardSettings.KeepEntriesLimit);
+        clipboard.KeepDays = Math.Clamp(clipboard.KeepDays, 0, ClipboardSettings.KeepDaysLimit);
+        clipboard.ExcludedApps = ClipboardSettings.CleanApps(clipboard.ExcludedApps);
+        // The text-only history's keys (100 entries, 7 days, memory only) don't carry over: the new defaults apply.
+        foreach (var key in ClipboardSettings.RetiredKeys) clipboard.Unknown?.Remove(key);
         var fileIndex = s.FileIndex ??= new();
         fileIndex.ExePath = string.IsNullOrWhiteSpace(fileIndex.ExePath) ? null : fileIndex.ExePath.Trim().Trim('"');
         var plugins = new Dictionary<string, PluginSettings>(StringComparer.Ordinal);

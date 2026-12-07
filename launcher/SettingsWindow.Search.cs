@@ -25,7 +25,7 @@ public partial class SettingsWindow
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands", "size.commands", ">"),
         (ProviderSwitches.WindowsActionsKey, "Windows actions", "Lock, sleep, shut down, restart, sign out, screen off, empty the Recycle Bin", null, ">"),
         (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !", "size.keys", "!"),
-        (ProviderSwitches.ClipboardKey, "Clipboard history", "Text you copy while the launcher runs; Enter pastes it into the window you were in. Off forgets it. 0 rows = only after \"", "size.clipboard", "\""),
+        (ProviderSwitches.ClipboardKey, "Clipboard history", "Text, images and files you copy (more on the Clipboard page); Enter pastes into the window you were in. Off deletes the history. 0 rows = only after \"", "size.clipboard", "\""),
     ];
 
     private readonly Dictionary<string, CheckBox> _providerBoxes = [];
@@ -95,9 +95,6 @@ public partial class SettingsWindow
         foreach (var (key, box) in _providerBoxes) box.IsChecked = search.Providers.IsOn(key);
         foreach (var (key, box) in _sizeBoxes) box.Text = Numbers[key].Get(_settings.Current).ToString();
         MatchTabUrls.IsChecked = _settings.Current.BrowserTabs.MatchUrls;
-        ClipboardPersist.IsChecked = _settings.Current.Clipboard.Persist;
-        ClipboardEntriesBox.Text = _settings.Current.Clipboard.MaxEntries.ToString();
-        ClipboardDaysBox.Text = _settings.Current.Clipboard.MaxAgeDays.ToString();
         TabSiteIcons.IsChecked = _settings.Current.BrowserTabs.SiteIcons;
         LoadFavoriteFolders();
         LoadShortcutFolders();
@@ -250,9 +247,6 @@ public partial class SettingsWindow
 
     private void TabSiteIcons_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(TabSiteIcons, (s, on) => s.BrowserTabs.SiteIcons = on, SearchStatus, clearOnSave: true);
-
-    private void ClipboardPersist_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(ClipboardPersist, (s, on) => s.Clipboard.Persist = on, SearchStatus, clearOnSave: true);
 
     private void MatchTabUrls_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(MatchTabUrls, (s, on) => s.BrowserTabs.MatchUrls = on, SearchStatus, clearOnSave: true);

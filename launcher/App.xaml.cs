@@ -182,7 +182,7 @@ public partial class App : Application
 
             Log.Error($"{UiErrorLimit} UI errors within {UiErrorWindow.TotalSeconds:0} s, replacing this instance");
             _usage?.Save();
-            _clipboard?.SaveNow();
+            _clipboard?.Flush(TimeSpan.FromSeconds(2));
             DeleteBrowserCopies();
             StartReplacement();
             Environment.Exit(1);
@@ -360,7 +360,7 @@ public partial class App : Application
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false, "settings opened");
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -394,7 +394,7 @@ public partial class App : Application
         _glaze?.Stop();
         _plugins?.Dispose();
         _usage?.Save();
-        _clipboard?.SaveNow();
+        _clipboard?.Shutdown();
         _hotkey?.Release();
         _keysHotkey?.Release();
         _tray?.Dispose();
@@ -407,7 +407,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _usage?.Save();
-        _clipboard?.SaveNow();
+        _clipboard?.Shutdown();
         _settings?.Dispose();
         _tray?.Dispose();
         _focusBorder?.Dispose();
