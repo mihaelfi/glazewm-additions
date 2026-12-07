@@ -1,0 +1,173 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Media;
+
+namespace GlazeLauncher;
+
+/// <summary>A result's own icon source (<see cref="ResultItem.PreferredIcon"/>).</summary>
+/// <param name="Cached">The icon if it's already known (called on the UI thread; must not block).</param>
+/// <param name="Request">Looks it up in the background; calls back on any thread, only when one is found.</param>
+internal sealed record ResultIcon(Func<ImageSource?> Cached, Action<Action<ImageSource>> Request);
+
+internal sealed class ResultItem : INotifyPropertyChanged
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public string Subtitle { get; init; } = "";
+    public string Badge { get; init; } = "";
+    /// <summary>The badge names the current workspace (a window here): drawn as the highlighted chip.</summary>
+    public bool BadgeHere { get; init; }
+    public string Glyph { get; init; } = "";
+    public required string UsageKey { get; init; }
+    /// <summary>What this result can do, built on demand. The first action is the default (Enter).</summary>
+    public required Func<ActionContext, IReadOnlyList<ResultAction>> Actions { get; init; }
+    public string? IconPath { get; init; }
+    public Guid? IconFolderId { get; init; }
+    /// <summary>The app this result lives in (the browser of a tab), drawn as a small badge on the icon's bottom-right
+    /// corner. Any result kind can set it; null for no badge.</summary>
+    public string? SourceIconPath { get; init; }
+    /// <summary>An icon the provider looks up itself (a browser tab's site icon). It replaces the glyph (or
+    /// <see cref="IconPath"/>'s icon) once found; until then the row shows those as before.</summary>
+    public ResultIcon? PreferredIcon { get; init; }
+    public int? SubtitleMatchStart { get; init; }
+    /// <summary>The user's alias that found this result; shown as a tag after the title, which isn't highlighted then.</summary>
+    public string? MatchedAlias { get; init; }
+    /// <summary>The key the result's aliases are saved under (<see cref="AliasKinds"/>); null when it can't have aliases.
+    /// <see cref="SearchEngine.ActionsFor"/> adds "Add alias…" and "Aliases ›" for it.</summary>
+    public string? AliasKey { get; init; }
+    /// <summary>The name "Add alias…" uses for the target, when it isn't <see cref="Title"/> (a window's app).</summary>
+    public string? AliasTitle { get; init; }
+    /// <summary>Title positions the provider already knows (GlazeIndex matches words anywhere in a path, which the
+    /// local matcher can't reproduce); used instead of matching the query again.</summary>
+    public int[]? FixedTitleMatches { get; init; }
+    /// <summary>A folder → can open inside the launcher (folder browsing).</summary>
+    public string? BrowsePath { get; init; }
+    /// <summary>→ puts this text in the search box (a typed network folder: <c>\\server\share\docs\</c> lists what's in it,
+    /// where browsing, which needs GlazeIndex, can't).</summary>
+    public string? CompletePath { get; init; }
+    /// <summary>A section header in the mixed results: not selectable, no actions.</summary>
+    public bool IsHeader { get; init; }
+    /// <summary>A "Show all …" row: Enter switches to this scope.</summary>
+    public SearchScope? ScopeLink { get; init; }
+    /// <summary>The "Try *… for a looser search" row: Enter or a click makes the query loose (<see cref="Query.WithLoose"/>).</summary>
+    public bool LooseSuggestion { get; init; }
+    /// <summary>Enter opens the action list instead of running the first action (the front window's "This window" row).</summary>
+    public bool OpensActions { get; init; }
+    /// <summary>The window shown in the preview beside the launcher while this row is selected (<see cref="PreviewTargets"/>);
+    /// null for none.</summary>
+    public PreviewTarget? Preview { get; init; }
+    /// <summary>Content shown in the same preview while this row is selected (a clipboard entry: its text, image or files),
+    /// when it has no <see cref="Preview"/> window.</summary>
+    public ClipboardPreviewTarget? ContentPreview { get; init; }
+    /// <summary>Keycaps at the right of the row (a cheat-sheet row's key combinations, <see cref="KeyEntry.KeycapText"/>),
+    /// in place of the badge.</summary>
+    public string Keys { get; init; } = "";
+
+    public Visibility RowVisibility => IsHeader ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility HeaderVisibility => IsHeader ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility KeysVisibility => Keys.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public static ResultItem Header(string title, string hint = "") => new()
+    {
+        Id = "header:" + title,
+        Title = title,
+        Subtitle = hint,
+        UsageKey = "",
+        IsHeader = true,
+        Actions = _ => [],
+    };
+
+    private int[]? _titleMatches;
+    private int[]? _subtitleMatches;
+    private int[]? _aliasMatches;
+
+    public HighlightedText TitleText => _armedTitle is { } armed ? new(armed, null) : new(Title, _titleMatches);
+
+    private string? _armedTitle;
+    /// <summary>Set after the first Enter on an action that needs a second (<see cref="ResultConfirmation"/>): the row
+    /// reads this instead of its title, in the danger colour. Null when not armed.</summary>
+    public string? ArmedTitle
+    {
+        get => _armedTitle;
+        set
+        {
+            if (_armedTitle == value) return;
+            _armedTitle = value;
+            PropertyChanged?.Invoke(this, new(nameof(ArmedTitle)));
+            PropertyChanged?.Invoke(this, new(nameof(IsArmed)));
+            PropertyChanged?.Invoke(this, new(nameof(TitleText)));
+        }
+    }
+
+    public bool IsArmed => _armedTitle is not null;
+    public HighlightedText SubtitleText => new(Subtitle, _subtitleMatches, SubtitleMatchStart ?? 0);
+    public HighlightedText AliasText => new(MatchedAlias ?? "", _aliasMatches);
+
+    public void Highlight(string query) => Highlight(new SearchTerms(query));
+
+    /// <summary>Marks the matched characters: in the alias tag, the subtitle (from <see cref="SubtitleMatchStart"/>) or the
+    /// title. A loose match spread over the title and the subtitle marks each word in both.</summary>
+    public void Highlight(SearchTerms terms)
+    {
+        if (FixedTitleMatches is { } fixedMatches)
+            _titleMatches = fixedMatches;
+        else if (MatchedAlias is { } alias)
+            _aliasMatches = Fuzzy.FindPositions(terms, alias);
+        else if (SubtitleMatchStart is { } start)
+        {
+            var subtitle = Subtitle[start..];
+            _subtitleMatches = Fuzzy.FindPositions(terms, subtitle) ?? (terms.Loose ? Fuzzy.WordPositions(terms, subtitle) : null);
+            if (terms.Loose && terms.MultiWord) _titleMatches = Fuzzy.WordPositions(terms, Title);
+        }
+        else
+            _titleMatches = Fuzzy.FindPositions(terms, Title);
+    }
+
+    private ImageSource? _icon;
+    public ImageSource? Icon
+    {
+        get => _icon;
+        set
+        {
+            _icon = value;
+            PropertyChanged?.Invoke(this, new(nameof(Icon)));
+            PropertyChanged?.Invoke(this, new(nameof(GlyphVisibility)));
+        }
+    }
+
+    private ImageSource? _sourceIcon;
+    /// <summary>The loaded <see cref="SourceIconPath"/> icon.</summary>
+    public ImageSource? SourceIcon
+    {
+        get => _sourceIcon;
+        set
+        {
+            _sourceIcon = value;
+            PropertyChanged?.Invoke(this, new(nameof(SourceIcon)));
+            PropertyChanged?.Invoke(this, new(nameof(SourceIconVisibility)));
+        }
+    }
+
+    public Visibility SourceIconVisibility => SourceIcon is null ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility SubtitleVisibility => Subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility AliasVisibility => MatchedAlias is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility GlyphVisibility => Icon is null && Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private string _enterHint = "";
+    /// <summary>What Enter does ("↵ Switch to ws 31"), set by the window on the selected row only, so unselected rows
+    /// never build their actions.</summary>
+    public string EnterHint
+    {
+        get => _enterHint;
+        set
+        {
+            if (_enterHint == value) return;
+            _enterHint = value;
+            PropertyChanged?.Invoke(this, new(nameof(EnterHint)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
