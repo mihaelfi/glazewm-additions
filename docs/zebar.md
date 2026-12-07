@@ -5,7 +5,6 @@ If the change also touches the Rust collector (`zebar-cpu/native/`), read
 [`zebar-collector.md`](zebar-collector.md) too. Ideas and bugs are in [`backlog.md`](backlog.md).
 
 Source: `zebar-cpu\` in this repository (Solid + TypeScript + Vite). Installed: `%USERPROFILE%\.glzr\zebar\cpu-activity\`.
-The home installation runs the office release. The collector has an active profile for the two 2560×1440 displays.
 
 `%USERPROFILE%\.glzr\zebar\settings.json` startup changed from `glzr-io.starter` / `with-glazewm` to
 pack `cpu-activity`, widget `bar`, preset `default` (backup: `settings.before-cpu-activity-20261127-111335.json`).
@@ -36,7 +35,8 @@ resizes the popup's own window (`resizeActivityPanel`, keeping its top edge and 
 bottom). The zpack presets use the 470 px default. A panel closes on Esc,
 on blur, with its × button, or when its bar button is clicked again.
 
-**Toggle behaviour** (`usePanelToggle` / `useCloseActivityPanel` in `activity-panel.ts`):
+**Toggle behaviour** (`usePanelToggle` / `useCloseActivityPanel` in `activity-panel.ts`; the rules below live in
+`createPanelToggle`, which `tests/panel-toggle.test.ts` covers):
 - The bar and its panels share an origin, so they talk over a `BroadcastChannel('cpu-activity-panels')`.
   A panel posts `closed` when it closes; the bar posts `close` to ask one to close.
 - Pressing the mouse on the bar takes focus from the panel, which closes it on blur
@@ -57,6 +57,24 @@ path when you deploy (or check that the relative one works first).
 **Lesson from the storage popup:** in popups, guard every value that comes from a provider
 (with `<Show>`) until its first output arrives. A render that throws leaves the transparent window blank.
 
+## Code map (`zebar-cpu/src/`)
+
+- **Pages:** one entry per widget (`bar.tsx`, `panel.tsx` for CPU, `ram-panel.tsx`, `gpu-panel.tsx`, `storage-panel.tsx`,
+  `network-panel.tsx`, `clock-panel.tsx`, `settings-panel.tsx`), each with its HTML file in the pack root.
+- **Data:** `collector.ts` (the collector's address, `postToCollector` / `requestMetrics`, every response type),
+  `metrics-feed.ts` (the one-second history feeds), `process-history.tsx` (process lists and their 2 s polling),
+  `settings.ts` (settings, the shared schema, `useSettings`), `local-store.ts` (every local-storage key), Zebar's
+  providers in `drives.tsx` (disk) and `network.tsx` (network).
+- **Shared parts:** `bar-cards.tsx` (every bar card), `activity-panel.ts` (opening, sizing and closing popups; the bar's
+  toggle), `panel-header.tsx`, `panel-section.tsx`, `panel-tabs.tsx`, `activity-parts.tsx` (summary cells, graph
+  legend), `drive-tile.tsx`, `adapter-tile.tsx`, `meters.tsx` (meters, rings, `Quantity`, `formatPercent`, `peakOf`),
+  `history-graph.tsx` / `throughput-graph.tsx` / `heatmap.tsx` (canvas graphs), `heat.ts`, `bar-icon.tsx`.
+- **CSS:** `widget.css` (tokens, frames, meters, chart parts; every widget), `bar.css`, `activity-popup.css` (every
+  popup: frame, header, cards, tiles, tabs, form controls `popup-button` / `popup-field` / `popup-error`),
+  `process-table.css`, `settings.css`, and one file per popup for what only it has.
+- **Tests** (`tests/`, `npm test`) cover the pure helpers: formats, settings and the schema, the feed's sample merge,
+  the bar's panel toggle, process sorting and the I/O views, network helpers, and that CSS heat stops match `heat.ts`.
+
 ## Visual language: Refined Steel (`src/widget.css`, `src/activity-popup.css`, `src/heat.ts`)
 
 The bar and every popup share one steel palette and one graph language (chosen from three mockup directions on
@@ -64,8 +82,10 @@ The bar and every popup share one steel palette and one graph language (chosen f
 
 - **Tokens** (`:root` in `widget.css`): surfaces `--bg #0a111b`, `--face #0f1926`, `--face-raised #132134`,
   `--edge #24364a`, `--edge-strong #3a5672`; text `--text #e4edf6`, `--text-dim #9fb1c4`, `--text-faint #6b7f95`;
-  focus/selection accent `--accent #69bbe9` (glow `#8fd3ff`); graph face, faint grid, baseline and centre axis.
-  The older navy `#151b30` / lavender `#b6acff` palette is gone.
+  focus/selection accent `--accent #69bbe9` (glow `#8fd3ff`); graph face, faint grid, baseline and centre axis;
+  controls (`--control-line`, `--control-face`, `--control-hover`, `--input-face`, `--row-hover`, `--selected-face`,
+  `--selected-text`, `--scrollbar`); the heat stops CSS needs (`--heat-75`, `--heat-88`, `--heat-100`, kept equal to
+  `heat.ts` by a test) and `--green` (the GPU hue, charging and the download arrow). Use a token, not a new hex value.
 - **Widget hues** stay the bar's accents. `tone-storage`, `tone-ram`, `tone-cpu`, `tone-gpu`, `tone-network` and
   `tone-clock` set `--hue`. Storage and Network also set `--c1` (the hue) and `--c2` (a lighter, desaturated tone of
   it) for their two-series graphs. No pink or orange series colours remain.
@@ -75,8 +95,10 @@ The bar and every popup share one steel palette and one graph language (chosen f
   memory meter. `STRESS_FULL` (90 %) and `STRESS_BUSY` (60 %) decide when a drive is called out.
 - **Popup frame** (`activity-popup.css`): chamfered steel frame, stepped header tab whose leading edge takes the
   widget hue, chamfered header buttons, an optional header callout (`PanelStatus` in `panel-header.tsx`), a summary
-  row (`.activity-stats`), collapsible cards and chamfered tiles (`.activity-tile`). Every popup derives its colours
-  from `--hue`, so the per-popup CSS no longer carries its own palette.
+  row (`.activity-stats`), collapsible cards and chamfered tiles (`.activity-tile`, in `.tile-list` for Storage and
+  Network). Every popup derives its colours from `--hue`, so the per-popup CSS no longer carries its own palette.
+  One rule in `widget.css` draws the chamfered octagon for `.popup-frame`, the bar's controls and `.chamfer` chips,
+  sized by `--cut`.
 - **Graphs** (canvas, no chart library):
   - `HistoryGraph` (`history-graph.tsx`): a 0–100 % utilisation history. Area fill and 1.5 px line, both coloured by
     the heat ramp by height, a latest-value dot, a faint mid line and baseline only.
@@ -94,15 +116,15 @@ paused indicator and binding-mode buttons (shown only when active) → battery �
 **storage card** → **RAM** (sparkline + % ) → **CPU** (heatmap + %) → **GPU** (green sparkline + %) → tiling-direction toggle (↔/↕) →
 weather (°C) → input language → **network** (connection icon and live rates) → clock (default `yyyy-MM-dd HH:mm`).
 
-- **Settings → Bar layout** lists items in their left-to-right order. Move Storage, RAM, CPU, GPU,
-  tiling direction, Weather, Input language, or Network with the arrows. Every item, tiling direction included, has a
+- **Settings → Bar layout** lists items in their left-to-right order. Move Battery, Storage, RAM, CPU,
+  GPU, tiling direction, Weather, Input language, or Network with the arrows. Every item, tiling direction included, has a
   visibility checkbox; a hidden item keeps its place in the order. The clock stays at the far right.
 - **Graph or Compact per metric card** (`metricDisplay`): the Storage, RAM, CPU, GPU and Network rows in
   Bar layout each have a Graph / Compact choice. Graph (the default) is the look described below. Compact shows only
   the icon and the value and draws no canvas: RAM, CPU and GPU %, the network download and upload rates, and for Storage each
   shown drive's letter and used % in its heat colour (letter warm when the drive is stressed). Compact Storage ignores the
   per-drive activity modes, which stay saved and are greyed out in Settings → Drives. Tooltips and popups are the same
-  in both modes. On the laptop screen (1920 px at 150 %) all five compact take about 540 px instead of 1,210.
+  in both modes. On a 1920 px screen at 150 % all five compact take about 540 px instead of 1,210.
 - **Weather and Input language** use the bar's chamfered frame. Weather shows a thermometer and the
   temperature in °C. The Input language row in **Settings → Bar layout** offers **Code only**,
   **Code and flag** (the default), or **Flag only**. Flag only uses a slightly larger flag.
@@ -114,10 +136,12 @@ weather (°C) → input language → **network** (connection icon and live rates
 - The bar theme lives in `src/bar.css` and `src/bar-icon.tsx`: chamfered frames, consistent outline
   icons, and subtle per-widget tints. RAM is teal, GPU green, CPU blue, Storage ice blue, and Network
   violet (the cards take `--hue` from their `tone-*` class in `widget.css`). Percentages show the number with a small
-  `%`. On narrow screens the middle cards scroll horizontally. Workspace controls have their own scroll area and the
+  `%`. On narrow screens the middle cards scroll horizontally, and below 1040 px the bar drops Weather, below 840 px
+  the battery (media queries in `bar.css`). Workspace controls have their own scroll area and the
   clock stays visible.
-- **Files:** `bar.tsx` holds the providers, the layout and the Storage and Network cards; `bar-cards.tsx` has the
-  shared `MetricCard` (RAM, CPU, GPU), `metricTitle` and the Battery, Weather and Input language cards.
+- **Files:** `bar.tsx` holds the providers, the layout and the workspaces; `bar-cards.tsx` has every card:
+  the shared `MetricCard` (RAM, CPU, GPU) with `metricTitle`, `StorageCard`, `NetworkCard`, and the Battery, Weather and
+  Input language cards.
 - **Height:** Settings → Bar height sizes the native window to 34–52 logical pixels
   (38 by default). Each bar keeps its monitor's width and sizes its controls and canvases to fit.
   GlazeWM's top gap controls space reserved for tiling and is set to 54px in this install.
@@ -171,7 +195,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   table shows Process, PID, **Now**, **Avg**, and **Peak** for the top eight. It defaults to Avg,
   sorts by column, and refreshes every 2 s while open.
 - **One process table everywhere** (`src/process-history.tsx`: `ProcessHistoryTable`, `useProcessHistory`,
-  `formatShare`; CSS `.history-process-table` in `widget.css`, sorted-column hue in `activity-popup.css`). CPU, RAM,
+  `formatShare`, `topProcesses`; CSS `process-table.css`, where each popup sets its column widths with `--pid-width`, `--value-width` and `--extra-width`; sorted-column hue in `activity-popup.css`). CPU, RAM,
   GPU, Storage and Network all show Process, PID, **Now**, **Avg** and **Peak** over the history window (the header
   says `Last 1 min`), default to Avg, sort by any column with a meter in the sorted one, and refresh every 2 s.
   Per popup: the row count (eight; RAM ten; the I/O tab ten), the value format, and an optional extra sortable column
@@ -250,7 +274,8 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   factory (`explorer.exe /factory,… -Embedding`, parent svchost) and exits. So unlike the
   collector, it does **not** keep a copy of Zebar's port, and Zebar restarted cleanly with a
   drive window open.
-- This PC: C 3.6 TB, D 1.8 TB, E 3.6 TB, F 16 TB (external), G 7.3 TB (98% used, shows red), H 7.3 TB.
+- Example: with six drives where one is 98 % full, that drive's ring and letter turn warm on the bar, its tile shows
+  Low space with a red frame, and the header callout names it.
 
 ## Network (`src/network.tsx`, `src/network-panel.tsx`)
 
@@ -288,7 +313,9 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   card centers the local time with seconds above the full date. Calendar and Timer use
   the shared icon tabs (`panel-tabs.tsx`; Clock always opens on Calendar) and chamfered cards. Calendar shows six weeks with Today highlighted and
   month controls above the grid.
-- The default ISO date is centered above the time on the bar. Timer progress sits under the separate countdown.
+- The default ISO date is centered above the time on the bar. Only a format that starts with `yyyy-MM-dd ` gets the
+  date on its own line (`clockParts` in `bar.tsx`); every other format shows on one line. Timer progress sits under
+  the separate countdown.
 - Timer offers immediate 5, 10 and 15 minute presets and a custom duration in hours/minutes (up to 999 h 59 min). There is one active timer across all bars. The digits count down while the progress line fills from left to right as time elapses. Cancel from the Timer tab.
 - At expiry, the clock briefly pulses when motion is enabled and the elapsed line turns amber. The collector plays a Windows chime about every four seconds until dismissal. Turn off **Repeat timer chime until dismissed** in shared Settings under **Clock** for a single chime. Click a clock button or Dismiss timer in the Timer tab to silence and clear it.
 - `/history` carries timer state to each bar on its existing feed. The open popup reads `/timer` once and listens for actions over a BroadcastChannel. The display uses Zebar's date provider for ticks and does not send per-second timer requests. Persistence is described in the collector doc.
@@ -306,11 +333,13 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   |---|---|---|---|
   | `clockFormat` | Luxon format preset or custom string | `yyyy-MM-dd HH:mm` | Date and time on the bar. Settings includes a live preview and a syntax tooltip |
   | `repeatTimerChime` | boolean | `true` | Repeat the expiry chime until dismissal. Off plays it once |
-  | `historyMinutes` | 1, 5, 10, 15 | 1 | Window for every graph, heatmap, "N ago" label and the CPU process Avg/Peak |
+  | `historyMinutes` | 1, 5, 10, 15 | 1 | Window for every graph, heatmap, "N ago" label and every process list's Avg/Peak |
   | `barHeight` | 34–52 logical pixels | 38 | Height of the Zebar bar on every monitor |
   | `bar.storage/ram/cpu/gpu/network/weather/language/battery/tilingDirection` | booleans | all `true` | Which cards and indicators the bar shows. A missing key (older files and profiles) means shown. At least one of the five activity cards stays enabled for access to its popup |
-  | `barOrder` | ordered item IDs | Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
+  | `barOrder` | ordered item IDs | Battery, Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
+  | `metricDisplay` | `storage/ram/cpu/gpu/network` → `graph` or `compact` | all `graph` | Graph or Compact per metric card (see Bar layout) |
   | `languageDisplay` | `code`, `codeAndFlag`, `flag` | `codeAndFlag` | How the Input language card displays the active keyboard layout |
+  | `batteryDisplay` | `both`, `number`, `icon` | `both` | What the battery card shows: icon and number, number only, icon only |
   | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. `null` shows every drive. Once one is hidden the list holds every letter A–Z except the hidden ones (`toggledDrives`), so a hidden drive stays hidden while unplugged and new drives still show. Showing every drive again saves `null` |
   | `driveActivity` | drive letter → `marks` or `rates` | empty | Bar activity display per drive: `marks` is the mirrored read/write mini graph, `rates` the live speeds. Missing letters are **None** (ring only). Hiding a drive keeps its activity preference |
   | `gpuAdapter` | adapter name or `null` | `null` = most video memory | GPU the bar's GPU card follows. The GPU popup also opens on that tab |
@@ -329,11 +358,11 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   Settings is open, the next change is refused, Settings reloads the new setup's profile and says so.
   With an older collector the section says the layout applies to every setup.
 
-- **Live updates:** every `/history` response carries `settingsVersion`. The bar passes it to
-  `useSettings().sync`, which refetches when it changes, so changes apply within about 1 s. Popups fetch settings
-  once when they open.
+- **Live updates:** every `/history` response carries `settingsVersion`. Every widget's history feed
+  passes it to `useSettings().sync`, which refetches when it changes, so changes apply within about 1 s, to the bar and
+  to any popup that is open. Settings itself reloads after each save.
 - **Start-up:** every widget starts from the last settings seen, cached in the webview's local storage
-  (`cpu-activity:settings`), so the bar doesn't flash the default layout while the collector starts. With no cache
+  (`cpu-activity:settings`; every local-storage key is listed in `src/local-store.ts`), so the bar doesn't flash the default layout while the collector starts. With no cache
   (the very first start) the configurable cards wait up to 3 s for the collector, then show the defaults.
 - **Repaired files:** when the collector had to repair `settings.json` or couldn't read it, Settings shows its notice
   at the top (see [collector](zebar-collector.md#settings-storage-settingsrs)).
@@ -348,6 +377,7 @@ npm install --cache .npm-cache      # once; earlier runs used this cache flag
 npm run build                       # tsc --noEmit && vite build -> dist/
 npm test                            # front-end unit tests (tests/*.test.ts; node:test + Vite's esbuild)
 cargo test --offline                # collector tests
+cargo clippy --all-targets --offline  # must report no warnings
 cargo build --release --offline     # -> target\release\zebar-cpu-collector.exe (crates are in the local cache)
 ```
 
@@ -380,6 +410,12 @@ changes window focus, and the popups close on blur. A focus log confirmed that a
 Don't mistake this for a widget bug. The native desktop tool does not expose the Zebar bar windows.
 
 ## Known issues and unverified
+
+- **The 2026-12-07 polish** (see the change log) is built and tested but **not deployed**. Every widget was compared in
+  a headless harness (real pages, stubbed Zebar and a fake collector) before and after: screenshots of 24 cases (bar
+  graph, compact and narrow; every popup at 576 px and 420 px; Processes tabs; the Timer tab; a Settings notice) and
+  the rendered DOM were identical. Live checks after deploying: a popup tab switch resizes the window, CPU / RAM / GPU
+  follow a History change made while they are open, and the collector's log stays free of process-list damage.
 
 - **The shared process tables and the Storage / Network tabs** were checked by tests, an Edge mockup of the
   Processes tab at 576 and 420 px (482 px high, nothing cut but long names), `tsc`, and all four live process
@@ -454,78 +490,37 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 - `.glzr\zebar\cpu-activity\dist.before-office-release-20261204-232749` holds the previous widget build. Before the
   upgrade, the collector, both Zebar settings files, `timer.json`, and `zpack.json` were copied next to their originals
   with the suffix `.before-office-release-20261204-232749`.
-- `.glzr\zebar\cpu-activity\dist.before-network-arrow-colours-20261202-165501`: installed assets before the network
-  arrows were coloured.
-- `.glzr\zebar\cpu-activity\dist.before-network-rates-20261202-163205`: installed assets before the Network card
-  showed both rates.
-- `.glzr\zebar\cpu-activity\dist.before-review-fixes-20261202-145702`,
-  `zebar-cpu-collector.exe.before-review-fixes-20261202-145702`, `settings.before-review-fixes-20261202-145702.json`
-  and `timer.before-review-fixes-20261202-145702.json`: installed pack, settings and timer before the review fixes.
-- `.glzr\zebar\cpu-activity\dist.before-tiling-toggle-20261202-131646`,
-  `zebar-cpu-collector.exe.before-tiling-toggle-20261202-131646` and
-  `settings.before-tiling-toggle-20261202-131646.json`: installed pack and settings before the tiling direction checkbox.
-- `.glzr\zebar\cpu-activity\dist.before-screen-profiles-20261202-130135`,
-  `zebar-cpu-collector.exe.before-screen-profiles-20261202-130135` and
-  `settings.before-screen-profiles-20261202-130135.json`: installed pack and settings before screen profiles.
-  The old collector reads the new `settings.json` fine (it ignores `profiles`).
-- `.glzr\zebar\cpu-activity\dist.before-compact-widgets-20261202-123244`,
-  `zebar-cpu-collector.exe.before-compact-widgets-20261202-123244` and
-  `settings.before-compact-widgets-20261202-123244.json`: installed pack and settings before Graph / Compact.
-- `.glzr\zebar\cpu-activity\dist.before-clock-popup-20261128-173118` holds the installed
-  web assets before the Clock redesign.
-- `.glzr\zebar\cpu-activity\dist.before-network-actions-20261128-172430` and
-  `zpack.json.before-network-actions-20261128-172430` hold the installed assets and manifest
-  before the adapter actions.
-- `.glzr\zebar\cpu-activity\dist.before-network-popup-20261128-171824` holds the installed
-  web assets before the Network Activity redesign.
-- `.glzr\zebar\cpu-activity\dist.before-storage-popup-20261128-171241` holds the installed
-  web assets before the Storage Activity redesign.
-- `.glzr\zebar\cpu-activity\dist.before-gpu-popup-20261128-170742` holds the installed
-  web assets before the GPU Activity redesign.
-- `.glzr\zebar\cpu-activity\dist.before-ram-popup-20261128-165951` holds the installed
-  web assets before the RAM Activity redesign.
-- `.glzr\zebar\cpu-activity\dist.before-cpu-title-20261128-143103` holds the installed
-  web assets before the CPU Activity title change.
-- `.glzr\zebar\cpu-activity\dist.before-cpu-sections-20261128-142555` holds the installed
-  web assets before the full CPU heatmap, collapsible sections, and updated frames.
-- `.glzr\zebar\cpu-activity\dist.before-cpu-popup-20261128-141311` holds the installed web
-  assets before adding the CPU history grid.
-- `.glzr\zebar\cpu-activity\dist.before-language-display-20261128-134437` and
-  `zebar-cpu-collector.exe.before-language-display-20261128-134437` hold the installed pack before
-  adding the Input language choices.
-- `.glzr\zebar\cpu-activity\dist.before-keyboard-flags-20261128-134048` holds the installed
-  web assets before the keyboard locale fix.
-- `.glzr\zebar\cpu-activity\dist.before-status-cards-20261128-133424` and
-  `zebar-cpu-collector.exe.before-status-cards-20261128-133424` hold the installed pack before the
-  Network ordering and framed indicators update.
-- `.glzr\zebar\cpu-activity\dist.before-bar-layout-20261128-132542` and
-  `zebar-cpu-collector.exe.before-bar-layout-20261128-132542` hold the installed pack before Bar layout.
-- `.glzr\zebar\cpu-activity\dist.before-storage-colors-20261128-131217`: installed assets before the Storage palette change.
-- `.glzr\zebar\cpu-activity\dist.before-drive-rings-20261128-130631`: installed assets before the circular capacity meters.
-- `.glzr\zebar\cpu-activity\dist.before-clock-center-20261128-130008`: installed assets before centering the clock.
-- `.glzr\zebar\cpu-activity\dist.before-bar-theme-20261128-123340`,
-  `zebar-cpu-collector.exe.before-bar-theme-20261128-123340`, and
-  `zpack.json.before-bar-theme-20261128-123340`: installed pack before the bar refresh.
-- `settings.json.before-bar-height-test-20261128-123425`: before testing native resizing.
-- `.glzr\zebar\cpu-activity\dist.before-network-position-20261127-212520`: installed assets before moving Network beside the clock.
-- `.glzr\zebar\cpu-activity\dist.before-network-widget-20261127-212106`,
-  `zebar-cpu-collector.exe.before-network-widget-20261127-212106`, and
-  `zpack.json.before-network-widget-20261127-212106`: installed assets, collector, and manifest before Network.
-- `.glzr\zebar\cpu-activity\dist.before-disk-history-20261127-210028` and
-  `zebar-cpu-collector.exe.before-disk-history-20261127-210028`: assets and collector before disk history.
-- `.glzr\zebar\cpu-activity\dist.before-drive-meter-contrast-20261127-203606`: installed assets before the bar meter contrast change.
-- `.glzr\zebar\cpu-activity\dist.before-disk-activity-20261127-202906` and
-  `zebar-cpu-collector.exe.before-disk-activity-20261127-202906`: installed assets and collector before disk activity.
-- `.glzr\zebar\settings.before-cpu-activity-20261127-111335.json`: starter-pack Zebar settings
-- `.glzr\zebar\cpu-activity\backup-before-gpu-20261127-124849\`: installed `dist\`, `zpack.json` and collector exe from before the GPU widget and toggle
-- `.glzr\zebar\cpu-activity\bar.before-workspace-icons-20261127-111836.html`, `bar.before-widget-reorder-20261127-114545.html`, `bar.before-short-language-labels-20261127-120006.html`
-- `zpack.before-storage-*.json`, `zpack.before-settings-*.json`, `zebar-cpu-collector.before-cpu-processes.exe`, `zebar-cpu-collector.before-settings.exe` (in the pack folder)
-- `.glzr\zebar\cpu-activity\dist.before-clock-20261127-154825\`, `zpack.json.before-clock-20261127-154825`, `zebar-cpu-collector.exe.before-clock-20261127-154825`: installed pack before the clock and timer
-- `.glzr\zebar\cpu-activity\dist.before-timer-repeat-20261127-155842\`, `zebar-cpu-collector.exe.before-timer-repeat-20261127-155842`: installed assets and collector before elapsed progress and the repeating chime
+- Older backups (2026-11-27 to 2026-12-02, one per deployed change) follow the same pattern in the pack folder:
+  `dist.before-<change>-<yyyyMMdd-HHmmss>`, `zebar-cpu-collector.exe.before-<change>-…`, `settings.before-<change>-….json`
+  and `zpack.json.before-<change>-…`, plus the original starter-pack Zebar settings
+  `.glzr\zebar\settings.before-cpu-activity-20261127-111335.json`. They can be deleted once the current release is
+  checked; the change log below says what each change was.
 
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-07 (polish review)
+- **Review and fixes** (user request: "make sure our code is not scrambled and maintainable and presentable"). No
+  visible change: screenshots and the rendered DOM of every widget are identical before and after (see Known issues).
+- **Behaviour:** CPU, RAM and GPU Activity follow settings changes while open, like Storage and Network.
+- **Structure:** `collector.ts` (collector access and response types, out of `metrics-feed.ts`), `local-store.ts`
+  (local-storage keys and helpers), `activity-parts.tsx` (`StatCell`, `GraphLegend`), `drive-tile.tsx` and
+  `adapter-tile.tsx` (the Storage and Network tiles; both panels are about 110 lines now), `StorageCard` and
+  `NetworkCard` in `bar-cards.tsx` (`bar.tsx` 349 → 304 lines), `usePanelTab` resizes through `onChange`,
+  `useSettings().historySeconds`, `formatPercent` / `peakOf` (`meters.tsx`), `networkTotals` / `networkScale` /
+  `networkPeak` (`network.tsx`), `GearIcon`, `createPanelToggle` (the toggle's logic, testable). Dead code removed
+  (`useMetricsFeed`'s `startCollector`, `DEFAULT_HISTORY_SECONDS`, `.bar-stat`, overridden `.panel` and
+  `.close-panel` rules).
+- **CSS:** `settings.css` and `process-table.css` split out of `widget.css`; control-colour and heat tokens; generic
+  `popup-button` / `popup-field` / `popup-error` classes replace the `clock-*` ones Settings borrowed (Settings no longer
+  loads `clock.css`); shared `.tile-list`, `.tile-graph`, `.tile-meter`; process-table columns as variables; one
+  chamfer rule.
+- **Schema:** clock-format rules (length and shared examples), GPU engine order and drive-activity modes are in
+  `settings-schema.json` and checked on both sides. Clock tab ids are lower case.
+- **Tests:** 26 front-end tests (new: the panel toggle, sample merge, collector path, process sorting, I/O views,
+  network helpers, heat tokens) and 47 collector tests. Collector side: [zebar-collector.md](zebar-collector.md#change-log).
+  Not deployed yet.
 
 ### 2026-12-05 (one process table, Storage and Network tabs)
 - **Every process list is the same table** (user request: add the I/O list's features to all process lists unless
@@ -577,244 +572,23 @@ Newest first. Covers the whole pack, front end and collector.
   all 16 tests passed. Verified that Zebar and the collector were listening, the active profile and bar metrics were
   available, and the installed `zpack.json` matched its backup.
 
-### 2026-12-02 (coloured network arrows)
-- **The Network card's arrows have colours** (user request): `↓` download green (`#9bd76f`, the GPU and charging
-  green) and `↑` upload orange (`#f08c4a`, the heat ramp's orange), set once as `--rate-down` / `--rate-up` on `.bar`.
-  Only the arrow glyphs change; the numbers, the network graph and the storage card's R/W keep their colours.
-  `RateRow` takes a `labelClass` for this (`rate-down` / `rate-up`). Deployed; the user restarted Zebar and confirmed.
+### Earlier history (summary)
 
-### 2026-12-02 (network card shows both rates)
-- **The bar's Network card shows download and upload** (user request), stacked `↓` above `↑` in Graph and Compact,
-  instead of one larger download number. The storage card's R/W row became the shared `RateRow`
-  (`src/rate-rows.tsx`); the CSS classes `drive-rate*` / `drive-bar-rates` are now `bar-rate*` / `bar-rates`, and
-  `NetworkBarRate` became `NetworkBarRates`. The card is about 4 CSS px wider in both modes (measured in headless Edge:
-  Graph 139 → 143 px, Compact 90 → 94 px at a 760 px window; the graph's own width is unchanged). New test: every
-  network and drive rate fits the fixed four-character value and unit columns. Deployed; the user restarted Zebar.
+Details of these changes are in the Git history (`git log -- zebar-cpu docs/zebar.md`).
 
-### 2026-12-02 (review fixes: tests and file splits)
-- **Front-end tests:** `npm test` runs `tests/*.test.ts` with Node's built-in runner; `scripts/test.mjs` bundles them
-  with the esbuild Vite already installs and stubs Zebar, Tauri and GlazeWM (no new packages; lockfile unchanged).
-  15 tests: drive toggling, settings normalisation, the lists against `settings-schema.json`, heat, throughput, drive
-  sizes, stressed drives, link use, timer labels, clock formats, popup heights, workspace-app initials.
-- **`bar-cards.tsx`:** one `MetricCard` for RAM, CPU and GPU (they were near copies) plus the Battery, Weather and
-  Input language cards; `bar.tsx` went from 470 to 358 lines. Settings' three display selects are one `DisplaySelect`.
-  The bar's metric hues come from the `tone-*` classes instead of repeated hex values. No visible change.
-
-### 2026-12-02 (review fixes: front end)
-- **Drives:** hiding a drive in Settings no longer forgets drives that are unplugged. `toggledDrives` in
-  `settings.ts` saves every letter A–Z except the hidden ones; an older list counts unlisted connected drives as hidden.
-- **Network popup:** the graph scale in each adapter tile shows again. `.graph-corner` and `.graph-idle` moved from
-  `storage.css` to a new `throughput-graph.css` that `MirrorGraph` imports.
-- **Panel toggle:** a panel that went away without saying so reopens with one click (`activity-panel.ts`), and a
-  stuck open times out after 5 s.
-- **Start-up:** widgets start from the cached last settings, so the bar no longer shows the default layout while the
-  collector starts (`useSettings().ready`). Full history fetches get 5 s instead of 900 ms.
-- **Performance:** canvases read their CSS colours once per size instead of on every redraw (`graphColor`). Drives
-  keep their objects across the minute refresh (`reconcile` by letter), so tiles and bar graphs aren't rebuilt.
-
-### 2026-12-02 (tiling direction can be hidden)
-- **Tiling direction gets a visibility checkbox** (user question: it could be moved but not hidden). New
-  `bar.tilingDirection` (default `true`, so older settings files and profiles keep showing it) in `settings.ts` and
-  `native/settings.rs` (serde name `tilingDirection`; kept as is by the "one activity card stays on" rule; new test).
-  `settings-panel.tsx` uses the same checkbox as the other rows (the label-only special case and its CSS are gone);
-  `bar.tsx` renders the button only when it's on. Being part of `bar`, it is saved per screen profile.
-  Deployed `dist\` and the collector. Live: shown by default after the update, gone from the bar when hidden through
-  the save endpoint (the Settings call), back when shown again; the user's settings were then the same as before.
-
-### 2026-12-02 (screen profiles)
-- **Screen profiles** (user request: remember widget configuration per screen setup, for example no battery when
-  docked). The collector detects the screen setup and keeps the bar layout and height per setup, saved automatically;
-  other settings stay shared. Old settings files load unchanged and become the first profile. `settings.ts` exposes the
-  active profile and the list, sends the profile key with each save, handles 409 and adds `deleteProfile`;
-  `settings-panel.tsx` adds the Screen profile section (active name, other setups with Delete, "Saved for this screen
-  setup." under Bar height and Bar layout); `widget.css` styles it. The bar itself is unchanged: it follows
-  `settingsVersion` as before. Collector side: [collector change log](zebar-collector.md#change-log).
-  Deployed `dist\` and the collector and restarted Zebar. Live on the one-screen laptop: the collector detected
-  `1920x1200@150`, `settings.json` gained that one profile with the layout and shared settings unchanged, the bar
-  looks as before, and Settings shows "1 screen: 1920×1200 @150%". The live endpoints returned 409 for a stale save
-  and for deleting the active profile, 404 for an unknown one.
-
-### 2026-12-02
-- **Graph or Compact per metric card** (user request: on the laptop screen the graph cards left room for only two
-  workspaces). New setting `metricDisplay` (`settings.ts`, `native/settings.rs`): `graph` (default, unchanged look) or
-  `compact` for Storage, RAM, CPU, GPU and Network, chosen in Settings → Bar layout (`settings-panel.tsx`). Compact
-  (`bar.tsx`, `drives.tsx` `DriveUsage`, `bar.css`) shows only the icon and value; compact Storage shows each drive's
-  letter and heat-coloured used %. Old settings files load as all Graph. Measured live at 1920 px / 150 %: Storage
-  199 → 110 px, RAM 262 → 98, CPU 260 → 99, GPU 261 → 99, Network 228 → 134; the workspace area grew from about
-  246 px to 880 px. The user's settings were restored afterwards (all Graph). Deployed `dist\` and the collector.
-  Next: screen profiles that remember the bar layout per screen setup (backlog).
-
-### 2026-11-29
-- **Battery in Bar layout, battery display, arrows back, thinner capacity line** (user request). The battery is a
-  movable, hideable bar item (`battery` in `barOrder` and `bar`; layouts saved before keep it at the left) with a
-  display choice in Settings → Bar layout: Icon and number (default), Number only, Icon only (`batteryDisplay`, also
-  validated in `native/settings.rs`, so the collector must be redeployed with the widgets). At 15 % or less the whole
-  card turns red (frame, face and number). The tiling toggle shows drawn ↔ / ↕ arrows again, centred in its card
-  (the split-pane icon wasn't clear). The storage popup's capacity line is 3 px with 40 fine segments instead of 6 px
-  blocks.
-- **More workspace app icons** (user request): `knownApps` grew from 22 to about 50 apps (Teams, OneNote, OneDrive,
-  the GitHub Copilot app, Visual Studio, JetBrains IDEs, terminals and shells, Windows tools, Slack, WhatsApp, VLC, …)
-  plus `appFamilies` prefix matches; the two-letter initials stay the fallback. `workspace-icons.woff2` was rebuilt
-  from the Nerd Fonts 3.5.1 Mono symbols font with all 53 glyphs (9.9 KB); the existing 22 are unchanged within 1 font
-  unit. See Workspace app icons for how to rebuild it.
-- **Battery and tiling direction as steel cards** (user feedback: they looked out of place, the direction misaligned). The
-  tiling toggle was a text arrow in a shorter button; it is now a full-height square card with a split-pane icon
-  (`tilingHorizontal` / `tilingVertical` in `bar-icon.tsx`). The battery was plain text; it is now a card with a
-  charge-filled outline: steel normally, amber at 30 % or less, red at 15 % or less, green with a bolt while charging
-  (`bar.tsx`, `bar.css`).
-- **Applied the "Refined Steel" visual direction to the bar and every popup.** One steel token set in
-  `src/widget.css` replaces the old navy/lavender palette; `src/activity-popup.css` derives every popup frame,
-  header, card and tile from the widget hue (`tone-*` classes). New `src/heat.ts` holds the one heat ramp for all
-  utilisation and fullness values (replaces `src/cpu-thermal.ts`); new `src/meters.tsx` has the segmented meter,
-  capacity ring and value/unit helpers.
-- **New graph language.** `src/history-graph.tsx` draws heat-coloured area and line graphs for CPU, RAM and GPU
-  (RAM and GPU were teal and green lines). `src/throughput-graph.tsx` is now `MirrorGraph`: read/write and
-  download/upload mirrored around a centre axis on a shared scale, in two tones of the widget hue (no more pink
-  write and orange upload), with only a centre axis instead of the 4×2 grid.
-- **Storage:** the bar card has heat-coloured fullness rings and, in Activity marks mode, a mirrored mini graph
-  per drive. The popup (`src/storage-panel.tsx`, `src/storage.css`) has a stressed-drive header callout, a
-  Free/Total/Read/Write summary, and one tile per drive with a segmented capacity bar, mirrored graph, Busy %,
-  Read and Write, plus a Low space flag and red frame at ≥ 90 % full. It opens taller for up to six drives.
-  The Capacity card became the summary row; the Drives card keeps its saved collapse state.
-- **Network:** the bar card shows a mirrored mini graph and the download rate. The popup (`src/network-panel.tsx`,
-  `src/network.css`) has a connection callout, a Download/Upload/Peak/Adapters summary and adapter tiles with a
-  link-speed chip, mirrored graph, Link use on the heat ramp and Peak; its frame is steel like the others. It
-  opens taller for two or three adapters. The Total Traffic card became the summary row.
-- **CPU, RAM, GPU, Clock and Settings** moved to the steel frame and tokens. RAM gained a segmented usage meter and
-  GPU's memory meter is segmented on the heat ramp. Settings uses the shared header and scrolls inside its frame.
-  `src/panel-header.tsx` gained the header callout (`PanelStatus`) and an option to hide the gear.
-- **Collector** (see [`zebar-collector.md`](zebar-collector.md)): drive busy % from `LogicalDisk % Idle Time`,
-  adapter link speeds, and a `view=bar` history shape. `src/metrics-feed.ts` adds `useBarFeed`; `src/bar.tsx`
-  uses it and opens Storage and Network with `storagePanelHeight` / `networkPanelHeight` from `src/activity-panel.ts`.
-- Checked with `npm run build`, `cargo test --release`, an isolated collector run (busy %, link speeds and
-  `view=bar` returned as expected), and headless Edge screenshots of the real pages with fake data. **Not
-  deployed**: the new `dist\` and collector exe still need to be installed together (see Known issues).
-
-### 2026-11-28
-- **Redesigned Clock** in `src/clock-panel.tsx`, `src/clock.css`, and `src/bar-icon.tsx`.
-  Added the stepped header, centered time and date, icon tabs, a framed calendar with a
-  clearer Today marker, and a matching timer progress bar. Browser checks covered calendar
-  layout and navigation, keyboard tab switching, timer progress and expiry dismissal, and
-  the bar and Settings links. Deployed with the existing collector session.
-- **Added Network adapter actions** in `src/network-panel.tsx`, `src/network.css`, and
-  `src/bar-icon.tsx`. Copy uses the displayed local IP and the Windows Settings shortcut
-  routes by adapter type. Updated the source and installed manifests with the three allowed
-  Settings URIs. Browser checks covered IPv4, IPv6, no IP, clipboard denial, and routing.
-  Deployed the assets and manifest with the existing collector session.
-- **Redesigned Network Activity** in `network.html`, `src/network-panel.tsx`, and `src/network.css`.
-  Added a violet stepped title, remembered Total Traffic and Adapters sections, and stacked
-  adapter charts with rates to the right. Updated the icon and launch label. Shared the
-  scrollable section styling with Storage in `src/activity-popup.css`. Verified the adaptive
-  scale, collapse persistence, adapter states, and Storage regression checks. Deployed the web
-  assets with the existing collector session.
-- **Redesigned Storage Activity** in `storage.html`, `src/storage-panel.tsx`, and
-  `src/storage.css`, with an ice-blue stepped title and remembered Capacity and Drive Activity
-  sections. Updated the launcher label in `src/bar.tsx`. Kept the existing default size and
-  verified one, six, and eight drives, narrow scrolling, capacity colors, the shared graph
-  scale, and opening a drive in Explorer. Deployed the web assets with the same collector session.
-- **Redesigned GPU Activity** in `gpu.html`, `src/gpu-panel.tsx`, and `src/gpu-panel.css`.
-  Reused the shared stepped header and collapse controls, with a green palette and
-  individual engine histories. Updated the GPU launch label and removed obsolete overview
-  and processor styles from `src/widget.css`. Verified GPU adapter and engine selection,
-  collapse persistence, narrow layout, and CPU and RAM regression checks. Deployed the
-  web assets with the existing collector session.
-- **Redesigned RAM Activity** in `ram.html`, `src/ram-panel.tsx`, and `src/ram-panel.css`.
-  Grouped capacity and the teal history graph under Memory Usage, added the window peak,
-  and gave the working-set table a separate collapsible frame. Extracted the shared stepped
-  header styles and collapse control into `src/activity-popup.css` and `src/panel-section.tsx`.
-  Updated the RAM launch label and chart grid color. Verified RAM and CPU in the browser and
-  deployed the web assets with the same collector session.
-- **Capitalized CPU Activity** in `panel.html`, `src/panel.tsx`, and the launch label in
-  `src/bar.tsx`. Verified the title in the browser and deployed the web assets. Recorded
-  CPU Activity as the visual reference for the next popup designs.
-- **Added a full CPU heatmap and collapsible sections.** Updated `src/heatmap.tsx`,
-  `src/panel.tsx`, and `src/cpu-panel.css`. The mesh has one row per logical processor. The
-  four headings independently save their collapse states. Overall CPU and Heatmap share a
-  frame, and the other cards and stepped title have their own borders. Browser checks
-  covered 24 heatmap rows and tiles in the default window, 64-processor scrolling, and
-  state restoration across reopen. Deployed the web assets with the existing collector session.
-- **Added the CPU popup history grid and thermal traces.** Updated `src/panel.tsx`,
-  `src/panel-header.tsx`, `src/cpu-panel.css`, and the shared canvas code in
-  `src/history-graph.tsx`, `src/heatmap.tsx`, and `src/cpu-thermal.ts`. The popup has a slim
-  total graph, a peak heat strip, individual processor graphs, and the sortable process table.
-  Browser checks covered trace colors, 1, 12, and 64 processors, 15-minute history, and a short
-  viewport. Deployed the web assets with the existing collector session.
-- **Added Input language display choices** to the Bar layout settings in `src/settings-panel.tsx`,
-  `src/settings.ts` and `src/widget.css`. Updated the card in `src/bar.tsx` and `src/bar.css`,
-  with persistence in `native/settings.rs`. Verified all three selections across two browser
-  bars, the fallback for layouts without an available flag, and reopening at the saved mode.
-  Deployed the bar and collector.
-- **Fixed missing Windows keyboard flags** in `src/bar.tsx` and `src/keyboard-flag.ts`.
-  Stripped the null terminator from the Windows keyboard locale and added default-region lookup
-  for language-only codes. Browser checks covered explicit and inferred regions. Deployed and
-  verified the flag appeared beneath `HE` on the live Zebar bar.
-- **Made Network movable and framed Weather and Input language.** Updated `src/bar.tsx`,
-  `src/bar.css`, `src/bar-icon.tsx`, the layout settings, and the collector defaults. Added
-  `src/keyboard-flag.ts` and bundled region flags. Verified both indicators between Network and
-  the clock in two browser bars, Network popup access after moving, and live keyboard flag
-  updates with a language-only fallback. Deployed the bar and collector.
-- **Added live bar ordering and visibility** in `src/bar.tsx`, `src/settings.ts`,
-  `src/settings-panel.tsx`, and `src/widget.css`, with persistence in `native/settings.rs`.
-  Verified reordering, hiding and restoring indicators, and opening the reordered GPU card
-  in the browser with two bars. Deployed the bar and collector and verified the installed
-  collector reads the new settings with the existing layout preferences.
-- **Refined the Storage bar palette** in `src/bar.css` with brighter ice-blue arcs, a matching icon
-  and frame, a navy gradient, and colored read/write labels at idle. Verified capacity warning colors
-  and six simultaneous Live rates readouts in the browser, then deployed the rebuilt assets.
-- **Added circular drive meters** in `src/drives.tsx` and `src/bar.css`. Centered each drive letter
-  in its ring and placed the per-drive activity display beside it. Verified all three activity
-  modes in the browser at bar heights of 34, 38, and 50 px. Deployed the rebuilt assets.
-- **Centered the time under the date** in `src/bar.css`. Verified text alignment in the browser
-  and deployed the rebuilt assets.
-- **Restyled the bar and added a height setting.** Added `src/bar.css`, `bar-icon.tsx` and
-  `bar-window.ts`. Updated `bar.tsx`, `drives.tsx`, `heatmap.tsx`, `activity-panel.ts`,
-  `clock.css`, `widget.css`, Settings and both manifests. The bar now uses horizontal drive
-  meters and thermal CPU cells, with timer progress beneath the countdown. Browser checks covered
-  narrow and tall layouts, 64 logical processors, clock and timer, and both drive activity modes.
-  Deployed and verified both live bars resize from 38 to 50 logical pixels and back.
-
-### 2026-11-27
-- **Moved Network immediately left of the clock** in `src/bar.tsx`. Verified the position and deployed the rebuilt assets.
-- **Added the Network widget.** `src/network.tsx` and `src/bar.tsx` show the link icon and compact
-  rates. `network.html`, `src/network-panel.tsx`, `src/network.css`, `src/activity-panel.ts`,
-  `vite.config.ts` and both widget manifests add the popup. Moved the Storage frame styles and
-  throughput graph into shared components, added the Settings toggle, and used the collector's
-  new network history view in `src/metrics-feed.ts`. Deployed the widget and verified the live
-  history feed. Browser checks covered Wi-Fi, Ethernet, disconnected and unavailable states,
-  fixed-width rates, SSID, IP, history graphs, Settings, and the existing Storage layout.
-- **Added disk activity history to the Storage popup.** `src/storage-panel.tsx`, `src/storage.css` and
-  `src/drive-history-graph.tsx` render the adaptive grid. `src/history-graph.tsx` shares canvas setup,
-  and `src/metrics-feed.ts` requests the disk history view of the existing feed. The [collector](zebar-collector.md)
-  retains the one-second samples. Browser checks covered one full-width drive, six drives without scrolling,
-  eight drives with a fixed header and scrolling, narrow windows, both traces, settings changes, and Explorer.
-  Deployed the pack and collector and verified live disk history for all six drives.
-- **Brightened the background track on the bar's drive meters** in `src/widget.css` so partially filled
-  drives show the same full height as a nearly full drive. Verified equal 20 px tracks and red fill on
-  the nearly full meter in the browser. Deployed the rebuilt assets and verified the Zebar restart.
-- **Added per-drive read/write indicators.** Settings → Drives selects Live rates, Activity marks, or None.
-  The Storage popup shows both speeds. Changed `src/drives.tsx`, `src/bar.tsx`, `src/storage-panel.tsx`,
-  `src/settings.ts`, `src/settings-panel.tsx`, `src/metrics-feed.ts` and `src/widget.css`.
-  Deployed the pack and [collector](zebar-collector.md). Headless browser checks covered mixed modes, saved settings,
-  stable readout width as units change, idle and unavailable values, six-drive and narrow popup layouts, and Explorer launch.
-  The installed collector reported all six drive letters after the restart. Disk history graphs remain a separate idea.
-- **Changed timer progress to fill left to right and added a repeat-chime setting.** Updated `src/timer.ts`, `src/bar.tsx`, `src/clock-panel.tsx`, and `src/clock.css` for elapsed progress. Added the setting to `src/clock-settings.tsx`, `src/settings-panel.tsx`, `src/settings.ts`, and `native/settings.rs`. `native/timer.rs` and `native/main.rs` use the existing collector tick for repeats and stop on dismissal or when repeat is turned off. Deployed the rebuilt pack and collector.
-  - Browser checks covered elapsed fill and the saved setting. An isolated collector verified repeat scheduling, dismissal, one-shot mode, and restoration across restart with sound commands recorded in a log. Audible playback on the desktop remains open.
-- **Added and deployed the clock, calendar, and timer.** `clock.html`, `src/clock-panel.tsx`, `src/clock-settings.tsx`, `src/clock.ts`, `src/timer.ts` and `src/clock.css` implement the UI. Integrated it into the bar, shared Settings, `activity-panel.ts`, `metrics-feed.ts`, `vite.config.ts` and both widget manifests. `native/timer.rs` owns timer persistence and the Windows chime. `native/main.rs`, `native/settings.rs` and `native/state_file.rs` wire it into the existing collector and settings file.
-  - Verified the UI and collector builds and live settings and metrics after restarting Zebar. Browser-tested the rendered calendar, month navigation, timer presets, countdown and overdue dismissal, popup links, format preview, and syntax tooltip. An isolated collector test covered settings migration, 25-hour timer restore, expiry during downtime, one alarm across restarts, and durable dismissal. Native window placement and audible playback remain open.
-- **Added a Settings popup**: history window, bar items, drives, GPU for the bar.
-  - New files: `native/settings.rs`, `src/settings.ts`, `src/settings-panel.tsx`, `src/panel-header.tsx`, `settings.html`.
-  - Changed: `main.rs` (`/settings`, `/settings/save`, `limit` and `window` parameters, 15 min history), `processes.rs` (`cpu_summary(window)`), `metrics-feed.ts` (history-length accessor, `settingsVersion`), `heatmap.tsx` and `history-graph.tsx` (`length` prop, peak-merged columns), `bar.tsx`, all four popups, `activity-panel.ts` (exported `openActivityPanel`, `settings: 660`), `widget.css`, `vite.config.ts`, and both zpacks (new `settings` widget).
-  - Checked on screen: the gear opens Settings; choosing 5 min saved `settings.json` and switched the bar graphs live; unticking GPU hid the GPU card; unticking G: removed it from the storage card. Also checked bad JSON → 400 and a foreign Origin → 403. **Afterwards the settings were set back to the defaults** (1 min, everything shown).
-- **CPU popup: top processes with Now / Avg / Peak.** The collector got a new `native/processes.rs` (a single `NtQuerySystemInformation` call per second, which also replaced sysinfo's per-process memory refresh), a `/cpu/processes` endpoint and the `Wdk_System_SystemInformation` feature. `src/panel.tsx` got a sortable table. The popup is now 780 px tall in `activity-panel.ts` and both zpacks.
-  - Checked: the memory list matches `Get-Process` exactly, the CPU table renders and re-sorts on screen, and the toggle still works. The collector costs 0.7% of one core.
-- **Replaced the loose drive indicators with a storage card and popup**, matching CPU/RAM/GPU. Files: `src/drives.tsx` (now `useDrives`, `DriveBars`, helpers), new `src/storage-panel.tsx` and `storage.html`, `bar.tsx`, `activity-panel.ts` (`panelHeights`), `widget.css`, `vite.config.ts`, and both `zpack.json` files (new widget with the Explorer privilege).
-  - First deploy bug: the popup rendered blank because the "Fullest" cell read a drive before the provider had sent any data. Guarded with `<Show>`.
-  - Checked on screen: the card renders, the popup opens and closes from the card, and clicking a row opens Explorer. Zebar also restarted cleanly while that Explorer window was open.
-- Added **drive free-space indicators** to the bar (`src/drives.tsx`), left of RAM, using Zebar's `disk` provider refreshed every 60 s. (Replaced by the storage card the same day.)
-- **Fixed workspace clicks on the bar.** `bar.tsx` sent `focus --workspace "12"` (quoted with `JSON.stringify`). Names are now passed bare, and the binding-mode button got the same fix. Checked: clicking 19 switched to it.
-- **Fixed the grey bar after Zebar restarts.** The collector inherited Zebar's port-6124 socket and kept it after Zebar exited. The collector now relaunches itself with `--detached` and no inherited handles (`relaunch_detached` in `native/main.rs`, new `Win32_System_Threading` feature). Checked: killing Zebar while the collector kept running freed the port, and the restarted Zebar served normally.
-- Added a **GPU widget**: a bar sparkline and a `gpu-activity` detail panel, plus GPU sampling in the collector (`native/gpu.rs`, new `windows` crate dependency, `/gpu/processes` endpoint, `--probe` flag). New files: `src/gpu-panel.tsx`, `gpu.html`. Changed: `metrics-feed.ts`, `history-graph.tsx` (`gpu` tone, `.sparkline` class), `bar.tsx`, `widget.css`, `vite.config.ts`, and both `zpack.json` files.
-- **Bar buttons now toggle their panels**: a second click closes the panel instead of reopening it (`activity-panel.ts`, BroadcastChannel and a check on pointerdown). Checked on screen for GPU, CPU and RAM, including switching between panels.
-- Redeployed the full widget build. Before this, the installed `panel.html`/`ram.html` still loaded the 11:37 build and old assets were piling up. The installed `dist\` now matched `zebar-cpu\dist\` exactly. Its `dist.before-full-redeploy-*` backup was deleted later that day, when the GPU widget was deployed.
-- Shortened input-language labels (`EN`), reordered the right side of the bar, and added app icons to the workspace buttons (Nerd Font subset).
-- Built the `cpu-activity` pack (bar + CPU panel + RAM panel + Rust collector) and made it the startup widget instead of the starter pack.
+- **2026-12-02:** the Network card shows both rates with coloured arrows (`RateRow`); Graph or Compact per metric
+  card (`metricDisplay`); screen profiles (bar layout and height per screen setup, kept by the collector); tiling
+  direction can be hidden; review fixes: front-end tests (`npm test`), `bar-cards.tsx` and the shared settings schema,
+  hidden drives stay hidden while unplugged, a crashed popup reopens with one click, cached settings at start-up,
+  canvas colours read once per size.
+- **2026-11-29:** the Refined Steel look for the bar and every popup (tokens, one heat ramp in `heat.ts`, heat-coloured
+  graphs, `MirrorGraph` for two-series rates, segmented meters, summary rows and tiles in Storage and Network); drive
+  busy time, link speeds and `view=bar` in the collector; the battery became a movable card with display choices;
+  about 50 workspace app icons from a Nerd Fonts subset.
+- **2026-11-28:** redesigned CPU (full heatmap, collapsible sections), RAM, GPU, Storage, Network and Clock popups;
+  network adapter actions (copy IP, Windows Settings); bar order and visibility; Input language display and flags;
+  drive capacity rings; the bar restyle and the Bar height setting.
+- **2026-11-27:** the first pack: CPU, RAM and GPU cards and popups with the shared Rust collector (per-process CPU
+  through one `NtQuerySystemInformation` call), the storage card and popup with per-drive activity and disk history,
+  the Network widget, the Settings popup, the clock with calendar and timer; fixes for quoted workspace names and for
+  the collector holding Zebar's port (it relaunches itself detached).

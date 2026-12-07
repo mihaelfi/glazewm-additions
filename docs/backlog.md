@@ -159,6 +159,10 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
+- **2026-12-07 polish** · `verify` · 2026-12-07. Deploy `dist\` and the collector together, restart Zebar, then: a
+  Storage or Network tab switch resizes the popup; CPU, RAM and GPU follow a History change made while open; Settings
+  saves, deletes a profile and shows an error in red; `collector.log` has no process-list damage. A headless harness
+  showed identical screenshots and DOM before and after.
 - **Shared process tables and the Storage / Network tabs** · `verify` · 2026-12-05. In Storage and Network: the
   Drives / Adapters and Processes tabs, the popup resizing when switching (and reopening on the last tab at the right
   height, one drive included), Total / Read / Write, sorting, the Read / Write tooltips, the ⓘ caveat. In CPU, RAM and
@@ -483,9 +487,17 @@ Follow-ups from the 2026-12-07 review (each `idea`):
 
 - **More settings** · `idea` · S each: temperature unit, CPU card style (heatmap or sparkline), number of process rows.
 
-## Zebar: left from the 2026-12-02 code review
+## Zebar: left from the code reviews (2026-12-02, 2026-12-07)
 
 Each `idea` (see `zebar.md` and `zebar-collector.md`, Known issues):
+- **Visual checks in the repository** · S. The 2026-12-07 polish was checked with a headless harness kept outside the
+  repo: the real pages built with stubbed Zebar, GlazeWM and Tauri and a fake collector, screenshots of 24 cases in
+  headless Edge (each in an iframe of the exact popup size, because headless Edge has a minimum window width) and a
+  normalised DOM dump, compared before and after. Adding it under `zebar-cpu/scripts/` would make CSS work safe to
+  check for anyone.
+- **Per-tick work in long windows** · S. With 15 minutes of history the bar maps the whole window each second for the
+  RAM and GPU sparklines and the network scale, and the CPU popup builds one history per logical processor; keep a
+  running peak and per-processor arrays only if profiling shows a cost (goes with Ring buffers below).
 - **Popups size themselves** · M. Storage and Network heights are computed from constants that must match the CSS
   (`TILE_LIST_CHROME` in `activity-panel.ts`); measuring after the first render would remove them.
 - **Lazy process sampling** · S–M. Most of the collector's CPU; sampling only while a process list is open would save
@@ -495,4 +507,3 @@ Each `idea` (see `zebar.md` and `zebar-collector.md`, Known issues):
 - **Socket write timeouts** · S. tiny_http doesn't expose the socket; a webview that stops reading a large response
   could stall the sampling thread (not seen).
 - **Local trust token** · S. The Origin and Host checks stop browsers, not local programs (security; deferred).
-- **Heat ramp as CSS variables** · S. `bar.css` repeats some heat colours from `heat.ts`.

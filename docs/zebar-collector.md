@@ -4,20 +4,23 @@ Read this when you change sampling, endpoints, settings storage or the timer bac
 Front-end widgets are described in [`zebar.md`](zebar.md); changes to the collector are logged there too.
 
 A windowless Rust HTTP server, built as `zebar-cpu-collector.exe`, shared by every bar. All sampling
-happens here, not in the webviews. Files: `main.rs` (start-up and the sampling loop), `server.rs` (requests: checks,
-routing and responses; `route` is unit tested apart from the socket), `processes.rs`,
-`gpu.rs`, `drive_io.rs`, `network.rs`, `pdh.rs`, `screens.rs`, `settings.rs`, `timer.rs`, `state_file.rs`, `log.rs`.
+happens here, not in the webviews. Files: `main.rs` (start-up, the event loop and the one-second `tick`),
+`server.rs` (requests: checks, routing and responses; `route` is unit tested apart from the socket), `processes.rs`
+(per-process CPU, memory and I/O), `window.rs` (the per-process history window), `gpu.rs`, `drive_io.rs`,
+`network.rs`, `pdh.rs`, `screens.rs`, `settings.rs`, `timer.rs`, `state_file.rs`, `log.rs`.
 
-The home collector runs the office release and answers the bar's `/settings` and `/history?view=bar` requests.
-
-Tests: `cargo test` covers settings (loading, repair, profiles, the shared schema), screen keys, the timer (with a
-fake clock), the HTTP routing (Origin and Host checks, methods, body limit, status codes, history views) and process
-name upkeep.
+Tests: `cargo test` covers settings (loading, repair, profiles, the shared schema with its clock-format examples and
+GPU engine order), screen keys, the timer (with a fake clock), the HTTP routing (every endpoint in the table, unknown
+paths, Origin and Host checks, methods, body limit, status codes, history views), parsing the process list (damaged
+records included), process summaries and name upkeep, and GPU counter names. `cargo clippy --all-targets` reports no
+warnings; keep it that way.
 
 ## Server
 
 - Listens on `127.0.0.1:6128`. Uses `sysinfo` for total CPU, per-core CPU and RAM, and the `windows` crate for processes and the GPU.
 - Only answers requests with `Origin: http://127.0.0.1:6124` (Zebar) and the matching `Host`; anything else gets 403.
+- **One endpoint table** (`ENDPOINTS` in `server.rs`) maps paths to an `Endpoint`, and `route` matches on it with no
+  catch-all arm: a new endpoint goes in the table and gets its own arm, and any other path is 404.
 - Exits after 20 s with no clients. If the port is already in use it exits quietly, so several bars share one collector.
 - A request or socket error is logged and skipped; it never stops the collector.
 - **Samplers recover.** If the GPU or disk counters can't be opened at start (they can be missing right after sign-in),
@@ -70,7 +73,9 @@ name upkeep.
   `NtQuerySystemInformation(SystemProcessInformation)` call (the one Task Manager uses) reads
   CPU time, working set, I/O read and write byte totals (`ReadTransferCount` / `WriteTransferCount`) and image name
   for every process. The struct is read at fixed x64 offsets (see the constants; the I/O offsets were checked against
-  WMI's `Win32_Process` counters). The CPU share is the change in CPU time divided by wall time × logical CPUs.
+  WMI's `Win32_Process` counters), with bounds checks: a record that doesn't fit the buffer, or a link outside it,
+  ends the walk, the records before it are used, and the damage is logged once. An image name is read only when it
+  points inside the buffer. The CPU share is the change in CPU time divided by wall time × logical CPUs.
   Each second stores the processes that used at least 0.05%. Processes are keyed by (PID, creation time), so a
   reused PID isn't merged. Names are kept while a process runs or is still in the window; a count per process of the
   samples that mention it decides that, instead of rescanning the 15-minute window every second.
@@ -79,34 +84,35 @@ name upkeep.
   `Window` type that also counts samples per process for name keeping). No extra system call; the window is a few
   hundred KB at most.
 - **Memory history:** each second keeps the 40 largest working sets of at least 32 MiB, in KiB (`MEMORY_KEPT`,
-  `MIN_MEMORY`). Every process over 32 MiB was about 200 here, about 4 MB for 15 minutes; the 40 largest are about
+  `MIN_MEMORY`). Every process over 32 MiB was about 200 on a busy test PC, about 4 MB for 15 minutes; the 40 largest are about
   0.9 MB, and the RAM popup shows ten.
 - **One window type** (`window.rs`): `Window<K, T>` keeps one value per active process per second for 15 minutes,
-  counts the samples per process (for keeping names) and `summarize`s Now / Avg / Peak. CPU, memory, I/O and GPU use it.
+  counts the samples per process (for keeping names) and `summarize`s Now / Avg / Peak (`summarize_each` does several
+  values in one pass: I/O's total, read and write). CPU, memory, I/O and GPU use it.
 - **Why I/O and not disk or network per process:** Windows has no cheap per-process disk-only or network-only
   counter. Both would need a real-time ETW session (kernel disk events, `Microsoft-Windows-Kernel-Network`), which
   needs admin rights or the Performance Log Users group, and a stream of events to process. The user chose the I/O
   counters, shown in both Storage and Network with the caveat (2026-12-05).
 - **Why not sysinfo for processes:** sysinfo opens every process and calls `GetProcessTimes` /
-  `GetProcessMemoryInfo` on each (about 360 processes here). That took the collector from 0.2% to
-  1.3% of one core. The single call costs 0.7% of one core (about 0.03% of this 24-thread
-  CPU), mostly Windows building the list.
+  `GetProcessMemoryInfo` on each (about 360 processes on the test PC). That took the collector from 0.2% to
+  1.3% of one core. The single call costs 0.7% of one core (about 0.03% of a 24-thread CPU), mostly Windows building
+  the list.
 
 ### GPU (`gpu.rs`)
 
 Uses the same sources as Task Manager, so it works for any vendor:
 
-- **Adapters:** DXGI provides names and dedicated/shared memory totals. Software adapters and Microsoft Basic Render are skipped, and so are DXGI entries that have no performance counters (on this PC DXGI lists the RTX 4090 twice). They're sorted by dedicated memory, so adapter 0 is the discrete card. On this PC that's the RTX 4090, then the AMD Radeon iGPU.
+- **Adapters:** DXGI provides names and dedicated/shared memory totals. Software adapters and Microsoft Basic Render are skipped, and so are DXGI entries that have no performance counters (DXGI can list one card twice, for example behind a virtual display driver). They're sorted by dedicated memory, so on a PC with a discrete card and an integrated GPU, adapter 0 is the discrete card.
 - **Load:** the `\GPU Engine(*)\Utilization Percentage` counter is summed over processes for each engine. Adapter load is the busiest engine, as in Task Manager. Engines are grouped into 3D / Copy / Video Decode / Video Encode / Compute (`Compute*` and `Cuda`).
 - **Memory:** `\GPU Adapter Memory(*)\Dedicated Usage` and `Shared Usage`.
 - **Temperature:** `D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERPERFDATA)`, reported in tenths of a degree.
 - **Per process:** the busiest engine for each PID, every second into a history window (loads of at least 0.5 %, in
-  hundredths of a percent), plus `\GPU Process Memory(*)\Dedicated Usage`, read at most every 3 s when the popup asks.
+  hundredths of a percent), plus `\GPU Process Memory(*)\Dedicated Usage`, read at most every 3 s (`MEMORY_REFRESH`) when the popup asks.
   Names come from a Toolhelp snapshot at that refresh, which also names protected processes such as dwm.exe; names of
   processes that exited stay while they're in the window. Rebuilding the GPU sampler (driver reset) starts the
   window again.
 - **Gotcha:** counter instance names use **upper-case** hex LUIDs (`luid_0x00000000_0x000160AD`). PowerShell's `Get-Counter` shows them in lower case, which is misleading.
-- **dwm.exe** reports about 17 GB of "dedicated" memory. That is the real counter value (Task Manager shows the same), not a bug.
+- **dwm.exe** can report many GB of "dedicated" memory (17 GB on one test PC). That is the real counter value (Task Manager shows the same), not a bug.
 - **Cost:** about 2 ms per sample.
 
 ### Disk throughput (`drive_io.rs`)
@@ -152,8 +158,10 @@ Uses the same sources as Task Manager, so it works for any vendor:
 - `settingsVersion` starts at the collector's start time in Unix ms and goes up on every change, so a bar that saw an
   earlier collector's version always refetches after a restart.
 - **One schema for both sides:** `src/settings-schema.json` holds the defaults, the history choices, the bar height
-  limits and the display modes. The widgets import it (`settings.ts`), and a collector test checks it against
-  `Settings::default()`, `HISTORY_CHOICES`, the height limits and each enum, so the two can't drift apart unnoticed.
+  limits, the display modes, the clock-format rules (length limit plus valid and invalid examples) and the GPU engine
+  order. The widgets import it (`settings.ts`, `clock.ts`, `collector.ts`), and collector tests check it against
+  `Settings::default()`, `HISTORY_CHOICES`, the height limits, each enum, the clock-format check and `ENGINE_GROUPS`,
+  so the two can't drift apart unnoticed.
   The per-setup fields are one struct, `Layout`, flattened into `Settings` and `Profile` (the file format is unchanged).
 - Every `/history` response carries `settingsVersion` so bars refetch after a change.
 - `driveActivity` maps drive letters to their bar mode. The default is empty. Saving removes invalid
@@ -220,6 +228,19 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-07 (polish review)
+- **Routing:** one `ENDPOINTS` table and an `Endpoint` enum decide which paths exist and how each is answered; unknown
+  paths are 404 (a path in the allow-list but missing from the dispatcher used to get the full history).
+- **Process list:** `processes.rs` reads the `NtQuerySystemInformation` buffer with bounds checks (`Record::parse`,
+  `records`): a damaged record ends the walk and is logged once instead of panicking the shared collector; image names
+  are read only inside the buffer. No `unsafe` reads remain in the walk.
+- **Structure:** `main.rs` has a `tick` function; `gpu.rs` owns `MEMORY_REFRESH` (was `PROCESS_INTERVAL` in
+  `main.rs`) and takes its history length; `Window::summarize_each` summarises the I/O total, read and write in one
+  pass. Responses are unchanged.
+- **Schema:** clock-format rules and GPU engine order joined `settings-schema.json`, with tests on both sides.
+- **Tests and lint:** 47 tests (router table, damaged process lists, GPU counter names, clock formats); clippy clean.
+  Checked with `--probe` on a real PC. Not deployed yet (deploy with the widgets).
 
 ### 2026-12-05 (history for every process list)
 - **RAM and GPU process lists cover the history window**, like CPU and I/O. New `window.rs` (generic `Window` and
