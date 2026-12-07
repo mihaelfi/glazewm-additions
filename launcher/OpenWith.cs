@@ -17,7 +17,7 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
 
     public const string Glyph = "\uE7AC"; // OpenWith
     private const string AppGlyph = "\uE8E5";
-    private const int MaxHandlers = 12, MaxCandidates = 8;
+    private const int MaxHandlers = 12, MaxCandidates = 8, ExeHits = 40;
     private static readonly TimeSpan HandlerCacheTime = TimeSpan.FromMinutes(1);
 
     /// <summary>New indexed .exe results for "Choose an app…" arrived (background thread): rebuild the rows.</summary>
@@ -124,9 +124,17 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         if (candidates.Count == 0)
             return [new ResultAction(text.Trim().Length == 0 ? "Type an app's name, an .exe name or a full path"
                 : "No app or .exe matches", "", null, Flags: ActionFlags.Disabled)];
-        return candidates.Select(c => new ResultAction(c.Name, AppGlyph, null, Detail: c.Exe,
+        return candidates.Select(c => new ResultAction(c.Name, AppGlyph, null, Detail: CandidateDetail(c),
             Children: () => ChoiceRows(c, path))).ToList();
     }
+
+    /// <summary>The program's path, and how many other copies of it were found ("+ 7 more copies").</summary>
+    internal static string CandidateDetail(Candidate c) => c.Copies.Count switch
+    {
+        0 => c.Exe,
+        1 => c.Exe + " · 1 more copy",
+        var n => $"{c.Exe} · {n} more copies",
+    };
 
     /// <summary>What to do with a chosen app: open the file once, or also keep offering it (and use it for Enter).</summary>
     private IReadOnlyList<ResultAction> ChoiceRows(Candidate app, string path)
@@ -134,6 +142,10 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         var ext = ExtensionOf(path);
         Task Open() { Launch(app.Exe, OpenWithRule.DefaultArguments, path); return Task.CompletedTask; }
         var rows = new List<ResultAction> { new("Open once", Glyph, Open) };
+        if (app.Copies.Count > 0)
+            rows.Add(new ResultAction("Another copy", AppGlyph, null, Hint: $"{app.Copies.Count + 1} found",
+                Children: () => app.Copies.Select(copy => new ResultAction(copy, AppGlyph, null,
+                    Children: () => ChoiceRows(new Candidate(app.Name, copy), path))).ToList()));
         if (ext.Length == 0) return rows;
         if (settings.IsBroken)
         {
@@ -179,7 +191,11 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
 
     // ---- choosing an app -----------------------------------------------------------------------------
 
-    internal sealed record Candidate(string Name, string Exe);
+    /// <param name="Copies">Other copies of the same program file name (indexed .exe files), best first.</param>
+    internal sealed record Candidate(string Name, string Exe, IReadOnlyList<string> Copies)
+    {
+        public Candidate(string name, string exe) : this(name, exe, []) { }
+    }
 
     private readonly Lock _gate = new();
     private string? _exeWanted, _exeCachedFor;
@@ -188,7 +204,9 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
     private readonly Dictionary<string, string?> _appExe = new(StringComparer.Ordinal);
 
     /// <summary>A typed full path to a program, then matching apps (Win32 programs; Store apps that open the file
-    /// type are in Windows' list already), then indexed .exe files.</summary>
+    /// type are in Windows' list already), then indexed .exe files: one row per program file name (copies of the same exe
+    /// in other folders go under its row, <see cref="Candidate.Copies"/>), the copy in Program Files, the user's own
+    /// programs folder or Windows first (<see cref="ExeRank"/>).</summary>
     public IReadOnlyList<Candidate> Candidates(string text)
     {
         var typed = text.Trim().Trim('"');
@@ -215,11 +233,71 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
                 if (_exeCachedFor != query) RequestExes(query);
                 hits = _exeCachedFor == query ? _exeCached : [];
             }
-            foreach (var hit in hits.Where(h => !h.Folder && h.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !IsPackagedPath(h.Path)))
-                Add(Path.GetFileNameWithoutExtension(hit.Name), hit.Path);
+            var exes = hits.Where(h => !h.Folder && h.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !IsPackagedPath(h.Path))
+                .Select(h => h.Path).ToList();
+            GroupCopies(list, seen, exes, PreferredRoots.Value, MaxCandidates);
         }
         return list;
     }
+
+    /// <summary>Adds indexed programs to <paramref name="list"/>: copies of a program already listed (an app's exe) go
+    /// under it; the rest become one row per file name, its best-placed copy on the row, groups in order of their best copy
+    /// (<see cref="ExeRank"/>, then the index's order).</summary>
+    internal static void GroupCopies(List<Candidate> list, HashSet<string> seen, IReadOnlyList<string> exes, IReadOnlyList<string> preferred,
+        int max)
+    {
+        var groups = exes.Where(seen.Add)
+            .Select((exe, order) => (Exe: exe, Order: order, Rank: ExeRank(exe, preferred)))
+            .GroupBy(x => Path.GetFileName(x.Exe), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderBy(x => x.Rank).ThenBy(x => x.Exe.Length).ThenBy(x => x.Order).ToList())
+            .OrderBy(g => g[0].Rank).ThenBy(g => g.Min(x => x.Order))
+            .ToList();
+        foreach (var group in groups)
+        {
+            var name = Path.GetFileName(group[0].Exe);
+            int listed = list.FindIndex(c => Path.GetFileName(c.Exe).Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (listed >= 0)
+            {
+                list[listed] = list[listed] with { Copies = [.. list[listed].Copies, .. group.Select(x => x.Exe)] };
+                continue;
+            }
+            if (list.Count >= max) continue;
+            list.Add(new Candidate(Path.GetFileNameWithoutExtension(name), group[0].Exe, group.Skip(1).Select(x => x.Exe).ToList()));
+        }
+    }
+
+    /// <summary>Where a program is: 0 in Program Files, the user's own programs folder (<c>%LOCALAPPDATA%\Programs</c>) or
+    /// straight in Windows or System32 (Notepad); 1 anywhere else (a copy in a build output, a backup or a Wine prefix).</summary>
+    internal static int ExeRank(string exe, IReadOnlyList<string> preferred)
+    {
+        foreach (var root in preferred)
+        {
+            if (root.EndsWith('|'))
+            {
+                // A folder whose own programs count, not its subfolders' (Windows, System32).
+                var folder = root[..^1];
+                if (string.Equals(Path.GetDirectoryName(exe), folder, StringComparison.OrdinalIgnoreCase)) return 0;
+            }
+            else if (exe.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return 0;
+        }
+        return 1;
+    }
+
+    /// <summary>The roots <see cref="ExeRank"/> prefers, each ending in <c>\</c> (a folder) or <c>|</c> (only its own
+    /// programs).</summary>
+    private static readonly Lazy<IReadOnlyList<string>> PreferredRoots = new(() =>
+    {
+        var roots = new List<string>();
+        void Tree(string? path) { if (!string.IsNullOrEmpty(path)) roots.Add(path.TrimEnd('\\') + "\\"); }
+        void Own(string? path) { if (!string.IsNullOrEmpty(path)) roots.Add(path.TrimEnd('\\') + "|"); }
+        Tree(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+        Tree(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
+        Tree(Environment.GetEnvironmentVariable("ProgramW6432"));
+        Tree(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"));
+        Own(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        Own(Environment.SystemDirectory);
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    });
 
     private void RequestExes(string query)
     {
@@ -233,7 +311,8 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
                 string q;
                 lock (_gate) q = _exeWanted!;
                 IndexReply? reply = null;
-                try { reply = await index.SearchAsync($"{q} *.exe", 12); }
+                // Enough for the copies of one program not to push out another's (they're grouped by name).
+                try { reply = await index.SearchAsync($"{q} *.exe", ExeHits); }
                 catch (Exception e) { Log.Error("open with: indexed apps", e); }
                 bool latest;
                 lock (_gate)
