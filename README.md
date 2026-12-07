@@ -42,12 +42,14 @@ Details: [`docs/zebar.md`](docs/zebar.md) and [`docs/zebar-collector.md`](docs/z
   folders, recent files, and files and folders from GlazeIndex, in sections with a top hit.
 - Workspace-aware: open an app on a workspace (`@N`), see which workspace a window lives on, move windows.
 - **Scopes with prefixes** in a chip row that scrolls when it's full (`.` apps, `<` windows, `^` tabs, `?` files,
-  `>` commands, `$` Windows settings, `!` keyboard shortcuts, `"` clipboard).
+  `>` commands, `$` Windows settings, `=` calculator, `!` keyboard shortcuts, `"` clipboard).
 - **Result actions** on Ctrl+K: open with, open shell here (also as administrator), run as administrator, aliases,
   folder browsing with sizes, and more.
 - **Windows actions** (lock, sleep, shut down, restart, sign out, empty the Recycle Bin…) as commands.
 - **Windows Settings pages and classic tools** (Display, Wi-Fi, Device Manager, environment variables…), matched by
   other words too ("resolution", "uninstall", "dark"), only those this Windows version has and its policies allow.
+- A **calculator** (`=`, or just type math in All): its own safe parser, exact decimals, `%` as percent or remainder,
+  functions, hex and binary, byte units (`1.5GB in MB`); Enter copies the result.
 - **Clipboard history** in its own scope, kept in memory unless you turn on encrypted persistence.
 - A **keyboard shortcut cheat sheet** read from the live GlazeWM config.
 - **Present mode** for demos: the GlazeWM and launcher keys you press appear in large type with their descriptions

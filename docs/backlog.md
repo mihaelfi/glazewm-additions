@@ -22,6 +22,12 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Calculator `=` (2026-12-07)** · `verify`. With the real keyboard: typing math in All (`12*7`, `200 + 15%`,
+  `0xff in bin`) and whether the pinned row ever gets in the way of an ordinary search (a file or app name with digits
+  and an operator); Enter pasting nowhere but the clipboard, Ctrl+Enter into Notepad, a terminal and a browser field; the
+  clipboard history entry (and none with history off); `ans` across several calculations; Hebrew keyboard layout
+  (the launcher switches to English). Follow-up ideas: `asin`/`acos`/`atan`, factorial, octal, a degrees setting,
+  remembering `ans` across restarts, unit conversions beyond bytes (time, length) if asked for.
 - **Windows Settings pages `$` (2026-12-07)** · `verify`. On Windows 10 1809: the page names read from the Settings app
   (`launcher.log`), and a few pages per category opening the right page; renamed titles on 22H2+ at home; the UAC prompt
   for Disk Management and Windows Features; Run as administrator on a classic tool; a PC with `SettingsPageVisibility`
@@ -155,7 +161,7 @@ and actions around it.
 - **`.sln` / `.slnx` → Open with Rider, Visual Studio or VS Code** · `idea` · S–M. Detect which IDEs are installed
   (an Open with rule already covers one IDE per extension).
 - **Text entry for other actions** · `idea`. The text-entry action level built for aliases (`ResultAction.Input`) could
-  serve web search, a calculator, or "Rename" style actions.
+  serve web search or "Rename" style actions.
 
 ### Context: the window that was active when the launcher opened
 
@@ -167,7 +173,6 @@ and actions around it.
 
 - **Launcher features, one session each** (user request 2026-12-02; each its own toggleable provider: a
   `ProviderSwitches` property + key + `ByKey` row and a Settings › Search row):
-  - **Calculator** · `idea` · M. PowerToys' `=`; also as a top hit for a typed expression.
   - **Web search** · `idea` · S–M. PowerToys' `??`, in the default browser.
 - **Paths and environment variables** · `idea` · M. Typing `%appdata%`, `C:\…` or `~` behaves like Win+R: expands the
   path, suggests child folders as you type, and opens the folder or file.

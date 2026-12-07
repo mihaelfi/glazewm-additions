@@ -332,7 +332,7 @@ internal sealed class ProviderSwitches
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
         ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard",
-        SettingsPagesKey = "settingsPages";
+        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -362,6 +362,9 @@ internal sealed class ProviderSwitches
     /// <summary>Windows Settings pages and classic tools (<see cref="SettingsPageSearchProvider"/>): Display, Wi-Fi, Device
     /// Manager, environment variables…, in the Settings scope (<c>$</c>).</summary>
     public bool SettingsPages { get; set; } = true;
+    /// <summary>The calculator (<see cref="CalculatorSearchProvider"/>): the Calculator scope (<c>=</c>), and a result row on
+    /// top of All for math typed there (<see cref="SectionSizes.Calculator"/>).</summary>
+    public bool Calculator { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -383,6 +386,7 @@ internal sealed class ProviderSwitches
             [WindowsActionsKey] = (s => s.WindowsActions, (s, on) => s.WindowsActions = on),
             [ClipboardKey] = (s => s.Clipboard, (s, on) => s.Clipboard = on),
             [SettingsPagesKey] = (s => s.SettingsPages, (s, on) => s.SettingsPages = on),
+            [CalculatorKey] = (s => s.Calculator, (s, on) => s.Calculator = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
@@ -420,6 +424,9 @@ internal sealed class SectionSizes
     /// <summary>The "Clipboard" section (clipboard history), after "Keys". 0 by default: entries show only after
     /// <c>"</c>, so copied text never turns up in ordinary searches.</summary>
     public int Clipboard { get; set; } = 0;
+    /// <summary>The calculator's row on top of All for math typed there (<c>12*7</c>); it has one row, so any size above 0
+    /// shows it. 0: only after <c>=</c>.</summary>
+    public int Calculator { get; set; } = 1;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -439,6 +446,7 @@ internal sealed class SectionSizes
             [ResultKind.File] = (s => s.Files, (s, n) => s.Files = n),
             [ResultKind.Key] = (s => s.Keys, (s, n) => s.Keys = n),
             [ResultKind.Clipboard] = (s => s.Clipboard, (s, n) => s.Clipboard = n),
+            [ResultKind.Calculation] = (s => s.Calculator, (s, n) => s.Calculator = n),
         };
 
     /// <summary>Rows in that kind's section; unlimited for kinds without a section (the go-to-workspace row).</summary>

@@ -176,6 +176,7 @@ public partial class SettingsWindow
         ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
         ["size.keys"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Keys, (s, v) => s.Search.SectionSizes.Keys = v),
         ["size.clipboard"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Clipboard, (s, v) => s.Search.SectionSizes.Clipboard = v),
+        ["size.calculator"] = (0, 1, s => s.Search.SectionSizes.Calculator, (s, v) => s.Search.SectionSizes.Calculator = v),
         ["clipboard.keepEntries"] = (0, ClipboardSettings.KeepEntriesLimit, s => s.Clipboard.KeepEntries, (s, v) => s.Clipboard.KeepEntries = v),
         ["focusBorder.width"] = (FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth, s => s.FocusBorder.Width, (s, v) => s.FocusBorder.Width = v),
         ["focusBorder.cornerRadius"] = (0, FocusBorderSettings.MaxRadius, s => s.FocusBorder.CornerRadius, (s, v) => s.FocusBorder.CornerRadius = v),

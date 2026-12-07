@@ -214,7 +214,8 @@ public partial class MainWindow
         }
         if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
         if (item.BrowsePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ browse");
-        if (LooseHint.Length > 0) parts.Add(LooseHint.TrimEnd());
+        // Not for the calculator's row: "* any order" means nothing to "12 * 7".
+        if (LooseHint.Length > 0 && !CalculatorSearchProvider.IsRow(item)) parts.Add(LooseHint.TrimEnd());
         parts.Add("Ctrl+Tab scope");
         Footer.Text = string.Join("   ", parts);
     }

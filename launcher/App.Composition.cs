@@ -100,6 +100,8 @@ public partial class App
                 new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
                 new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
+                // The calculator (=, and math typed in All): its own parser, no eval; Enter copies the result.
+                new CalculatorSearchProvider(paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
             ],
             _usage, aliases, _settings, () => plugins.Providers);
 

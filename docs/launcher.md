@@ -131,7 +131,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
-  `>` · Settings `$` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
   lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. **When the chips don't
@@ -143,7 +143,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   files, folders and the shortcut folders' contents. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
   apps, all commands, all windows and tabs; Files lists recent files, the known folders and every shortcut). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
-  Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `_`
+  Reserved for later providers, with PowerToys' meanings: `??` web search, `_`
   Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
 - **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
   filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
@@ -221,6 +221,39 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     hides everything and the chip; `SettingsPageVisibility` (`showonly:` / `hide:` page lists, the machine policy before
     the user's) hides Settings pages; `DisallowCpl` / `RestrictCpl` hide classic tools by canonical name (tools without a
     Control Panel item, such as Environment variables, aren't covered by RestrictCpl).
+- **Calculator (the Calculator scope, `=`;** `search.providers.calculator`, on by default; `search.sectionSizes.calculator`
+  1): `Calculator.cs` is its own small evaluator (recursive descent over the typed text; no `eval`, scripting engine or
+  `DataTable.Compute`, no package). The result updates as you type.
+  - **What it reads:** `+ - * / ^` (`**` too; `^` groups right to left, `2^3^2` = 512; unary minus is looser than `^`,
+    `-2^2` = -4), parentheses, `×` `÷` `−`. `%` between two operands is the remainder (`10 % 3` = 1, also `mod`); after a
+    number it's percent: `50%` = 0.5, `200 + 10%` = 220, `200 - 10%` = 180, `15% of 80` = 12 (a minus after `%` makes it a
+    percent, so write `10 mod -3`). Implicit multiplication: `2pi`, `3(4+5)`, `(1+2)(3+4)` (same precedence as `*`; two
+    numbers side by side are an error, not a product). Numbers: `.` is always the decimal point (whatever the Windows
+    culture); `,` groups thousands only in strict groups of three (`1,234,567.5`; `1,23` is an error) and never inside a
+    function's arguments, where it separates them (`max(1,234)` = 234; `;` works too); `_` groups anywhere between digits
+    (`1_000_000`). Also `1e-3`, `0xFF`, `0b1010`. Functions `sqrt abs round floor ceil min max log ln sin cos tan`
+    (`log(x, base)`, `round(x, places)`), constants `pi` (`π`), `e`, and `ans` (the last result you copied or pasted, this
+    session). Angles are radians; `°` or `deg` after a number means degrees (`sin(30°)` = 0.5). Byte units, 1024-based as
+    Windows shows sizes: `B KB MB GB TB PB` (`KiB`… mean the same); a sum of them shows in the largest unit that fits
+    (`512 KiB + 512 KiB` = 1 MB). A conversion at the end: `in hex`, `in bin`, `in dec`, `in MB` (or `to`).
+  - **Precision:** `decimal` while it fits (exact: `0.1 + 0.2` = 0.3, `2^64` in full), `double` after an overflow, for tiny
+    results and for functions. Results show 15 significant digits (`1/3` = 0.333333333333333); whole numbers show every
+    digit up to 28; beyond that `1.26765060022823E+30`. Errors show on an inert row in `=` ("Can't divide by zero",
+    "Incomplete expression", "Bad thousands separator", "Unknown name", "Result too big"…), never an exception.
+  - **The row:** the result is the title, digits grouped (`1,234,568.5`); the subtitle is the expression as understood
+    (`12 × 7`, `2 × π`, `10 mod 3`) and, for a whole number below 2^64, its hex and binary (`0x54 · 0b101_0100`), or the
+    bytes for a size. **Enter copies the result** without grouping (`1234568.5`, `1536 MB`, `0xFF`) and the launcher
+    closes; **Ctrl+Enter pastes it** into the window that was in front (the clipboard history's paster). Ctrl+K: Copy
+    result, Paste into the previous window, Copy expression (as typed), Copy as hex, Copy as binary. None counts towards
+    frecency; clipboard history records the copy only while it's on. An empty `=` shows the previous result (`ans`). A
+    leading or trailing `=` is ignored (`=12*7` after the chip, `12*7=`), and the footer leaves out the `* any order` hint
+    on the calculator's row.
+  - **In All**, math typed without `=` gets the same row pinned on top (Enter copies), but only when the text looks like
+    math (only expression characters, a digit, and an operator, a parenthesis or a letter), really does arithmetic (an
+    operator, a function, `0x`/`0b`, a conversion; not a plain number such as `42`, `1e5` or `10gb`) and works out; errors,
+    dates (`2026-12-07`, `7/12/2026`), loose queries and `@N` show nothing. The "Try *…" row isn't offered then. A text
+    that starts with another scope's prefix (`.5*2`) picks that scope; type `=.5*2`. `sectionSizes.calculator` 0 keeps it
+    to `=` only.
 - **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text, images and copied
   files, kept on this PC across restarts (`clipboard.db` and `clipboard-images\` in the data folder) up to a size limit
   (1 GB by default). An empty `"` lists pinned entries first, then the newest; typing searches all of it (a word or
@@ -552,8 +585,8 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true, "settingsPages": true },
-    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "settings": 3, "files": 5, "keys": 0 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true,     "keys": true, "windowsActions": true, "settingsPages": true, "calculator": true },
+        "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "settings": 3, "files": 5, "keys": 0, "calculator": 1 }
   },
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true },
@@ -650,7 +683,8 @@ is the launcher's behaviour from before the key existed.
   actions (default on; behind `>`, sharing the Commands section and its size; off also stops the Recycle Bin check on open).
   `clipboard` clipboard history (default on; behind `"`, plus the three "Clear clipboard history" commands under `>`; off
   stops listening and deletes the history: `clipboard.db` and `clipboard-images\`). `settingsPages` Windows Settings pages
-  and classic tools (default on; behind `$`; off hides the Settings chip and stops the policy check on open).
+  and classic tools (default on; behind `$`; off hides the Settings chip and stops the policy check on open). `calculator`
+  the calculator (default on; behind `=`; off hides the chip and the row in All).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
   the Search page.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
@@ -660,7 +694,8 @@ is the launcher's behaviour from before the key existed.
   "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4); `settings` the "Settings"
   section (Windows Settings pages and classic tools), after Commands (3); `keys` the "Keys" section,
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
-  (copied text shows only after `"`).
+  (copied text shows only after `"`); `calculator` the calculator's row pinned on top of All for typed math, **1 by
+  default** (it's one row; any size above 0 shows it, the Search page offers 0–1), 0 = only after `=`.
 - `clipboard`: `keepAfterRestart` (`true`; `false`: on disk only while the launcher runs, deleted at quit and start),
   `maxSizeMB` (1024, 10–1,048,576: database plus images), `keepEntries` (0 = no limit, up to 10,000,000), `keepDays`
   (0 = no limit, up to 36,500), `images` (`true`), `files` (`true`), `excludedApps` (process names without `.exe`, any
@@ -711,7 +746,7 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   The three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands, Windows actions, Windows Settings, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
+  Files and folders, Shortcut folders, Commands, Windows actions, Windows Settings, Calculator, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
 - **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
   never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
   1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
@@ -814,6 +849,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SettingsPages.cs` | The Windows Settings pages and classic tools table (`SettingsPage`: titles by build, category, target, keywords, min/max build, System32 file, canonical name, admin, Start menu), category names and glyphs |
 | `SettingsCatalog.cs` | Which pages show (`SettingsCatalog.Available`: build, the Settings app's page names, battery, tool files, policies), reading the `ms-settings:` names from the Settings binaries (`ScanPageNames`, `Trusted`), `SettingsPolicy` (NoControlPanel, SettingsPageVisibility, DisallowCpl, RestrictCpl), `WindowsSettingsSystem` (the real reads), `ShellSettingsOpener` (ShellExecute, `runas`, consoles through `mmc.exe`) |
 | `SettingsPageSearchProvider.cs` | The `$` provider: the shown pages (environment once, policies on each open), matching by title, other names and keywords (shown in the subtitle), All's limits, actions (Open / Open as administrator, Run as administrator, Copy link / command), alias names |
+| `Calculator.cs`, `CalculatorSearchProvider.cs` | The calculator: a recursive-descent evaluator over a span (decimal, double fallback, no allocations but the result), formatting (15 significant digits, grouping, hex, binary, byte units), the All pre-check; the `=` provider (the pinned row, the error row, `ans`, Copy / Paste / Copy expression / hex / binary) |
 | `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
 | `ClipboardHistory.cs` | `ClipboardEntry` (text, image or files; only the first 8 KB of text in memory), `ClipboardCapture`, `ClipboardHistory` (one writer thread fed by a queue: batched transactions, then the limits; the in-memory cache of the newest 2,000 and pinned entries; `Configure` for the switch and `keepAfterRestart`; `Flush` / `Shutdown`; `Older` and `SearchDatabase`: the full-text search on a background task, newest query only, paging within a 40 ms budget, `Changed` when hits arrive; `FullText` for pasting), `DpapiClipboardVault` (reads the older `clipboard.dat` once, through `Dpapi`) |
 | `ClipboardStore.cs` | The SQLite store (`clipboard.db`, WAL, incremental auto-vacuum, small columns before the text): upsert by SHA-256 (a repeat gets a new, higher id: id order is recency), a contentless FTS5 trigram index with the id as rowid, PNG files named by hash, eviction by size (estimated per entry from the database's share per text byte), count and age, clears, merge + incremental vacuum + checkpoint after deletes, a read-only connection for searches; `PrivateAcl` (user, SYSTEM, Administrators; not inherited) |
@@ -1015,6 +1051,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
+| `CalculatorTests.cs` | The calculator: a table of about 100 expressions (precedence, `^` right to left, unary minus, `%` as remainder and percent, `of`, implicit multiplication, separators inside and outside function arguments, `_`, scientific notation, hex and binary, functions, degrees, exact decimals, the double fallback for big and tiny numbers); about 40 errors as messages (division by zero, incomplete, missing operator, unknown name, bad separators, too big, not real, `ans` unset, bad targets, argument counts) and the length and nesting limits; conversions (hex, bin, dec, byte units, auto unit) with title and copy text; grouping, hex and binary forms; the normalized subtitle; `ans`; what counts as math and the All pre-check (dates, paths, words); no allocations while typing; the provider (the row and subtitle, the inert error row, pinned in All only for math, Enter / Ctrl+Enter / copy expression, hex and binary, `ans` and the empty `=`); the engine (no "Try *…" row, size 0, switch off hides the chip) |
 | `SettingsPageTests.cs` | Windows Settings pages with a fake system and opener (nothing real opens): the table's shape (ids, page names, lower-case keywords, rename order, every category named and with a glyph); on the real PC, every page the table offers for its build is one the Settings app knows (skipped when the names can't be read); builds 17763, 22631 and 26100 (pages added, removed, renamed; categories that moved); old names find renamed pages; battery pages; unknown pages, missing tool files and no `ms-settings` handler; the binary scan and its sanity check; `showonly:` / `hide:`, DisallowCpl, RestrictCpl, NoControlPanel (no chip); policies re-read on open, the environment once; keywords (wifi, resolution, dark, path, bluetooth, mic, hidden files, time zone) with the subtitle highlight; main page before the privacy one; All without loose matches and Start-menu tools, `@N`, home recents, an empty `$`; the engine (switch default on, 3 rows, `$`, size 0, switch off hides the chip; an app of the same name first); Enter, elevation, Ctrl+Shift+Enter, Copy link / command, `mmc.exe` for an elevated console; alias names |
 | `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3 |
 | `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
@@ -1034,6 +1071,13 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
+- **Calculator (2026-12-07):** checked live on the work PC through the pipe (`show`, `query:`, `actions`, `enter`,
+  `snapshot`): `=12*7` (chip, row, `12 × 7 · 0x54 · 0b101_0100`, footer), `200 + 15%` typed in All (pinned row, 230, no
+  `* any order` hint), `note` in All (no calculator row), `=1/0` (the inert error row), `=1.5gb in mb` (1,536 MB with the
+  bytes; Ctrl+K lists Copy result, Paste into the previous window, Copy expression), Enter copying `1536 MB` into the
+  clipboard and its history (the test entry was deleted and the user's clipboard put back), and `ans*2 in kb` after it.
+  **To check by hand:** Ctrl+Enter pasting into real apps, the real keyboard (a Hebrew layout), whether the pinned row
+  ever gets in the way of an ordinary search in All.
 - **Present mode (2026-12-07):** checked live on the work PC through the pipe's `present:key:` (it goes through the real
   catalog, overlay and outcome; synthetic keys are dropped, so an agent can't press real ones): GlazeWM keys with "also",
   a real `→ <app>` outcome after GlazeWM moved focus, `resize` mode's plain keys with its tag and ×2, the roll, the inside
@@ -1236,6 +1280,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-calculator-20261207-184050` before the calculator (`=`).
 - On the work PC (2026-12-07), `<install>.before-settings-pages-20261207-180555` before the Windows Settings pages (`$`).
 - On the work PC (2026-12-07), `<install>.before-plugin-query-case-20261207-165705` before query-mode plugins got the typed text.
 - On the work PC (2026-12-07), `<install>.before-present-display-20261207-154355` before present mode's display choice; the launcher
@@ -1285,6 +1330,23 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Calculator (`=`)** (user request; the second of the launcher features done one at a time). New `Calculator.cs` (a
+  recursive-descent evaluator over a span: no `eval`, scripting engine, `DataTable.Compute` or package; `decimal` with a
+  `double` fallback on overflow, for tiny results and for functions; formatting to 15 significant digits, grouping, hex,
+  binary and byte units; the All pre-check) and `CalculatorSearchProvider.cs` (one pinned row: the result, or an inert
+  error row in `=`; `ans`; Copy result on Enter, Paste into the previous window on Ctrl+Enter through `ClipboardPaster`,
+  Copy expression, Copy as hex, Copy as binary). `Search.cs`: `ResultKind.Calculation`, `SearchScope.Calculator` with the
+  `=` chip, placeholder and footer legend (the Keys cheat sheet lists it from the scope table), and no "Try *…" row when a
+  pinned row answers the query. `Settings.cs`: `search.providers.calculator` (on) and `search.sectionSizes.calculator`
+  (1; 0 = only after `=`). Settings › Search: a "Calculator" row (rows 0–1). `PluginProtocol.cs`: `=` moved from the
+  reserved prefixes to the launcher's own. `MainWindow.Search.cs`: no `* any order` hint on the calculator's row.
+  `App.Composition.cs`: the provider. User decisions: `%` both ways (remainder between operands, percent after a number,
+  `x% of y`, `a + b%`); radians with `°`/`deg`; a pinned row in All for clear math; Enter copies and closes, Ctrl+Enter
+  pastes; `,` only in strict thousands groups and not inside function arguments, `_` anywhere, `.` always the decimal
+  point; extras `ans`, implicit multiplication, `in hex/bin/dec`, byte units (1024-based). Not included: factorial,
+  octal. Found live: a second `=` typed in the `=` scope was an error, so a leading or trailing `=` is now ignored. Tests:
+  new `CalculatorTests.cs` (about 200 cases); the scope, prefix, footer and section-size tests updated on purpose (1024
+  in all). Deployed and checked live (Known issues lists what's left).
 - **Windows Settings pages (`$`)** (user request; first of the launcher features done one at a time). New
   `SettingsPages.cs` (the curated table: 122 Settings pages and 31 classic tools, each with min/max build, later titles by
   build, Windows 10 and 11 categories, keywords; Control Panel canonical names, admin and Start-menu flags for tools),
