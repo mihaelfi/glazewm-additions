@@ -87,6 +87,9 @@ internal sealed class LauncherSettings
     /// <summary>Actions on window results (<see cref="WindowElevation"/>).</summary>
     public WindowActionSettings WindowActions { get; set; } = new();
 
+    /// <summary>Actions on the window that was in front when the launcher opened (<see cref="FrontWindowSource"/>).</summary>
+    public FrontWindowSettings FrontWindow { get; set; } = new();
+
     /// <summary>Plugins by id (docs/plugins.md): on or off, and each search's rows in All and prefix. A plugin without an
     /// entry is on, with its own defaults.</summary>
     public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
@@ -308,6 +311,20 @@ internal sealed class WindowActionSettings
     /// <summary>How long Restart as administrator waits for the app to close (it may ask to save) before giving up
     /// without relaunching it.</summary>
     public int RestartTimeoutSeconds { get; set; } = 60;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>The window that was in front when the launcher opened.</summary>
+internal sealed class FrontWindowSettings
+{
+    /// <summary><c>#</c> opens its actions, Alt+Shift+N inside the launcher moves it, and <c>@N</c> offers to move it.
+    /// Off: <c>#</c> is searched as text, and Alt+Shift+N inside the launcher only switches workspace, as before.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>A "This window" row at the top of the home screen (Enter opens its actions). Off by default, so the home
+    /// screen and Enter on an empty box stay as they were.</summary>
+    public bool HomeRow { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -809,6 +826,7 @@ internal sealed class SettingsStore : IDisposable
         var windowActions = s.WindowActions ??= new();
         windowActions.RestartTimeoutSeconds = Math.Clamp(windowActions.RestartTimeoutSeconds,
             WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds);
+        s.FrontWindow ??= new();
         var border = s.FocusBorder ??= new();
         border.Color = border.Color?.Trim() ?? "";
         border.Width = Math.Clamp(border.Width, FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth);

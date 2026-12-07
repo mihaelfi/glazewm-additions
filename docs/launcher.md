@@ -145,6 +145,18 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
   Reserved for later providers, with PowerToys' meanings: `??` web search, `_`
   Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
+- **The window in front (`#`; `FrontWindow.cs`, design agreed with the user 2026-12-07):** the launcher remembers the
+  window that was in front when it opened (not the desktop, the taskbars, Start or its own windows). `#` typed first in All
+  opens that window's action list directly (the Ctrl+K list, the crumb showing its icon and title; the rest of the text is
+  the filter): `#` ↵ opens Move to workspace ›, `#3` ↵ moves it to workspace 13 (the filter searches the submenu),
+  `#float`, `#top`, `#close`. Esc (or ← with an empty filter) goes back to All with an empty box. With nothing in front the
+  list has one muted row saying so. **Alt+Shift+0–9 with the launcher open** moves that window (and closes the launcher),
+  as the key does when the launcher is closed; before, it found the launcher in front and only switched workspace.
+  **`@N` alone** shows a second pinned row, "Move notepad to workspace 13", under "Go to workspace 13" (Enter on the box is
+  unchanged; ↓ ↵ moves it, Shift+↵ stays), unless the window is already there. **Home row** (`frontWindow.homeRow`, off by
+  default): a "This window" row pinned at the top of the home screen (its title, `This window · notepad`, its workspace
+  chip, `· 3 selected` for Explorer); Enter opens its actions, Ctrl+1–9 moves it. `frontWindow.enabled` (on) switches the
+  first three off; the home footer then drops `# this window`. Its actions are under Result actions.
 - **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
   filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
   shows letter-by-letter (subsequence) title matches in All too; subtitles never match letter by letter in All. Words
@@ -505,6 +517,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
 | Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
+| The window in front (`#`, the home row) | Move to workspace › (↵ on the unfiltered list opens it; Ctrl+1–9 on the home row, +Shift stay) · Explorer only: its selection (Copy selected path / Copy N selected paths, one per line; one file: Open with ›, Run as administrator Ctrl+Shift+↵ for programs; Open selected in VS Code) and its folder (Open shell here › with Terminal Ctrl+↵, Copy folder path, Duplicate this folder, Open folder in VS Code) · Move to monitor › (with 2+ monitors: the workspace shown there; Shift+↵ stay) · Toggle floating · Toggle fullscreen · Minimize · Keep on top / Stop keeping on top · Copy title · Copy exe path · Open file location · Open another / Restart as administrator · Close window (Ctrl+W) · End task. A window GlazeWM doesn't manage (or GlazeWM not running) gets only Copy title, Copy exe path, Open file location, the administrator rows, Close (`WM_CLOSE`) and End task |
 | Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
 | Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
@@ -637,6 +650,7 @@ is the launcher's behaviour from before the key existed.
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true },
   "windowActions": { "runAsAdmin": true, "restartTimeoutSeconds": 60 },
+  "frontWindow": { "enabled": true, "homeRow": false },
   "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
   "presentMode": { "display": "focus", "displayName": "", "position": "bottom", "size": "medium", "idleSeconds": 3, "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true }
 }
@@ -674,6 +688,11 @@ is the launcher's behaviour from before the key existed.
   administrator, and an elevated window's subtitle says `administrator` (see Result actions). `false`: window results
   are exactly as before. `windowActions.restartTimeoutSeconds` (5–600, default 60): how long Restart waits for the app
   to close before giving up without relaunching it. Both are read when a window's actions are built.
+- `frontWindow.enabled` (default `true`): `#` opens the actions of the window that was in front, Alt+Shift+0–9 with the
+  launcher open moves it, and `@N` adds its "Move … to workspace N" row (see Using it). `false`: `#` is searched as text
+  (it stays one of the launcher's own prefixes, so no plugin takes it) and Alt+Shift+0–9 with the launcher open only
+  switches workspace, as before. `frontWindow.homeRow` (default `false`): the "This window" row at the top of the home
+  screen; off keeps the home screen and Enter on an empty box as they were. Both are read when used.
 - `fileIndex.autoStart` (default `true`): when GlazeIndex can't be reached (at launcher start, or a search or browse
   request), start `GlazeIndex.exe --user` (no admin), at most once a minute (`IndexStarter.cs`). Where an older GlazeIndex
   service still serves the pipe, GlazeIndex refuses to start and logs why (see indexer.md, "Moving from the service").
@@ -793,7 +812,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   launcher is open" (`switchToEnglish`) and "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up"
   (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Window results:
   the Run as administrator switch (`windowActions.runAsAdmin`) and Restart's wait in seconds
-  (`windowActions.restartTimeoutSeconds`).
+  (`windowActions.restartTimeoutSeconds`). The window in front: "Act on the window that was in front…"
+  (`frontWindow.enabled`) and "Show it as a This window row…" (`frontWindow.homeRow`).
   Window width. Focus border: "Draw a border around the focused window" (`focusBorder.enabled`), its thickness and
   corner radius, and its colour: a field with a swatch showing the colour in use (`#rrggbb` or `#rrggbbaa`; saved on
   leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps following GlazeWM) and "Use GlazeWM's
@@ -940,7 +960,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `FavoriteSearchProvider.cs` | Favorites as results (see Using it). `RefreshAsync` (when the launcher opens): bookmarks on a pool thread, joins the shared tab read with the address bar, asks `SiteIcons` in advance, and loads History titles in the background (`Changed` → `MainWindow.RefreshResults` when they arrive). `Search` matches name, URL (−60) and subfolder (−80) and computes the badge from `FavoriteStatus.Evaluate` (an active tab's URL, else a background tab title from the expected titles: the name plus History's; uncertain when another favorite expects the title too). `Offers` is false without favorites, so the provider doesn't keep the `^` chip alone. `FavoriteLocator`: `BrowserWindows` (this workspace, shown, any), `Find` (the live check through `IBrowserTabControl`), `Arguments` / `Open` (`--profile-directory`, `--new-window`, quoted; ShellExecute; if the exe can't start, only an http/https page goes to the default browser, never a file or another app's protocol) |
 | `SiteIcons.cs` | Favicons for tab rows (the older launcher's `ChromiumIcons`): `Lookup` on the copied `Favicons` with `History` attached (exact URL from `UrlCandidates`, which adds the scheme, `www.` and the root slash Chrome's address bar leaves out; then the title's most recent page; then any page of the same site; the bitmap nearest 32 px), `Decode` to a frozen image. `Cached` / `Request` serve the UI: one background thread of its own (below normal priority), hits kept, misses retried after a minute. Copies in `cache\icons\` (a sibling of the favorites' `cache\favorites\`). `Clear` when the setting turns off. `App.xaml.cs` deletes `cache\` on start, exit and crash replacement (only the resident instance) |
 | `MainWindow.xaml.cs` (`LoadIcon`) | `ResultItem.PreferredIcon` (`ResultIcon`: `Cached`, `Request`): a known icon is shown at once (no flicker while typing); otherwise the glyph or `IconPath` icon shows and the preferred one replaces it when found. Browser tab rows use it for site icons |
-| `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
+| `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes), `ReadFrontAsync` (the window in front: its active tab's folder and `Document.SelectedItems()`, at most 500, each item's path and whether it's a real folder; disk checks only for local paths). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
+| `FrontWindow.cs` | The window in front when the launcher opened: `FrontWindowSource.Capture` (from `MainWindow.ShowLauncher`; `Resolve` skips the desktop, taskbars, Start and the launcher's own process behind `IWindowFacts`; reads Explorer's folder and selection in the background and raises `Changed`, a later capture winning), `Item` (the row, `ResultItem.OpensActions`), `FrontWindowSearchProvider` (the `@N` move row and the home row, pinned, All only). `ActionKits.FrontWindow` builds its actions (GlazeWM commands by `--id`, so the window needn't have focus; `Actions.ToggleFloating`, `ToggleFullscreen`, `Minimize`, `SetShownOnTop`, `OpenInVsCode`). `MainWindow.OpenFrontActions` (`#`), `App.MoveSlot` (Alt+Shift+N while open) |
 | `ExplorerTabSearchProvider.cs` | Explorer tabs as results: refreshed on open like browser tabs (no COM call without an Explorer window), matched by name then path, actions from `ActionKits.ExplorerTab`; Enter runs `Actions.FocusWindow` (switching workspace) and then selects the tab |
 | `ShellLink.cs` | `IShellLinkW` (from the older launcher): `ReadTarget` (the stored path, the saved attributes' directory flag and the icon file, without `Resolve`), `Create` (tests) |
 | `ShortcutFolders.cs` | `Shortcut` (name, file, `ShortcutKind`, target, `IsNetwork`, icon path, group, badge; `Key` = `shortcut:<file>`), `IPathProbe` (the only file-system questions about a target; tests record them), `ShortcutFolders` (the older launcher's reader: `Scan`, `Read`, `IsFolderTarget`, `ReadUrl`, `IsNetwork`: UNC or a `GetDriveType` network drive; per-file cache by write time) and `ShortcutFolderIndex` (scans on the shell STA worker, at start, when `indexedFolders` changes and 500 ms after a `FileSystemWatcher` event; `CheckRootsAsync` on each open for folders that appeared; `Changed` → `MainWindow.RefreshResults`) |
@@ -1106,6 +1127,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
+| `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
 | `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
 | `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
@@ -1132,6 +1154,16 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
+
+- **The window in front (2026-12-07):** see the change log entry for what was checked live. Not yet checked by hand: `#`
+  and Alt+Shift+0–9 with the real keyboard (the hotkey reaching the launcher while it's open), Explorer with real
+  selections (many files, a zip, a share, This PC, a tabbed window whose active tab isn't the first), Duplicate
+  this folder landing next to the original, the VS Code rows' launch, Move to monitor's run (listed live, not run), Toggle
+  fullscreen and Minimize on real apps, and the home row with the switch on.
+  Explorer's selection is read when the launcher opens; a selection changed while it's open isn't seen until it reopens.
+  In the `#` list Ctrl+1–9 runs list rows (as in any Ctrl+K list), not workspaces; `#3` ↵ is the typed way. GlazeWM
+  3.10.1 reports `shownOnTop: false` for a window it keeps on top; the launcher reads `WS_EX_TOPMOST` instead, so a
+  floating window that is topmost on its own also shows "Stop keeping on top".
 
 - **Open another / Restart as administrator (2026-12-07):** checked live on the work PC through the pipe (`show`,
   `query:`, `actions`, `enter`, `snapshot`): on a throwaway PowerShell WinForms window, Ctrl+K listed Open another as
@@ -1365,6 +1397,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-front-window-20261207-200403` before the window in front (`#`).
 - On the work PC (2026-12-07), `<install>.before-run-elevated-20261207-194025` before Open another / Restart as administrator.
 - On the work PC (2026-12-07), `<install>.before-aliases-20261207-191045` before aliases for every kind of result; the
   launcher settings were copied to `settings.json.before-aliases-20261207-191028` before the live check and put back after.
@@ -1418,6 +1451,33 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Actions on the window in front, and Explorer in front** (user request; the next launcher feature done one at a time;
+  covers the backlog's "Explorer in front"). New `FrontWindow.cs` (`FrontWindowSource`, `FrontWindow`, `ExplorerContext`,
+  `IWindowFacts`, `FrontWindowSearchProvider`); `ActionKits.FrontWindow` and its Explorer and Move to monitor rows in
+  `ResultActions.cs`; `Actions.ToggleFloating`, `ToggleFullscreen`, `Minimize`, `SetShownOnTop`, `OpenInVsCode`
+  (`FindVsCode`: per-user or machine install, else `code.cmd` on PATH), and `CloseWindow` falls back to `WM_CLOSE` for a
+  window without a GlazeWM ID; `ExplorerTabs.ReadFrontAsync`; `WmWindow.ShownOnTop` (GlazeWM's `state.shownOnTop`);
+  `Native.WindowText`; `MainWindow`: the capture in `ShowLauncher`, `#` in `QueryBox_TextChanged`, `OpenFrontActions` /
+  `OpenActionsFor`, Enter on an `OpensActions` row, the list rebuilt when Explorer's selection arrives;
+  `WorkspaceManager.MoveToSlot(slot, window)` and `App.MoveSlot` (Alt+Shift+N and `ws:move:N` while open); `#` added to
+  `PluginParser.TakenPrefixes` (`plugins.md`), the home footer and the Keys list; `frontWindow.enabled` / `homeRow` in
+  `Settings.cs` and Settings › General › The window in front. GlazeWM 3.10.1's `command --id <window>` was checked in its
+  source to take `move`, `close`, `toggle-floating`, `toggle-fullscreen`, `set-minimized` and `set-floating
+  --shown-on-top=…` for any window, so nothing gives focus back first. User decisions: all of general + Explorer folder +
+  Explorer selection; four entry points (`#`, Alt+Shift+N in the launcher, the `@N` row, a home row off by default); `#`
+  as the prefix; every extra offered (floating, fullscreen, minimize, keep on top, move to monitor, copy title and exe
+  path, duplicate folder, VS Code, the selection rows); ↵ follows a moved window, Shift+↵ stays. Found live: GlazeWM
+  3.10.1 keeps a window on top (`WS_EX_TOPMOST`) after `set-floating --shown-on-top=true` but its state still says
+  `shownOnTop: false`, so the front window also records `WS_EX_TOPMOST` (`Native.IsTopmost`) and a floating topmost
+  window gets "Stop keeping on top". Checked live on the work PC through the pipe, on a Notepad and an Explorer window
+  opened for the test through GlazeWM (only those; each step checked that the test window was the OS foreground first):
+  the `#` list (Notepad: Move to workspace ›, Move to monitor ›, the toggles, copy rows, the administrator rows, Close, End
+  task; no Open file location for its packaged exe), `ws:move:5` with the launcher open moved it 28 → 25 and followed,
+  `#8` ↵ moved it back to 28, `@4` ↓ Shift+↵ moved it to 24 and stayed on 28, `#float` and Toggle floating (tiling ↔
+  floating), Keep on top and Stop keeping on top (`WS_EX_TOPMOST` on and off), the Explorer list with one file selected
+  (Copy selected path, Open with ›, the VS Code rows, Open shell here ›, Copy folder path, Duplicate this folder), Copy
+  selected path (the clipboard had the file's path), and Close window on both. Tests: `FrontWindowTests.cs` (15); all 1087
+  pass.
 - **Open another as administrator / Restart as administrator on window results** (user request; the next launcher
   feature done one at a time). New `WindowElevation.cs` (decision rules, Open another, Restart, the restart request, the
   elevated `RestartHelper`, `CommandLine`, and `Win32Elevation` behind two seams); `Actions.Elevation`;

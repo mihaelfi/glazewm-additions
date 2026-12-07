@@ -22,6 +22,11 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **The window in front, `#` (2026-12-07)** · `verify`. Checked live through the pipe on test windows (see launcher.md).
+  With the real keyboard: `#` then `#3` ↵, `#float`, `#top`, Alt+Shift+3 while the launcher is open, `@3` then ↓ ↵;
+  Explorer with many files, a zip, a share, This PC and a tabbed window (the active tab's folder); Duplicate this folder
+  tiling next to the original; the VS Code rows; Toggle fullscreen, Minimize; Move to monitor; Settings › General's two
+  switches (the home row on).
 - **Open another / Restart as administrator on windows (2026-12-07)** · `verify`. Check by hand at home (needs admin):
   the second Enter on Restart (UAC first, then the app closes and comes back elevated with its arguments; Notepad with the
   hosts file), a declined prompt (nothing closed), Cancel on "Save changes?" (no relaunch, tray notification after 60 s),
@@ -175,9 +180,11 @@ and actions around it.
 
 ### Context: the window that was active when the launcher opened
 
-- **Explorer in front** · `idea` · M. When the launcher opens over an Explorer window, offer "Terminal here" and
-  "Duplicate this folder" (a second Explorer window on the same path, tiled next to it on the same workspace),
-  showing the folder name and path. `ExplorerTabs.cs` already reads every tab's folder and which one is active.
+Built 2026-12-07 (`#`, Alt+Shift+N in the launcher, the `@N` row, the home row; Explorer's folder and selection): see
+Check by hand. Follow-up ideas:
+- **Re-read Explorer's selection while the launcher is open** · `idea` · S. It's read once when the launcher opens.
+- **More context kinds** · `idea` · M. A browser in front (copy the page's URL, open it in the other browser), VS Code in
+  front (its folder), a terminal (its folder).
 
 ### New result sources (providers)
 

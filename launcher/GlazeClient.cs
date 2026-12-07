@@ -16,8 +16,9 @@ public sealed record WmWorkspace(string Id, string Name, string Label, bool IsDi
 /// <param name="State">GlazeWM's state type: "tiling", "floating", "fullscreen" or "minimized".</param>
 /// <param name="X">Where GlazeWM placed the window (physical pixels).</param>
 /// <param name="Shown">GlazeWM's display state is "shown" (its workspace is displayed).</param>
+/// <param name="ShownOnTop">A floating or fullscreen window GlazeWM keeps above the others (<c>--shown-on-top</c>).</param>
 public sealed record WmWindow(string Id, long Handle, string Title, string ProcessName, string? WorkspaceName, bool HasFocus,
-    string State = "tiling", int X = 0, int Y = 0, bool Shown = false);
+    string State = "tiling", int X = 0, int Y = 0, bool Shown = false, bool ShownOnTop = false);
 
 public sealed class WmSnapshot
 {
@@ -369,7 +370,8 @@ public sealed class GlazeClient
         w.ValueKind == JsonValueKind.Object && w.TryGetProperty("state", out var s) ? Str(s, "type") ?? "tiling" : "tiling",
         Int(w, "x"),
         Int(w, "y"),
-        Str(w, "displayState") == "shown");
+        Str(w, "displayState") == "shown",
+        w.ValueKind == JsonValueKind.Object && w.TryGetProperty("state", out var st) && Bool(st, "shownOnTop"));
 
     private static IEnumerable<JsonElement> Children(JsonElement node) =>
         node.ValueKind == JsonValueKind.Object && node.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array

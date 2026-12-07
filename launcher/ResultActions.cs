@@ -138,7 +138,7 @@ internal readonly record struct ActionContext(WmSnapshot Wm, string? TargetWorks
 /// <summary>Shared action sets, so providers compose them instead of repeating them.</summary>
 internal static class ActionKits
 {
-    private const string StayHere = ", stay here";
+    internal const string StayHere = ", stay here";
     private const string AdminGlyph = ""; // Admin (shield)
     private static readonly int[] Slots = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
@@ -295,6 +295,125 @@ internal static class ActionKits
     private const string TerminalGlyph = "";
     private const string CopyGlyph = "";
     internal static readonly string[] Runnable = [".exe", ".bat", ".cmd", ".com", ".msi"];
+    private const string VsCodeGlyph = "\uE943";
+
+    /// <summary>
+    /// The window that was in front when the launcher opened (the <c>#</c> list and the "This window" row). First Move to
+    /// workspace › (Enter on an unfiltered list opens it; Ctrl+1‒9 as on a window result), then for Explorer its selection
+    /// and folder, then GlazeWM's window commands (by ID, so the window needn't have focus), copying, its exe, the
+    /// administrator rows, Close and End task. A window GlazeWM doesn't manage gets only what needs just its handle.
+    /// </summary>
+    public static IReadOnlyList<ResultAction> FrontWindow(Actions actions, FrontWindow front, ActionContext ctx)
+    {
+        var list = new List<ResultAction>(24);
+        var wm = ctx.Wm;
+        var window = actions.IsConnected ? front.Managed(wm) : null;
+        if (window is not null)
+            list.Add(new ResultAction("Move to workspace", "\uE7C4", null, Hint: "Ctrl+1‒9",
+                Children: () => WorkspaceSlots(wm, "Move to workspace", window.WorkspaceName,
+                    (ws, follow) => actions.MoveWindow(window, ws, follow))));
+
+        if (front.Explorer is { } explorer) list.AddRange(ExplorerFront(explorer));
+
+        if (window is not null)
+        {
+            if (MoveToMonitor(actions, window, wm) is { } monitors) list.Add(monitors);
+            const ActionFlags toggle = ActionFlags.NoUsage | ActionFlags.RestoreFocus;
+            list.Add(new ResultAction("Toggle floating", "\uE8A7", () => actions.ToggleFloating(window),
+                Detail: window.State == "floating" ? "floating now" : null, Flags: toggle));
+            list.Add(new ResultAction("Toggle fullscreen", "\uE740", () => actions.ToggleFullscreen(window),
+                Detail: window.State == "fullscreen" ? "fullscreen now" : null, Flags: toggle));
+            list.Add(new ResultAction("Minimize", "\uE921", () => actions.Minimize(window), Flags: ActionFlags.NoUsage));
+            // GlazeWM 3.10.1 reports shownOnTop as false even when it keeps the window on top; WS_EX_TOPMOST tells.
+            bool onTop = window.ShownOnTop || (front.IsTopmost && window.State == "floating");
+            list.Add(onTop
+                ? new ResultAction("Stop keeping on top", "\uE718", () => actions.SetShownOnTop(window, false),
+                    Detail: "stays floating", Flags: toggle)
+                : new ResultAction("Keep on top", "\uE718", () => actions.SetShownOnTop(window, true),
+                    Detail: window.State == "floating" ? null : "floats it", Flags: toggle));
+        }
+
+        if (front.Title.Length > 0)
+            list.Add(new ResultAction("Copy title", CopyGlyph, () => { Actions.CopyText(front.Title); return Task.CompletedTask; },
+                Detail: front.Title, Flags: ActionFlags.NoUsage));
+        if (front.ExePath is { } exe)
+        {
+            list.Add(new ResultAction("Copy exe path", CopyGlyph, () => { Actions.CopyText(exe); return Task.CompletedTask; },
+                Detail: exe, Flags: ActionFlags.NoUsage));
+            if (Actions.CanShowInExplorer(exe))
+                list.Add(new ResultAction("Open file location", "\uE838", () => { Actions.ShowInExplorer(exe); return Task.CompletedTask; },
+                    Detail: exe, Flags: ActionFlags.NoUsage));
+        }
+
+        // Close, End task and the administrator rows act on the handle, so they work for unmanaged windows too.
+        var any = window ?? front.AsWindow(wm);
+        list.AddRange(Window(actions, any, null, new ActionContext(wm, null)).Where(a => a.Title is "Open another as administrator"
+            or "Restart as administrator" or "Close window" or "End task"));
+        return list;
+    }
+
+    /// <summary>One row per other monitor: moves the window to the workspace shown there.</summary>
+    private static ResultAction? MoveToMonitor(Actions actions, WmWindow window, WmSnapshot wm)
+    {
+        if (wm.Monitors.Count < 2) return null;
+        int own = wm.Workspaces.FirstOrDefault(ws => ws.Name == window.WorkspaceName)?.MonitorIndex ?? -1;
+        var rows = new List<ResultAction>(wm.Monitors.Count);
+        for (int i = 0; i < wm.Monitors.Count; i++)
+        {
+            if (i == own) continue;
+            var shown = wm.Workspaces.FirstOrDefault(ws => ws.MonitorIndex == i && ws.IsDisplayed);
+            if (shown is null) continue;
+            var name = shown.Name;
+            var title = $"Move to monitor {WorkspaceGroups.GroupOf(wm, wm.Monitors[i])}";
+            rows.Add(new ResultAction(title, "\uE7F4", () => actions.MoveWindow(window, name, follow: true),
+                Detail: $"ws {shown.Label}", UsageWorkspace: name,
+                Shifted: new ResultAction(title + StayHere, "\uE7F4", () => actions.MoveWindow(window, name, follow: false),
+                    UsageWorkspace: name)));
+        }
+        return rows.Count == 0 ? null : new ResultAction("Move to monitor", "\uE7F4", null, Children: () => rows,
+            Flags: ActionFlags.NoShortcuts);
+    }
+
+    /// <summary>Explorer in front: its selection (copy the paths; one file: Open with ›, Run as administrator), then its
+    /// folder (a shell there, Copy folder path, Duplicate this folder), and VS Code for both when it's installed.</summary>
+    private static IEnumerable<ResultAction> ExplorerFront(ExplorerContext explorer)
+    {
+        bool vsCode = Actions.FindVsCode() is not null;
+        var selected = explorer.Selected;
+        if (selected.Count > 0)
+        {
+            var paths = selected.Select(item => item.Path).ToList();
+            var copyTitle = paths.Count == 1 ? "Copy selected path" : $"Copy {paths.Count} selected paths";
+            yield return new ResultAction(copyTitle, CopyGlyph,
+                () => { Actions.CopyText(string.Join(Environment.NewLine, paths)); return Task.CompletedTask; },
+                Detail: paths.Count == 1 ? paths[0]
+                    : explorer.SelectedCount > paths.Count ? $"the first {paths.Count} of {explorer.SelectedCount}, one per line" : "one per line",
+                Flags: ActionFlags.NoUsage);
+            if (selected is [{ IsFolder: false } file] && Path.IsPathFullyQualified(file.Path))
+            {
+                if (OpenWith.Shared is { } openWith) yield return openWith.Menu(file.Path);
+                if (Runnable.Contains(Path.GetExtension(file.Path), StringComparer.OrdinalIgnoreCase))
+                    yield return new ResultAction("Run as administrator", AdminGlyph, () => Actions.RunFileAsAdmin(file.Path),
+                        Detail: Path.GetFileName(file.Path), Shortcut: KeyChord.CtrlShiftEnter);
+            }
+            var local = paths.Where(Path.IsPathFullyQualified).ToList();
+            if (vsCode && local.Count > 0)
+                yield return new ResultAction(local.Count == 1 ? "Open selected in VS Code" : $"Open {local.Count} selected in VS Code",
+                    VsCodeGlyph, () => { Actions.OpenInVsCode(local); return Task.CompletedTask; },
+                    Detail: local.Count == 1 ? Path.GetFileName(local[0].TrimEnd('\\')) : null);
+        }
+
+        var folder = explorer.Folder;
+        bool fileSystem = !explorer.IsShellOnly && Path.IsPathFullyQualified(folder);
+        if (fileSystem && !explorer.IsNetwork) yield return ShellMenu(folder, "Open shell here", mainShortcuts: true);
+        if (!explorer.IsShellOnly) yield return CopyPath(folder) with { Title = "Copy folder path" };
+        // A second window on the same folder; with focus back on the first, GlazeWM tiles it next to it.
+        yield return new ResultAction("Duplicate this folder", "\uE8F4", () => { Actions.OpenShellItem(folder); return Task.CompletedTask; },
+            Detail: explorer.Name.Length > 0 ? explorer.Name : folder, Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus);
+        if (vsCode && fileSystem)
+            yield return new ResultAction("Open folder in VS Code", VsCodeGlyph, () => { Actions.OpenInVsCode([folder]); return Task.CompletedTask; },
+                Detail: folder);
+    }
 
     /// <summary>
     /// One "Open shell" row whose submenu has every shell in <paramref name="folder"/>, normal and elevated: Windows

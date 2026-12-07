@@ -253,9 +253,63 @@ internal sealed class Actions
     /// <summary>Asks the window to close, as its close button would (the app may ask to save).</summary>
     public async Task CloseWindow(WmWindow w)
     {
-        if (_glaze.IsConnected && await TryCommand("close", w.Id)) return;
+        if (w.Id.Length > 0 && _glaze.IsConnected && await TryCommand("close", w.Id)) return;
         var hwnd = new IntPtr(w.Handle);
         if (Native.IsWindow(hwnd)) Native.PostMessage(hwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    // ---- the window in front (GlazeWM commands on it by ID, without focusing it) ---------------
+
+    public bool IsConnected => _glaze.IsConnected;
+
+    /// <summary>Tiling ↔ floating (centred when it starts floating).</summary>
+    public Task ToggleFloating(WmWindow w) => TryCommand("toggle-floating --centered", w.Id);
+
+    public Task ToggleFullscreen(WmWindow w) => TryCommand("toggle-fullscreen", w.Id);
+
+    public Task Minimize(WmWindow w) => TryCommand("set-minimized", w.Id);
+
+    /// <summary>Keeps the window above the others; GlazeWM does that for floating windows, so it floats. Off leaves it
+    /// floating. (The value needs the <c>=</c>: GlazeWM's flag takes it only that way.)</summary>
+    public Task SetShownOnTop(WmWindow w, bool on) => TryCommand($"set-floating --shown-on-top={(on ? "true" : "false")}", w.Id);
+
+    /// <summary>VS Code's <c>Code.exe</c>, or null when it isn't installed (tests replace it).</summary>
+    internal static Func<string?> FindVsCode = InstalledVsCode;
+
+    private static string? InstalledVsCode() => VsCodePath.Value;
+
+    private static readonly Lazy<string?> VsCodePath = new(() =>
+    {
+        string[] installs =
+        [
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Microsoft VS Code\Code.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft VS Code\Code.exe"),
+        ];
+        if (installs.FirstOrDefault(File.Exists) is { } installed) return installed;
+        // A portable or custom install puts its bin folder (code.cmd) on PATH, next to Code.exe's folder.
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                if (!File.Exists(Path.Combine(dir.Trim(), "code.cmd"))) continue;
+                var exe = Path.GetFullPath(Path.Combine(dir.Trim(), "..", "Code.exe"));
+                if (File.Exists(exe)) return exe;
+            }
+            catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException) { }
+        }
+        return null;
+    });
+
+    /// <summary>Opens folders or files in VS Code (a folder as its workspace). ShellExecute, so no handles are inherited.</summary>
+    public static void OpenInVsCode(IReadOnlyList<string> paths)
+    {
+        if (FindVsCode() is not { } code || paths.Count == 0) return;
+        Log.Info($"open in VS Code: {paths.Count} path(s)");
+        Process.Start(new ProcessStartInfo(code, string.Join(" ", paths.Select(QuoteArgument)))
+        {
+            UseShellExecute = true,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        })?.Dispose();
     }
 
     /// <summary>Ends the window's process, like Task Manager's End task.</summary>

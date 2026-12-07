@@ -146,25 +146,26 @@ internal sealed class WorkspaceManager
     }
 
     /// <summary>Alt+Shift+N: move the foreground window to workspace N of its monitor's group and follow it.
-    /// With the desktop in front there's no window to move, so it only switches.</summary>
-    public async Task MoveToSlot(int slot)
+    /// With the desktop in front there's no window to move, so it only switches. <paramref name="window"/>: the window to
+    /// move instead of the foreground one (the window in front when the launcher opened, while it's open).</summary>
+    public async Task MoveToSlot(int slot, IntPtr? window = null)
     {
-        var foreground = Native.GetForegroundWindow();
+        var foreground = window ?? Native.GetForegroundWindow();
         var snapshot = _glaze.Snapshot;
-        var window = snapshot.Windows.FirstOrDefault(w => w.Handle == foreground.ToInt64());
-        if (window is null && foreground != IntPtr.Zero && _glaze.IsConnected)
+        var managed = snapshot.Windows.FirstOrDefault(w => w.Handle == foreground.ToInt64());
+        if (managed is null && foreground != IntPtr.Zero && _glaze.IsConnected)
         {
             // A window opened in the last few milliseconds may not be in the snapshot yet.
             try { snapshot = await _glaze.RefreshAsync(); } catch (Exception e) { Log.Info($"snapshot refresh: {e.Message}"); }
-            window = snapshot.Windows.FirstOrDefault(w => w.Handle == foreground.ToInt64());
+            managed = snapshot.Windows.FirstOrDefault(w => w.Handle == foreground.ToInt64());
         }
 
         var monitor = WorkspaceGroups.TargetMonitor(snapshot, foreground);
         var workspace = $"{WorkspaceGroups.GroupOf(snapshot, monitor)}{slot}";
-        if (window is not null && window.WorkspaceName != workspace)
-            await TryCommand($"move --workspace {workspace}", window.Id);
+        if (managed is not null && managed.WorkspaceName != workspace)
+            await TryCommand($"move --workspace {workspace}", managed.Id);
         await TryCommand($"focus --workspace {workspace}");
-        if (window is not null) await TryCommand($"focus --container-id {window.Id}");
+        if (managed is not null) await TryCommand($"focus --container-id {managed.Id}");
     }
 
     /// <summary>Ctrl+Alt+R (and the settings): sync now, even when Windows and GlazeWM still disagree on the monitors.</summary>

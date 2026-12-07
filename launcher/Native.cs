@@ -60,6 +60,24 @@ internal static class Native
         return GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+
+    [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hwnd);
+
+    public static string WindowText(IntPtr hwnd)
+    {
+        int length = GetWindowTextLength(hwnd);
+        if (length <= 0) return "";
+        var sb = new StringBuilder(Math.Min(length, 4096) + 1);
+        return GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    /// <summary>The window has <c>WS_EX_TOPMOST</c> (always on top).</summary>
+    public static bool IsTopmost(IntPtr hwnd) => (GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64() & 0x8 /* WS_EX_TOPMOST */) != 0;
+
     /// <summary>Top-left corner of the monitor holding the window, or under the cursor when
     /// <paramref name="hwnd"/> is zero. Physical pixels (the launcher is per-monitor DPI aware), like GlazeWM's.</summary>
     public static POINT MonitorOrigin(IntPtr hwnd)

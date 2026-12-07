@@ -25,6 +25,8 @@ public partial class SettingsWindow
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
         WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
+        FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
+        FrontWindowHomeRow.IsChecked = s.FrontWindow.HomeRow;
         WidthBox.Text = s.WindowWidth.ToString();
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
@@ -241,6 +243,12 @@ public partial class SettingsWindow
 
     private void WindowRunAsAdmin_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRunAsAdmin, (s, on) => s.WindowActions.RunAsAdmin = on, GeneralStatus);
+
+    private void FrontWindowOn_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(FrontWindowOn, (s, on) => s.FrontWindow.Enabled = on, GeneralStatus);
+
+    private void FrontWindowHomeRow_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(FrontWindowHomeRow, (s, on) => s.FrontWindow.HomeRow = on, GeneralStatus);
 
     private void OpenFoldersInTab_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(OpenFoldersInTab, (s, on) => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window, GeneralStatus);

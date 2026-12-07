@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     private readonly IconCache _icons;
     private readonly FolderBrowser _browser;
     private readonly SettingsStore? _settings;
+    /// <summary>The window in front when the launcher opened: the <c>#</c> list, the home row and the <c>@N</c> row.</summary>
+    private readonly FrontWindowSource? _front;
     private SearchScope _scope = SearchScope.All;
     /// <summary>The scopes with a provider switched on (All always); the others' chips are hidden.</summary>
     private IReadOnlyList<SearchScope> _available = Scopes.List.Select(s => s.Scope).ToList();
@@ -37,9 +39,10 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _displayTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
 
     internal MainWindow(GlazeClient glaze, ShellIndex shellIndex, SearchEngine search, Actions actions, IconCache icons,
-        FolderBrowser browser, SettingsStore? settings = null)
+        FolderBrowser browser, SettingsStore? settings = null, FrontWindowSource? front = null)
     {
         _settings = settings;
+        _front = front;
         _glaze = glaze;
         _shellIndex = shellIndex;
         _search = search;
@@ -48,6 +51,7 @@ public partial class MainWindow : Window
         _browser = browser;
         InitializeComponent();
         _browser.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible && Browsing) Refresh(keepSelection: true); });
+        if (_front is not null) _front.Changed += () => Dispatcher.BeginInvoke(OnFrontWindowRead);
         BuildScopeChips();
         SetUpChipScrolling();
 
@@ -140,6 +144,7 @@ public partial class MainWindow : Window
         if (IsVisible) { Native.ForceForeground(_hwnd); return; }
 
         _previousForeground = Native.GetForegroundWindow();
+        _front?.Capture(_previousForeground);
         // The monitor the user is on (foreground window, or cursor over an empty desktop): the launcher opens
         // there, and a one-digit "@N" means that monitor's workspace group, the same rule as Alt+N.
         var snapshot = _glaze.Snapshot;

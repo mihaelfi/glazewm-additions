@@ -325,6 +325,16 @@
                        Text="Seconds Restart waits for the app to close; if it's still open then, it isn't restarted (5–600; 60 by default)"/>
           </Grid>
 
+          <ContentControl Style="{StaticResource Section}" Content="THE WINDOW IN FRONT"/>
+          <CheckBox x:Name="FrontWindowOn" Click="FrontWindowOn_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Act on the window that was in front when the launcher opened: # opens its actions (move it to a workspace or monitor, float, fullscreen, keep on top, close; for Explorer its folder and selected files), Alt+Shift+1–0 in the launcher moves it, and @3 also offers to move it to workspace 3. Off: # is searched as text."/>
+          </CheckBox>
+          <CheckBox x:Name="FrontWindowHomeRow" Click="FrontWindowHomeRow_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Show it as a &quot;This window&quot; row at the top of the home screen; Enter opens its actions. Off by default: then Enter on an empty box runs the first recent item, as before."/>
+          </CheckBox>
+
           <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>

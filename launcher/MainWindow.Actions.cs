@@ -47,10 +47,22 @@ public partial class MainWindow
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
         // The search box becomes the filter, so the "@N" context is captured now for rebuilding the list.
-        var context = CurrentContext();
+        OpenActionsFor(item, CurrentContext(), QueryBox.Text, "");
+    }
 
+    /// <summary><c>#</c> typed first in All: the action list of the window that was in front, filtered by the rest of the
+    /// text. Back (Esc, or ← with an empty filter) returns to All with an empty box.</summary>
+    private void OpenFrontActions(string filter)
+    {
+        var item = _front?.Item(_wm) ?? FrontWindowSource.NoneItem();
+        LoadIcon(item);
+        OpenActionsFor(item, new ActionContext(_wm, null), "", filter);
+    }
+
+    private void OpenActionsFor(ResultItem item, ActionContext context, string savedQuery, string filter)
+    {
         _actionItem = item;
-        _savedQuery = QueryBox.Text;
+        _savedQuery = savedQuery;
         _levels.Clear();
         _levels.Add(new ActionLevel(item.Title, () => _search.ActionsFor(item, context)).Load());
 
@@ -60,9 +72,34 @@ public partial class MainWindow
         Crumb.Visibility = Visibility.Visible;
         CrumbIcon.Source = item.Icon;
         CrumbGlyph.Text = item.Icon is null ? item.Glyph : "";
+        if (item.Icon is null && item.IconPath is not null)
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(ResultItem.Icon) && ReferenceEquals(_actionItem, item))
+                {
+                    CrumbIcon.Source = item.Icon;
+                    CrumbGlyph.Text = "";
+                }
+            };
         UpdateScopeStrip();
-        SetQueryText("");
+        SetQueryText(filter);
         RenderActions();
+    }
+
+    /// <summary>The Explorer folder and selection of the window in front arrived: rebuild its open action list (keeping
+    /// the filter), or the home row.</summary>
+    private void OnFrontWindowRead()
+    {
+        if (!IsVisible) return;
+        if (InActionMode && _actionItem?.Id.StartsWith("front:", StringComparison.Ordinal) == true)
+        {
+            try { foreach (var level in _levels) level.Load(); }
+            catch (Exception e) { Log.Error("rebuilding the front window's actions", e); return; }
+            int selected = ActionList.SelectedIndex;
+            RenderActions();
+            if (selected > 0 && selected < ActionList.Items.Count) ActionList.SelectedIndex = selected;
+        }
+        else if (!InActionMode && _front?.HomeRow == true && QueryBox.Text.Length == 0) Refresh(keepSelection: true);
     }
 
     private void OpenSubmenu(ResultAction submenu)
@@ -368,6 +405,7 @@ public partial class MainWindow
 
         if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) { SetScope(link); return; }
         if (Results.SelectedItem is ResultItem { LooseSuggestion: true }) { ApplyLoose(); return; }
+        if (Results.SelectedItem is ResultItem { OpensActions: true } && modifiers == ModifierKeys.None) { OpenActions(); return; }
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
         var chord = KeyChord.From(Key.Enter, modifiers);

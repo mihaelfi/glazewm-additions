@@ -48,6 +48,11 @@ internal sealed class ExplorerTabs(StaWorker worker)
     public static bool IsExplorer(WmWindow window) =>
         window.Handle != 0 && string.Equals(window.ProcessName, ProcessName, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The folder of an Explorer window's active tab and the items selected in it (at most <paramref name="cap"/>);
+    /// null when it isn't an Explorer folder window. Urgent: the launcher has just opened over it.</summary>
+    public Task<ExplorerContext?> ReadFrontAsync(long windowHandle, int cap = FrontWindowSource.SelectionCap) =>
+        worker.Invoke(() => ReadFront(windowHandle, cap), urgent: true);
+
     /// <summary>The tabs whose window GlazeWM manages, with that window, in the tabs' order.</summary>
     public static List<(ExplorerTab Tab, WmWindow Host)> Managed(IReadOnlyList<ExplorerTab> tabs, WmSnapshot wm)
     {
@@ -80,6 +85,65 @@ internal sealed class ExplorerTabs(StaWorker worker)
             return false;
         });
         return tabs;
+    }
+
+    private static ExplorerContext? ReadFront(long windowHandle, int cap)
+    {
+        ExplorerContext? found = null;
+        long active = ActiveTabHandle(windowHandle);
+        ForEachShellWindow((window, handle, tabHandle) =>
+        {
+            // The window's active tab (each tab is its own shell window); without tabs there is just the one.
+            if (handle != windowHandle || (active != 0 && tabHandle != 0 && tabHandle != active)) return false;
+            string path = FolderPath(window);
+            if (string.IsNullOrEmpty(path)) return false;
+            var selected = Selection(window, cap, out int total);
+            found = new ExplorerContext(path, (string?)window.LocationName ?? "", selected, total);
+            return true;
+        });
+        return found;
+    }
+
+    /// <summary><c>window.Document.SelectedItems()</c>: each item's path and whether it's a real folder (a .zip is a
+    /// "folder" to the shell). Disk checks only for local paths: a network one could stall on an unreachable server.</summary>
+    private static List<ExplorerItem> Selection(dynamic window, int cap, out int total)
+    {
+        var list = new List<ExplorerItem>();
+        total = 0;
+        object? document = null, items = null;
+        try
+        {
+            document = window.Document;
+            items = ((dynamic)document!).SelectedItems();
+            if (items is null) return list;
+            total = (int)((dynamic)items).Count;
+            for (int i = 0; i < total && list.Count < cap; i++)
+            {
+                object? item = null;
+                try
+                {
+                    item = ((dynamic)items).Item(i);
+                    if (item is null) continue;
+                    string path = ((dynamic)item).Path ?? "";
+                    bool shellFolder = ((dynamic)item).IsFolder;
+                    if (path.Length == 0) continue;
+                    bool folder = shellFolder && (path.StartsWith(@"\\", StringComparison.Ordinal) || !Path.IsPathFullyQualified(path)
+                        || Directory.Exists(path));
+                    list.Add(new ExplorerItem(path, folder));
+                }
+                finally { Release(item); }
+            }
+        }
+        catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+        {
+            // No folder view (still loading), or closing.
+        }
+        finally
+        {
+            Release(items);
+            Release(document);
+        }
+        return list;
     }
 
     /// <summary><c>window.Document.Folder.Self.Path</c>, releasing each object on the way: they live in Explorer, which

@@ -69,6 +69,10 @@ public partial class App
             detectOpen = on;
         };
         var favorites = new FavoriteSearchProvider(_glaze, actions, _settings, browserTabs, siteIcons, favoriteHistory);
+        // The window in front when the launcher opens (#, Alt+Shift+N while open, @N, the home row); Explorer's folder
+        // and selection are read on the shell worker.
+        var front = _front = new FrontWindowSource(actions, () => settingsStore.Current.FrontWindow, new Win32WindowFacts(),
+            handle => explorerTabs.ReadFrontAsync(handle));
         // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
         var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
         var shortcuts = new ShortcutSearchProvider(shortcutIndex);
@@ -97,6 +101,8 @@ public partial class App
                 // Windows Settings pages and classic tools ($): the table narrowed to this build and its policies.
                 settingsProvider,
                 new WorkspaceSearchProvider(actions),
+                // Under "Go to workspace N": "Move notepad to workspace N" for the window in front; the home row.
+                new FrontWindowSearchProvider(front, actions),
                 files,
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
                 new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
@@ -110,7 +116,7 @@ public partial class App
         _workspaces = new WorkspaceManager(_glaze);
         _ = new WindowRescue(_glaze, Dispatcher);
 
-        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings);
+        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings, front);
         files.Changed += _window.RefreshResults;
         favorites.Changed += _window.RefreshResults;
         shortcutIndex.Changed += _window.RefreshResults;

@@ -63,14 +63,15 @@ internal static class Scopes
     };
 
     /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available (plugin scopes from
-    /// <paramref name="extra"/>, by their chip name).</summary>
-    public static string HomeFooter(IEnumerable<SearchScope> available, IEnumerable<ScopeInfo>? extra = null)
+    /// <paramref name="extra"/>, by their chip name), and <c>#</c> for the window in front when that's on.</summary>
+    public static string HomeFooter(IEnumerable<SearchScope> available, IEnumerable<ScopeInfo>? extra = null, bool frontWindow = false)
     {
         var parts = new List<string> { "Type to search" };
         foreach (var (scope, _, prefix, _) in List)
             if (prefix is { } p && available.Contains(scope)) parts.Add($"{p} {LegendNames[scope]}");
         foreach (var info in extra ?? [])
             if (info.Prefix is { } p && available.Contains(info.Scope)) parts.Add($"{p} {info.Name}");
+        if (frontWindow) parts.Add($"{FrontWindowSource.Prefix} this window");
         parts.Add($"{Query.LoosePrefix} loose");
         parts.Add("Ctrl+Tab scope");
         parts.Add("Esc close");
@@ -172,6 +173,8 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public SearchScope? ScopeLink { get; init; }
     /// <summary>The "Try *… for a looser search" row: Enter or a click makes the query loose (<see cref="Query.WithLoose"/>).</summary>
     public bool LooseSuggestion { get; init; }
+    /// <summary>Enter opens the action list instead of running the first action (the front window's "This window" row).</summary>
+    public bool OpensActions { get; init; }
     /// <summary>Keycaps at the right of the row (a cheat-sheet row's key combinations, <see cref="KeyEntry.KeycapText"/>),
     /// in place of the badge.</summary>
     public string Keys { get; init; } = "";

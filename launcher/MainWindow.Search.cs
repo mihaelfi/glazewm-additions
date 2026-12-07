@@ -18,6 +18,13 @@ public partial class MainWindow
     {
         Placeholder.Visibility = QueryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_settingText) return;
+        // "#" typed first in All: the actions of the window that was in front (FrontWindow.cs).
+        if (_scope == SearchScope.All && !InActionMode && !Browsing && _front is { Enabled: true }
+            && QueryBox.Text.Length > 0 && QueryBox.Text[0] == FrontWindowSource.Prefix)
+        {
+            OpenFrontActions(QueryBox.Text[1..]);
+            return;
+        }
         // A prefix typed first in the All scope (. < ? >) picks that scope and becomes its chip.
         if (_scope == SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length > 0
             && _search.ForPrefix(QueryBox.Text[0]) is { } prefixed && _available.Contains(prefixed))
@@ -177,12 +184,18 @@ public partial class MainWindow
             return;
         }
         ShowEnterHint(item, actions.Count > 0 ? actions[0] : null);
+        if (item is { OpensActions: true } && actions.Count > 0)
+        {
+            item.EnterHint = "↵ Actions";
+            Footer.Text = "↵ actions" + (actions[0].Title == "Move to workspace" ? "   Ctrl+1‒9 move to workspace" : "") + "   Esc close";
+            return;
+        }
         if (item is null || actions.Count == 0)
         {
             var scopeName = _search.Info(_scope).Name.ToLowerInvariant();
             Footer.Text = (_scope, QueryBox.Text.Length) switch
             {
-                (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes()),
+                (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes(), _front?.Enabled == true),
                 (SearchScope.All, _) => $"No matches   {LooseHint}Esc close",
                 (SearchScope.Clipboard, 0) => "Nothing copied yet: text, images and files you copy show here   Ctrl+Tab scope   Esc close",
                 (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",

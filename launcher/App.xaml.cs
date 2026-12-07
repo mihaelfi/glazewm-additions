@@ -34,6 +34,7 @@ public partial class App : Application
     private Mutex? _mutex;
     private MainWindow? _window;
     private WorkspaceManager? _workspaces;
+    private FrontWindowSource? _front;
     private GlazeClient? _glaze;
     private UsageStore? _usage;
     private ClipboardHistory? _clipboard;
@@ -294,6 +295,20 @@ public partial class App : Application
         return null;
     }
 
+    /// <summary>Alt+Shift+N (and <c>ws:move:N</c>). While the launcher is open the foreground window is the launcher, so
+    /// it moves the window that was in front when it opened (<c>frontWindow.enabled</c>), as the key does with it closed.</summary>
+    private void MoveSlot(int slot)
+    {
+        if (_window is { IsVisible: true } window && _front is { Enabled: true })
+        {
+            var target = window.PreviousForeground;
+            window.HideLauncher(restoreFocus: false, $"Alt+Shift+{slot}");
+            _ = _workspaces?.MoveToSlot(slot, target);
+            return;
+        }
+        _ = _workspaces?.MoveToSlot(slot);
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != Native.WM_HOTKEY) return IntPtr.Zero;
@@ -301,7 +316,7 @@ public partial class App : Application
         if (id == HotkeyId) _window?.Toggle();
         else if (id == KeysHotkeyId) _window?.ToggleKeys();
         else if (id is >= FocusSlotHotkeyBase and <= FocusSlotHotkeyBase + 9) _ = _workspaces?.FocusSlot(id - FocusSlotHotkeyBase);
-        else if (id is >= MoveSlotHotkeyBase and <= MoveSlotHotkeyBase + 9) _ = _workspaces?.MoveToSlot(id - MoveSlotHotkeyBase);
+        else if (id is >= MoveSlotHotkeyBase and <= MoveSlotHotkeyBase + 9) MoveSlot(id - MoveSlotHotkeyBase);
         else if (id == SyncHotkeyId) _ = _workspaces?.SyncNow();
         else return IntPtr.Zero;
         handled = true;
@@ -338,7 +353,7 @@ public partial class App : Application
             case var f when f.StartsWith("ws:focus:", StringComparison.Ordinal) && int.TryParse(f[9..], out int fs) && fs is >= 0 and <= 9:
                 _ = _workspaces?.FocusSlot(fs); break;
             case var m when m.StartsWith("ws:move:", StringComparison.Ordinal) && int.TryParse(m[8..], out int ms) && ms is >= 0 and <= 9:
-                _ = _workspaces?.MoveToSlot(ms); break;
+                MoveSlot(ms); break;
             case "quit": Quit(); break;
             // Debug helpers (pipe only): type a query / render the window to snapshot.png.
             case "snapshot": _window?.SaveSnapshot(Paths.File("snapshot.png")); break;
