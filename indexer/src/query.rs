@@ -61,7 +61,7 @@ pub fn largest(indexes: &[&Index], scope: Option<(usize, u32)>, limit: usize) ->
         if flags & (DIR | DELETED | EXCLUDED) != 0 { return; }
         let size = index.size[i] as i64;
         if best.len() == limit && size <= best[limit - 1].key { return; }
-        if let Some((sv, se)) = scope { if sv != v || !index.is_under(i, se) { return; } }
+        if let Some((sv, se)) = scope && (sv != v || !index.is_under(i, se)) { return; }
         *count += 1;
         keep_top(best, Hit { key: size, score: 0, volume: v, entry: i as u32, highlight: (0, 0) }, limit);
     });
@@ -75,7 +75,7 @@ pub fn types(indexes: &[&Index], scope: Option<(usize, u32)>, limit: usize) -> V
     let results = parallel(indexes, HashMap::<Box<[u8]>, (u64, u64)>::new, |map, v, index, i| {
         let flags = index.flags[i];
         if flags & (DIR | DELETED | EXCLUDED) != 0 { return; }
-        if let Some((sv, se)) = scope { if sv != v || !index.is_under(i, se) { return; } }
+        if let Some((sv, se)) = scope && (sv != v || !index.is_under(i, se)) { return; }
         let mut buffer = [0u8; 16];
         let ext = extension_into(index.name(i), &mut buffer);
         match map.get_mut(ext) {
@@ -117,7 +117,7 @@ pub fn recent(indexes: &[&Index], scope: Option<(usize, u32)>, limit: usize, sin
         if modified < since || modified > until { return; }
         let key = modified as i64;
         if best.len() == limit && key <= best[limit - 1].key { return; }
-        if let Some((sv, se)) = scope { if sv != v || !index.is_under(i, se) { return; } }
+        if let Some((sv, se)) = scope && (sv != v || !index.is_under(i, se)) { return; }
         *count += 1;
         keep_top(best, Hit { key, score: 0, volume: v, entry: i as u32, highlight: (0, 0) }, limit);
     });

@@ -235,9 +235,7 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
                 let ext = extension_into(index.name(i), &mut buffer);
                 if !request.exts.iter().any(|e| e.as_bytes() == ext) { return; }
             }
-            if let Some((sv, se)) = scope {
-                if sv != v || !index.is_under(i, se) { return; }
-            }
+            if let Some((sv, se)) = scope && (sv != v || !index.is_under(i, se)) { return; }
 
             let mut score = 0i32;
             let mut highlight = (0, 0);

@@ -25,7 +25,7 @@ fn bytes_of<T: Copy>(v: &[T]) -> &[u8] {
 
 fn vec_of<T: Copy + Default>(bytes: &[u8]) -> Option<Vec<T>> {
     let size = size_of::<T>();
-    if bytes.len() % size != 0 { return None; }
+    if !bytes.len().is_multiple_of(size) { return None; }
     let mut v = vec![T::default(); bytes.len() / size];
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), v.as_mut_ptr() as *mut u8, bytes.len()) };
     Some(v)

@@ -213,8 +213,8 @@ impl Index {
                 state[e] = 1 | inherited;
             }
         }
-        for i in 0..n {
-            self.flags[i] = (self.flags[i] & !(NOISY | EXCLUDED)) | (state[i] & (NOISY | EXCLUDED));
+        for (flags, s) in self.flags.iter_mut().zip(&state) {
+            *flags = (*flags & !(NOISY | EXCLUDED)) | (s & (NOISY | EXCLUDED));
         }
 
         for i in 0..n {
@@ -358,8 +358,8 @@ impl Index {
         let n = self.len();
         let mut remap = vec![NONE; n];
         let mut count = 0u32;
-        for i in 0..n {
-            if self.flags[i] & DELETED == 0 { remap[i] = count; count += 1; }
+        for (r, flags) in remap.iter_mut().zip(&self.flags) {
+            if flags & DELETED == 0 { *r = count; count += 1; }
         }
         let mut next = Index::with_capacity(self.letter, count as usize, self.names.len() - self.garbage, remap[self.root as usize]);
         for i in 0..n {
@@ -437,8 +437,7 @@ mod tests {
     #[test]
     fn excluded_folder_is_flagged_but_still_counts() {
         let mut index = sample();
-        let mut settings = crate::settings::Settings::default();
-        settings.excluded = vec![r"C:\Games\Mods".into()];
+        let settings = crate::settings::Settings { excluded: vec![r"C:\Games\Mods".into()], ..Default::default() };
         index.refresh(&crate::settings::Rules::from(&settings));
         assert_ne!(index.flags[entry(&index, A_ZIP)] & EXCLUDED, 0);
         assert_eq!(index.flags[entry(&index, B_TXT)] & EXCLUDED, 0);

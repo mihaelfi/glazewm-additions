@@ -251,10 +251,10 @@ fn log_path() -> Option<PathBuf> {
 }
 
 fn trim_log() {
-    if let Some(path) = log_path() {
-        if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 256 * 1024) {
-            let _ = std::fs::remove_file(path);
-        }
+    if let Some(path) = log_path()
+        && std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 256 * 1024)
+    {
+        let _ = std::fs::remove_file(path);
     }
 }
 

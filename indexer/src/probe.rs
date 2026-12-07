@@ -403,7 +403,7 @@ fn scan(volume: &Volume, letter: char, info: &NtfsInfo) -> Result<(Index, ScanSt
     let started = Instant::now();
     let record_size = info.record_size;
     let cluster = info.bytes_per_cluster;
-    if record_size == 0 || cluster % record_size as u64 != 0 {
+    if record_size == 0 || !cluster.is_multiple_of(record_size as u64) {
         return Err(format!("unsupported layout: {record_size}-byte records, {cluster}-byte clusters"));
     }
 
@@ -670,7 +670,7 @@ fn search(indexes: &[Index], query: &str, pre_lowered: bool, top: usize) -> (Vec
         workers.into_iter().map(|w| w.join().unwrap()).collect()
     });
     let mut all: Vec<Hit> = results.iter().flat_map(|(b, _)| b.iter().copied()).collect();
-    all.sort_by(|a, b| b.score.cmp(&a.score));
+    all.sort_by_key(|h| std::cmp::Reverse(h.score));
     all.truncate(top);
     (all, results.iter().map(|(_, m)| m).sum())
 }

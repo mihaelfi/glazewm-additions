@@ -245,13 +245,15 @@ mod tests {
 
     #[test]
     fn normalize_tidies_and_rejects() {
-        let mut s = Settings::default();
-        s.drives = vec![
-            DriveSetting { serial: " 3c9474d9 ".into(), label: "C:".into(), enabled: true },
-            DriveSetting { serial: "3C9474D9".into(), label: "C:".into(), enabled: false },
-        ];
-        s.excluded = vec![r"c:\private\".into(), r"C:\Private".into()];
-        s.demoted = vec![" build ".into(), "Build".into()];
+        let mut s = Settings {
+            drives: vec![
+                DriveSetting { serial: " 3c9474d9 ".into(), label: "C:".into(), enabled: true },
+                DriveSetting { serial: "3C9474D9".into(), label: "C:".into(), enabled: false },
+            ],
+            excluded: vec![r"c:\private\".into(), r"C:\Private".into()],
+            demoted: vec![" build ".into(), "Build".into()],
+            ..Default::default()
+        };
         s.normalize().unwrap();
         assert_eq!(s.drives.len(), 1);
         assert_eq!(s.drives[0].serial, "3C9474D9");
@@ -259,14 +261,11 @@ mod tests {
         assert_eq!(s.excluded, [r"C:\private"]);
         assert_eq!(s.demoted, ["build"]);
 
-        let mut bad = Settings::default();
-        bad.drives = vec![DriveSetting { serial: "XYZ".into(), label: String::new(), enabled: true }];
+        let mut bad = Settings { drives: vec![DriveSetting { serial: "XYZ".into(), label: String::new(), enabled: true }], ..Default::default() };
         assert!(bad.normalize().is_err());
-        let mut bad = Settings::default();
-        bad.excluded = vec!["D:".into()];
+        let mut bad = Settings { excluded: vec!["D:".into()], ..Default::default() };
         assert!(bad.normalize().is_err());
-        let mut bad = Settings::default();
-        bad.demoted = vec![r"a\b".into()];
+        let mut bad = Settings { demoted: vec![r"a\b".into()], ..Default::default() };
         assert!(bad.normalize().is_err());
     }
 
@@ -281,8 +280,7 @@ mod tests {
 
     #[test]
     fn rules_match_names_in_any_case() {
-        let mut s = Settings::default();
-        s.excluded = vec![r"D:\Private".into()];
+        let s = Settings { excluded: vec![r"D:\Private".into()], ..Default::default() };
         let rules = Rules::from(&s);
         assert!(rules.demotes("Node_Modules", false));
         assert!(rules.demotes("Windows", true));

@@ -450,11 +450,14 @@ fn describe_change(old: &Settings, new: &Settings) -> String {
     if parts.is_empty() { "no effective change".into() } else { parts.join("; ") }
 }
 
+/// A file's name and its (size, last-write time, attributes).
+type FileDetails = (String, (u64, u64, u32));
+
 /// The unprivileged journal's records have no names: looks each changed file up by ID once for its current name, size,
 /// time and attributes. Records of files that are already gone again (or that this user can't open) are dropped,
 /// except deletes, which only need the record number.
 fn resolve_changes(volume: &Volume, changes: &mut Vec<Change>) {
-    let mut details: HashMap<u64, Option<(String, (u64, u64, u32))>> = HashMap::new();
+    let mut details: HashMap<u64, Option<FileDetails>> = HashMap::new();
     for c in changes.iter() {
         if c.reason & REASON_DELETE == 0 && !details.contains_key(&c.file_reference) {
             details.insert(c.file_reference, volume.file_details(c.file_reference));

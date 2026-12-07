@@ -110,7 +110,7 @@ fn dispatch(engine: &Arc<Engine>, r: &Value, client: &dyn Fn() -> String) -> Res
             })
         }
         "largest" | "types" | "recent" => {
-            let limit = limit_of(r, if op == "types" { 50 } else { 50 }, 2000);
+            let limit = limit_of(r, 50, 2000);
             engine.with_indexes(|indexes| {
                 let scope = match r["path"].as_str() { Some(p) => Some(resolve(indexes, p)?), None => None };
                 Ok(match op {
