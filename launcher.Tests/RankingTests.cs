@@ -151,6 +151,54 @@ public sealed class RankingTests : IDisposable
         Assert.DoesNotContain(engine.Search(Query.Parse("*x"), TestData.Snapshot()), r => r.Title.StartsWith('k'));
     }
 
+    private static ResultItem[] Suggestions(IEnumerable<ResultItem> rows) => rows.Where(r => r.LooseSuggestion).ToArray();
+
+    [Theory]
+    [InlineData("tfs xyz", 0, MatchQuality.None, true)]             // two words, nothing found
+    [InlineData("tfs xyz", 1, MatchQuality.Substring, true)]        // one weak result
+    [InlineData("tfs xyz", 2, MatchQuality.Subsequence, true)]      // two weak results
+    [InlineData("tfs xyz", 3, MatchQuality.Substring, false)]       // three: enough to look at
+    [InlineData("tfs xyz", 1, MatchQuality.Words, false)]           // a real words-in-order match
+    [InlineData("tfs xyz", 1, MatchQuality.Strong, false)]
+    [InlineData("tfsxyz", 0, MatchQuality.None, false)]             // one word: * changes little
+    [InlineData("*tfs xyz", 0, MatchQuality.None, false)]           // already loose
+    public void Two_words_with_nothing_or_little_weak_found_suggest_the_loose_search(string text, int count, object quality, bool shown)
+    {
+        var hits = Enumerable.Range(0, count).Select(i => TestData.Hit($"r{i}", (MatchQuality)quality, 500)).ToArray();
+        var engine = Engine(new FakeProvider(ResultKind.Favorite, hits));
+
+        foreach (var scope in new[] { SearchScope.All, SearchScope.Tabs })
+        {
+            var rows = engine.Search(Query.Parse(text), TestData.Snapshot(), scope);
+            Assert.Equal(shown ? 1 : 0, Suggestions(rows).Length);
+            if (shown) Assert.Same(rows[^1], Suggestions(rows)[0]);   // always last, never the top hit
+        }
+    }
+
+    [Fact]
+    public void The_suggestion_row_names_the_loose_query_and_is_alone_when_nothing_matched()
+    {
+        var engine = Engine(new FakeProvider(ResultKind.App));
+
+        var only = Assert.Single(engine.Search(Query.Parse("TFS xyz"), TestData.Snapshot()));
+        Assert.True(only.LooseSuggestion);
+        Assert.Equal("Try *tfs xyz for a looser search", only.Title);
+        Assert.Equal([4], only.TitleText.Positions!);   // the * is marked
+
+        var rows = engine.Search(Query.Parse("tfs xyz"), TestData.Snapshot());
+        Assert.DoesNotContain(rows, r => r.IsHeader);
+    }
+
+    [Fact]
+    public void A_weak_result_stays_the_top_hit_above_the_suggestion()
+    {
+        var engine = Engine(new FakeProvider(ResultKind.File, TestData.Hit("weak", MatchQuality.Substring, 300)));
+
+        var rows = engine.Search(Query.Parse("tfs xyz"), TestData.Snapshot());
+
+        Assert.Equal(["Top hit", "weak", "Try *tfs xyz for a looser search"], Titles(rows));
+    }
+
     [Fact]
     public void A_title_match_comes_before_a_subtitle_match_of_the_same_tier()
     {

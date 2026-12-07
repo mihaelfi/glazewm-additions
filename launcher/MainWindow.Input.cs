@@ -82,6 +82,7 @@ public partial class MainWindow
                     // Folders open inside the launcher (Ctrl+K still lists their actions); everything else lists actions.
                     if (Results.SelectedItem is ResultItem { BrowsePath: { } folder }) OpenFolder(folder);
                     else if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) SetScope(link);
+                    else if (Results.SelectedItem is ResultItem { LooseSuggestion: true }) ApplyLoose();
                     else OpenActions();
                 }
                 else if (ActionList.SelectedItem is ActionRow { Action.IsSubmenu: true } row) OpenSubmenu(row.Action);

@@ -23,8 +23,9 @@ items below track additional desktop verification.
 ### Launcher (`launcher.md`, Known issues)
 
 - **Fuzzy search (2026-12-07)** · `verify`. With the real keyboard: `tfs base`, `tfs repos`, `*base tfs`, `^*base tfs`
-  and a `*` query split between a favorite's name and its URL; the highlights (each word, title and URL), the `* loose`
-  footer and the Keys row; whether `*` rows feel too loose in All.
+  and a `*` query split between a favorite's name and its URL; the highlights (each word, title and URL), the `loose`
+  chip, the "Try *…" row with the mouse; whether `*` rows feel too loose in All, and whether the suggestion threshold
+  (0–2 weak results) is right.
 
 - **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
   Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.

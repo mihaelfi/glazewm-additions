@@ -32,6 +32,30 @@ public class QueryAndScopeTests
         Assert.Equal(new Query(text, token, loose), Query.Parse(raw));
     }
 
+    [Theory]
+    [InlineData("tfs base", "*tfs base")]
+    [InlineData("  tfs base", "*tfs base")]
+    [InlineData("@3 tfs base", "@3 *tfs base")]          // after a leading workspace target
+    [InlineData("tfs base @3", "*tfs base @3")]
+    [InlineData("*tfs base", "*tfs base")]               // already loose: unchanged
+    [InlineData("*.zip report", "**.zip report")]        // the extension filter stays a filter after the *
+    public void A_query_is_made_loose_by_a_star_before_its_words(string raw, string expected)
+    {
+        Assert.Equal(expected, Query.WithLoose(raw));
+        Assert.True(Query.Parse(Query.WithLoose(raw)).Loose);
+    }
+
+    [Fact]
+    public void Placeholders_mention_the_star_where_it_changes_matching()
+    {
+        string Shown(SearchScope scope) =>
+            Scopes.ShownPlaceholder(new ScopeInfo(scope, "", null, Scopes.Placeholder(scope)));
+        Assert.Contains("* any order", Scopes.Placeholder(SearchScope.All));
+        Assert.Equal("Search apps…   * any order", Shown(SearchScope.Apps));
+        Assert.Equal("Search files and folders…", Shown(SearchScope.Files));
+        Assert.Equal(Scopes.Placeholder(SearchScope.All), Shown(SearchScope.All));
+    }
+
     [Fact]
     public void The_star_is_not_a_scope_prefix_and_plugins_cannot_take_it()
     {

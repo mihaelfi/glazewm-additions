@@ -235,10 +235,17 @@
                    Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource AccentBrush}"
                    SelectionBrush="{StaticResource AccentBrush}" FontSize="18" VerticalContentAlignment="Center"
                    TextChanged="QueryBox_TextChanged"/>
-          <local:ChamferBorder x:Name="TargetChip" Grid.Column="2" Cut="4" Padding="7,1,7,2" Margin="10,0,0,0"
-                               VerticalAlignment="Center">
-            <TextBlock x:Name="TargetText" FontSize="11.5" FontWeight="SemiBold"/>
-          </local:ChamferBorder>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <local:ChamferBorder x:Name="LooseChip" Cut="4" Padding="7,1,7,2" Margin="10,0,0,0" VerticalAlignment="Center"
+                                 Visibility="Collapsed" Background="{StaticResource FocusFaceBrush}"
+                                 BorderBrush="{StaticResource AccentBrush}" ToolTip="Any word order, looser matching">
+              <TextBlock Text="loose" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource FocusTextBrush}"/>
+            </local:ChamferBorder>
+            <local:ChamferBorder x:Name="TargetChip" Cut="4" Padding="7,1,7,2" Margin="10,0,0,0"
+                                 VerticalAlignment="Center">
+              <TextBlock x:Name="TargetText" FontSize="11.5" FontWeight="SemiBold"/>
+            </local:ChamferBorder>
+          </StackPanel>
         </Grid>
       </local:ChamferBorder>
       <Rectangle Width="2" Margin="0,8" HorizontalAlignment="Left" Fill="{StaticResource AccentBrush}" IsHitTestVisible="False"/>

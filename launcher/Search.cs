@@ -24,7 +24,7 @@ internal static class Scopes
     /// which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard history, "quoted" text).</summary>
     public static readonly (SearchScope Scope, string Name, char? Prefix, string Placeholder)[] List =
     [
-        (SearchScope.All, "All", null, "Apps, windows, files, commands…   @3 → workspace 3"),
+        (SearchScope.All, "All", null, "Apps, windows, files…   * any order   @3 → ws 3"),
         (SearchScope.Apps, "Apps", '.', "Search apps…"),
         (SearchScope.Windows, "Windows", '<', "Search open windows and tabs…"),
         (SearchScope.Tabs, "Tabs", '^', "Search browser and Explorer tabs…"),
@@ -38,6 +38,13 @@ internal static class Scopes
         List.FirstOrDefault(s => s.Prefix == c) is { Prefix: not null } hit ? hit.Scope : null;
 
     public static string Placeholder(SearchScope scope) => List.First(s => s.Scope == scope).Placeholder;
+
+    /// <summary>What the search box shows when empty: the scope's placeholder, with the loose prefix mentioned in the
+    /// built-in scopes where it changes the matching (not Files: the index matches words in any order anyway). All's own
+    /// placeholder mentions it already.</summary>
+    public static string ShownPlaceholder(ScopeInfo info) =>
+        info.Scope is SearchScope.Apps or SearchScope.Windows or SearchScope.Tabs or SearchScope.Commands or SearchScope.Keys
+            or SearchScope.Clipboard ? $"{info.Placeholder}   {Query.LoosePrefix} any order" : info.Placeholder;
 
     private static readonly Dictionary<SearchScope, string> LegendNames = new()
     {
@@ -151,6 +158,8 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public bool IsHeader { get; init; }
     /// <summary>A "Show all …" row: Enter switches to this scope.</summary>
     public SearchScope? ScopeLink { get; init; }
+    /// <summary>The "Try *… for a looser search" row: Enter or a click makes the query loose (<see cref="Query.WithLoose"/>).</summary>
+    public bool LooseSuggestion { get; init; }
     /// <summary>Keycaps at the right of the row (a cheat-sheet row's key combinations, <see cref="KeyEntry.KeycapText"/>),
     /// in place of the badge.</summary>
     public string Keys { get; init; } = "";
@@ -272,6 +281,17 @@ internal readonly record struct Query(string Text, string? WorkspaceToken, bool 
     private static readonly Regex Target = new(@"(?:^|\s)@(\d{1,2})(?=\s|$)", RegexOptions.Compiled);
 
     public const char LoosePrefix = '*';
+
+    private static readonly Regex LeadingTarget = new(@"^\s*@\d{1,2}\s+", RegexOptions.Compiled);
+
+    /// <summary>The search box's text made loose: <c>*</c> before the words (after a leading "@N "). Unchanged when it
+    /// already is. The scope prefix is never in the box (it became the chip), so it stays.</summary>
+    public static string WithLoose(string raw)
+    {
+        if (Parse(raw).Loose) return raw;
+        var target = LeadingTarget.Match(raw);
+        return target.Success ? target.Value + LoosePrefix + raw[target.Length..].TrimStart() : LoosePrefix + raw.TrimStart();
+    }
 
     public static Query Parse(string raw)
     {
@@ -697,11 +717,13 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var results = new List<(ProviderResult Result, double Score, ResultKind Kind)>(64);
         var pinned = new List<ResultItem>();
         var all = Providers;
+        bool searched = false;
         foreach (var provider in all)
         {
             if (!Scopes.Includes(scope, provider.Kind) || !switches.IsOn(provider.SettingKey)) continue;
             // Section size 0: that kind shows only through its own scope, never in All (not even the home screen).
             if (scope == SearchScope.All && SectionSize(provider, sizes) == 0) continue;
+            searched = true;
             IEnumerable<ProviderResult> found;
             // A plugin's provider must never break the search (its data comes from another program).
             if (provider is IScopedProvider)
@@ -834,6 +856,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 else if (count > cap) ranked.Add(ShowAll($"Show all {total} in {provider.SectionTitle}", info.Scope));
             }
         }
+        if (searched && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
         foreach (var item in ranked) if (!item.IsHeader) item.Highlight(terms);
         return ranked;
     }
@@ -867,6 +890,36 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             top.Insert(at, entry);
             if (top.Count > limit) top.RemoveAt(limit);
         }
+    }
+
+    /// <summary>At most this many weak results still offer the loose search (<see cref="SuggestsLoose"/>).</summary>
+    public const int LooseSuggestionMaxResults = 2;
+
+    /// <summary>Offer "Try *…" (when some provider was searched at all) for a query of two or more words that isn't loose already and found nothing, or at most
+    /// <see cref="LooseSuggestionMaxResults"/> results that are all weak: below <see cref="MatchQuality.Words"/> (no word of
+    /// the query at a word start in the typed order).</summary>
+    private static bool SuggestsLoose(Query query, SearchTerms terms, List<Ranked> found)
+    {
+        if (query.Loose || !terms.MultiWord || found.Count > LooseSuggestionMaxResults) return false;
+        foreach (var entry in found)
+            if (entry.Result.Match.Quality >= MatchQuality.Words) return false;
+        return true;
+    }
+
+    private static ResultItem LooseSuggestionRow(string text)
+    {
+        const string lead = "Try ";
+        return new ResultItem
+        {
+            Id = "suggest:loose",
+            Title = $"{lead}{Query.LoosePrefix}{text} for a looser search",
+            Subtitle = "Any word order, looser matching",
+            Glyph = "", // search
+            UsageKey = "",
+            LooseSuggestion = true,
+            FixedTitleMatches = [lead.Length],
+            Actions = _ => [],
+        };
     }
 
     /// <summary>Rows a section shows in All: a loose query (<c>*</c>) shows <see cref="LooseExtraRows"/> more; a section of

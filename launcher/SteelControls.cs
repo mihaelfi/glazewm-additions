@@ -117,7 +117,7 @@ public sealed class KeyHints : FrameworkElement
     private const double CapHeight = 17, CapPad = 5, CapMin = 19, CapGap = 2, LabelGap = 5, PartGap = 13, Cut = 3, KeySize = 10.5;
     private static readonly Regex PartSplit = new(@"\s{3,}", RegexOptions.Compiled);
     private static readonly HashSet<string> AnywhereKeys = ["↵", "→", "←", "↑", "↓", "⇧"];
-    private static readonly HashSet<string> LeadingKeys = ["Esc", "Tab", "Backspace", ".", "<", "^", "?", ">", "!", "@"];
+    private static readonly HashSet<string> LeadingKeys = ["Esc", "Tab", "Backspace", ".", "<", "^", "?", ">", "!", "@", "*"];
     private static readonly string[] Modifiers = ["Ctrl+", "Shift+", "Alt+", "Win+"];
 
     private sealed record Piece(string Text, bool Key, double Width, double GapBefore);

@@ -120,7 +120,7 @@ public partial class MainWindow
         if (Browsing) ShowBrowseChrome();
     }
 
-    private string PlaceholderText => _search.Info(_scope).Placeholder;
+    private string PlaceholderText => Scopes.ShownPlaceholder(_search.Info(_scope));
 
     private void SetQueryText(string text)
     {
@@ -366,6 +366,7 @@ public partial class MainWindow
         }
 
         if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) { SetScope(link); return; }
+        if (Results.SelectedItem is ResultItem { LooseSuggestion: true }) { ApplyLoose(); return; }
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
         var chord = KeyChord.From(Key.Enter, modifiers);

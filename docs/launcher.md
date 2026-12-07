@@ -119,8 +119,15 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   shows letter-by-letter (subsequence) title matches in All too; subtitles never match letter by letter in All. Words
   may also be split between the title and a subtitle field (`*repos _git`: the tab's title and its URL), ranked as a
   subtitle match. Each All section shows **2 more rows** (a section of size 0 stays out). It works after a scope's
-  prefix: `^*base tfs` (the `^` becomes the chip, `*base tfs` stays in the box). The `*` stays in the box as typed; the
-  home footer shows `* loose`, and the Keys list has a row for it. Files stay strict (whole words in any order, never
+  prefix: `^*base tfs` (the `^` becomes the chip, `*base tfs` stays in the box). The `*` stays in the box as typed.
+  **How it shows:** a `loose` chip next to the `ws` chip while the query is loose (tooltip "Any word order, looser
+  matching"); the All placeholder says `* any order` (and so do the Apps, Windows, Tabs, Commands, Keys and Clipboard
+  placeholders, not Files, where words already match in any order); the home footer shows `* loose`; while two or more
+  words are typed without `*`, the footer adds `* any order`; and the Keys list has a `*` row. **Suggestion row:** a
+  query of two or more words without `*` that found nothing, or at most 2 results that are all weak (below "words in
+  order": no word-start match in the typed order), gets a last row "Try *<query> for a looser search"; Enter, → or a
+  click puts `*` before the words (after a leading `@N`) and searches again. It's always the last row, never the top hit,
+  and not shown when no provider was searched at all. Files stay strict (whole words in any order, never
   letter by letter; the `*` isn't sent). A plugin's query search gets the text without the `*` and `"loose": true`.
   `*` can't be a plugin's prefix.
 - **Windows actions (`search.providers.windowsActions`, on by default; in `>` and All's Commands section, subtitle
@@ -848,11 +855,11 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | File | Covers |
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, words in order, initials, substring, words in any order, subsequence), the user's examples (`tfs base`, `tfs repos`, `*base tfs`), camelCase and acronym word starts, words split between title and subtitle (loose only), score order within a tier, highlight positions (each word; ascending for loose matches) |
-| `QueryAndScopeTests.cs` | `@N` parsing, the loose `*` (`*base tfs`, `* base tfs`, with `@N`; `*.zip` isn't loose), the scope prefixes `.` `<` `^` `?` `>` `!` (and that `@`, `=`, `*` … aren't; plugins can't take `*`), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`, keys in All and `!`) |
+| `QueryAndScopeTests.cs` | `@N` parsing, the loose `*` (`*base tfs`, `* base tfs`, with `@N`; `*.zip` isn't loose), making a query loose (`Query.WithLoose`, after `@N`), the placeholders that mention `*`, the scope prefixes `.` `<` `^` `?` `>` `!` (and that `@`, `=`, `*` … aren't; plugins can't take `*`), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`, keys in All and `!`) |
 | `SearchPerfTests.cs` | Time per keystroke in All over 5,000 favorites (name, URL, folder), 500 tabs, 300 apps and 100 clipboard entries with some frecency, every keystroke of typical 1–3 word queries with and without `*`; prints the median and p95 (see How it works › Search speed); a generous bound so a busy machine doesn't fail it |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
-| `RankingTests.cs` | `SearchEngine`: tier, then title before subtitle, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; loose matches flooding one section don't bury another's strong match, `*` adds 2 rows (not to a size-0 section); one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
+| `RankingTests.cs` | `SearchEngine`: tier, then title before subtitle, then open windows (other workspace, then this one), then score (match + provider priority + frecency), title, ID; top hit and section order and sizes, "Show all" rows; loose matches flooding one section don't bury another's strong match, `*` adds 2 rows (not to a size-0 section); the "Try *…" suggestion's threshold (0–2 weak results for 2+ words, not 3, not a words-in-order match, not one word, not loose), always last; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
 | `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope (also with `*`), several words in All and in `^` (`tfs base`, `tfs repos`, `*base tfs`, `* base tfs`, `*tfs bse`; reversed words need `*`), words split between title and URL with `*` and their highlights, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand) |
 | `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
@@ -887,7 +894,7 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 ## Known issues and unverified
 
 - **Fuzzy search (2026-12-07):** to check by hand: highlights of words-in-order and `*` matches in real rows (title and
-  URL both marked for a split match), the `* loose` footer and the Keys row, `^*base tfs` typed with the real keyboard,
+  URL both marked for a split match), the `loose` chip, the "Try *…" row clicked with the mouse, `^*base tfs` typed with the real keyboard,
   and whether `*` rows feel too loose in All. A browser tab's URL is known only for the active tab of each window (UI
   Automation reads one address bar), so `*repos _git` finds only active tabs by URL; favorites always have theirs.
 - **Tab workspace actions (2026-12-05):** both actions passed live with two tabs in disposable Chrome, Edge, and File
@@ -1063,6 +1070,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-loose-hints-20261207-134408` before the loose-mode hints.
 - On the work PC (2026-12-07), the installed launcher folder was copied aside as `<install>.before-fuzzy-20261207-104134` before the
   fuzzy search update (the office install has no supervisor; GlazeWM starts the launcher).
 - `.glzr\launcher\before-tab-workspace-actions-20261205-150914\`: top-level installed files before the tab actions update.
@@ -1105,6 +1113,16 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Loose mode made visible** (user request after a `*ds` screenshot showed no sign of it). `MainWindow.xaml`: a `loose`
+  chip next to the `ws` chip (`MainWindow.Search.cs` `UpdateLooseChip`). `Search.cs`: the All placeholder is "Apps,
+  windows, files…   * any order   @3 → ws 3" (fits at 560 px); `Scopes.ShownPlaceholder` adds `* any order` to the
+  scopes where it changes matching; the engine adds the "Try *… for a looser search" row (`ResultItem.LooseSuggestion`,
+  `SuggestsLoose`: 2+ words, not loose, at most `LooseSuggestionMaxResults` = 2 results all below Words; last row;
+  only when a provider was searched); `Query.WithLoose`. `MainWindow.Actions.cs` / `Input.cs`: Enter, → and a click apply
+  it. The footer adds `* any order` for 2+ words without `*`, and `*` is drawn as a keycap (`SteelControls.cs`). The Keys
+  row reads "Loose search: any word order, looser matching". Tests in `RankingTests` and `QueryAndScopeTests`; all 710
+  pass. Deployed and checked with snapshots (`*ds`, `tfs base`, `zqxw vbnm` then Enter, `^*base tfs`, the empty box).
+  With several hints the footer is cut at the right (`* any order` can push `Ctrl+Tab scope` off), as before for long footers.
 - **Fuzzier search: words in order, a loose `*` mode, subtitles and speed** (user request). `Search.cs`: a new tier,
   **words in order** (each query word starts a word of the text, in the typed order: `tfs base` / `tfs repos` →
   "TFS Contoso.Base - Repos"), between a whole-phrase word start and initials, shown in All by every provider; word starts

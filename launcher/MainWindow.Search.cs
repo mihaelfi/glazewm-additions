@@ -31,11 +31,27 @@ public partial class MainWindow
 
     private Query CurrentQuery => Query.Parse(QueryBox.Text);
 
+    /// <summary>The "loose" chip next to the workspace chip: on while the query starts with <c>*</c>.</summary>
+    private void UpdateLooseChip() =>
+        LooseChip.Visibility = !InActionMode && !Browsing && CurrentQuery.Loose ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>The "Try *…" row: puts <c>*</c> before the words and searches again.</summary>
+    private void ApplyLoose()
+    {
+        SetQueryText(Query.WithLoose(QueryBox.Text));
+        Refresh(keepSelection: false);
+    }
+
+    /// <summary>The footer's "* any order" hint: shown while two or more words are typed without <c>*</c>.</summary>
+    private string LooseHint => CurrentQuery is { Loose: false } q && new SearchTerms(q.Text).MultiWord
+        ? $"{Query.LoosePrefix} any order   " : "";
+
     /// <summary>When the results were last rendered for a new query or scope (not a refresh).</summary>
     private DateTime _freshRender;
 
     private void Refresh(bool keepSelection)
     {
+        UpdateLooseChip();
         // The search box holds the action filter while the action list is open; the results wait.
         if (InActionMode) return;
         if (Browsing) { RenderBrowse(keepSelection); return; }
@@ -140,6 +156,13 @@ public partial class MainWindow
         if (InActionMode) { UpdateActionFooter(); return; }
         if (Browsing) { UpdateBrowseFooter(); return; }
 
+        if (Results.SelectedItem is ResultItem { LooseSuggestion: true } suggestion)
+        {
+            ShowEnterHint(suggestion, null);
+            suggestion.EnterHint = "↵ Search loosely";
+            Footer.Text = "↵ search with * (any order)   Ctrl+Tab scope   Esc close";
+            return;
+        }
         if (Results.SelectedItem is ResultItem { ScopeLink: not null } link)
         {
             ShowEnterHint(link, null);
@@ -160,10 +183,10 @@ public partial class MainWindow
             Footer.Text = (_scope, QueryBox.Text.Length) switch
             {
                 (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes()),
-                (SearchScope.All, _) => "No matches   Esc close",
+                (SearchScope.All, _) => $"No matches   {LooseHint}Esc close",
                 (SearchScope.Clipboard, 0) => "Nothing copied yet: text you copy shows here   Ctrl+Tab scope   Esc close",
                 (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",
-                _ => $"No {scopeName} match   Ctrl+Tab scope   Esc close",
+                _ => $"No {scopeName} match   {LooseHint}Ctrl+Tab scope   Esc close",
             };
             return;
         }
@@ -191,6 +214,7 @@ public partial class MainWindow
         }
         if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
         if (item.BrowsePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ browse");
+        if (LooseHint.Length > 0) parts.Add(LooseHint.TrimEnd());
         parts.Add("Ctrl+Tab scope");
         Footer.Text = string.Join("   ", parts);
     }
