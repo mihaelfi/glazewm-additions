@@ -165,6 +165,7 @@ internal sealed class FrontWindowSource(Actions actions, Func<FrontWindowSetting
             IconPath = front.ExePath,
             UsageKey = "win:" + front.ProcessName,
             OpensActions = true,
+            Preview = PreviewTargets.ForWindow(front.Handle),
             // The latest capture, so an Explorer selection read after the row was built is in its actions.
             Actions = ctx => ActionKits.FrontWindow(actions, Current is { } now && now.Handle == front.Handle ? now : front, ctx),
         };
@@ -206,6 +207,7 @@ internal sealed class FrontWindowSearchProvider(FrontWindowSource front, Actions
                 Glyph = "\uE7C4",
                 IconPath = current.ExePath,
                 UsageKey = "win:" + current.ProcessName,
+                Preview = PreviewTargets.ForWindow(current.Handle),
                 Actions = _ =>
                 [
                     new ResultAction(title, "\uE7C4", () => actions.MoveWindow(window, workspace, follow: true),

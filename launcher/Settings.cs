@@ -90,6 +90,9 @@ internal sealed class LauncherSettings
     /// <summary>Actions on the window that was in front when the launcher opened (<see cref="FrontWindowSource"/>).</summary>
     public FrontWindowSettings FrontWindow { get; set; } = new();
 
+    /// <summary>The live preview of the selected window, tab or running app beside the launcher (<see cref="PreviewWindow"/>).</summary>
+    public PreviewSettings Preview { get; set; } = new();
+
     /// <summary>Plugins by id (docs/plugins.md): on or off, and each search's rows in All and prefix. A plugin without an
     /// entry is on, with its own defaults.</summary>
     public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
@@ -325,6 +328,33 @@ internal sealed class FrontWindowSettings
     /// <summary>A "This window" row at the top of the home screen (Enter opens its actions). Off by default, so the home
     /// screen and Enter on an empty box stay as they were.</summary>
     public bool HomeRow { get; set; }
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>The window preview beside the launcher (<see cref="PreviewFit"/>).</summary>
+internal sealed class PreviewSettings
+{
+    public const int DefaultWidth = 360, MinWidth = 220, MaxWidth = 720;
+    public const string Auto = "auto", Right = "right", Left = "left", Below = "below";
+    public static readonly string[] Positions = [Auto, Right, Left, Below];
+
+    /// <summary>Show a live preview of the selected window, tab or running app (like Alt+Tab). On by default.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The most the preview's width may be, in DIPs; it gets narrower when there's less room.</summary>
+    public int Width { get; set; } = DefaultWidth;
+
+    /// <summary><c>auto</c> (right of the launcher, else left, else below), or always <c>right</c>, <c>left</c> or
+    /// <c>below</c> (no preview when there's no room there).</summary>
+    public string Position { get; set; } = Auto;
+
+    public void Clean()
+    {
+        Width = Math.Clamp(Width, MinWidth, MaxWidth);
+        var position = Position?.Trim().ToLowerInvariant();
+        Position = Positions.Contains(position) ? position! : Auto;
+    }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -892,6 +922,7 @@ internal sealed class SettingsStore : IDisposable
         windowActions.RestartTimeoutSeconds = Math.Clamp(windowActions.RestartTimeoutSeconds,
             WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds);
         s.FrontWindow ??= new();
+        (s.Preview ??= new()).Clean();
         var border = s.FocusBorder ??= new();
         border.Color = border.Color?.Trim() ?? "";
         border.Width = Math.Clamp(border.Width, FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth);

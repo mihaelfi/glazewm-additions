@@ -218,6 +218,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
                         loaded => icons.Request(favorite.Browser, favorite.Url, null, loaded))
                     : null,
                 Actions = ctx => FavoriteActions(favorite, certain ? host : null, ctx),
+                // Open: its browser window (a tab shows only when it's the one in front).
+                Preview = certain ? PreviewTargets.ForTab(host!, status.Active) : null,
             }, match);
         }
     }
@@ -320,7 +322,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
 /// <param name="Window">The browser window that (probably) has it open.</param>
 /// <param name="Certain">The URL itself was seen (an active tab), or a title only this favorite expects; false when another
 /// favorite expects that title too.</param>
-internal sealed record FavoriteStatus(WmWindow? Window, bool Certain)
+/// <param name="Active">It's the window's tab in front.</param>
+internal sealed record FavoriteStatus(WmWindow? Window, bool Certain, bool Active = false)
 {
     public static readonly FavoriteStatus Closed = new(null, false);
 
@@ -331,14 +334,14 @@ internal sealed record FavoriteStatus(WmWindow? Window, bool Certain)
     {
         foreach (var tab in tabs)
             if (tab.IsActive && tab.Url is { } url && FavoriteLocator.IsBrowser(tab.Host, favorite.Browser) && UrlMatch.IsSameOrUnder(url, favorite.Url))
-                return new FavoriteStatus(tab.Host, Certain: true);
+                return new FavoriteStatus(tab.Host, Certain: true, Active: true);
 
         foreach (var tab in tabs)
         {
             // An active tab whose URL is known shows another page: its title can't mean this favorite.
             bool urlKnown = tab.IsActive && tab.Url is not null;
             if (!urlKnown && FavoriteLocator.IsBrowser(tab.Host, favorite.Browser) && titles.Contains(tab.Title))
-                return new FavoriteStatus(tab.Host, Certain: !otherTitles.Contains(tab.Title));
+                return new FavoriteStatus(tab.Host, Certain: !otherTitles.Contains(tab.Title), Active: tab.IsActive);
         }
         return Closed;
     }

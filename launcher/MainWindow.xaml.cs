@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         if (_front is not null) _front.Changed += () => Dispatcher.BeginInvoke(OnFrontWindowRead);
         BuildScopeChips();
         SetUpChipScrolling();
+        SetUpPreview();
 
         Deactivated += (_, _) => OnDeactivated();
         PreviewKeyDown += OnPreviewKeyDown;
@@ -106,7 +107,12 @@ public partial class MainWindow : Window
     /// <summary>Keeps the window region in step with its size (the height follows the results) and DPI.</summary>
     private IntPtr FrameHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_SIZE) ApplyFrameRegion();
+        if (msg == WM_SIZE)
+        {
+            ApplyFrameRegion();
+            // Here, not on SizeChanged: the HWND has its new height now, so a preview below follows the launcher's edge.
+            PlacePreview();
+        }
         return IntPtr.Zero;
     }
 
@@ -162,6 +168,7 @@ public partial class MainWindow : Window
         Native.ForceForeground(_hwnd);
         QueryBox.Focus();
         Keyboard.Focus(QueryBox);
+        QueuePreview();
         if (_settings?.Current.SwitchToEnglish ?? true)
         {
             // After the activation messages, so this thread has taken over the shared input language.
@@ -253,6 +260,7 @@ public partial class MainWindow : Window
         {
             // While the launcher may still have focus, so the language goes back to the app the user returns to.
             _keyboard.Restore(_hwnd);
+            HidePreview();
             Hide();
             _confirm.Cancel();
             CloseActions();
@@ -275,6 +283,7 @@ public partial class MainWindow : Window
         if (Width != fit.Width) Width = fit.Width;
         if (MaxHeight != fit.MaxHeight) MaxHeight = fit.MaxHeight;
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, fit.X, fit.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        PlacePreview();
     }
 
     /// <summary>The monitors changed while the launcher is open: once they settle, fit it to the monitor it's now on.</summary>

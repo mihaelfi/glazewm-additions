@@ -120,6 +120,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                         loaded => icons.Request(browserProfile, tab.Url, tab.Title, loaded))
                     : null,
                 Actions = ctx => ActionKits.Tab(actions, host, ctx, "\uE774", () => ActivateTabAsync(tab), () => SelectTabAsync(tab)),
+                Preview = PreviewTargets.ForTab(host, tab.IsActive),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             }, match, host);
         }

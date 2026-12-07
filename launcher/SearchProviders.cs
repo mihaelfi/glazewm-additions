@@ -135,6 +135,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
                 MatchedAlias = alias,
                 AliasKey = app.UsageKey,
                 IconPath = app.IconPath,
+                Preview = PreviewTargets.ForApp(running, context.Wm),
                 Actions = ctx => ActionKits.App(actions, app, running, ctx),
             }, match);
         }
@@ -250,6 +251,7 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
                 AliasKey = target?.Key,
                 AliasTitle = target?.Title,
                 IconPath = identity.ExePath(window),
+                Preview = PreviewTargets.ForWindow(window),
                 Actions = ctx => ActionKits.Window(actions, window, identity.ExePath(window), ctx),
             }, match, window);
         }

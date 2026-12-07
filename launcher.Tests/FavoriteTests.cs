@@ -247,6 +247,17 @@ public sealed class FavoriteTests : IDisposable
 
         Assert.Same(_edgeThere, status.Window);
         Assert.True(status.Certain);
+        Assert.True(status.Active);
+    }
+
+    [Fact]
+    public void A_title_match_knows_whether_it_is_the_tab_in_front()
+    {
+        var front = FavoriteStatus.Evaluate(_team, Titles("Team board"), Titles(), [Tab(_edgeHere, "1", "Team board", active: true)]);
+        var behind = FavoriteStatus.Evaluate(_team, Titles("Team board"), Titles(), [Tab(_edgeHere, "1", "Team board")]);
+
+        Assert.True(front.IsOpen && front.Active);
+        Assert.True(behind.IsOpen && !behind.Active);
     }
 
     [Fact]

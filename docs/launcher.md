@@ -158,6 +158,20 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   default): a "This window" row pinned at the top of the home screen (its title, `This window · notepad`, its workspace
   chip, `· 3 selected` for Explorer); Enter opens its actions, Ctrl+1–9 moves it. `frontWindow.enabled` (on) switches the
   first three off; the home footer then drops `# this window`. Its actions are under Result actions.
+- **Window preview** (`preview`, on by default): while a row that stands for a window is selected, a live preview of that
+  window shows beside the launcher, like Alt+Tab's (a DWM thumbnail, so it's the window's real, current content). Its
+  caption is the window's title, then the program and a note. Which window: a **window** result its own (on any
+  workspace: GlazeWM hides other workspaces' windows by DWM cloaking, and DWM still has their content; minimized ones
+  show their last content); a **browser or Explorer tab** its window, which shows the window's tab in front, so a
+  background tab's note says "Background tab: shows the tab in front"; a **running app** the window Enter focuses
+  (`Actions.NextAppWindow`), "1 of 3 windows: the one Enter focuses" when it has several; an **open browser favorite**
+  its browser window (the same note unless it's the tab in front); the **window in front** rows (`#`, the home row, the
+  `@N` move row); a **plugin item** with a `window` (the window it resolves to, else its `hwnd`). Everything else, an
+  app that isn't running, folder browsing and the action list of a non-window row show none; with the action list open
+  on a window row the preview stays. It goes **right of the launcher**, else left, else below (`preview.position`),
+  top-aligned, 360 DIPs wide at most (`preview.width`) and narrower on a small screen, never off the work area; no
+  preview when nothing fits. It follows the selection after it settles: 150 ms for the first one, 60 ms to swap or
+  hide, so arrowing quickly doesn't flicker. It never takes focus and clicks go through it.
 - **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
   filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
   shows letter-by-letter (subsequence) title matches in All too; subtitles never match letter by letter in All. Words
@@ -652,6 +666,7 @@ is the launcher's behaviour from before the key existed.
   "navigation": { "emacsKeys": true },
   "windowActions": { "runAsAdmin": true, "restartTimeoutSeconds": 60 },
   "frontWindow": { "enabled": true, "homeRow": false },
+  "preview": { "enabled": true, "width": 360, "position": "auto" },
   "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
   "presentMode": { "display": "focus", "displayName": "", "position": "bottom", "size": "medium", "idleSeconds": 3, "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true }
 }
@@ -694,6 +709,11 @@ is the launcher's behaviour from before the key existed.
   (it stays one of the launcher's own prefixes, so no plugin takes it) and Alt+Shift+0–9 with the launcher open only
   switches workspace, as before. `frontWindow.homeRow` (default `false`): the "This window" row at the top of the home
   screen; off keeps the home screen and Enter on an empty box as they were. Both are read when used.
+- `preview` (`WindowPreview.cs`, `PreviewWindow.cs`): the window preview beside the launcher (see Using it). `enabled`
+  (default `true`); `false` keeps the launcher as it was. `width`: DIPs, 220–720 (default 360), the most it gets; it
+  shrinks to 220 before another place is tried. `position`: `auto` (the default: right, else left, else below), or
+  `right`, `left` or `below` only (no preview when that place has no room); anything else is `auto`. Read on each
+  selection change.
 - `fileIndex.autoStart` (default `true`): when GlazeIndex can't be reached (at launcher start, or a search or browse
   request), start `GlazeIndex.exe --user` (no admin), at most once a minute (`IndexStarter.cs`). Where an older GlazeIndex
   service still serves the pipe, GlazeIndex refuses to start and logs why (see indexer.md, "Moving from the service").
@@ -821,7 +841,9 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Window results:
   the Run as administrator switch (`windowActions.runAsAdmin`) and Restart's wait in seconds
   (`windowActions.restartTimeoutSeconds`). The window in front: "Act on the window that was in front…"
-  (`frontWindow.enabled`) and "Show it as a This window row…" (`frontWindow.homeRow`).
+  (`frontWindow.enabled`) and "Show it as a This window row…" (`frontWindow.homeRow`). Window preview: "Show a live
+  preview of the selected window…" (`preview.enabled`), its width (`preview.width`) and where it goes: four boxes that
+  act as one choice (`preview.position`).
   Window width. Focus border: "Draw a border around the focused window" (`focusBorder.enabled`), its thickness and
   corner radius, and its colour: a field with a swatch showing the colour in use (`#rrggbb` or `#rrggbbaa`; saved on
   leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps following GlazeWM) and "Use GlazeWM's
@@ -923,6 +945,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `App.xaml.cs` | The process's lifetime: single instance (mutex `Local\GlazeLauncher.Instance`), named-pipe server `GlazeLauncher` (current user only; a client that sends nothing within 2 s is dropped; a pipe that can't be served is logged once and retried with back-off), the pipe's commands, the detached relaunch, crash recovery and quitting |
 | `App.Composition.cs` | The composition root (`Compose`): the parts and how they're wired, in order (settings, providers, window, hotkeys, pipe), with named settings reactions; the launcher hotkey and the optional Keys hotkey through two `HotkeyService`s (each refuses the other's key, but a hand edit may swap them: `Partner`) |
 | `FocusBorder.cs` | The focused-window border. `FocusBorderLayout.For` (pure, tested): the ring around the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`, not `GetWindowRect`, which has Windows 10's invisible resize borders), cut to its monitor, none for a maximized or monitor-filling window. `FocusBorder`: one raw Win32 popup (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions off), Four strips (`Pieces`: top and bottom, `width + radius` tall, hold the corners; the sides are straight), each cut to the monitor. `Paint` fills a strip's premultiplied BGRA pixels from the signed distance to the outer (radius + width) and inner (radius) rounded rectangles at each pixel's centre, so the curves are anti-aliased. `FocusBorder`: four raw Win32 popups (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions and rounding off), each showing its strip with `UpdateLayeredWindow` (per-pixel alpha) from a DIB kept in a memory DC: a strip is repainted only when its size, the width, the radius or the colour change, so a move only moves it. Around a 2560×1440 window the four bitmaps are about 250 KB in all (a full-window bitmap would be about 14 MB). It goes right below the target (`hWndInsertAfter` = target): the ring shows in the gap and windows above the target still cover it. `Track` takes GlazeWM's focused window; out-of-context WinEvent hooks on the target's process (location change, show/hide/destroy, cloak/uncloak, minimize) update or hide it. Thickness and radius from `GetDpiForMonitor`. `GlazeBorderColor` reads GlazeWM's config. Wired in `App.StartFocusBorder` |
+| `WindowPreview.cs`, `PreviewWindow.cs`, `MainWindow.Preview.cs` | The window preview beside the launcher. `PreviewTargets` (pure, tested): which window a result previews (`ResultItem.Preview`, set by the providers), with a note for a background tab or an app with several windows. `PreviewFit` (pure, tested): right, left or below the launcher in physical pixels, from its rectangle, the work area, the DPI scale and the window's shape; `PreviewTiming`: 150 ms before the first preview, 60 ms to swap or hide. `PreviewWindow`: an opaque WPF window (a DWM thumbnail draws into an HWND's client area), owned by the launcher, topmost, `WS_EX_NOACTIVATE \| TRANSPARENT \| TOOLWINDOW`, `WM_NCHITTEST` → transparent; one thumbnail registered at a time (the new one before the old one goes, so a swap doesn't blank), the source cropped to the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), the caption from the window's title and process. Cloaked windows (other workspaces) still have their content in DWM. `MainWindow.Preview.cs`: follows `Results.SelectionChanged` with one `DispatcherTimer`, hides with the launcher, placed again after `PlaceOn` and on the launcher's `WM_SIZE` (its height follows the results; `SizeChanged` comes before the HWND has resized), and again when `#` opens or closes another window's actions |
 | `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and says "· presenting" while present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices |
 | `PresentKeys.cs` | Present mode's key catalog (pure, tested). `Chord` (Ctrl / Alt / Shift / Win + a virtual key), keycap label ↔ VK (the inverse of `KeyCatalog.KeyLabel`), `PresentKeys.Parse` (`0–9` ranges give one chord per digit). `PresentCatalog` indexes GlazeWM's rows (`KeyCatalogCache`: normal keys and each binding mode's), the launcher's (`KeyCatalog.LauncherKeys`: global, workspace and inside keys) and `WindowsShortcuts` by chord; `Match` applies the order (the active mode's keys replace GlazeWM's normal ones, as GlazeWM's `active_keybinding_configs` does; then the launcher's global keys, its workspace keys and GlazeWM's keys while connected, the inside keys while the launcher is open, the Windows list) and drops typing (`IsTyping`) and the launcher's editing keys (`IsEditing`). `OutcomeOf` reads what a GlazeWM command is expected to change; `FillDigit` writes the digit into a range's title |
 | `PresentInput.cs` | `KeyTracker` (pure, tested): key events → chord presses; drops synthetic keys, modifier-only presses and auto-repeat (a held key's key-down within 1.1 s of its last one; a longer gap means a missed key-up), and modifiers `GetAsyncKeyState` says are up. `InputHooks`: `WH_KEYBOARD_LL` and (for the ripple) `WH_MOUSE_LL` on one thread of their own with a message loop; each hook procedure only `PostThreadMessage`s the event to that thread and returns `CallNextHookEx`, so matching runs after the key has gone on. `Reinstall` puts them in front of hooks installed since (GlazeWM's, after a GlazeWM restart: its hook swallows the keys it binds). Nothing about keys is logged |
@@ -1136,6 +1159,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag; every kind: `path:` keys ignoring case and a trailing `\`, `aliasesEverywhere` off (no match, kept), `RemoveTarget`, `ActionsFor` adding the alias actions by `AliasKey` and setting, a kind kept out of All found by its alias (and `AliasAdded`), one row when Search and the alias rows both return it, file aliases while the file exists (background check), an Explorer tab sharing its folder's alias, a window by its process, a page alias finding its open tab or a row that opens it. Also `ClipboardHistoryTests` (an alias pins its entry, finds it in All, goes with it) and `KeyCatalogTests` (a key found in All by its alias) |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
+| `WindowPreviewTests.cs` | The window preview: which window each result previews (a window; a browser tab in front or in the background with its note; a running app's window Enter focuses with "1 of 2", a single-window app, an app not running; plugin items resolved or by `hwnd`; folders and commands none); placement (right at the set width, top-aligned; narrower on a 150 % screen; left; below, centred; nothing fits; a forced side never moves; a tall window keeping its shape on a short screen; unknown size; a second monitor); the follow delays (first, swap, hide, same window); `preview` settings defaults and cleaning |
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
@@ -1166,6 +1190,16 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
+
+- **Window preview (2026-12-07):** checked on the work PC with a feasibility probe (DWM thumbnails of a window on this
+  workspace, windows on other workspaces (cloaked), minimized windows, and Edge on another workspace all showed content)
+  and by loading the built `PreviewWindow` beside a stand-in launcher: Word and Edge on other workspaces showed, placed
+  right of it with the 10 px gap, top-aligned, and GlazeWM left the preview alone (an owned tool window of the ignored
+  process). Not checked in the running launcher yet (not deployed): arrowing through windows, tabs and apps (no flicker,
+  the swap delay), the caption with the real theme, a background tab's note, the left and below fallbacks on a small or
+  scaled screen, a display change while open, the Settings controls, an elevated window, and whether a cloaked window's
+  thumbnail updates live or shows its last frame (either is fine for telling windows apart). A minimized window outside
+  GlazeWM shows nothing when DWM reports only its small stub (under 48 px).
 
 - **Order in All (2026-12-07):** built with unit tests; the Settings › Search list (Move up / down, Alt+↑ / ↓ keeping the
   focus, Reset to default, the notes) isn't checked by hand yet, nor a hand edit of `search.sectionOrder` taking effect.
@@ -1466,6 +1500,18 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Window preview beside the launcher** (user request: "a preview of the window we are on, like … alt+tab … a small
+  preview to the side of the launcher"). New `WindowPreview.cs` (`PreviewTarget`, `PreviewTargets`, `PreviewFit`,
+  `PreviewTiming`), `PreviewWindow.cs` (the WPF window with the DWM thumbnail: `DwmRegisterThumbnail`,
+  `DwmUpdateThumbnailProperties`, the source cropped to `DWMWA_EXTENDED_FRAME_BOUNDS`; owned by the launcher, topmost,
+  `WS_EX_NOACTIVATE | TRANSPARENT | TOOLWINDOW`, the chamfered frame) and   `MainWindow.Preview.cs` (follows `Results.SelectionChanged` and the `#` action list through a `DispatcherTimer`, hides
+    with the launcher, placed again when the launcher moves or its HWND resizes). `ResultItem.Preview`, set by the window, browser tab, Explorer tab, app, favorite (new
+  `FavoriteStatus.Active`), front-window and plugin providers. `preview.enabled` / `width` / `position` in `Settings.cs`
+  and Settings › General › Window preview. User decisions: on by default; right, else left, else below; 360 DIPs; a
+  background tab shows its window with a note; a running app shows one window (the one Enter focuses: the user chose
+  "the most recent window", and this is that window unless it's the one in front, which Enter cycles away from) with
+  "1 of N"; the first preview after 150 ms. Feasibility probe first (see Known issues). Tests: `WindowPreviewTests.cs`
+  (15) and one in `FavoriteTests.cs`; all 1107 pass. Not deployed yet.
 - **Provider order in All** (user request; backlog "Search page: provider order and editable scope prefixes", the order
   half). New setting `search.sectionOrder` and `SectionOrder` (`Clean`, `Resolve`) in `Settings.cs`; `SearchEngine.Search`
   places the built-in and plugin sections in one loop over the resolved order (`SearchEngine.Sections` now carries each

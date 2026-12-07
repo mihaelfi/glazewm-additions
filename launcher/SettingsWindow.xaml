@@ -335,6 +335,29 @@
                        Text="Show it as a &quot;This window&quot; row at the top of the home screen; Enter opens its actions. Off by default: then Enter on an empty box runs the first recent item, as before."/>
           </CheckBox>
 
+          <ContentControl Style="{StaticResource Section}" Content="WINDOW PREVIEW"/>
+          <CheckBox x:Name="PreviewOn" Click="PreviewOn_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Show a live preview of the selected window beside the launcher, like Alt+Tab: windows (on any workspace), browser and Explorer tabs (their window; a background tab shows the tab in front), running apps (the window Enter focuses), the window in front (#) and plugin items with a window."/>
+          </CheckBox>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="PreviewWidthBox" Width="80" Tag="preview.width" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="Width, in pixels at 100 % scaling (220–720; 360 by default); narrower when the screen has less room"/>
+          </Grid>
+          <WrapPanel Margin="0,8,0,0">
+            <CheckBox x:Name="PreviewAuto" Tag="auto" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Right, else left, else below"/>
+            <CheckBox x:Name="PreviewRight" Tag="right" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Always right"/>
+            <CheckBox x:Name="PreviewLeft" Tag="left" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Always left"/>
+            <CheckBox x:Name="PreviewBelow" Tag="below" Click="PreviewPosition_Click" Content="Always below"/>
+          </WrapPanel>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
+                     Text="Where the preview goes. Always one side: no preview when that side has no room."/>
+
           <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>

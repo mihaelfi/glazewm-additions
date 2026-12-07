@@ -236,6 +236,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             AliasKey = key,
             FixedTitleMatches = fixedMatches,
             BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
+            Preview = PreviewTargets.ForPlugin(window, item.Window),
             Actions = ctx => PluginActions.Build(_host, row, search, ctx, context.Query.Text, services),
         };
     }

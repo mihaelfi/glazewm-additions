@@ -84,6 +84,8 @@ public partial class MainWindow
         UpdateScopeStrip();
         SetQueryText(filter);
         RenderActions();
+        // `#` opens another window's actions without moving the selection: the preview follows the list's window.
+        QueuePreview();
     }
 
     /// <summary>The Explorer folder and selection of the window in front arrived: rebuild its open action list (keeping
@@ -155,6 +157,7 @@ public partial class MainWindow
         Placeholder.Text = PlaceholderText;
         UpdateScopeStrip();
         if (Browsing) ShowBrowseChrome();
+        QueuePreview();
     }
 
     private string PlaceholderText => Scopes.ShownPlaceholder(_search.Info(_scope));

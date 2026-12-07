@@ -177,6 +177,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public bool LooseSuggestion { get; init; }
     /// <summary>Enter opens the action list instead of running the first action (the front window's "This window" row).</summary>
     public bool OpensActions { get; init; }
+    /// <summary>The window shown in the preview beside the launcher while this row is selected (<see cref="PreviewTargets"/>);
+    /// null for none.</summary>
+    public PreviewTarget? Preview { get; init; }
     /// <summary>Keycaps at the right of the row (a cheat-sheet row's key combinations, <see cref="KeyEntry.KeycapText"/>),
     /// in place of the badge.</summary>
     public string Keys { get; init; } = "";

@@ -28,6 +28,9 @@ public partial class SettingsWindow
         FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
         FrontWindowHomeRow.IsChecked = s.FrontWindow.HomeRow;
         WidthBox.Text = s.WindowWidth.ToString();
+        PreviewOn.IsChecked = s.Preview.Enabled;
+        PreviewWidthBox.Text = s.Preview.Width.ToString();
+        ShowPreviewPosition(s.Preview.Position);
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
         HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
@@ -166,6 +169,7 @@ public partial class SettingsWindow
     private static readonly Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> Numbers = new()
     {
         ["width"] = (LauncherSettings.MinWindowWidth, LauncherSettings.MaxWindowWidth, s => s.WindowWidth, (s, v) => s.WindowWidth = v),
+        ["preview.width"] = (PreviewSettings.MinWidth, PreviewSettings.MaxWidth, s => s.Preview.Width, (s, v) => s.Preview.Width = v),
         ["home.recent"] = (0, HomeSettings.MaxRows, s => s.Home.Recent, (s, v) => s.Home.Recent = v),
         ["home.recentlyOpened"] = (0, HomeSettings.MaxRows, s => s.Home.RecentlyOpened, (s, v) => s.Home.RecentlyOpened = v),
         ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
@@ -258,4 +262,22 @@ public partial class SettingsWindow
 
     private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(OpenWindowsFirst, (s, on) => s.Search.OpenWindowsFirst = on, GeneralStatus);
+
+    private void PreviewOn_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(PreviewOn, (s, on) => s.Preview.Enabled = on, GeneralStatus);
+
+    /// <summary>The position boxes work as one choice: the clicked one is the setting.</summary>
+    private void PreviewPosition_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string position }) return;
+        var current = _settings.Current.Preview.Position;
+        if (position != current && !_settings.Update(s => s.Preview.Position = position)) GeneralStatus.Text = NotSaved;
+        ShowPreviewPosition(_settings.Current.Preview.Position);
+    }
+
+    private void ShowPreviewPosition(string position)
+    {
+        foreach (var box in new[] { PreviewAuto, PreviewRight, PreviewLeft, PreviewBelow })
+            box.IsChecked = (string)box.Tag == position;
+    }
 }

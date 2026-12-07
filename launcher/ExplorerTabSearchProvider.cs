@@ -96,6 +96,7 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
                 IconPath = tab.IsNetwork ? null : tab.Path,
                 SourceIconPath = identity.ExePath(host),
                 BrowsePath = !tab.IsNetwork && !tab.IsShellOnly && Path.IsPathFullyQualified(tab.Path) ? tab.Path : null,
+                Preview = PreviewTargets.ForTab(host, tab.IsActive),
                 Actions = ctx => ActionKits.ExplorerTab(actions, host, ctx, tab, () => ActivateTabAsync(tab, host), () => SelectTabAsync(tab)),
             }, match, host);
         }

@@ -22,6 +22,11 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Window preview (2026-12-07)** · `verify`. Once deployed: arrow through windows, browser and Explorer tabs (one in
+  front, one behind: the note), running apps (one and several windows), `#` and a plugin item with a window; no flicker
+  when arrowing fast; the caption in the real theme; the left and below fallbacks on a small or 150 % screen; a monitor
+  change while open; Settings › General › Window preview (switch, width, the four position boxes); an elevated window;
+  whether a window on another workspace updates live or shows its last frame.
 - **Order in All (2026-12-07)** · `verify`. Settings › Search › Order in All: Move up / down, Alt+↑ / ↓ repeating
   with the focus kept, Reset to default, the notes (off, 0 rows, plugin off, not connected), and the launcher's sections
   following the new order at once (a hand edit of `search.sectionOrder` too).
@@ -191,6 +196,15 @@ Check by hand. Follow-up ideas:
 - **Re-read Explorer's selection while the launcher is open** · `idea` · S. It's read once when the launcher opens.
 - **More context kinds** · `idea` · M. A browser in front (copy the page's URL, open it in the other browser), VS Code in
   front (its folder), a terminal (its folder).
+
+### Window preview
+
+Built 2026-12-07 (see Check by hand). Follow-up ideas:
+- **A strip for apps with several windows** · `idea` · S–M. Today a running app previews the one window Enter focuses
+  ("1 of 3"); small thumbnails of all of them (up to 4) was the other option offered.
+- **A card for windows DWM can't show** · `idea` · S. A window DWM refuses or a minimized stub shows no preview; a card
+  with the app's large icon and the title could stand in.
+- **Mouse hover** · `idea` · S. The preview follows the keyboard selection only; hovering a row could preview it too.
 
 ### New result sources (providers)
 
