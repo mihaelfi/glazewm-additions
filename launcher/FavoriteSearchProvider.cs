@@ -135,7 +135,9 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         var favorites = _favorites;
-        if ((context.IsHome && !context.ListAll) || context.Query.WorkspaceToken is not null || favorites.Count == 0) yield break;
+        // The home screen (All, nothing typed): only with home.favorites, and only favorites in Recent's frecency.
+        bool recent = context.IsHome && !context.ListAll;
+        if (recent && !(_settings?.Current.Home.Favorites ?? false) || context.Query.WorkspaceToken is not null || favorites.Count == 0) yield break;
 
         bool detect = Options.DetectOpen;
         var icons = SiteIconsOn ? _siteIcons : null;
@@ -150,6 +152,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
 
         foreach (var favorite in favorites)
         {
+            if (recent && !context.Recents.ContainsKey(favorite.Key)) continue;
             var url = UrlMatch.WithoutScheme(favorite.Url);
             var prefix = $"{favorite.Browser.Name} favorite"
                 + (_multiProfile.Contains(favorite.Browser.Name) ? $" ({favorite.ProfileName})" : "") + " · ";

@@ -428,6 +428,10 @@
             <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="Open windows: the window switcher (0–200; 40 by default)"/>
           </Grid>
+          <CheckBox x:Name="HomeFavorites" Click="HomeFavorites_Click" Margin="0,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Favorites in Recent: browser favorites you open often show in Recent, like apps and commands. Off: Recent leaves favorites out, as before."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="RANKING"/>
           <CheckBox x:Name="OpenWindowsFirst" Click="OpenWindowsFirst_Click">

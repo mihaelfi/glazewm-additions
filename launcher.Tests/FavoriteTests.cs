@@ -520,6 +520,38 @@ public sealed class FavoriteTests : IDisposable
     }
 
     [Fact]
+    public void With_home_favorites_on_a_used_favorite_shows_in_recent()
+    {
+        var usage = new UsageStore(_dir.File("recent-usage.json"));
+        var team = Favorite("Team board", "https://tracker.example.com/team");
+        var artifacts = Favorite("Artifacts", "https://artifacts.example.com/ui");
+        usage.Record(team.Key, "11");
+        usage.Record("app:notepad", "11");
+        var notepad = new FakeProvider(ResultKind.App, ctx => ctx.IsHome && ctx.Recents.ContainsKey("app:notepad")
+            ? new[] { new ProviderResult(TestData.Item("Notepad", "app:notepad"), default) }
+            : [], settingKey: ProviderSwitches.AppsKey);
+        SearchEngine Home(string json, out FavoriteSearchProvider favorites)
+        {
+            var settings = TestData.Settings(_dir, json);
+            favorites = new FavoriteSearchProvider(new GlazeClient(), _actions, settings, new BrowserTabReader([_edge]), null,
+                new FavoriteHistory(new DatabaseCopies(_cache)), browsers: [_edge]) { Favorites = [team, artifacts] };
+            return new SearchEngine([notepad, favorites], usage, TestData.Aliases(settings), settings);
+        }
+
+        var on = Home("""{ "home": { "favorites": true } }""", out var provider);
+        var rows = Rows(on.Search(Query.Parse(""), TestData.Snapshot(_edgeHere)));
+        Assert.Equal("Recent", rows[0]);
+        Assert.Equal(["Notepad", "Team board"], rows[1..].Order());
+        Assert.Equal("★ favorite", on.Search(Query.Parse(""), TestData.Snapshot(_edgeHere)).Single(r => r.Title == "Team board").Badge);
+        Assert.Empty(provider.Search(Context("team @3")));
+
+        // Off (the default): the home screen as before.
+        var off = Rows(Home("{}", out _).Search(Query.Parse(""), TestData.Snapshot(_edgeHere)));
+        Assert.Equal(["Recent", "Notepad"], off);
+        Assert.False(TestData.Settings(_dir).Current.Home.Favorites);
+    }
+
+    [Fact]
     public void The_badge_says_where_a_favorite_is_open()
     {
         var provider = Provider(tabs:

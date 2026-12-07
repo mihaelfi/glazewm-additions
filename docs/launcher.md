@@ -116,7 +116,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **Ctrl+J and Ctrl+N move down, Ctrl+P up** (from the older launcher; `navigation.emacsKeys`, on by default), wrapping
   like ↓ ↑, in the results, folder browsing and the Ctrl+K list (its submenus and text-entry levels too). Ctrl alone:
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
-- An **empty query** lists recent items for the current workspace ("Recent"), then up to four files and folders you
+- An **empty query** lists recent items for the current workspace ("Recent"; browser favorites too with `home.favorites`), then up to four files and folders you
   opened anywhere ("Recently opened": Windows' own Recent items, `%APPDATA%\Microsoft\Windows\Recent`, with when you opened
   them), then every open window (other workspaces first, "Open windows") as a window switcher. The Files scope (`?`) with
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
@@ -478,7 +478,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   bookmark folders named in `favorites.folders` (default `Launcher favorites`; any case, at any level of the bookmarks,
   subfolders included), from every profile of Edge and Chrome. Make such a folder in the browser to use them; without one
   nothing changes. They show from the first letter in their own "Favorites" section after Browser tabs (3 rows) and in
-  the Tabs scope (`^`, which with an empty query lists them all), never on the home screen or with `@N`. A favorite
+  the Tabs scope (`^`, which with an empty query lists them all), never with `@N`, and on the home screen only in Recent
+  with `home.favorites` (off by default; the ones you've opened, by frecency). A favorite
   matches by name, then by address (scheme ignored, highlighted in the subtitle), then by its subfolder. The row has the
   site's icon (with `browserTabs.siteIcons`; a star until it's found) with the browser on the corner chip, the subtitle
   `Edge favorite · <subfolder> · example.com/page` (the profile's name is added, `Edge favorite (Work)`, when that
@@ -734,7 +735,7 @@ is the launcher's behaviour from before the key existed.
   ],
   "workspaceOrder": "primaryFirst",
   "windowWidth": 720,
-  "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
+  "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40, "favorites": false },
   "search": {
     "openWindowsFirst": true,
     "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true,     "keys": true, "windowsActions": true, "settingsPages": true, "calculator": true, "paths": true, "env": true },
@@ -842,6 +843,9 @@ is the launcher's behaviour from before the key existed.
   Enter always opens a new tab.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
+  `favorites` (default `false`): browser favorites you've opened compete for the Recent rows by frecency, like apps and
+  commands (with their `★` badge); off leaves them out of Recent as before. Settings › General, "Favorites in Recent".
+  Browser tabs never show in Recent (their usage is counted per browser, and a tab is gone once closed).
 - `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
   commands. Off: the tier, then the score (match, provider priority, frecency) decide alone. The home screen and empty
   scope lists still list open windows by workspace.
@@ -934,7 +938,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   (`frontWindow.enabled`) and "Show it as a This window row…" (`frontWindow.homeRow`). Window preview: "Show a live
   preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
   (`preview.clipboard`), its width (`preview.width`) and where it goes: four boxes that
-  act as one choice (`preview.position`).
+  act as one choice (`preview.position`). Home screen: the three row counts (`home.recent`, `home.recentlyOpened`,
+  `home.openWindows`) and "Favorites in Recent" (`home.favorites`).
   Window width. Focus border: "Draw a border around the focused window" (`focusBorder.enabled`), its thickness and
   corner radius, and its colour: a field with a swatch showing the colour in use (`#rrggbb` or `#rrggbbaa`; saved on
   leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps following GlazeWM) and "Use GlazeWM's
@@ -1256,7 +1261,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
 | `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope (also with `*`), several words in All and in `^` (`tfs base`, `tfs repos`, `*base tfs`, `* base tfs`, `*tfs bse`; reversed words need `*`), words split between title and URL with `*` and their highlights, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand) |
 | `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
-| `BrowserWindowProfileTests.cs` | A window's profile from its title (Edge's and Chrome's forms, zero-width characters, a page title or unknown name never taken for a profile), the accessible name and the profile button (whole words, one profile only), one profile, private windows (and a page about them that isn't one), Local State's shown names (`shortcut_name`, a renamed profile, the account's given name). Favorites (`FavoriteTests.cs`): `NewTabTarget`, another profile's tab not counted, the live check skipping other profiles' windows; tab rows naming the profile (`BrowserTabTests.cs`) |
+| `BrowserWindowProfileTests.cs` | A window's profile from its title (Edge's and Chrome's forms, zero-width characters, a page title or unknown name never taken for a profile), the accessible name and the profile button (whole words, one profile only), one profile, private windows (and a page about them that isn't one), Local State's shown names (`shortcut_name`, a renamed profile, the account's given name). Favorites (`FavoriteTests.cs`): `NewTabTarget`, another profile's tab not counted, the live check skipping other profiles' windows, `home.favorites` (a used favorite in Recent, off by default); tab rows naming the profile (`BrowserTabTests.cs`) |
 | `TabUrlTests.cs` | Background tabs' URLs from History on generated profiles: the rule (one page, 2–3 ambiguous, 4+ none, browser pages ignored, http/https/www counted once), the window's profile or every profile, private windows, active tabs with a URL and unknown titles left out, two open tabs sharing a title; tab rows (`≈` subtitle, ` ?`, URL match and highlight, ranking below the address bar's URL, alias key, Copy URL, a page alias finding the background tab, the setting off and `matchUrls` off), and `RefreshAsync` loading in the background with `Changed` once |
 | `SiteIconTests.cs` | Site icons on small generated `Favicons`/`History` databases (synthetic pages) in the temp data folder, ported from the older launcher: a title finds the most recent page's 32 px icon, exact URL beats title, same-site fallback, unknown pages, missing profile or folder, corrupt image data; new: scheme-less address-bar URLs (`UrlCandidates`), every `Local State` profile, an unreadable `Local State`, copies in `cache\` and refreshed only after a minute, `DeleteAll`/`Delete`, background `Request` / `Cached`, `Clear`; the provider sets `PreferredIcon` only with `siteIcons` on (and with `matchUrls` off the row is otherwise as before); the setting. The provider gets its own browser table, so no test reads real browser data |
 | `ShortcutFolderTests.cs` | Shortcut folders on synthetic temp folders (`.lnk` files made with `IShellLink`, or for network targets written byte by byte from a simple ID list, because making them through the shell looks the server up; `.url` files written as text; generic `\\server\share` names). Ported from the older launcher's `PlacesTests`: a scan (folder, file and web links, plain files, `desktop.ini` and hidden files skipped, subfolder groups), missing and network roots skipped, `IsFolderTarget`, a link to a share is a network folder, changed links re-read. New: a recording `IPathProbe` proves no UNC or mapped-network-drive path is ever checked (and the network read stays under 2 s; a server lookup took about 5 s), mapped drives count as network, network icon files, badges, the watcher, a setting change and a folder created later; the provider (subtitles, badge, icon and browsing only when local, name / target / group matching and highlights, home / `@N` / `?`, loose matches only in `?`, `Offers`); actions per kind (local and network folders, `folders.openIn = tab`, program and network file shortcuts, web links, plain files, shell items); the engine (section after Apps, `?` only, switch and size, an alias, **no indexed folders = results and chips as before**); index hits inside the folders; settings (defaults, cleanup, unknown keys) |
@@ -1488,6 +1493,8 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   `name` "Profile 1" with `shortcut_name` "Work"). Not yet checked: two Edge profiles side by side, Chrome with several
   profiles (its accessible window name and profile button), InPrivate and Incognito windows, a favorite of a profile
   with no window (a new window on this workspace), and other languages (the private words are English).
+- **Favorites in Recent (2026-12-07, `home.favorites`, off by default) is not deployed or checked live.** Unit-tested in
+  the engine; not yet checked with the real home screen.
 - Minimized windows are sometimes missing from results (needs a repro). Tracked in the backlog.
 - **Shortcut folders (2026-11-30) are not deployed or checked live in the launcher.** Checked: unit tests (real `.lnk`
   and `.url` files in temp folders, a watcher, the engine) and an offscreen render of the Search page. Not yet checked:
@@ -1636,6 +1643,11 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Favorites in Recent** (user request, extension-free tab work item 4; backlog "Favorites in Recent"). New setting
+  `home.favorites` (off by default, so the home screen stays as it was; Settings › General, "Favorites in Recent"): on,
+  favorites you've opened compete for the Recent rows by frecency like apps and commands (`FavoriteSearchProvider.Search`
+  yields those in `context.Recents` on the home screen). Tabs stay out of Recent (counted per browser; gone once closed).
+  Test in `FavoriteTests.cs`. Not deployed.
 - **URLs of background tabs from History** (user request, extension-free tab work item 1). New `BrowserTabUrls.cs`
   (`TabUrls`, `InferredUrl`): the newest page with the tab's exact title in its window's profile (every profile when
   unknown); 2–3 pages share the title → shown with ` ?`, 4+ → none; never private windows or browser pages.

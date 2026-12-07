@@ -107,6 +107,8 @@ items below track additional desktop verification.
 - **Background tab URLs from History (2026-12-07)** · `verify`. Rows gaining `≈ url` a moment after opening, `?` on
   shared titles, typing part of a background tab's address, Copy URL, an alias on a background tab, Chrome, and the
   Settings › Search switch (copies gone once it and "Detect open favorites" are both off).
+- **Favorites in Recent (2026-12-07)** · `verify`. Turn on Settings › General › "Favorites in Recent", open a favorite a
+  few times, and check it shows in Recent with its badge (and doesn't crowd out apps you use more); off by default.
 - **Explorer tabs** and `folders.openIn = tab`: a tab on a hidden workspace, two tabs with the same name, a network folder.
 - **Shortcut folders** with a real folder of shortcuts, including one to an unreachable share (the launcher must stay quick).
 - **Keys cheat sheet (`!`):** Enter on GlazeWM rows and `shell-exec` rows, entering `resize` mode, the Keys hotkey,
@@ -270,7 +272,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
   floating-ignored Explorer window or one with GlazeWM down is missing.
 - **Browser follow-ups:**
-  - **Favorites in Recent** · `idea` · S. Favorites record frecency but, like tabs, never show on the home screen.
   - **Firefox bookmarks** · `idea` · M. `places.sqlite` (copied like History) holds bookmarks and titles; it needs its own
     reader and opening rules (`-P <profile>`), and Firefox tabs aren't readable yet (see below).
   - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
