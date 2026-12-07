@@ -12,20 +12,20 @@
 .clock-control {
   min-height: 30px;
   padding: 4px 10px;
-  border: 1px solid #2d4660;
+  border: 1px solid var(--control-line);
   border-radius: 3px;
-  background: #132435;
+  background: var(--control-face);
   color: var(--text);
   font-size: 13px;
 }
-.clock-control:hover:not(:disabled):not([aria-disabled='true']) { border-color: #4f7898; background: #1f3a52; }
+.clock-control:hover:not(:disabled):not([aria-disabled='true']) { border-color: var(--control-hover-line); background: var(--control-hover); }
 .clock-control:disabled, .clock-control[aria-disabled='true'] { opacity: .55; cursor: default; }
-.clock-primary { border-color: var(--accent); background: #17334c; color: #f0f7ff; }
+.clock-primary { border-color: var(--accent); background: var(--selected-face); color: var(--selected-text); }
 .clock-panel .clock-control:focus-visible { outline-color: var(--activity-accent); }
 .clock-panel .clock-primary {
   border-color: color-mix(in srgb, var(--hue) 70%, var(--edge));
-  background: #17334c;
-  color: #f0f7ff;
+  background: var(--selected-face);
+  color: var(--selected-text);
 }
 .calendar-card { padding: 8px 10px 7px; }
 .calendar-head {
@@ -48,8 +48,8 @@
 .calendar-grid time[aria-current='date'] {
   border: 1px solid var(--accent);
   border-radius: 3px;
-  background: #17334c;
-  color: #f0f7ff;
+  background: var(--selected-face);
+  color: var(--selected-text);
   font-weight: 750;
 }
 
@@ -64,9 +64,9 @@
   width: 100%;
   min-height: 32px;
   padding: 5px 8px;
-  border: 1px solid #2d4660;
+  border: 1px solid var(--control-line);
   border-radius: 3px;
-  background: #0b1623;
+  background: var(--input-face);
   color: var(--text);
   font: inherit;
 }

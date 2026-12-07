@@ -10,7 +10,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #3d5870 transparent;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 .drive-tiles:focus-visible { outline: 1px solid var(--activity-accent); outline-offset: -1px; }
 .drive-tiles > li { display: flex; min-width: 0; }
@@ -30,7 +30,7 @@
   background: transparent;
   text-align: start;
 }
-.drive-tile:is(:hover, :focus-visible) { --frame-line: #4f7898; --frame-fill: #13243a; }
+.drive-tile:is(:hover, :focus-visible) { --frame-line: var(--control-hover-line); --frame-fill: #13243a; }
 .drive-tile:focus-visible { outline-color: var(--activity-accent); }
 .drive-tile.low-space {
   --frame-line: color-mix(in srgb, var(--full) 72%, var(--edge));

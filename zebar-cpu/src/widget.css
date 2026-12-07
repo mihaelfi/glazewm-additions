@@ -25,6 +25,22 @@
   --graph-dot-ring: #09131e;
   --segment-off: #1a2a3c;
   --ring-track: #2b3f54;
+  /* Controls: buttons, selects and inputs, their hover, and a selected choice. */
+  --control-line: #2d4660;
+  --control-face: #132435;
+  --control-hover: #1f3a52;
+  --control-hover-line: #4f7898;
+  --input-face: #0b1623;
+  --row-hover: #16283a;
+  --selected-face: #17334c;
+  --selected-text: #f0f7ff;
+  --scrollbar: #3d5870;
+  /* Heat ramp stops used in CSS (`heat.ts` HEAT_RAMP has them all; a test keeps these equal). */
+  --heat-75: #e6c75a;
+  --heat-88: #f08c4a;
+  --heat-100: #ff5c5c;
+  /* The GPU hue, also the battery's charging colour and the bar's download arrow. */
+  --green: #9bd76f;
   color: var(--text);
 }
 
@@ -32,7 +48,7 @@
 .tone-storage { --hue: #75cfff; --c1: #75cfff; --c2: #a3c3d8; }
 .tone-ram { --hue: #64d3cd; }
 .tone-cpu { --hue: #71b8f0; }
-.tone-gpu { --hue: #9bd76f; }
+.tone-gpu { --hue: var(--green); }
 .tone-network { --hue: #ac9de7; --c1: #ac9de7; --c2: #c3bbe0; }
 .tone-clock { --hue: #a3b9d9; }
 
@@ -76,7 +92,7 @@ h1, h2, p { margin: 0; }
   gap: 8px;
   padding: 12px 14px;
   overflow: hidden;
-  scrollbar-color: #3d5870 transparent;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 /* Chamfered frame: a 1 px edge (--frame-line, may be a gradient) around a face (--frame-fill). */
 .popup-frame {

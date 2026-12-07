@@ -38,11 +38,11 @@
   --battery-level: #9fc4e4;
   margin-inline: 0;
 }
-.bar .battery[data-level="charging"] { --bar-accent: #9bd76f; --battery-level: #9bd76f; }
-.bar .battery[data-level="low"] { --bar-accent: #e6c75a; --battery-level: #f08c4a; }
+.bar .battery[data-level="charging"] { --bar-accent: var(--green); --battery-level: var(--green); }
+.bar .battery[data-level="low"] { --bar-accent: var(--heat-75); --battery-level: var(--heat-88); }
 .bar .battery[data-level="critical"] {
-  --bar-accent: #ff5c5c;
-  --battery-level: #ff5c5c;
+  --bar-accent: var(--heat-100);
+  --battery-level: var(--heat-100);
   --bar-edge: #b5474c;
   --bar-face: #2c151b;
 }
@@ -98,8 +98,8 @@
 .bar .workspace.displayed { --bar-accent: #7cb7e6; color: #e3f1fb; }
 .bar .workspace.focused {
   --bar-edge: #69bbe9;
-  --bar-face: #17334c;
-  color: #f0f7ff;
+  --bar-face: var(--selected-face);
+  color: var(--selected-text);
 }
 .bar .layout-control {
   --bar-cut: 6px;
@@ -177,7 +177,7 @@
 .bar-rate-first { color: var(--c1); }
 .bar-rate-second { color: var(--c2); }
 /* The network card's arrows: download green, upload orange (the GPU green and the heat ramp's orange). */
-.bar { --rate-down: #9bd76f; --rate-up: #f08c4a; }
+.bar { --rate-down: var(--green); --rate-up: var(--heat-88); }
 .bar-rate .rate-down { color: var(--rate-down); }
 .bar-rate .rate-up { color: var(--rate-up); }
 .bar-rate-value { text-align: end; }

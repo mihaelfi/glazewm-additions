@@ -8,9 +8,9 @@
   --activity-title-face: linear-gradient(100deg, #15283a, #0f1c2a);
   --activity-section-face: linear-gradient(90deg, #1b3045, #142536);
   --activity-section-hover: #213a50;
-  --activity-button-line: #2d4660;
-  --activity-button-face: #132435;
-  --activity-button-hover: #1f3a52;
+  --activity-button-line: var(--control-line);
+  --activity-button-face: var(--control-face);
+  --activity-button-hover: var(--control-hover);
   --activity-chevron: #a8c6dd;
   --tile-line: #263a50;
   --tile-fill: #101d2c;
@@ -150,11 +150,11 @@
   color: var(--muted);
   font-size: 13px;
 }
-.popup-tabs button:hover { border-color: #4f7898; background: #1f3a52; }
+.popup-tabs button:hover { border-color: var(--control-hover-line); background: var(--control-hover); }
 .popup-tabs button[aria-selected='true'] {
   border-color: color-mix(in srgb, var(--hue) 70%, var(--edge));
-  background: #17334c;
-  color: #f0f7ff;
+  background: var(--selected-face);
+  color: var(--selected-text);
 }
 .popup-tabs button:focus-visible { outline-color: var(--activity-accent); }
 .popup-tabs .bar-icon { flex: none; width: 14px; height: 14px; }

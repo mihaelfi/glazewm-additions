@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   networkPanelHeight, PANEL_TABS, panelHeights, PROCESS_TAB_HEIGHT, storagePanelHeight,
@@ -23,6 +25,15 @@ test('heat colours follow the ramp and clamp out-of-range values', () => {
   assert.equal(heatColor(Number.NaN), heatColor(0));
   assert.equal(heatColor(75), '#e6c75a', 'a stop is exact');
   assert.equal(withAlpha('#ff5c5c', 2), 'rgb(255 92 92 / 1)');
+});
+
+test('the heat stops the CSS uses are the ramp’s', () => {
+  const css = readFileSync(join(process.cwd(), 'src', 'widget.css'), 'utf8');
+  const stops = [...css.matchAll(/--heat-(\d+):\s*(#[0-9a-f]{6})/gi)];
+  assert.ok(stops.length >= 3);
+  for (const [, stop, color] of stops) {
+    assert.equal(color.toLowerCase(), HEAT_RAMP.find(([at]) => at === Number(stop))?.[1], `--heat-${stop}`);
+  }
 });
 
 test('throughput values keep three significant digits and step units at 1000', () => {

@@ -14,7 +14,7 @@
   grid-template-columns: 40px minmax(0, 1fr);
   max-height: clamp(64px, 14dvh, 132px);
   overflow: auto;
-  scrollbar-color: #3d5870 transparent;
+  scrollbar-color: var(--scrollbar) transparent;
   scrollbar-width: thin;
 }
 .cpu-heatmap-axis { position: relative; color: var(--muted); }
@@ -43,7 +43,7 @@
   padding: 0;
   overflow: auto;
   list-style: none;
-  scrollbar-color: #3d5870 transparent;
+  scrollbar-color: var(--scrollbar) transparent;
   scrollbar-width: thin;
 }
 .cpu-processor-grid.dense { --tile-width: 82px; --tile-plot-height: 24px; }

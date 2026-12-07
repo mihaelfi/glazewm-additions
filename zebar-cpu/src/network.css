@@ -13,7 +13,7 @@
   padding: 0;
   list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: #3d5870 transparent;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 .network-adapters:focus-visible { outline: 1px solid var(--activity-accent); outline-offset: -1px; }
 .network-adapter {

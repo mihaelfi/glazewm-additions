@@ -18,7 +18,7 @@
 .process-table th:nth-child(3) { width: 136px; }
 .process-table td:nth-child(2) { color: var(--muted); }
 .process-table th:last-child, .process-table td:last-child { text-align: right; }
-.process-table tbody tr:hover { background: #16283a; }
+.process-table tbody tr:hover { background: var(--row-hover); }
 .process-meter {
   display: inline-flex;
   width: 32px;
