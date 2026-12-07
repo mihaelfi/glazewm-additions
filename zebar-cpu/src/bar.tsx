@@ -2,20 +2,19 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX 
 import { render } from 'solid-js/web';
 import { createProvider } from 'zebar';
 import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelHeight, type PanelName } from './activity-panel';
-import { BatteryCard, LanguageCard, MetricCard, metricTitle, WeatherCard } from './bar-cards';
+import { BatteryCard, LanguageCard, MetricCard, metricTitle, NetworkCard, StorageCard, WeatherCard } from './bar-cards';
 import { savedPanelTab } from './panel-tabs';
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
 import { formatClock, useClockTime } from './clock';
-import { describeDrive, describeDriveActivity, DriveBars, DriveUsage, useDrives } from './drives';
+import { useDrives } from './drives';
 import { ThermalHeatmap } from './heatmap';
 import { formatPercent } from './meters';
 import { HistoryGraph } from './history-graph';
-import { memoryPercent, type BarSample } from './collector';
+import { memoryPercent } from './collector';
 import { useBarFeed } from './metrics-feed';
-import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRates, NetworkIcon, networkKindLabel, networkScale, networkTotals, useNetworkDetails } from './network';
+import { useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
-import { MirrorGraph } from './throughput-graph';
 import { clearTimer, elapsedPercent, isOverdue, timerChanged, timerLabel } from './timer';
 import { appsInWorkspace, watchWorkspaceApps, type WorkspaceApp } from './workspace-apps';
 import './widget.css';
@@ -49,28 +48,14 @@ function Bar() {
   useBarWindowHeight(() => settings().barHeight);
   const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useBarFeed(historySeconds);
   const liveSamples = createMemo(() => status() === 'live' ? samples() : []);
-  // One scale for the card's graph: the busiest second of all adapters together.
-  const networkCeiling = createMemo(() => networkScale(Math.max(0, ...liveSamples().map(sample => {
-    const totals = networkTotals(sample.networkRates);
-    return Math.max(totals.download ?? 0, totals.upload ?? 0);
-  }))));
   createEffect(() => sync(settingsVersion()));
   const panels = usePanelToggle();
   const allDrives = useDrives();
   const drives = createMemo(() => allDrives().filter(drive => showsDrive(settings(), drive.letter)));
   const activityMode = (letter: string) => driveActivityMode(settings(), letter);
   const compact = (item: MetricItem) => isCompact(settings(), item);
-  const storageLabel = () => drives().map(drive => compact('storage') || activityMode(drive.letter) === 'none'
-    ? describeDrive(drive)
-    : `${describeDrive(drive)}. ${describeDriveActivity(driveRates()?.[drive.letter])}`).join('. ');
   const shows = (item: BarItem) => settings().bar[item];
   const windowLabel = () => `last ${formatWindow(historySeconds())}`;
-  const networkAdapter = createMemo(() => mainNetworkAdapter(network()?.adapters ?? [], connection()));
-  const networkTitle = () => {
-    const adapter = networkAdapter();
-    if (!adapter) return network() ? 'No active Wi-Fi or Ethernet' : 'Network data unavailable';
-    return adapterSsid(adapter, connection()) ?? networkKindLabel(adapter.kind);
-  };
 
   glazewm.onOutput(setWm);
   onCleanup(watchWorkspaceApps(setWorkspaceApps));
@@ -155,22 +140,10 @@ function Bar() {
     ),
     storage: () => (
       <Show when={shows('storage') && drives().length}>
-        <button
-          class="metric-button storage-button tone-storage"
-          classList={{ compact: compact('storage') }}
-          aria-label={`Storage. ${storageLabel()}. Open Storage Activity`}
-          aria-haspopup="dialog"
-          title={panelError() === 'storage-activity' ? 'Storage Activity could not open. Click to retry.'
-            : `${drives().map(describeDrive).join('\n')}${!compact('storage') && drives().some(drive => activityMode(drive.letter) === 'marks')
-              ? '\nActivity marks: reads above the line, writes below.' : ''}\nClick for details.`}
-          onPointerDown={() => panels.press('storage-activity')}
-          onClick={() => void togglePanel('storage-activity', width => storagePanelHeight(drives().length, width, savedPanelTab('storage')))}
-        >
-          <BarIcon name="storage" />
-          <Show when={!compact('storage')} fallback={<DriveUsage drives={drives()} rates={driveRates()} />}>
-            <DriveBars drives={drives()} rates={driveRates()} samples={liveSamples()} length={historySeconds()} mode={activityMode} />
-          </Show>
-        </button>
+        <StorageCard drives={drives()} rates={driveRates()} samples={liveSamples()} length={historySeconds()}
+          compact={compact('storage')} mode={activityMode} failed={panelError() === 'storage-activity'}
+          onPress={() => panels.press('storage-activity')}
+          onToggle={() => void togglePanel('storage-activity', width => storagePanelHeight(drives().length, width, savedPanelTab('storage')))} />
       </Show>
     ),
     ram: () => (
@@ -230,23 +203,10 @@ function Bar() {
     ),
     network: () => (
       <Show when={shows('network')}>
-        <button
-          class="metric-button network-button tone-network"
-          classList={{ compact: compact('network') }}
-          aria-haspopup="dialog"
-          aria-label={`${networkTitle()}. Download ${formatNetworkRate(network()?.total.download)}. Upload ${formatNetworkRate(network()?.total.upload)}. Open Network Activity.`}
-          title={panelError() === 'network-activity' ? 'Network Activity could not open. Click to retry.'
-            : `${networkTitle()}\nDownload ${formatNetworkRate(network()?.total.download)} · Upload ${formatNetworkRate(network()?.total.upload)}\n${compact('network') ? '' : 'Graph: download above the line, upload below. '}Click for details.`}
-          onPointerDown={() => panels.press('network-activity')}
-          onClick={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1, savedPanelTab('network')))}
-        >
-          <NetworkIcon kind={networkAdapter()?.kind} />
-          <Show when={!compact('network')}>
-            <MirrorGraph class="network-bar-graph" compact samples={liveSamples()} length={historySeconds()} ceiling={networkCeiling()}
-              up={sample => networkTotals(sample.networkRates).download} down={sample => networkTotals(sample.networkRates).upload} />
-          </Show>
-          <NetworkBarRates throughput={network()?.total} />
-        </button>
+        <NetworkCard network={network()} connection={connection()} samples={liveSamples()} length={historySeconds()}
+          compact={compact('network')} failed={panelError() === 'network-activity'}
+          onPress={() => panels.press('network-activity')}
+          onToggle={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1, savedPanelTab('network')))} />
       </Show>
     ),
   };
