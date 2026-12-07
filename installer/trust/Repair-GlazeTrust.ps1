@@ -55,7 +55,7 @@ if (!$Apply) {
         throw 'Certificate repair declined.'
     }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" -Apply'
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Apply'
     $process = Start-Process -FilePath $powershell -ArgumentList $arguments -Verb RunAs -Wait -PassThru
     $signature = Get-AuthenticodeSignature -LiteralPath $glazeExe
     if ($process.ExitCode -ne 0) {
