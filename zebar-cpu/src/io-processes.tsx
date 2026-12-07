@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For } from 'solid-js';
 import { formatDriveRate } from './drives';
+import { readStored, storageKeys, writeStored } from './local-store';
 import { ProcessHistoryTable, useProcessHistory, type HistoryColumn, type HistoryProcess } from './process-history';
 import { formatWindow } from './settings';
 import './io-processes.css';
@@ -61,12 +62,8 @@ function splitTitle(process: IoProcess, column: HistoryColumn) {
 }
 
 function savedMetric(scope: string): Metric {
-  try {
-    const saved = localStorage.getItem(`${scope}-popup:io-metric`);
-    return metrics.some(metric => metric.id === saved) ? saved as Metric : 'total';
-  } catch {
-    return 'total';
-  }
+  const saved = readStored(storageKeys.ioMetric(scope));
+  return metrics.find(metric => metric.id === saved)?.id ?? 'total';
 }
 
 /** Top processes by I/O over the history window: the Processes tab of Storage and Network. */
@@ -78,9 +75,7 @@ export function IoProcesses(props: { scope: keyof typeof caveats; historySeconds
 
   function choose(next: Metric) {
     setMetric(next);
-    try {
-      localStorage.setItem(`${props.scope}-popup:io-metric`, next);
-    } catch { /* Keeps the choice for this session. */ }
+    writeStored(storageKeys.ioMetric(props.scope), next);
   }
 
   return (

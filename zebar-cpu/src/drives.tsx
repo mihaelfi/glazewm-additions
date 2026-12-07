@@ -3,7 +3,7 @@ import { createStore, reconcile } from 'solid-js/store';
 import { createProvider, type Disk } from 'zebar';
 import { heatColor, STRESS_BUSY, STRESS_FULL } from './heat';
 import { CapacityRing } from './meters';
-import type { DriveRate, DriveRates } from './metrics-feed';
+import type { DriveRate, DriveRates } from './collector';
 import { RateRow } from './rate-rows';
 import type { DriveActivityMode } from './settings';
 import { throughputCeiling, throughputParts, withUnit } from './throughput';

@@ -6,7 +6,7 @@ import {
 import { driveCeiling, driveRateParts, driveSizeParts, formatDriveSize, mostStressed, type Drive } from '../src/drives';
 import { HEAT_RAMP, heatColor, withAlpha } from '../src/heat';
 import { shareText } from '../src/meters';
-import type { NetworkAdapter as NetworkAdapterLike } from '../src/metrics-feed';
+import type { NetworkAdapter as NetworkAdapterLike } from '../src/collector';
 import { formatLinkSpeed, formatNetworkRate, linkUse, networkCeiling, networkParts } from '../src/network';
 import { throughputCeiling, throughputParts, withUnit } from '../src/throughput';
 import { elapsedPercent, isOverdue, timerLabel, type Timer } from '../src/timer';

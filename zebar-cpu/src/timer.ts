@@ -1,4 +1,4 @@
-import { requestMetrics } from './metrics-feed';
+import { requestMetrics } from './collector';
 
 export interface Timer {
   deadlineMs: number;

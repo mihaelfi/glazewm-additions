@@ -6,7 +6,8 @@ import { openInExplorer } from './explorer';
 import { IoProcesses } from './io-processes';
 import { heatColor } from './heat';
 import { Quantity, SegmentMeter, shareText } from './meters';
-import { type NetworkAdapter, type NetworkHistorySample, useNetworkHistoryFeed } from './metrics-feed';
+import type { NetworkAdapter, NetworkHistorySample } from './collector';
+import { useNetworkHistoryFeed } from './metrics-feed';
 import {
   adapterAddresses, adapterSsid, formatLinkSpeed, formatNetworkRate, linkUse, mainNetworkAdapter, networkCeiling,
   NetworkIcon, networkKindLabel, networkParts, useNetworkDetails,

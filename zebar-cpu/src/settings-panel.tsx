@@ -5,7 +5,7 @@ import { GearIcon } from './bar-icon';
 import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
-import { requestMetrics, type GpuAdapter } from './metrics-feed';
+import { requestMetrics, type GpuAdapter } from './collector';
 import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, DRIVE_ACTIVITY_MODES, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, toggledDrives, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';

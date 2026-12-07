@@ -1,6 +1,6 @@
 import { heatColor } from './heat';
 import { useHistoryCanvas } from './history-graph';
-import type { MetricsSample } from './metrics-feed';
+import type { MetricsSample } from './collector';
 
 export const CPU_HEATMAP_ROW_HEIGHT = 3;
 

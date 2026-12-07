@@ -1,6 +1,6 @@
 import { createSignal, Match, onCleanup, Switch } from 'solid-js';
 import { createProvider, type NetworkOutput } from 'zebar';
-import type { NetworkAdapter, NetworkKind, NetworkRates, NetworkThroughput } from './metrics-feed';
+import type { NetworkAdapter, NetworkKind, NetworkRates, NetworkThroughput } from './collector';
 import { RateRow } from './rate-rows';
 import { throughputCeiling, throughputParts, withUnit } from './throughput';
 

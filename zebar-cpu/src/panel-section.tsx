@@ -1,4 +1,5 @@
 import { createSignal, Show, type JSX, type ParentProps } from 'solid-js';
+import { readStored, storageKeys, writeStored } from './local-store';
 
 export function PanelSection(props: ParentProps<{
   scope: string;
@@ -7,20 +8,15 @@ export function PanelSection(props: ParentProps<{
   class?: string;
   detail?: JSX.Element;
 }>) {
-  const key = `${props.scope}-popup:section:${props.id}`;
+  const key = storageKeys.section(props.scope, props.id);
   const heading = `${props.scope}-${props.id}-title`;
   const body = `${props.scope}-${props.id}-body`;
-  const [expanded, setExpanded] = createSignal(true);
-  try {
-    setExpanded(localStorage.getItem(key) !== 'closed');
-  } catch { /* Keep the default if WebView storage is unavailable. */ }
+  const [expanded, setExpanded] = createSignal(readStored(key) !== 'closed');
 
   function toggle() {
     const next = !expanded();
     setExpanded(next);
-    try {
-      localStorage.setItem(key, next ? 'open' : 'closed');
-    } catch { /* The popup still responds within this session. */ }
+    writeStored(key, next ? 'open' : 'closed');
   }
 
   return (

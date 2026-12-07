@@ -1,5 +1,6 @@
 import { createSignal, For } from 'solid-js';
 import { BarIcon } from './bar-icon';
+import { readStored, storageKeys, writeStored } from './local-store';
 
 type IconName = Parameters<typeof BarIcon>[0]['name'];
 
@@ -9,26 +10,20 @@ export interface PanelTab<T extends string> {
   icon: IconName;
 }
 
-const storageKey = (scope: string) => `${scope}-popup:tab`;
-
 /** The tab a popup showed last, saved in the widgets' shared local storage; the bar sizes the popup for it. */
-export function savedPanelTab(scope: string) {
-  try {
-    return localStorage.getItem(storageKey(scope)) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
+export const savedPanelTab = (scope: string) => readStored(storageKeys.tab(scope));
 
-/** The selected tab, starting from the one shown last. */
-export function usePanelTab<T extends string>(scope: string, tabs: readonly PanelTab<T>[]) {
+/**
+ * The selected tab, starting from the one shown last. `onChange` runs after the user picks another tab (Storage
+ * and Network resize their window there).
+ */
+export function usePanelTab<T extends string>(scope: string, tabs: readonly PanelTab<T>[], onChange?: (tab: T) => void) {
   const saved = savedPanelTab(scope);
   const [tab, setTab] = createSignal<T>(tabs.find(candidate => candidate.id === saved)?.id ?? tabs[0].id);
   const select = (next: T) => {
     setTab(() => next);
-    try {
-      localStorage.setItem(storageKey(scope), next);
-    } catch { /* The popup still switches within this session. */ }
+    writeStored(storageKeys.tab(scope), next);
+    onChange?.(next);
   };
   return [tab, select] as const;
 }

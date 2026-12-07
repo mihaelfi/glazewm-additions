@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount } from 'solid-js';
 import { DEFAULT_CLOCK_FORMAT, validClockFormat } from './clock';
-import { requestMetrics } from './metrics-feed';
+import { postToCollector, requestMetrics } from './collector';
+import { readStored, storageKeys, writeStored } from './local-store';
 import schema from './settings-schema.json';
 
 export const DRIVE_ACTIVITY_MODES = ['none', 'marks', 'rates'] as const;
@@ -158,23 +159,17 @@ export function normalizeSettings(saved: Partial<Settings>): Settings {
   };
 }
 
-// Every widget shares Zebar's origin, so they share this copy of the last settings seen.
-const CACHE_KEY = 'cpu-activity:settings';
-
+/** The last settings any widget saw (they share local storage), usable as they are. */
 function cachedSettings(): Settings | undefined {
+  const text = readStored(storageKeys.settings);
   try {
-    const text = localStorage.getItem(CACHE_KEY);
     return text ? normalizeSettings(JSON.parse(text) as Partial<Settings>) : undefined;
   } catch {
     return undefined;
   }
 }
 
-function rememberSettings(settings: Settings) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(settings));
-  } catch { /* The next start uses the defaults until the collector answers. */ }
-}
+const rememberSettings = (settings: Settings) => writeStored(storageKeys.settings, JSON.stringify(settings));
 
 /** How long a widget with no cached settings waits for the collector before showing the defaults. */
 const DEFAULTS_AFTER_MS = 3000;
@@ -227,12 +222,7 @@ export function useSettings() {
   }
 
   async function post(path: string, body: unknown) {
-    // No Content-Type header: a JSON one would need a CORS preflight on every save.
-    const response = await fetch(`http://127.0.0.1:6128${path}`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(2000),
-    });
+    const response = await postToCollector(path, body, 2000);
     if (response.status === 409) throw new ScreensChangedError();
     if (!response.ok) throw new Error(`${path} failed with ${response.status}`);
     apply(await response.json() as SettingsSnapshot);
