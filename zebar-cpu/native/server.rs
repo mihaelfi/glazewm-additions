@@ -119,6 +119,43 @@ fn http_header(name: &str, value: &str) -> Header {
     Header::from_bytes(name, value).expect("valid HTTP header")
 }
 
+/// Everything the collector answers. `ENDPOINTS` maps paths to these, and `route` matches on them with no
+/// catch-all arm, so a path can't be allowed without being handled (or handled without being allowed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Endpoint {
+    History,
+    CpuProcesses,
+    MemoryProcesses,
+    IoProcesses,
+    GpuProcesses,
+    Settings,
+    SaveSettings,
+    DeleteProfile,
+    Timer,
+    StartTimer,
+    ClearTimer,
+}
+
+const ENDPOINTS: [(&str, Endpoint); 11] = [
+    ("/history", Endpoint::History),
+    ("/cpu/processes", Endpoint::CpuProcesses),
+    ("/memory/processes", Endpoint::MemoryProcesses),
+    ("/io/processes", Endpoint::IoProcesses),
+    ("/gpu/processes", Endpoint::GpuProcesses),
+    ("/settings", Endpoint::Settings),
+    ("/settings/save", Endpoint::SaveSettings),
+    ("/settings/profile/delete", Endpoint::DeleteProfile),
+    ("/timer", Endpoint::Timer),
+    ("/timer/start", Endpoint::StartTimer),
+    ("/timer/clear", Endpoint::ClearTimer),
+];
+
+impl Endpoint {
+    fn at(path: &str) -> Option<Self> {
+        ENDPOINTS.iter().find(|(known, _)| *known == path).map(|(_, endpoint)| *endpoint)
+    }
+}
+
 pub fn route(
     method: &str,
     url: &str,
@@ -127,13 +164,9 @@ pub fn route(
     state: &mut State,
 ) -> Result<Reply, serde_json::Error> {
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    if !matches!(
-        path,
-        "/history" | "/memory/processes" | "/io/processes" | "/cpu/processes" | "/gpu/processes" | "/settings" | "/settings/save"
-            | "/settings/profile/delete" | "/timer" | "/timer/start" | "/timer/clear"
-    ) {
+    let Some(endpoint) = Endpoint::at(path) else {
         return Ok(Reply::bare(404));
-    }
+    };
     let header = |name: &str, value: &str| {
         headers.iter().any(|(field, content)| field.eq_ignore_ascii_case(name) && content == value)
     };
@@ -159,25 +192,28 @@ pub fn route(
     // Seconds of history a widget asked for, capped at what the collector keeps.
     let seconds = |name| read_parameter(name).map_or(DEFAULT_LIMIT, |seconds| seconds as usize).min(HISTORY_LENGTH);
 
-    let json = match path {
-        "/memory/processes" => serde_json::to_vec(&state.processes.memory_summary(seconds("window")))?,
-        "/io/processes" => serde_json::to_vec(&state.processes.io_summary(seconds("window")))?,
-        "/cpu/processes" => serde_json::to_vec(&state.processes.cpu_summary(seconds("window")))?,
-        "/gpu/processes" => match state.gpu.as_mut() {
+    let json = match endpoint {
+        Endpoint::History => {
+            history(state, read_parameter("session"), read_parameter("after"), seconds("limit"), parameter("view"))?
+        }
+        Endpoint::MemoryProcesses => serde_json::to_vec(&state.processes.memory_summary(seconds("window")))?,
+        Endpoint::IoProcesses => serde_json::to_vec(&state.processes.io_summary(seconds("window")))?,
+        Endpoint::CpuProcesses => serde_json::to_vec(&state.processes.cpu_summary(seconds("window")))?,
+        Endpoint::GpuProcesses => match state.gpu.as_mut() {
             Some(gpu) => serde_json::to_vec(&gpu.processes(seconds("window")))?,
             None => serde_json::to_vec(&processes::Processes::<()> { window: 0, processes: Vec::new() })?,
         },
-        "/settings" => serde_json::to_vec(&state.settings.snapshot())?,
-        "/settings/save" | "/settings/profile/delete" => {
-            if let Err(status) = change_settings(path, body, state) {
+        Endpoint::Settings => serde_json::to_vec(&state.settings.snapshot())?,
+        Endpoint::SaveSettings | Endpoint::DeleteProfile => {
+            if let Err(status) = change_settings(endpoint, body, state) {
                 return Ok(Reply::error(status));
             }
             serde_json::to_vec(&state.settings.snapshot())?
         }
-        "/timer" | "/timer/start" | "/timer/clear" => {
-            let result = match path {
-                "/timer/start" => state.timer.start(read_parameter("seconds")),
-                "/timer/clear" => state.timer.clear(read_parameter("deadline")),
+        Endpoint::Timer | Endpoint::StartTimer | Endpoint::ClearTimer => {
+            let result = match endpoint {
+                Endpoint::StartTimer => state.timer.start(read_parameter("seconds")),
+                Endpoint::ClearTimer => state.timer.clear(read_parameter("deadline")),
                 _ => Ok(()),
             };
             if let Err(status) = result {
@@ -185,14 +221,13 @@ pub fn route(
             }
             serde_json::to_vec(&state.timer.active)?
         }
-        _ => history(state, read_parameter("session"), read_parameter("after"), seconds("limit"), parameter("view"))?,
     };
     Ok(Reply::json(json))
 }
 
 /// `/settings/save` (the settings, plus the screen profile the caller was showing) and
 /// `/settings/profile/delete` (`{ "key": … }`).
-fn change_settings(path: &str, body: &mut dyn Read, state: &mut State) -> Result<(), u16> {
+fn change_settings(endpoint: Endpoint, body: &mut dyn Read, state: &mut State) -> Result<(), u16> {
     let mut text = String::new();
     let body = body
         .take(MAX_BODY)
@@ -201,13 +236,13 @@ fn change_settings(path: &str, body: &mut dyn Read, state: &mut State) -> Result
         .and_then(|_| serde_json::from_str::<Value>(&text).ok());
     let Some(Value::Object(mut body)) = body else { return Err(400) };
     // The screen profile the caller was showing (save), or the one to delete; neither is a settings field.
-    let field = if path == "/settings/save" { "profile" } else { "key" };
+    let field = if endpoint == Endpoint::SaveSettings { "profile" } else { "key" };
     let profile = match body.remove(field) {
         None => None,
         Some(Value::String(key)) => Some(key),
         Some(_) => return Err(400),
     };
-    if path == "/settings/profile/delete" {
+    if endpoint == Endpoint::DeleteProfile {
         return state.settings.delete_profile(&profile.ok_or(400u16)?);
     }
     let new_settings = serde_json::from_value::<settings::Settings>(Value::Object(body)).map_err(|_| 400u16)?;
@@ -342,8 +377,23 @@ mod tests {
     }
 
     #[test]
-    fn only_zebar_may_ask_and_only_with_post() {
+    fn every_endpoint_is_answered_and_unknown_paths_are_not_history() {
         let mut fixture = fixture();
+        for (path, endpoint) in ENDPOINTS {
+            let reply = post(&mut fixture, path, "{}");
+            assert_ne!(reply.status, 404, "{path} is in the table but not answered");
+            if reply.status == 200 {
+                let has_samples = json(&reply).get("samples").is_some();
+                assert_eq!(has_samples, endpoint == Endpoint::History, "{path} answers with its own data");
+            }
+        }
+        for unknown in ["/", "/histories", "/history/extra", "/settings/", "/timer/stop", "/HISTORY"] {
+            assert_eq!(post(&mut fixture, unknown, ""), Reply::bare(404), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn only_zebar_may_ask_and_only_with_post() {        let mut fixture = fixture();
         let mut ask = |method: &str, url: &str, headers: Vec<(String, String)>| {
             route(method, url, &headers, &mut &b""[..], &mut fixture.state).unwrap()
         };
