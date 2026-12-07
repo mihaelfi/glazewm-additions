@@ -70,6 +70,9 @@ public partial class MainWindow : Window
     /// <summary>Ctrl+, : the app opens the settings window (which hides the launcher).</summary>
     public event Action? SettingsRequested;
 
+    /// <summary>A result's action is about to run (UI thread): present mode shows what Enter did.</summary>
+    internal event Action<ResultItem, ResultAction>? ResultRun;
+
     /// <summary>A text-entry level's rows have new data (Open with › Choose an app… got indexed .exe files): rebuild
     /// them, keeping the selected row. Safe from any thread.</summary>
     public void RefreshActionInput() => Dispatcher.BeginInvoke(() =>

@@ -44,6 +44,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private TrayIcon? _tray;
     private FocusBorder? _focusBorder;
+    private PresentMode? _present;
     private readonly CancellationTokenSource _cts = new();
 
     protected override void OnStartup(StartupEventArgs e)
@@ -115,6 +116,7 @@ public partial class App : Application
         if (command is "show" or "toggle" or "ensure") _window.ShowLauncher();
         else if (command is "keys") _window.ShowLauncher(SearchScope.Keys);
         else if (command is "settings") OpenSettings(null);
+        else if (command is "present") _present?.SetOn(true);
     }
 
     /// <summary>
@@ -281,7 +283,7 @@ public partial class App : Application
         foreach (var a in args)
         {
             var s = a.TrimStart('-', '/').ToLowerInvariant();
-            if (s is "toggle" or "show" or "hide" or "quit" or "reindex" or "sync" or "settings" or "ensure" or "keys") return s;
+            if (s is "toggle" or "show" or "hide" or "quit" or "reindex" or "sync" or "settings" or "ensure" or "keys" or "present") return s;
         }
         return null;
     }
@@ -315,6 +317,13 @@ public partial class App : Application
             // Every plugin's state, written to launcher.log.
             case "plugins": _plugins?.LogStatus(); break;
             case "settings": OpenSettings(null); break;
+            // Present mode on or off (also present:on / present:off, pipe only, for scripts and tests).
+            case "present": _present?.Toggle(); break;
+            case "present:on" or "present:off": _present?.SetOn(command.EndsWith("on")); break;
+            case var pk when pk.StartsWith("present:key:", StringComparison.Ordinal): _present?.DebugPress(pk[12..]); break;
+            case var pc when pc.StartsWith("present:click:", StringComparison.Ordinal) && pc[14..].Split(',') is [var px, var py]
+                && int.TryParse(px, out int cx) && int.TryParse(py, out int cy):
+                _present?.DebugClick(cx, cy); break;
             // Debug helpers (pipe only): open a settings page ("settings:index") and render the settings window.
             case var sp when sp.StartsWith("settings:", StringComparison.Ordinal): OpenSettings(sp[9..]); break;
             case "snapshot:settings": _settingsWindow?.SaveSnapshot(Paths.File("settings-snapshot.png")); break;
@@ -360,7 +369,7 @@ public partial class App : Application
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false, "settings opened");
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard, _present);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -399,6 +408,7 @@ public partial class App : Application
         _keysHotkey?.Release();
         _tray?.Dispose();
         _tray = null;
+        _present?.Dispose();
         _focusBorder?.Dispose();
         _focusBorder = null;
         Shutdown();
@@ -410,6 +420,7 @@ public partial class App : Application
         _clipboard?.Shutdown();
         _settings?.Dispose();
         _tray?.Dispose();
+        _present?.Dispose();
         _focusBorder?.Dispose();
         DeleteBrowserCopies();
         _mutex?.Dispose();

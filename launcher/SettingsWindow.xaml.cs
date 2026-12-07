@@ -9,7 +9,7 @@ namespace GlazeLauncher;
 /// <summary>
 /// The launcher's settings, in a normal window (the launcher popup closes when it loses focus, so it can't hold
 /// them). Opened by the "Launcher settings" command, Ctrl+, in the launcher, or <c>GlazeLauncher.exe --settings</c>.
-/// Pages: General (hotkey, width, home screen, ranking), Search (providers, section sizes), Clipboard (history), Open with (rules in
+/// Pages: General (hotkey, width, home screen, ranking), Search (providers, section sizes), Clipboard (history), Present mode, Open with (rules in
 /// settings.json), Aliases (settings.json through <see cref="AliasBook"/>), File index (GlazeIndex's own settings,
 /// through its pipe). Every change is saved at once; there is no Save button.
 /// </summary>
@@ -36,9 +36,10 @@ public partial class SettingsWindow : Window
     private bool _indexLoaded;
 
     internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey, HotkeyService keysHotkey,
-        PluginHost? plugins = null, ClipboardHistory? clipboard = null)
+        PluginHost? plugins = null, ClipboardHistory? clipboard = null, PresentMode? present = null)
     {
         _clipboard = clipboard;
+        _present = present;
         _settings = settings;
         _aliases = aliases;
         _hotkey = hotkey;
@@ -50,6 +51,7 @@ public partial class SettingsWindow : Window
             new("general", "General", "\uE713"),
             new("search", "Search", "\uE721"),
             new("clipboard", "Clipboard", ClipboardSearchProvider.PasteGlyph),
+            new("present", "Present mode", "\uE7F4"),
             new("openwith", "Open with", OpenWith.Glyph),
             new("aliases", "Aliases", ""),
             new("index", "File index", ""),
@@ -76,13 +78,14 @@ public partial class SettingsWindow : Window
         LoadGeneral();
         LoadSearch();
         LoadClipboard();
+        LoadPresent();
         LoadPlugins();
         LoadRules(0);
         LoadAliases();
         Pages.SelectedIndex = 0;
     }
 
-    /// <summary>Shows a page by key ("general", "search", "clipboard", "openwith", "aliases", "index"; "plugins" is the Search page
+    /// <summary>Shows a page by key ("general", "search", "clipboard", "present", "openwith", "aliases", "index"; "plugins" is the Search page
     /// scrolled to its plugins).</summary>
     public void ShowPage(string key)
     {
@@ -101,6 +104,7 @@ public partial class SettingsWindow : Window
         LoadGeneral();
         LoadSearch();
         LoadClipboard();
+        LoadPresent();
         LoadPlugins();
         LoadRules(null);
         LoadAliases();
@@ -113,6 +117,7 @@ public partial class SettingsWindow : Window
         SearchPage.Visibility = key == "search" ? Visibility.Visible : Visibility.Collapsed;
         ClipboardPage.Visibility = key == "clipboard" ? Visibility.Visible : Visibility.Collapsed;
         if (key == "clipboard") ShowClipboardUsage();
+        PresentPage.Visibility = key == "present" ? Visibility.Visible : Visibility.Collapsed;
         OpenWithPage.Visibility = key == "openwith" ? Visibility.Visible : Visibility.Collapsed;
         AliasPage.Visibility = key == "aliases" ? Visibility.Visible : Visibility.Collapsed;
         IndexPage.Visibility = key == "index" ? Visibility.Visible : Visibility.Collapsed;

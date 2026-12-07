@@ -273,8 +273,12 @@ public sealed class GlazeClient
     {
         var data = await SendAsync("query monitors");
         Snapshot = ParseSnapshot(data);
+        Raise(SnapshotRefreshed, Snapshot);
         return Snapshot;
     }
+
+    /// <summary>Raised on a thread-pool thread with each new snapshot (after the re-query that follows GlazeWM's events).</summary>
+    public event Action<WmSnapshot>? SnapshotRefreshed;
 
     private async Task RefreshSafe()
     {

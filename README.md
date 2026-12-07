@@ -48,6 +48,8 @@ Details: [`docs/zebar.md`](docs/zebar.md) and [`docs/zebar-collector.md`](docs/z
 - **Windows actions** (lock, sleep, shut down, restart, sign out, empty the Recycle Bin…) as commands.
 - **Clipboard history** in its own scope, kept in memory unless you turn on encrypted persistence.
 - A **keyboard shortcut cheat sheet** read from the live GlazeWM config.
+- **Present mode** for demos: the GlazeWM and launcher keys you press appear in large type with their descriptions
+  (and what they did), rolling like film credits. Typing is never shown.
 - A **workspace manager** that owns Alt+0…9 and keeps workspaces on the right monitors as screens come and go.
 - A **plugin protocol** so other programs can add results and actions: see [`docs/plugins.md`](docs/plugins.md).
   Plugins live in their own repository, [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins)

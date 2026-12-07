@@ -15,7 +15,32 @@ The home PC runs the office release under the updated GlazeSupervisor. Its Alt+S
 GlazeWM, and the VS Code extension is installed at version 0.1.1.
 
 - **Notification-area icon** opens Settings on click. The context menu opens the launcher, Settings, or Keyboard
-  shortcuts, or quits GlazeLauncher.
+  shortcuts, turns Present mode on or off, or quits GlazeLauncher.
+- **Present mode** (for demos; off at every start, on for the current run only): each recognised key you press shows in
+  large type on the screen you're on. It shows keycaps, the command's other keys, its description, where it comes from,
+  and what it did when that can be known: `GLAZEWM [Alt][L] also [Alt][→] Focus window right → Firefox`. The tray menu's
+  "Present mode" (checked while on) and Settings › Present mode turn it on and off. While it's on, a small
+  "● PRESENTING" chip sits at the top right of that screen, under the bar.
+  - **Lines:** at most four by default (`presentMode.maxLines`). The newest line is at the bottom; older ones roll up
+    and dim like film credits. The same key again counts up its line (×2, ×3…), with a short pulse; holding a key down
+    counts once. After 3 s without a key (`idleSeconds`) the lines fade away. They show at the bottom centre by default,
+    or at the top centre under the bar (`position`).
+  - **Which keys show:** GlazeWM's keybindings from its real config (re-read when it changes) while GlazeWM runs. While
+    a binding mode is on (`resize`), only that mode's keys show, with a `RESIZE MODE` tag, as in GlazeWM. Then come the
+    launcher's own keys (its hotkeys, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), then the keys inside the launcher while it's
+    open (Enter, Esc, ↑↓, Tab, PgUp/PgDn, Ctrl chords; not Bksp, ← or →), then common Windows shortcuts (Ctrl+C, Alt+Tab,
+    Win+E, Win+Shift+S…; `windowsShortcuts`).
+  - **Never shown, kept or logged:** typing (letters, digits and punctuation without Ctrl, Alt or Win), keys none of
+    these lists know, and synthetic keys from other programs (AutoHotkey, remote tools, the launcher's own paste).
+  - **Outcome** (`outcome`), best effort within 0.5 s of the key, never delaying its line: `→ workspace 13`,
+    `→ Firefox` (the app's name, never its window title), `→ Firefox → workspace 12`. After Enter in the launcher, the
+    result's name only for apps, windows (the app), commands, keys and workspaces. Never clipboard text, files, folders,
+    tabs, favorites or plugin rows.
+  - **Click ripple** (`clickRipple`): a short ring where you click: blue for the left button, amber for the right, grey
+    for the middle.
+  - **Limits:** keys typed into a program running as administrator don't show (UIPI). Sharing a single window in a
+    meeting doesn't show the overlay; share the screen. It uses Windows' low-level keyboard and mouse hooks, only while
+    it's on.
 - **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
   It fits that monitor's work area (`LauncherFit.cs`): `windowWidth` is the most it gets, and on a small screen it takes
   at most half the work area's width (not under 560 DIP while there's room) and 65 % of its height, the list scrolling
@@ -25,7 +50,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **Tray icon:** while the launcher runs it has an icon in the notification area (a steel tile with a lens; the tooltip
   names the hotkey), so you can see it's running and reach it without knowing the hotkey. A left click (or Enter on the
   focused icon) opens **Settings**. A right click opens a menu: Open launcher, Settings… (the default), Keyboard
-  shortcuts (the Keys cheat sheet) and Quit GlazeLauncher. Quit stops the supervisor too (exit code 0), so the workspace
+  shortcuts (the Keys cheat sheet), Present mode (checked while on; the tooltip then ends with "· presenting") and Quit
+  GlazeLauncher. Quit stops the supervisor too (exit code 0), so the workspace
   keys stop until GlazeWM starts it again. Windows 11 puts a new icon in the overflow (^) at first; drag it onto the
   taskbar to keep it in view.
 - **Focus border:** the launcher draws the focused window's border itself, the same on Windows 10 and 11: a ring in
@@ -489,9 +515,16 @@ is the launcher's behaviour from before the key existed.
   "browserTabs": { "matchUrls": true, "siteIcons": true },
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true },
-  "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 }
+  "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
+  "presentMode": { "position": "bottom", "size": "medium", "idleSeconds": 3, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true }
 }
 ```
+
+- `presentMode` (`PresentMode.cs`): present mode's overlay (see Using it). There is no on/off here on purpose: present
+  mode always starts off, so its keyboard hook never comes back by itself after a restart. `position`: `bottom` (the
+  default) or `top`. `size`: `small`, `medium` (the default) or `large`. `idleSeconds`: 1–15 (default 3). `maxLines`: 1–8
+  (default 4). `windowsShortcuts`, `clickRipple` and `outcome`: on by default. Unknown values fall back to the defaults;
+  numbers are clamped. A change applies at once (the lines showing are cleared).
 
 - `focusBorder` (`FocusBorder.cs`): the focused-window border (see Using it). `enabled` (default `true`, on
   Windows 10 and 11 alike; GlazeWM's own borders are off in its config). `color`:
@@ -631,6 +664,10 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
   Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
+- **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
+  never saved), then Look: position (a Bottom / Top button), size (Small / Medium / Large), the idle seconds and the
+  line limit (numbers, saved on leaving the field or Enter, clamped); What shows: Windows shortcuts, the outcome, the click
+  ripple; and a note on the limits.
 - **Clipboard** (`SettingsWindow.Clipboard.cs`): the history's switch (the same as the Search page's row), "Keep it after
   the launcher or the PC restarts", images, copied files; the size limit (a number and an MB / GB button, saved on leaving the
   field, Enter or switching the unit) with the space in use (`Using 312 MB of 1 GB · 12,345 entries · 210 images · 3
@@ -709,7 +746,12 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `App.xaml.cs` | The process's lifetime: single instance (mutex `Local\GlazeLauncher.Instance`), named-pipe server `GlazeLauncher` (current user only; a client that sends nothing within 2 s is dropped; a pipe that can't be served is logged once and retried with back-off), the pipe's commands, the detached relaunch, crash recovery and quitting |
 | `App.Composition.cs` | The composition root (`Compose`): the parts and how they're wired, in order (settings, providers, window, hotkeys, pipe), with named settings reactions; the launcher hotkey and the optional Keys hotkey through two `HotkeyService`s (each refuses the other's key, but a hand edit may swap them: `Partner`) |
 | `FocusBorder.cs` | The focused-window border. `FocusBorderLayout.For` (pure, tested): the ring around the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`, not `GetWindowRect`, which has Windows 10's invisible resize borders), cut to its monitor, none for a maximized or monitor-filling window. `FocusBorder`: one raw Win32 popup (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions off), Four strips (`Pieces`: top and bottom, `width + radius` tall, hold the corners; the sides are straight), each cut to the monitor. `Paint` fills a strip's premultiplied BGRA pixels from the signed distance to the outer (radius + width) and inner (radius) rounded rectangles at each pixel's centre, so the curves are anti-aliased. `FocusBorder`: four raw Win32 popups (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions and rounding off), each showing its strip with `UpdateLayeredWindow` (per-pixel alpha) from a DIB kept in a memory DC: a strip is repainted only when its size, the width, the radius or the colour change, so a move only moves it. Around a 2560×1440 window the four bitmaps are about 250 KB in all (a full-window bitmap would be about 14 MB). It goes right below the target (`hWndInsertAfter` = target): the ring shows in the gap and windows above the target still cover it. `Track` takes GlazeWM's focused window; out-of-context WinEvent hooks on the target's process (location change, show/hide/destroy, cloak/uncloak, minimize) update or hide it. Thickness and radius from `GetDpiForMonitor`. `GlazeBorderColor` reads GlazeWM's config. Wired in `App.StartFocusBorder` |
-| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`). `App.OnTrayCommand` runs the choices |
+| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and says "· presenting" while present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices |
+| `PresentKeys.cs` | Present mode's key catalog (pure, tested). `Chord` (Ctrl / Alt / Shift / Win + a virtual key), keycap label ↔ VK (the inverse of `KeyCatalog.KeyLabel`), `PresentKeys.Parse` (`0–9` ranges give one chord per digit). `PresentCatalog` indexes GlazeWM's rows (`KeyCatalogCache`: normal keys and each binding mode's), the launcher's (`KeyCatalog.LauncherKeys`: global, workspace and inside keys) and `WindowsShortcuts` by chord; `Match` applies the order (the active mode's keys replace GlazeWM's normal ones, as GlazeWM's `active_keybinding_configs` does; then the launcher's global keys, its workspace keys and GlazeWM's keys while connected, the inside keys while the launcher is open, the Windows list) and drops typing (`IsTyping`) and the launcher's editing keys (`IsEditing`). `OutcomeOf` reads what a GlazeWM command is expected to change; `FillDigit` writes the digit into a range's title |
+| `PresentInput.cs` | `KeyTracker` (pure, tested): key events → chord presses; drops synthetic keys, modifier-only presses and auto-repeat (a held key's key-down within 1.1 s of its last one; a longer gap means a missed key-up), and modifiers `GetAsyncKeyState` says are up. `InputHooks`: `WH_KEYBOARD_LL` and (for the ripple) `WH_MOUSE_LL` on one thread of their own with a message loop; each hook procedure only `PostThreadMessage`s the event to that thread and returns `CallNextHookEx`, so matching runs after the key has gone on. `Reinstall` puts them in front of hooks installed since (GlazeWM's, after a GlazeWM restart: its hook swallows the keys it binds). Nothing about keys is logged |
+| `PresentLines.cs` | `LineQueue` (pure, tested): the lines, newest last, at most `maxLines`; the same entry and keys as the newest line count up; `Notice` lines ("Present mode on"); `IsIdle`. `OutcomeTracker` (pure, tested): after a key with an expected change, the next GlazeWM snapshot within 0.5 s is compared with the one at the key (focused workspace, focused window, where the focused window is); only the newest key's outcome is looked for; app names only |
+| `PresentOverlay.cs` | `ClickThroughWindow`: a transparent WPF window (`AllowsTransparency`) made click-through and never activated (`WS_EX_TRANSPARENT \| LAYERED \| TOOLWINDOW \| NOACTIVATE`, `WM_NCHITTEST` → transparent, `WM_MOUSEACTIVATE` → no), placed in physical pixels and raised above other topmost windows with each line. `PresentCard`: one line drawn in `OnRender` (Refined Steel colours, `ChamferBorder.Shape` keycaps with a heavier bottom edge, the newest with the selected-row gradient and accent bar; older ones dim their content). `PresentOverlay`: a band across the monitor's work area (bottom: 24 DIP up, plus 48 when the work area reaches the screen's edge, for an auto-hiding taskbar; top: 44 DIP down, under the bar), the roll (a new card rises 16 DIP in 180 ms, the others slide 220 ms, one past the limit slides out), the ×N pulse and the idle fade (400 ms). `PresentBadge`: the PRESENTING chip. `ClickRipples`: four small reused windows |
+| `PresentMode.cs` | The controller (`App.StartPresentMode`): `SetOn` / `Toggle` (never saved), starts and stops the hooks, matches on the hook thread (only hits go to the UI thread), places the overlay and the badge on the monitor you're on (`WorkspaceGroups.TargetMonitor`, or the foreground window's monitor without GlazeWM), the idle timer, GlazeWM's binding modes (`ActiveMode`, not `glazeSignalMode`), connection and config changes (catalog rebuilt off the UI thread), `SnapshotRefreshed` for outcomes, and `MainWindow.ResultRun` for Enter (`SafeName`). The launcher counts as open for 400 ms after it hides, so the Enter or Esc that closed it still matches |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager). Writes the config GlazeWM reads (`KeyCatalog.ConfigPath`: `GLAZEWM_CONFIG_PATH` when set); only a reload GlazeWM refuses reverts it, one it doesn't answer keeps the file and the sync retries in 2 s; Ctrl+Alt+R goes ahead when Windows and GlazeWM never agree on the monitor count |
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `focus_changed` also raises `FocusChanged` with the focused window's handle straight from the event (0 for a workspace), for the focus border. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
@@ -813,7 +855,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
     **Windows Error Reporting is disabled on this PC** (`HKLM\…\Windows Error Reporting\Disabled = 1`), so that layer does
     nothing here; it helps on PCs where it's on. The `--restart` rule keeps the two from ending up with two copies.
   - Doesn't cover native crashes, hangs or being killed on this PC; the supervisor does.
-- **Command line:** `GlazeLauncher.exe --toggle|--show|--hide|--keys|--reindex|--sync|--settings|--quit` forwards the command to the running instance over the pipe. With no argument a second start toggles.
+- **Command line:** `GlazeLauncher.exe --toggle|--show|--hide|--keys|--present|--reindex|--sync|--settings|--quit` forwards the command to the running instance over the pipe (`--present` turns present mode on or off). With no argument a second start toggles.
   `--ensure` (for the GlazeWM keybinding) starts and opens the launcher when it isn't running, and does nothing when it is.
 - **Debug pipe commands** (send them with a `NamedPipeClientStream` to `GlazeLauncher` opened with `PipeDirection.Out`,
   since the server is in-only and `InOut` gets "access denied"; not available as exe flags): `query:<text>` types a query,
@@ -827,6 +869,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   sure the right window is in front). For crash-recovery tests: `debug:throw` raises an error on the UI thread, and `debug:crash` crashes a background thread
   (the launcher really ends; a replacement starts only after the first 60 s). `debug:hang` blocks the UI thread for 30 s,
   to test the supervisor's hang detection. `debug:rescue:<hex handle>[,…]` runs the window rescue on those handles.
+  Present mode: `present:on`, `present:off`, `present:key:<chord>` (`present:key:alt+h`: the chord through the same
+  matching as a real key, because synthetic keys are dropped) and `present:click:<x>,<y>` (a click ripple at a screen pixel).
 - **Rendering is software-only** (`RenderMode.SoftwareOnly`), and concurrent GC is off. GPU rendering loaded the NVIDIA driver into the process: about 113 → 77 MB private memory after a search. Working set is about 170 MB, mostly shared WPF DLL pages.
 - **Without GlazeWM** the launcher still starts and searches apps (noticed 2026-11-27, not designed for). What works and what should happen in that mode is in the backlog.
 - **Search speed** (`SearchPerfTests`, Release build, 2026-12-07, on a busy work PC): over 5,000 favorites, 500 tabs, 300
@@ -913,6 +957,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
 | `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
+| `PresentModeTests.cs` | Present mode on a fake GlazeWM catalog with the launcher's real keys: a GlazeWM key with its other keys and expected change, GlazeWM and workspace keys only while connected, a binding mode's keys replacing GlazeWM's normal ones (an unknown mode too), inside keys only while the launcher is open, the Windows list switch, digit ranges, label ↔ VK; privacy: typing, Shift+letters, unknown chords and the editing keys show nothing, a mode's letters only while it's on, and the source has no key logging; `KeyTracker` (modifiers, auto-repeat, a missed key-up, synthetic keys, a stale modifier, the tick count wrapping); `LineQueue` (×N, another key of the same entry, the roll, idle and clear, notices); `OutcomeTracker` (workspace, focus (app name, never the title), move, late and older lines ignored, launcher runs); `SafeName`; the launcher's 400 ms grace (none before it ever showed); `ActiveMode`; `OutcomeOf`; settings cleanup and no saved on/off |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
@@ -934,6 +979,14 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
+- **Present mode (2026-12-07):** checked live on the work PC through the pipe's `present:key:` (it goes through the real
+  catalog, overlay and outcome; synthetic keys are dropped, so an agent can't press real ones): GlazeWM keys with "also",
+  a real `→ <app>` outcome after GlazeWM moved focus, `resize` mode's plain keys with its tag and ×2, the roll, the inside
+  keys only while the launcher is open, typing and unknown chords showing nothing, the click ripple, the badge, following
+  the focused monitor, off removing the hooks; GlazeWM manages none of the windows. Installing the hooks raised nothing
+  in Defender's log. **To check by hand:** the real keyboard and mouse (holding a key, Alt+Tab, Win keys, AltGr on a Hebrew
+  layout), Enter in the launcher with its outcome, `top` position and the sizes, 125/150 % and mixed-DPI monitors, a
+  GlazeWM restart while it's on (the hook is reinstalled on reconnect), and screen sharing in a meeting.
 - **Fuzzy search (2026-12-07):** to check by hand: highlights of words-in-order and `*` matches in real rows (title and
   URL both marked for a split match), the `loose` chip, the "Try *…" row clicked with the mouse, `^*base tfs` typed with the real keyboard,
   and whether `*` rows feel too loose in All. A browser tab's URL is known only for the active tab of each window (UI
@@ -1119,6 +1172,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-present-mode-20261207-152608` before present mode.
 - On the work PC (2026-12-07), `<install>.before-clipboard-db-20261207-144459` before the clipboard history store.
 - On the work PC (2026-12-07), `<install>.before-loose-hints-20261207-134408` before the loose-mode hints.
 - On the work PC (2026-12-07), the installed launcher folder was copied aside as `<install>.before-fuzzy-20261207-104134` before the
@@ -1163,6 +1217,22 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Present mode** (user request: show the keys pressed during a demo, with their descriptions from the real GlazeWM
+  config and the launcher's keys, rolling like film credits, ×N for repeats; plus the user's chosen extras: keycaps
+  with a source tag, the outcome, common Windows shortcuts, a click ripple, a PRESENTING badge). New `PresentKeys.cs`
+  (chords, the catalog and its order, the privacy filter), `PresentInput.cs` (`KeyTracker`; `InputHooks`: low-level
+  keyboard and mouse hooks on their own thread, only while on, the hook procedures only post), `PresentLines.cs`
+  (`LineQueue`, `OutcomeTracker`), `PresentOverlay.cs` (click-through overlay windows, the cards, roll, badge,
+  ripples), `PresentMode.cs` (the controller), `SettingsWindow.Present.cs` and a Present mode page in
+  `SettingsWindow.xaml`. `Settings.cs`: `presentMode` (position, size, idleSeconds, maxLines, windowsShortcuts,
+  clickRipple, outcome; no on/off: it always starts off). `TrayIcon.cs`: a checked "Present mode" item and the tooltip.
+  `App.xaml.cs`: `--present` and the pipe's `present:on|off|key:|click:`. `App.Composition.cs`: `StartPresentMode`.
+  `GlazeClient.cs`: `SnapshotRefreshed`. `MainWindow`: `ResultRun` (what Enter ran). The user's choices: no hotkey and
+  no `>` command (tray and settings only); navigation keys only inside the launcher (not Bksp, ←, →); synthetic keys
+  ignored; Enter's outcome named only for apps, windows (the app), commands, keys and workspaces. A binding mode's keys
+  replace GlazeWM's normal ones while it's on, as GlazeWM does. The bottom position leaves room for an auto-hiding
+  taskbar (found live: it popped up over the newest line). Live checks and what's left to check by hand are in Known
+  issues. Tests: `PresentModeTests.cs` (60).
 - **Clipboard history: a SQLite store with images, files, pins and a size limit** (user request: persistent, long
   history, images, a limit in MB/GB with oldest-first removal, manual clear, fast search). New `ClipboardStore.cs`
   (`clipboard.db`: WAL, incremental auto-vacuum, small columns before the text, a SHA-256 per distinct content, a

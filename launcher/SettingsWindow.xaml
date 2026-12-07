@@ -520,6 +520,58 @@
           <TextBlock x:Name="ClipboardStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 
+        <!-- ======================= Present mode ======================= -->
+        <StackPanel x:Name="PresentPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Present mode"/>
+          <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                     Text="For demos: each GlazeWM and launcher key you press shows in large type on the screen you're on, with what it does, like Alt+H (also Alt+←): Focus window left → Firefox. Keys pressed again in a row count up (×2, ×3). Only keys from GlazeWM's config, the launcher's own keys (inside the launcher only while it's open) and, if you want, common Windows shortcuts show. Typing never shows, isn't kept and isn't logged."/>
+          <CheckBox x:Name="PresentOn" Click="PresentOn_Click" Margin="0,12,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Present mode is on. It starts off every time the launcher starts; the tray icon's menu turns it on and off too. While it's on, a PRESENTING badge shows at the top right."/>
+          </CheckBox>
+
+          <ContentControl Style="{StaticResource Section}" Content="LOOK"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Button x:Name="PresentPosition" MinWidth="80" Margin="0,0,0,6" Click="PresentPosition_Click" ToolTip="Switch between bottom and top"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Where the lines show: bottom centre (the default), or top centre below the bar"/>
+            <Button Grid.Row="1" x:Name="PresentSize" MinWidth="80" Margin="0,0,0,6" Click="PresentSize_Click" ToolTip="Switch between small, medium and large"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="How large they are (medium by default)"/>
+            <TextBox Grid.Row="2" x:Name="PresentIdleBox" Width="80" Margin="0,0,0,6" Tag="present.idleSeconds" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Seconds without a key before the lines fade away (1–15; 3 by default)"/>
+            <TextBox Grid.Row="3" x:Name="PresentLinesBox" Width="80" Tag="present.maxLines" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="Lines at most; older ones roll up and out, like film credits (1–8; 4 by default)"/>
+          </Grid>
+
+          <ContentControl Style="{StaticResource Section}" Content="WHAT SHOWS"/>
+          <CheckBox x:Name="PresentWindows" Click="PresentWindows_Click">
+            <TextBlock TextWrapping="Wrap" Text="Common Windows shortcuts too: Ctrl+C Copy, Ctrl+V Paste, Alt+Tab, Win+E, Win+Shift+S and others"/>
+          </CheckBox>
+          <CheckBox x:Name="PresentOutcome" Click="PresentOutcome_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="What the key did, when it can be known: → workspace 13, → Firefox, or the app or command Enter ran in the launcher (only app and command names, never window titles, files or clipboard text)"/>
+          </CheckBox>
+          <CheckBox x:Name="PresentRipple" Click="PresentRipple_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="A ring where the mouse is clicked: blue for the left button, amber for the right, grey for the middle"/>
+          </CheckBox>
+
+          <ContentControl Style="{StaticResource Section}" Content="LIMITS"/>
+          <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
+                     Text="Keys typed into a program running as administrator don't show (Windows keeps them from the launcher). Sharing one window in a meeting doesn't show the overlay; share the whole screen. Present mode reads the keyboard and mouse only while it's on, through Windows' low-level input hooks, which security software may notice."/>
+          <TextBlock x:Name="PresentStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
         <!-- ======================= Open with ======================= -->        <StackPanel x:Name="OpenWithPage" Visibility="Collapsed">
           <TextBlock Style="{StaticResource PageTitle}" Text="Open with"/>
           <TextBlock Style="{StaticResource Muted}"

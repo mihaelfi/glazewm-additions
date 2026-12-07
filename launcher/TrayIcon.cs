@@ -9,13 +9,13 @@ namespace GlazeLauncher;
 /// <summary>
 /// The launcher's notification-area (tray) icon: shows that the launcher is running and gives a way in that doesn't
 /// need the hotkey. A left click (or Enter on the icon) opens Settings; a right click opens a menu with Open launcher,
-/// Settings, Keyboard shortcuts and Quit. Plain <c>Shell_NotifyIcon</c> on a hidden window of its own, no WinForms.
+/// Settings, Keyboard shortcuts, Present mode (checked while on) and Quit. Plain <c>Shell_NotifyIcon</c> on a hidden window of its own, no WinForms.
 /// The icon is drawn here (the launcher's steel tile and lens) at the taskbar's small-icon size, so it stays sharp at
 /// any scaling, and is added again when Explorer restarts (<c>TaskbarCreated</c>) or the displays change.
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
-    public enum Command { OpenLauncher = 1, Settings, Keys, Quit }
+    public enum Command { OpenLauncher = 1, Settings, Keys, Quit, Present }
 
     private const int CallbackMessage = 0x8000 + 0x54; // WM_APP + n
     private const uint IconId = 1;
@@ -24,14 +24,16 @@ internal sealed class TrayIcon : IDisposable
     private readonly int _taskbarCreated;
     private readonly Action<Command> _run;
     private readonly Func<string> _hotkeyText;
+    private readonly Func<bool> _presenting;
     private IntPtr _icon;
     private int _iconSize;
     private bool _added;
 
-    public TrayIcon(Action<Command> run, Func<string> hotkeyText)
+    public TrayIcon(Action<Command> run, Func<string> hotkeyText, Func<bool>? presenting = null)
     {
         _run = run;
         _hotkeyText = hotkeyText;
+        _presenting = presenting ?? (() => false);
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         // Never shown: a 0×0 hidden tool window that receives the icon's messages and Explorer's TaskbarCreated
         // broadcast (a message-only window would miss the broadcast).
@@ -46,7 +48,7 @@ internal sealed class TrayIcon : IDisposable
         Add();
     }
 
-    /// <summary>The hotkey changed: the tooltip names it.</summary>
+    /// <summary>The hotkey or present mode changed: the tooltip says so.</summary>
     public void Refresh()
     {
         if (!_added) { Add(); return; }
@@ -57,7 +59,8 @@ internal sealed class TrayIcon : IDisposable
     private string Tip()
     {
         var key = _hotkeyText();
-        return string.IsNullOrEmpty(key) ? "GlazeLauncher" : $"GlazeLauncher ({key})";
+        var tip = string.IsNullOrEmpty(key) ? "GlazeLauncher" : $"GlazeLauncher ({key})";
+        return _presenting() ? tip + " · presenting" : tip;
     }
 
     private void Add()
@@ -146,6 +149,7 @@ internal sealed class TrayIcon : IDisposable
             AppendMenu(menu, MF_STRING, (nuint)Command.OpenLauncher, string.IsNullOrEmpty(key) ? "Open launcher" : $"Open launcher\t{key}");
             AppendMenu(menu, MF_STRING, (nuint)Command.Settings, "Settings…");
             AppendMenu(menu, MF_STRING, (nuint)Command.Keys, "Keyboard shortcuts");
+            AppendMenu(menu, MF_STRING | (_presenting() ? MF_CHECKED : 0), (nuint)Command.Present, "Present mode");
             AppendMenu(menu, MF_SEPARATOR, 0, null);
             AppendMenu(menu, MF_STRING, (nuint)Command.Quit, "Quit GlazeLauncher");
             SetMenuDefaultItem(menu, (uint)Command.Settings, 0);
@@ -245,7 +249,7 @@ internal sealed class TrayIcon : IDisposable
     private const uint NOTIFYICON_VERSION_4 = 4;
     private const int NIN_SELECT = 0x400, NIN_KEYSELECT = 0x401, WM_CONTEXTMENU = 0x7B;
     private const int WM_DISPLAYCHANGE = 0x7E, WM_DPICHANGED = 0x2E0;
-    private const uint MF_STRING = 0, MF_SEPARATOR = 0x800;
+    private const uint MF_STRING = 0, MF_CHECKED = 0x8, MF_SEPARATOR = 0x800;
     private const uint TPM_RIGHTBUTTON = 0x2, TPM_NONOTIFY = 0x80, TPM_RETURNCMD = 0x100;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

@@ -249,6 +249,7 @@ public partial class MainWindow
         }
 
         var wm = _wm;
+        ResultRun?.Invoke(item, action);
         if (action.Flags.HasFlag(ActionFlags.WaitForReply))
         {
             await ExecuteWaiting(item, action, wm);

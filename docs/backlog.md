@@ -22,6 +22,12 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Present mode (2026-12-07)** · `verify`. With the real keyboard and mouse: GlazeWM keys (Alt+H, Alt+3, Alt+R then
+  L / Esc), holding a key (one press), the launcher's keys while it's open and Enter's outcome, Alt+Tab and Win keys,
+  AltGr on a Hebrew layout; the tray item and the settings page; `top` and the three sizes; 125/150 % and mixed-DPI
+  monitors; a GlazeWM restart while it's on; a meeting screen share; whether security software reacts to the hooks.
+  Follow-up ideas: an optional hotkey if tray-only proves slow during demos; showing chords with the mouse
+  (Alt+drag) next to the ripple.
 - **Fuzzy search (2026-12-07)** · `verify`. With the real keyboard: `tfs base`, `tfs repos`, `*base tfs`, `^*base tfs`
   and a `*` query split between a favorite's name and its URL; the highlights (each word, title and URL), the `loose`
   chip, the "Try *…" row with the mouse; whether `*` rows feel too loose in All, and whether the suggestion threshold

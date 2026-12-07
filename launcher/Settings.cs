@@ -76,6 +76,9 @@ internal sealed class LauncherSettings
     /// <summary>The launcher's own focused-window border, for Windows 10 (<see cref="FocusBorder"/>).</summary>
     public FocusBorderSettings FocusBorder { get; set; } = new();
 
+    /// <summary>How present mode's key overlay looks (<see cref="GlazeLauncher.PresentMode"/>). Turning it on and off isn't saved.</summary>
+    public PresentModeSettings PresentMode { get; set; } = new();
+
     /// <summary>Plugins by id (docs/plugins.md): on or off, and each search's rows in All and prefix. A plugin without an
     /// entry is on, with its own defaults.</summary>
     public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
@@ -202,6 +205,56 @@ internal sealed class FocusBorderSettings
 
     /// <summary>The colour to draw (<c>0xAARRGGBB</c>): this setting's, else GlazeWM's, else the default.</summary>
     public uint Argb(string? glazeColor) => ParseColor(Color) ?? ParseColor(glazeColor) ?? DefaultColor;
+}
+
+/// <summary>
+/// Present mode's key overlay (<see cref="GlazeLauncher.PresentMode"/>): how it looks and what it shows. There's no
+/// on/off here on purpose: present mode always starts off, and the tray menu or the settings window turns it on for
+/// this run only, so the keyboard hook never comes back by itself after a restart.
+/// </summary>
+internal sealed class PresentModeSettings
+{
+    public const string Bottom = "bottom", Top = "top";
+    public const string Small = "small", Medium = "medium", Large = "large";
+    public const int DefaultIdleSeconds = 3, MinIdleSeconds = 1, MaxIdleSeconds = 15;
+    public const int DefaultMaxLines = 4, MinLines = 1, MaxLinesLimit = 8;
+
+    /// <summary><c>bottom</c> (centred above the screen's bottom edge) or <c>top</c> (centred below the bar).</summary>
+    public string Position { get; set; } = Bottom;
+
+    /// <summary><c>small</c>, <c>medium</c> or <c>large</c>.</summary>
+    public string Size { get; set; } = Medium;
+
+    /// <summary>Seconds without a recognised key before the lines fade away (1–15).</summary>
+    public int IdleSeconds { get; set; } = DefaultIdleSeconds;
+
+    /// <summary>How many lines show at once (1–8); older ones roll up and out.</summary>
+    public int MaxLines { get; set; } = DefaultMaxLines;
+
+    /// <summary>Also show common Windows shortcuts (Ctrl+C, Win+E, Alt+Tab…) from a built-in list.</summary>
+    public bool WindowsShortcuts { get; set; } = true;
+
+    /// <summary>A short ring where the mouse is clicked.</summary>
+    public bool ClickRipple { get; set; } = true;
+
+    /// <summary>Add what a key did when it can be known ("→ workspace 13").</summary>
+    public bool Outcome { get; set; } = true;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>The overlay's scale for <see cref="Size"/>.</summary>
+    public double Scale => Size switch { Small => 0.85, Large => 1.25, _ => 1.0 };
+
+    /// <summary>Known values only, numbers in range (a hand edit may leave anything).</summary>
+    public void Clean()
+    {
+        var position = Position?.Trim();
+        Position = string.Equals(position, Top, StringComparison.OrdinalIgnoreCase) ? Top : Bottom;
+        var size = Size?.Trim().ToLowerInvariant();
+        Size = size is Small or Large ? size : Medium;
+        IdleSeconds = Math.Clamp(IdleSeconds, MinIdleSeconds, MaxIdleSeconds);
+        MaxLines = Math.Clamp(MaxLines, MinLines, MaxLinesLimit);
+    }
 }
 
 /// <summary>GlazeIndex (no admin), started by the launcher. See <see cref="IndexStarter"/>.</summary>
@@ -698,6 +751,7 @@ internal sealed class SettingsStore : IDisposable
         border.Color = border.Color?.Trim() ?? "";
         border.Width = Math.Clamp(border.Width, FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth);
         border.CornerRadius = Math.Clamp(border.CornerRadius, 0, FocusBorderSettings.MaxRadius);
+        (s.PresentMode ??= new()).Clean();
         var clipboard = s.Clipboard ??= new();
         clipboard.MaxSizeMB = Math.Clamp(clipboard.MaxSizeMB, ClipboardSettings.MinSizeMB, ClipboardSettings.MaxSizeLimitMB);
         clipboard.KeepEntries = Math.Clamp(clipboard.KeepEntries, 0, ClipboardSettings.KeepEntriesLimit);

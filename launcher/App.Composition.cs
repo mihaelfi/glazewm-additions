@@ -124,8 +124,9 @@ public partial class App
         plugins.Start();
         StartHotkeys(hwnd, _settings);
         // The notification-area icon: shows the launcher is running and opens Settings without knowing the hotkey.
-        _tray = new TrayIcon(OnTrayCommand, () => _hotkey?.Text ?? "");
+        _tray = new TrayIcon(OnTrayCommand, () => _hotkey?.Text ?? "", () => _present?.IsOn == true);
         _hotkey.StatusChanged += () => _tray?.Refresh();
+        StartPresentMode(_glaze, _settings, _window);
         StartFocusBorder(_glaze, _settings);
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
@@ -173,6 +174,22 @@ public partial class App
         };
     }
 
+    /// <summary>
+    /// Present mode (<see cref="PresentMode"/>): off until the tray menu or the settings window turns it on. It follows the
+    /// launcher window (its own keys count while it's open) and the results it runs (what Enter did).
+    /// </summary>
+    private void StartPresentMode(GlazeClient glaze, SettingsStore settings, MainWindow window)
+    {
+        var present = _present = new PresentMode(glaze, settings, () => _hotkey?.Text, Dispatcher);
+        window.IsVisibleChanged += (_, e) => present.LauncherVisibilityChanged((bool)e.NewValue);
+        window.ResultRun += present.LauncherRan;
+        present.Changed += () =>
+        {
+            _tray?.Refresh();
+            _settingsWindow?.RefreshPresentMode();
+        };
+    }
+
     /// <summary>GlazeWM's focused border colour as its config has it (the settings window shows it as the default).</summary>
     internal static string? GlazeBorderColor { get; private set; }
 
@@ -188,6 +205,7 @@ public partial class App
             case TrayIcon.Command.OpenLauncher: _window?.ShowLauncher(); break;
             case TrayIcon.Command.Settings: OpenSettings(null); break;
             case TrayIcon.Command.Keys: _window?.ShowLauncher(SearchScope.Keys); break;
+            case TrayIcon.Command.Present: _present?.Toggle(); break;
             case TrayIcon.Command.Quit: Quit(); break;
         }
     }
