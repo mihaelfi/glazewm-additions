@@ -306,6 +306,50 @@ public sealed class FavoriteTests : IDisposable
         Assert.Empty(FavoriteLocator.BrowserWindows(BrowserProfile.Edge, TestData.TwoMonitors(notepad)));
     }
 
+    private static readonly WindowProfile PersonalWindow = new("Default", "Personal", false, true);
+    private static readonly WindowProfile WorkWindow = new("Profile 1", "Work", false, true);
+    private static readonly WindowProfile PrivateWindow = new(null, null, true, true);
+
+    [Fact]
+    public void A_new_tab_goes_to_the_nearest_window_of_the_favorites_own_profile()
+    {
+        var work = _team with { ProfileDirectory = "Profile 1" };
+        var near = TestData.Window("Edge near", "msedge");
+        var far = TestData.Window("Edge far", "msedge", "13");
+        var unknown = TestData.Window("Edge unknown", "msedge", "14");
+        var profiles = new Dictionary<WmWindow, WindowProfile> { [near] = PersonalWindow, [far] = WorkWindow, [unknown] = WindowProfile.Unknown };
+
+        Assert.Equal((far, false), FavoriteLocator.NewTabTarget(work, [near, far, unknown], w => profiles[w]));
+        // No window of that profile: one whose profile couldn't be told, as before.
+        Assert.Equal((unknown, false), FavoriteLocator.NewTabTarget(work, [near, unknown], w => profiles[w]));
+        // Only other profiles' and private windows: a new window of the favorite's profile.
+        profiles[unknown] = PrivateWindow;
+        Assert.Equal(((WmWindow?)null, true), FavoriteLocator.NewTabTarget(work, [near, unknown], w => profiles[w]));
+    }
+
+    [Fact]
+    public void A_tab_in_another_profiles_window_is_not_the_favorite()
+    {
+        var work = _team with { ProfileDirectory = "Profile 1" };
+        IReadOnlyList<BrowserTab> personal = [Tab(_edgeHere, "1", "x", active: true, url: "https://tracker.example.com/team") with { Profile = PersonalWindow }];
+        Assert.False(FavoriteStatus.Evaluate(work, Titles("Team board"), Titles(), personal).IsOpen);
+        Assert.True(FavoriteStatus.Evaluate(work, Titles("Team board"), Titles(), [personal[0] with { Profile = WorkWindow }]).IsOpen);
+        Assert.True(FavoriteStatus.Evaluate(work, Titles("Team board"), Titles(), [personal[0] with { Profile = null }]).IsOpen);
+        Assert.False(FavoriteStatus.Evaluate(work, Titles("Team board"), Titles(),
+            [Tab(_edgeHere, "2", "Team board") with { Profile = PersonalWindow }]).IsOpen);
+    }
+
+    [Fact]
+    public void Live_windows_of_another_profile_are_not_searched()
+    {
+        var control = new FakeControl();
+        control.Address[_edgeHere.Handle] = "tracker.example.com/team";
+        control.Profiles[_edgeHere.Handle] = PersonalWindow;
+
+        Assert.Null(FavoriteLocator.Find(_team with { ProfileDirectory = "Profile 1" }, [_edgeHere], Titles("Team board"), control));
+        Assert.Same(_edgeHere, FavoriteLocator.Find(_team, [_edgeHere], Titles("Team board"), control));
+    }
+
     // ---- the live check at Enter -----------------------------------------------------------
 
     private sealed class FakeControl : IBrowserTabControl
@@ -314,7 +358,10 @@ public sealed class FavoriteTests : IDisposable
         public readonly Dictionary<long, List<BrowserTab>> Windows = [];
         public readonly Dictionary<string, string> PageOf = [];
         public readonly List<string> Selected = [];
+        public readonly Dictionary<long, WindowProfile> Profiles = [];
         public bool AddressFollows = true;
+
+        public WindowProfile ProfileOf(WmWindow window) => Profiles.GetValueOrDefault(window.Handle) ?? WindowProfile.Unknown;
 
         public string? ReadAddress(WmWindow window) => Address.GetValueOrDefault(window.Handle);
         public IReadOnlyList<BrowserTab> TabsOf(WmWindow window) => Windows.GetValueOrDefault(window.Handle) ?? [];

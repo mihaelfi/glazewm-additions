@@ -101,6 +101,9 @@ items below track additional desktop verification.
   as administrator) on folders and files.
 - **Browser tabs, site icons and favorites:** Chrome, several profiles, Edge with vertical tabs, fullscreen windows and
   collapsed tab groups, the live open-tab check on Enter, and `cache\` deleted after Quit.
+- **Browser window profiles (2026-12-07)** · `verify`. Two Edge profiles and Chrome with several profiles: tab rows
+  name the profile (`Edge tab (Work)`), a favorite of profile B with a window of A focused goes to B's window, and with
+  no window of B opens a new B window on this workspace; InPrivate and Incognito windows show as such.
 - **Explorer tabs** and `folders.openIn = tab`: a tab on a hidden workspace, two tabs with the same name, a network folder.
 - **Shortcut folders** with a real folder of shortcuts, including one to an unreachable share (the launcher must stay quick).
 - **Keys cheat sheet (`!`):** Enter on GlazeWM rows and `shell-exec` rows, entering `resize` mode, the Keys hotkey,
@@ -264,9 +267,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
   floating-ignored Explorer window or one with GlazeWM down is missing.
 - **Browser follow-ups:**
-  - **A window of the favorite's own profile** · `idea` · S. A new tab goes to a window of the right browser on the
-    nearest workspace, but the browser then opens it in that profile's last window, which may be elsewhere. Telling a
-    window's profile apart (its title or the profile button's accessible name) would let the launcher focus the right one.
   - **Favorites in Recent** · `idea` · S. Favorites record frecency but, like tabs, never show on the home screen.
   - **Firefox bookmarks** · `idea` · M. `places.sqlite` (copied like History) holds bookmarks and titles; it needs its own
     reader and opening rules (`-P <profile>`), and Firefox tabs aren't readable yet (see below).

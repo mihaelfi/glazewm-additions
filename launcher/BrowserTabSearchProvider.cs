@@ -14,7 +14,12 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
     private const string PageGlyph = "\uE774";
     /// <param name="IsActive">The window's selected tab.</param>
     /// <param name="Url">The address bar's text, on the active tab only, and only when it was read.</param>
-    internal sealed record BrowserTab(WmWindow Host, uint ProcessId, string RuntimeId, string Title, bool IsActive = false, string? Url = null);
+    /// <param name="Profile">The window's browser profile and private state (null: not read).</param>
+    internal sealed record BrowserTab(WmWindow Host, uint ProcessId, string RuntimeId, string Title, bool IsActive = false, string? Url = null,
+        WindowProfile? Profile = null)
+    {
+        public bool IsPrivate => Profile?.IsPrivate == true;
+    }
 
     private readonly BrowserTabReader _reader = reader ?? new BrowserTabReader(browsers);
 
@@ -100,7 +105,10 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
 
             var browserProfile = BrowserProfile.For(host.ProcessName, Browsers);
             var browser = browserProfile?.Name ?? host.ProcessName;
-            var prefix = url is null ? $"{browser} tab" : $"{browser} tab (active) · ";
+            var profileName = browserProfile is not null ? tab.Profile?.Label(browserProfile) : null;
+            var prefix = url is null
+                ? $"{browser} tab" + (profileName is not null ? $" ({profileName})" : "")
+                : $"{browser} tab ({(profileName is not null ? profileName + ", " : "")}active) · ";
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"tab:{host.Id}:{tab.RuntimeId}",

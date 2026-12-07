@@ -268,11 +268,22 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
 
     private async Task OpenInNewTabAsync(Favorite favorite, WmSnapshot wm)
     {
-        if (FavoriteLocator.BrowserWindows(favorite.Browser, wm).FirstOrDefault() is { } target)
+        var windows = FavoriteLocator.BrowserWindows(favorite.Browser, wm);
+        var (target, newWindow) = windows.Count == 0 ? (null, false)
+            : await Task.Run(() => FavoriteLocator.NewTabTarget(favorite, windows, _control.ProfileOf));
+        if (target is not null)
         {
             await _actions.FocusWindow(target);
             // Let the browser see the activation, so the tab opens in this window.
             await Task.Delay(150);
+        }
+        else if (newWindow)
+        {
+            // The profile has no window: a new one, which opens on this workspace (else the browser would open the tab
+            // in a window it remembers for the profile, or in another profile's window).
+            Log.Info($"favorites: no {favorite.Browser.Name} window of profile {favorite.ProfileDirectory}; opening {favorite.Name} in a new window");
+            FavoriteLocator.Open(favorite, newWindow: true);
+            return;
         }
         Log.Info($"favorites: opening {favorite.Name} in a new {favorite.Browser.Name} tab");
         FavoriteLocator.Open(favorite, newWindow: false);
@@ -333,14 +344,16 @@ internal sealed record FavoriteStatus(WmWindow? Window, bool Certain, bool Activ
         IReadOnlyList<BrowserTab> tabs)
     {
         foreach (var tab in tabs)
-            if (tab.IsActive && tab.Url is { } url && FavoriteLocator.IsBrowser(tab.Host, favorite.Browser) && UrlMatch.IsSameOrUnder(url, favorite.Url))
+            if (tab.IsActive && tab.Url is { } url && FavoriteLocator.IsBrowser(tab.Host, favorite.Browser)
+                && !FavoriteLocator.OtherProfile(tab.Profile, favorite) && UrlMatch.IsSameOrUnder(url, favorite.Url))
                 return new FavoriteStatus(tab.Host, Certain: true, Active: true);
 
         foreach (var tab in tabs)
         {
             // An active tab whose URL is known shows another page: its title can't mean this favorite.
             bool urlKnown = tab.IsActive && tab.Url is not null;
-            if (!urlKnown && FavoriteLocator.IsBrowser(tab.Host, favorite.Browser) && titles.Contains(tab.Title))
+            if (!urlKnown && FavoriteLocator.IsBrowser(tab.Host, favorite.Browser) && !FavoriteLocator.OtherProfile(tab.Profile, favorite)
+                && titles.Contains(tab.Title))
                 return new FavoriteStatus(tab.Host, Certain: !otherTitles.Contains(tab.Title), Active: tab.IsActive);
         }
         return Closed;
@@ -354,6 +367,33 @@ internal static class FavoriteLocator
 
     public static bool IsBrowser(WmWindow window, BrowserProfile browser) =>
         string.Equals(window.ProcessName, browser.ProcessName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The window is known to belong to another profile than the favorite's (an unknown one may be its own).</summary>
+    public static bool OtherProfile(WindowProfile? window, Favorite favorite) =>
+        window?.Directory is { } directory && !string.Equals(directory, favorite.ProfileDirectory, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Where a new tab of the favorite goes, from the browser's windows nearest first: the nearest window of the favorite's
+    /// own profile (the browser opens the tab in that profile's last active window, which the caller focuses first); else
+    /// the nearest whose profile couldn't be told (as before profiles were known); else none, and the page opens in a new
+    /// window of its profile, on the current workspace. Blocking (<paramref name="profileOf"/> may read the window).
+    /// </summary>
+    public static (WmWindow? Window, bool NewWindow) NewTabTarget(Favorite favorite, IReadOnlyList<WmWindow> nearestFirst,
+        Func<WmWindow, WindowProfile> profileOf)
+    {
+        WmWindow? unknown = null;
+        bool anyOther = false;
+        foreach (var window in nearestFirst)
+        {
+            var profile = profileOf(window);
+            if (profile.IsPrivate) { anyOther = true; continue; } // never a private window
+            if (profile.Directory is null) unknown ??= window;
+            else if (OtherProfile(profile, favorite)) anyOther = true;
+            else return (window, false);
+        }
+        if (unknown is not null) return (unknown, false);
+        return (null, anyOther);
+    }
 
     /// <summary>The browser's windows, nearest first: on the focused workspace, then on a shown one, then the rest.</summary>
     public static List<WmWindow> BrowserWindows(BrowserProfile browser, WmSnapshot wm)
@@ -376,7 +416,8 @@ internal static class FavoriteLocator
     public static WmWindow? Find(Favorite favorite, IReadOnlyList<WmWindow> windows, IReadOnlySet<string> titles,
         IBrowserTabControl control, TimeSpan? addressTimeout = null)
     {
-        var browserWindows = windows.Where(window => window.Handle != 0 && IsBrowser(window, favorite.Browser)).ToList();
+        var browserWindows = windows.Where(window => window.Handle != 0 && IsBrowser(window, favorite.Browser)
+            && !OtherProfile(control.ProfileOf(window), favorite)).ToList();
         foreach (var window in browserWindows)
             if (UrlMatch.IsSameOrUnder(control.ReadAddress(window), favorite.Url)) return window;
 

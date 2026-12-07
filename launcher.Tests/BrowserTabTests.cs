@@ -129,6 +129,22 @@ public sealed class BrowserTabTests : IDisposable
     }
 
     [Fact]
+    public void A_tab_names_its_windows_profile_when_the_browser_has_several_and_a_private_window()
+    {
+        var work = new WindowProfile("Profile 1", "Work", false, MultipleProfiles: true);
+        var provider = Provider("{}",
+            new(_edge, 2, "2.1", "Inbox", IsActive: true, Url: "https://mail.example.org/inbox", Profile: work),
+            new(_edge, 2, "2.2", "Team wiki", Profile: work),
+            new(_chrome, 1, "1.1", "Secret plans", Profile: new WindowProfile(null, null, true)),
+            new(_chrome, 1, "1.2", "Only profile", Profile: new WindowProfile("Default", "Default", false)));
+
+        Assert.Equal("Edge tab (Work, active) · mail.example.org/inbox", Assert.Single(provider.Search(Context("inbox"))).Item.Subtitle);
+        Assert.Equal("Edge tab (Work)", Assert.Single(provider.Search(Context("wiki"))).Item.Subtitle);
+        Assert.Equal("Chrome tab (Incognito)", Assert.Single(provider.Search(Context("secret"))).Item.Subtitle);
+        Assert.Equal("Chrome tab", Assert.Single(provider.Search(Context("only prof"))).Item.Subtitle);
+    }
+
+    [Fact]
     public void The_active_tab_matches_by_url_with_or_without_the_scheme_highlighted_in_the_subtitle()
     {
         var provider = Provider();

@@ -37,12 +37,7 @@ internal static class BrowserData
                 && profile.TryGetProperty("info_cache", out var info) && info.ValueKind == JsonValueKind.Object)
             {
                 foreach (var entry in info.EnumerateObject().Where(p => p.Name.Length > 0))
-                {
-                    var name = entry.Value.ValueKind == JsonValueKind.Object && entry.Value.TryGetProperty("name", out var n)
-                        && n.ValueKind == JsonValueKind.String && n.GetString()?.Trim() is { Length: > 0 } shown
-                            ? shown : entry.Name;
-                    profiles.Add(new BrowserProfileFolder(entry.Name, name));
-                }
+                    profiles.Add(BrowserProfileFolder.FromInfo(entry.Name, entry.Value));
             }
         }
         catch (FileNotFoundException) { }
@@ -60,9 +55,34 @@ internal static class BrowserData
 
 /// <param name="Directory">The profile's folder in "User Data" ("Default", "Profile 1").</param>
 /// <param name="Name">The name the browser shows for it ("Work").</param>
-internal sealed record BrowserProfileFolder(string Directory, string Name)
+/// <param name="Names">Every name the profile may go by in a window's title or profile button (the shown name first);
+/// null means just <paramref name="Name"/>.</param>
+internal sealed record BrowserProfileFolder(string Directory, string Name, IReadOnlyList<string>? Names = null)
 {
     public static readonly BrowserProfileFolder Default = new("Default", "Default");
+
+    /// <summary>The names to look for in a window's title (never empty).</summary>
+    public IReadOnlyList<string> AllNames => Names ?? [Name];
+
+    /// <summary>A profile from its <c>Local State</c> entry. A profile still on its default name ("Profile 1") is shown by
+    /// the name the browser puts in its windows: Edge's <c>shortcut_name</c> ("Work"), else the account's given name.</summary>
+    internal static BrowserProfileFolder FromInfo(string directory, JsonElement info)
+    {
+        string? Text(string property) =>
+            info.ValueKind == JsonValueKind.Object && info.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+                && value.GetString()?.Trim() is { Length: > 0 } text ? text : null;
+
+        bool defaultName = info.ValueKind == JsonValueKind.Object && info.TryGetProperty("is_using_default_name", out var d)
+            && d.ValueKind == JsonValueKind.True;
+        var name = Text("name");
+        var shortcut = Text("shortcut_name");
+        var given = Text("gaia_given_name");
+        var shown = (defaultName ? shortcut ?? given : null) ?? name ?? shortcut ?? directory;
+        var names = new List<string> { shown };
+        foreach (var other in new[] { name, shortcut, given, Text("gaia_name") })
+            if (other is not null && !names.Contains(other, StringComparer.OrdinalIgnoreCase)) names.Add(other);
+        return new BrowserProfileFolder(directory, shown, names);
+    }
 }
 
 /// <summary>

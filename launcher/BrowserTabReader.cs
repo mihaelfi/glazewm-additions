@@ -11,6 +11,8 @@ internal interface IBrowserTabControl
     string? ReadAddress(WmWindow window);
     IReadOnlyList<BrowserTab> TabsOf(WmWindow window);
     bool Select(BrowserTab tab);
+    /// <summary>The window's browser profile (<see cref="WindowProfile.Unknown"/> when it can't be told).</summary>
+    WindowProfile ProfileOf(WmWindow window) => WindowProfile.Unknown;
 }
 
 /// <summary>
@@ -27,8 +29,12 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
         WithType(ControlType.ToolBar), WithType(ControlType.TitleBar), WithType(ControlType.Tab));
     private static readonly Condition BrowserContainersAndEdits = new OrCondition(BrowserContainers, WithType(ControlType.Edit));
     private static readonly Condition TabItems = WithType(ControlType.TabItem);
+    private static readonly Condition ContainersAndButtons = new OrCondition(BrowserContainers, WithType(ControlType.Button));
 
     private readonly object _gate = new();
+    /// <summary>Windows whose profile is known, by handle (with the process, in case a handle is reused): a browser
+    /// window's profile never changes, so it's worked out once.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (uint ProcessId, WindowProfile Profile)> _profiles = new();
     private readonly List<Func<bool>> _addressDemands = [];
     private IReadOnlyList<BrowserTab> _tabs = [];
     private WmSnapshot? _pending, _reading;
@@ -83,7 +89,7 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
                 (snapshot, address) = (_pending, _pendingAddress);
                 (_pending, _reading, _readingAddress) = (null, snapshot, address);
             }
-            var read = ReadOverride ?? ((s, a) => ReadTabs(s, a, Browsers));
+            var read = ReadOverride ?? ((s, a) => ReadTabs(s, a));
             try { _tabs = await Task.Run(() => read(snapshot, address)); }
             catch
             {
@@ -93,15 +99,20 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
         }
     }
 
-    private static List<BrowserTab> ReadTabs(WmSnapshot snapshot, bool readAddress, IReadOnlyList<BrowserProfile> browsers)
+    private List<BrowserTab> ReadTabs(WmSnapshot snapshot, bool readAddress)
     {
         var tabs = new List<BrowserTab>();
+        var open = new HashSet<long>();
         foreach (var host in snapshot.Windows)
-            if (BrowserProfile.For(host.ProcessName, browsers) is { } browser) ReadWindow(host, browser, readAddress, tabs);
+        {
+            open.Add(host.Handle);
+            if (BrowserProfile.For(host.ProcessName, Browsers) is { } browser) ReadWindow(host, browser, readAddress, tabs);
+        }
+        foreach (var gone in _profiles.Keys.Where(handle => !open.Contains(handle)).ToList()) _profiles.TryRemove(gone, out _);
         return tabs;
     }
 
-    private static void ReadWindow(WmWindow host, BrowserProfile browser, bool readAddress, List<BrowserTab> tabs)
+    private void ReadWindow(WmWindow host, BrowserProfile browser, bool readAddress, List<BrowserTab> tabs)
     {
         if (host.Handle == 0) return;
         try
@@ -111,15 +122,70 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
             if (pid == 0) return;
             var (strip, addressBar) = FindChrome(hwnd, browser, readAddress);
             var url = addressBar is null ? null : ReadValue(addressBar);
+            var profile = Profile(host, browser, hwnd, pid);
             foreach (AutomationElement tab in FindTabs(strip))
             {
                 var title = browser.CleanTitle(tab.Cached.Name);
                 if (title.Length == 0 || RuntimeId(tab) is not { } runtimeId) continue;
                 bool active = tab.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, ignoreDefaultValue: true) is true;
-                tabs.Add(new BrowserTab(host, pid, runtimeId, title, active, active ? url : null));
+                tabs.Add(new BrowserTab(host, pid, runtimeId, title, active, active ? url : null, profile));
             }
         }
         catch (Exception e) when (BrowserUnavailable(e)) { }
+    }
+
+    /// <summary>The window's profile now (see <see cref="BrowserWindowProfiles"/>). Blocking.</summary>
+    public WindowProfile ProfileOf(WmWindow window)
+    {
+        if (BrowserProfile.For(window.ProcessName, Browsers) is not { } browser || window.Handle == 0) return WindowProfile.Unknown;
+        try
+        {
+            var hwnd = new IntPtr(window.Handle);
+            Native.GetWindowThreadProcessId(hwnd, out uint pid);
+            return pid == 0 ? WindowProfile.Unknown : Profile(window, browser, hwnd, pid);
+        }
+        catch (Exception e) when (BrowserUnavailable(e)) { return WindowProfile.Unknown; }
+    }
+
+    /// <summary>The window's profile: remembered once settled; otherwise from its title and accessible name, then (several
+    /// profiles, the title didn't say) its profile button.</summary>
+    private WindowProfile Profile(WmWindow host, BrowserProfile browser, IntPtr hwnd, uint pid)
+    {
+        if (_profiles.TryGetValue(host.Handle, out var known) && known.ProcessId == pid) return known.Profile;
+        if (browser.UserDataDirectory is null) return WindowProfile.Unknown;
+        var folders = BrowserData.Profiles(browser.UserDataDirectory);
+        string?[] texts = [Native.WindowText(hwnd), AutomationElement.FromHandle(hwnd).Current.Name];
+        var profile = BrowserWindowProfiles.Identify(folders, texts);
+        if (!profile.Settled && profile.MultipleProfiles) profile = BrowserWindowProfiles.Identify(folders, texts, AvatarName(hwnd));
+        if (profile.Settled) _profiles[host.Handle] = (pid, profile);
+        return profile;
+    }
+
+    /// <summary>The profile button's accessible name ("Work Profile"), from a bounded walk of the toolbar; null when not found.</summary>
+    private static string? AvatarName(IntPtr hwnd)
+    {
+        var cache = new CacheRequest();
+        cache.Add(AutomationElement.ControlTypeProperty);
+        cache.Add(AutomationElement.ClassNameProperty);
+        cache.Add(AutomationElement.NameProperty);
+        using (cache.Activate())
+        {
+            var pending = new Queue<(AutomationElement Node, int Depth)>();
+            pending.Enqueue((AutomationElement.FromHandle(hwnd), 0));
+            for (int visited = 0; visited < 220 && pending.TryDequeue(out var entry); visited++)
+            {
+                var node = entry.Node;
+                if (node.Cached.ControlType == ControlType.Button)
+                {
+                    if (node.Cached.ClassName.EndsWith("AvatarToolbarButton", StringComparison.Ordinal)) return node.Cached.Name;
+                    continue;
+                }
+                if (entry.Depth < 12 && node.Cached.ControlType != ControlType.Tab)
+                    foreach (AutomationElement child in node.FindAll(TreeScope.Children, ContainersAndButtons))
+                        pending.Enqueue((child, entry.Depth + 1));
+            }
+        }
+        return null;
     }
 
     /// <summary>The window's tabs read now (no URLs). Blocking.</summary>
