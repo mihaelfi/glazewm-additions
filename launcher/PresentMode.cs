@@ -31,6 +31,10 @@ internal sealed class PresentMode
     private PresentBadge? _badge;
     private ClickRipples? _ripples;
     private WmMonitor? _placedOn;
+    private readonly DispatcherTimer _displaysTimer;
+    private List<DisplayInfo> _displays = [];
+    /// <summary>The chosen display's area while one is used (ripples only show there); null while following focus.</summary>
+    private PixelRect? _fixedArea;
     private (string Text, long At)? _lastRun;
 
     // Read on the hook thread.
@@ -52,6 +56,10 @@ internal sealed class PresentMode
         _dispatcher = dispatcher;
         _idle = new DispatcherTimer(DispatcherPriority.Normal, dispatcher);
         _idle.Tick += (_, _) => OnIdle();
+        // Displays come and go: list them again once they settle (as the launcher window does), then move the overlay.
+        _displaysTimer = new DispatcherTimer(DispatcherPriority.Normal, dispatcher) { Interval = TimeSpan.FromMilliseconds(1200) };
+        _displaysTimer.Tick += (_, _) => { _displaysTimer.Stop(); OnDisplaysChanged(); };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => dispatcher.BeginInvoke(RestartDisplaysTimer);
         _connected = glaze.IsConnected;
 
         glaze.ConnectionChanged += connected =>
@@ -64,6 +72,7 @@ internal sealed class PresentMode
         glaze.EventReceived += type =>
         {
             if (type == "user_config_changed" && _on) RebuildSoon();
+            if (type.StartsWith("monitor_", StringComparison.Ordinal) && _on) dispatcher.BeginInvoke(RestartDisplaysTimer);
         };
         glaze.SnapshotRefreshed += snapshot => { if (_on) dispatcher.BeginInvoke(() => OnSnapshot(snapshot)); };
         settings.Changed += s => dispatcher.BeginInvoke(() => Apply(s));
@@ -134,9 +143,10 @@ internal sealed class PresentMode
         _ripples ??= new ClickRipples();
         _overlay.Configure(s.PresentMode);
         _queue.MaxLines = s.PresentMode.MaxLines;
+        _displays = Displays.List();
         _placedOn = null;
         PlaceOnCurrentMonitor();
-        _hooks = new InputHooks(OnChord, OnClick) { };
+        _hooks = new InputHooks(OnChord, OnClick);
         _hooks.Mouse = s.PresentMode.ClickRipple;
         bool hooked = _hooks.Start();
         Log.Info(hooked ? "present mode: on (keyboard hook installed" + (s.PresentMode.ClickRipple ? ", mouse hook installed)" : ")")
@@ -184,6 +194,7 @@ internal sealed class PresentMode
         _queue.Clear();
         _queue.MaxLines = s.PresentMode.MaxLines;
         if (_hooks is not null) _hooks.Mouse = s.PresentMode.ClickRipple;
+        _displays = Displays.List();
         _placedOn = null;
         PlaceOnCurrentMonitor();
         RebuildSoon();
@@ -219,7 +230,7 @@ internal sealed class PresentMode
 
     private void OnClick(MouseButton button, int x, int y)
     {
-        if (_on) _dispatcher.BeginInvoke(() => { if (_on && _settings.Current.PresentMode.ClickRipple) _ripples?.Show(button, x, y); });
+        if (_on) _dispatcher.BeginInvoke(() => { if (_on && _settings.Current.PresentMode.ClickRipple && Displays.RippleShows(_fixedArea, x, y)) _ripples?.Show(button, x, y); });
     }
 
     // ---- lines (UI thread) ------------------------------------------------------------------------------------------
@@ -258,7 +269,9 @@ internal sealed class PresentMode
     private void RestartIdle()
     {
         _idle.Stop();
-        _idle.Interval = TimeSpan.FromSeconds(_settings.Current.PresentMode.IdleSeconds);
+        // "Keep until the next key": no fade, unless only notices show ("Present mode on" with no key after it).
+        if (_settings.Current.PresentMode.IdleDelay(onlyNotices: _queue.Lines.All(l => l.Hit is null)) is not { } delay) return;
+        _idle.Interval = delay;
         _idle.Start();
     }
 
@@ -325,6 +338,9 @@ internal sealed class PresentMode
 
     private WmMonitor? CurrentMonitor()
     {
+        var (chosen, _) = Displays.Resolve(_settings.Current.PresentMode.Display, _displays);
+        _fixedArea = chosen?.Bounds;
+        if (chosen is not null) return chosen.ToMonitor();
         var foreground = Native.GetForegroundWindow();
         var snapshot = _glaze.Snapshot;
         if (snapshot.Monitors.Count > 0 && WorkspaceGroups.TargetMonitor(snapshot, foreground) is { } target) return target;
@@ -340,6 +356,21 @@ internal sealed class PresentMode
         if (!Native.GetMonitorInfo(handle, ref info)) return null;
         var r = info.rcMonitor;
         return new WmMonitor(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, ClickThroughWindow.ScaleAt(r.Left + 1, r.Top + 1), true);
+    }
+
+    private void RestartDisplaysTimer()
+    {
+        if (!_on) return;
+        _displaysTimer.Stop();
+        _displaysTimer.Start();
+    }
+
+    private void OnDisplaysChanged()
+    {
+        if (!_on) return;
+        _displays = Displays.List();
+        _placedOn = null;
+        PlaceOnCurrentMonitor();
     }
 
     public void Dispose()

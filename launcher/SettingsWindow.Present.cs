@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 
 namespace GlazeLauncher;
 
@@ -19,10 +20,51 @@ public partial class SettingsWindow
         PresentSize.Content = p.Size switch { PresentModeSettings.Small => "Small", PresentModeSettings.Large => "Large", _ => "Medium" };
         PresentIdleBox.Text = p.IdleSeconds.ToString();
         PresentLinesBox.Text = p.MaxLines.ToString();
+        PresentKeep.IsChecked = p.KeepUntilNextKey;
+        LoadPresentDisplays(p);
         PresentWindows.IsChecked = p.WindowsShortcuts;
         PresentOutcome.IsChecked = p.Outcome;
         PresentRipple.IsChecked = p.ClickRipple;
     }
+
+    private bool _loadingDisplays;
+
+    /// <summary>Follow focus, Primary display, then each connected display; a chosen display that isn't connected is
+    /// listed too, marked, with a note that focus is followed meanwhile.</summary>
+    private void LoadPresentDisplays(PresentModeSettings p)
+    {
+        var displays = Displays.List();
+        var (resolved, missing) = Displays.Resolve(p.Display, displays);
+        var rows = new List<Row>
+        {
+            new("Follow focus", "The screen you're working on (the default)", Value: Displays.Focus),
+            new("Primary display", displays.FirstOrDefault(d => d.Primary)?.Label ?? "Windows' main display", Value: Displays.Primary),
+        };
+        rows.AddRange(displays.Select(d => new Row($"Display {d.Label}", Capitalize(Displays.Position(d, displays)), Value: d.Id)));
+        if (missing) rows.Add(new Row(p.DisplayName.Length > 0 ? $"Display {p.DisplayName}" : "The chosen display", "Not connected now", "missing", p.Display));
+
+        object selected = p.Display == Displays.Focus || p.Display == Displays.Primary ? p.Display : missing ? p.Display : resolved?.Id ?? p.Display;
+        _loadingDisplays = true;
+        PresentDisplays.ItemsSource = rows;
+        PresentDisplays.SelectedItem = rows.FirstOrDefault(r => Equals(r.Value, selected));
+        _loadingDisplays = false;
+        PresentDisplayNote.Text = missing
+            ? "That display isn't connected, so present mode follows focus until it's back."
+            : displays.Count == 0 ? "Windows didn't list the displays; present mode follows focus." : "";
+    }
+
+    private void PresentDisplays_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingDisplays || PresentDisplays.SelectedItem is not Row { Value: string value } row) return;
+        if (value == _settings.Current.PresentMode.Display) return;
+        var name = value is Displays.Focus or Displays.Primary ? "" : row.Title.StartsWith("Display ", StringComparison.Ordinal) ? row.Title[8..] : "";
+        SavePresent(p => { p.Display = value; p.DisplayName = name; });
+    }
+
+    private void PresentKeep_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(PresentKeep, (s, on) => s.PresentMode.KeepUntilNextKey = on, PresentStatus, clearOnSave: true);
+
+    private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     private void PresentOn_Click(object sender, RoutedEventArgs e) => _present?.SetOn(PresentOn.IsChecked == true);
 

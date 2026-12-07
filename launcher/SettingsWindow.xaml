@@ -529,6 +529,12 @@
             <TextBlock TextWrapping="Wrap" Text="Present mode is on. It starts off every time the launcher starts; the tray icon's menu turns it on and off too. While it's on, a PRESENTING badge shows at the top right."/>
           </CheckBox>
 
+          <ContentControl Style="{StaticResource Section}" Content="DISPLAY"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" TextWrapping="Wrap"
+                     Text="Where the lines, the PRESENTING badge and the click rings show. Pick the display you share in a meeting; with one display chosen, clicks on the others get no ring."/>
+          <ListBox x:Name="PresentDisplays" ItemTemplate="{StaticResource RowTemplate}" SelectionChanged="PresentDisplays_SelectionChanged"/>
+          <TextBlock x:Name="PresentDisplayNote" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+
           <ContentControl Style="{StaticResource Section}" Content="LOOK"/>
           <Grid>
             <Grid.ColumnDefinitions>
@@ -549,11 +555,14 @@
                        Text="How large they are (medium by default)"/>
             <TextBox Grid.Row="2" x:Name="PresentIdleBox" Width="80" Margin="0,0,0,6" Tag="present.idleSeconds" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
             <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
-                       Text="Seconds without a key before the lines fade away (1–15; 3 by default)"/>
+                       Text="Seconds without a key before the lines fade away (1–60; 3 by default)"/>
             <TextBox Grid.Row="3" x:Name="PresentLinesBox" Width="80" Tag="present.maxLines" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
             <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="Lines at most; older ones roll up and out, like film credits (1–8; 4 by default)"/>
           </Grid>
+          <CheckBox x:Name="PresentKeep" Click="PresentKeep_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Keep the lines until the next key: they never fade by themselves, and newer keys still roll the oldest out past the line limit. Off (the default): they fade after the seconds above."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="WHAT SHOWS"/>
           <CheckBox x:Name="PresentWindows" Click="PresentWindows_Click">

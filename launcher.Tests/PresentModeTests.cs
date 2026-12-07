@@ -411,7 +411,111 @@ public class PresentModeTests
     public void A_commands_expected_change_comes_from_its_verb(string command, int expected) =>
         Assert.Equal((PresentOutcome)expected, PresentCatalog.OutcomeOf([command]));
 
+    // ---- displays and the idle fade ---------------------------------------------------------------------------------
+
+    private const string Guid = "{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+
+    private static DisplayInfo Display(int number, string hardware, string uid, int left, bool primary = false, string name = "HP E27 G5") =>
+        new($@"\\?\DISPLAY#{hardware}#4&202ae1b0&0&{uid}#{Guid}", number, name, new PixelRect(left, 0, left + 1920, 1080), 1, primary);
+
+    private static readonly DisplayInfo Left = Display(3, "HPN3906", "UID16965", -1920, name: "HP E24 G5");
+    private static readonly DisplayInfo Middle = Display(1, "HPN390B", "UID8261", 0, primary: true);
+    private static readonly DisplayInfo Right = Display(2, "HPN390B", "UID12613", 1920);
+    private static readonly DisplayInfo[] Three = [Middle, Right, Left];
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("focus")]
+    [InlineData("FOCUS")]
+    public void Following_focus_picks_no_display(string? setting) => Assert.Equal((null, false), Displays.Resolve(setting, Three));
+
+    [Fact]
+    public void Primary_is_the_primary_display() => Assert.Same(Middle, Displays.Resolve("primary", Three).Display);
+
+    [Fact]
+    public void A_display_is_found_by_its_device_path()
+    {
+        Assert.Same(Right, Displays.Resolve(Right.Id, Three).Display);
+        Assert.Same(Left, Displays.Resolve(Left.Id.ToLowerInvariant(), Three).Display);
+    }
+
+
+    [Fact]
+    public void A_missing_display_falls_back_to_following_focus()
+    {
+        // The right E27 unplugged: its twin in the middle (same model, same hardware ID) isn't taken for it.
+        Assert.Equal((null, true), Displays.Resolve(Right.Id, [Middle, Left]));
+        // The same monitor on another port has another device path: chosen again by hand.
+        Assert.Equal((null, true), Displays.Resolve(Display(3, "HPN3906", "UID99999", -1920).Id, Three));
+        Assert.Equal((null, true), Displays.Resolve(@"\\.\DISPLAY9", Three));
+        Assert.Equal((null, false), Displays.Resolve("primary", []));
+    }
+
+    [Fact]
+    public void Display_labels_and_positions_tell_displays_apart()
+    {
+        Assert.Equal("1 · HP E27 G5 · 1920×1080 · 100 % · primary", Middle.Label);
+        Assert.Equal("2 · HP E27 G5 · 1920×1080 · 150 %", (Right with { Scale = 1.5 }).Label);
+        Assert.Equal("on the left", Displays.Position(Left, Three));
+        Assert.Equal("in the middle", Displays.Position(Middle, Three));
+        Assert.Equal("on the right", Displays.Position(Right, Three));
+        Assert.Equal("the only display", Displays.Position(Middle, [Middle]));
+    }
+
+    [Fact]
+    public void Ripples_show_only_on_the_chosen_display()
+    {
+        Assert.True(Displays.RippleShows(null, -500, 300)); // following focus: everywhere
+        Assert.True(Displays.RippleShows(Right.Bounds, 2500, 300));
+        Assert.False(Displays.RippleShows(Right.Bounds, 500, 300));
+        Assert.False(Displays.RippleShows(Right.Bounds, 3840, 300)); // the right edge belongs to the next display
+    }
+
+    [Fact]
+    public void Keep_until_the_next_key_never_fades_key_lines_but_still_fades_a_lone_notice()
+    {
+        var p = new PresentModeSettings { IdleSeconds = 45 };
+        Assert.Equal(TimeSpan.FromSeconds(45), p.IdleDelay(onlyNotices: false));
+        p.KeepUntilNextKey = true;
+        Assert.Null(p.IdleDelay(onlyNotices: false));
+        Assert.Equal(TimeSpan.FromSeconds(45), p.IdleDelay(onlyNotices: true));
+    }
+
+    [Fact]
+    public void Kept_lines_still_roll_out_past_the_limit()
+    {
+        var queue = new LineQueue(2);
+        queue.Push(Hit(KeyMods.Alt, VK_H), 0);
+        queue.Push(Hit(KeyMods.Ctrl, VK_C), 60_000);
+        var third = queue.Push(Hit(KeyMods.Alt, VK_3), 600_000);
+        Assert.NotNull(third.Dropped);
+        Assert.Equal(2, queue.Lines.Count);
+    }
+
     // ---- settings ---------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_idle_time_goes_up_to_a_minute_and_the_display_setting_is_cleaned()
+    {
+        using var dir = new TempDir();
+        var path = dir.File("settings.json");
+        File.WriteAllText(path, """{ "presentMode": { "idleSeconds": 45, "keepUntilNextKey": true, "display": " PRIMARY " } }""");
+        var store = new SettingsStore(path);
+        store.Load();
+        Assert.Equal(45, store.Current.PresentMode.IdleSeconds);
+        Assert.True(store.Current.PresentMode.KeepUntilNextKey);
+        Assert.Equal(Displays.Primary, store.Current.PresentMode.Display);
+
+        File.WriteAllText(path, """{ "presentMode": { "idleSeconds": 600, "display": "" } }""");
+        store = new SettingsStore(path);
+        store.Load();
+        Assert.Equal(60, store.Current.PresentMode.IdleSeconds);
+        Assert.Equal(Displays.Focus, store.Current.PresentMode.Display);
+        Assert.False(store.Current.PresentMode.KeepUntilNextKey);
+        Assert.Equal(Displays.Focus, new PresentModeSettings().Display);
+        Assert.Equal(3, new PresentModeSettings().IdleSeconds);
+    }
 
     [Fact]
     public void Present_mode_settings_from_a_hand_edit_are_kept_in_range()

@@ -26,6 +26,8 @@ items below track additional desktop verification.
   L / Esc), holding a key (one press), the launcher's keys while it's open and Enter's outcome, Alt+Tab and Win keys,
   AltGr on a Hebrew layout; the tray item and the settings page; `top` and the three sizes; 125/150 % and mixed-DPI
   monitors; a GlazeWM restart while it's on; a meeting screen share; whether security software reacts to the hooks.
+  The display choice: pick the shared display, then unplug and replug it (follows focus while missing), docking, mixed
+  scaling; "Keep the lines until the next key" and a long fade (up to 60 s) during a real demo.
   Follow-up ideas: an optional hotkey if tray-only proves slow during demos; showing chords with the mouse
   (Alt+drag) next to the ripple.
 - **Fuzzy search (2026-12-07)** · `verify`. With the real keyboard: `tfs base`, `tfs repos`, `*base tfs`, `^*base tfs`
