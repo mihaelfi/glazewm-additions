@@ -363,7 +363,71 @@ internal sealed class SearchSettings
 
     public SectionSizes SectionSizes { get; set; } = new();
 
+    /// <summary>The order of the sections in All, by <see cref="SectionOrder"/> key; null (the default) is the built-in
+    /// order with plugin searches after it. Top hit and the scope chips don't follow it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SectionOrder { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>
+/// The keys of the sections in All (<see cref="SearchSettings.SectionOrder"/>): a built-in section by name, a plugin search
+/// as <c>plugin:&lt;plugin id&gt;:&lt;search id&gt;</c>. A built-in section missing from a saved order goes back to its
+/// default place; a plugin search that isn't in it goes at the end; a saved plugin search that isn't connected keeps its place.
+/// </summary>
+internal static class SectionOrder
+{
+    public const string Windows = "windows", Apps = "apps", Shortcuts = "shortcuts", Tabs = "tabs", Favorites = "favorites",
+        ExplorerTabs = "explorerTabs", Commands = "commands", Settings = "settings", Files = "files", Keys = "keys", Clipboard = "clipboard";
+
+    private const string PluginPrefix = "plugin:";
+
+    /// <summary>The built-in sections in their default order.</summary>
+    public static readonly IReadOnlyList<string> Default =
+        [Windows, Apps, Shortcuts, Tabs, Favorites, ExplorerTabs, Commands, Settings, Files, Keys, Clipboard];
+
+    /// <summary>A plugin search's key, from its "plugin id:search id".</summary>
+    public static string ForPlugin(string pluginSearchKey) => PluginPrefix + pluginSearchKey;
+
+    public static bool IsPlugin(string key) => key.StartsWith(PluginPrefix, StringComparison.Ordinal) && key.Length > PluginPrefix.Length;
+
+    /// <summary>"plugin id:search id" from a plugin search's key; null for a built-in one.</summary>
+    public static string? PluginSearchKey(string key) => IsPlugin(key) ? key[PluginPrefix.Length..] : null;
+
+    /// <summary>A saved order made usable: trimmed, built-in names in their own spelling, unknown names and repeats left out.
+    /// Null when nothing is left or it's the default order.</summary>
+    public static List<string>? Clean(IEnumerable<string?>? saved)
+    {
+        if (saved is null) return null;
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in saved)
+        {
+            var key = raw?.Trim();
+            if (string.IsNullOrEmpty(key)) continue;
+            if (Default.FirstOrDefault(d => string.Equals(d, key, StringComparison.OrdinalIgnoreCase)) is { } builtIn) key = builtIn;
+            else if (!IsPlugin(key)) continue;
+            if (seen.Add(key)) list.Add(key);
+        }
+        return list.Count == 0 || list.SequenceEqual(Default) ? null : list;
+    }
+
+    /// <summary>Every section in order: the saved order, each built-in section it misses after the one it follows by
+    /// default, then the plugin searches in <paramref name="plugins"/> (keys from <see cref="ForPlugin"/>) it misses.</summary>
+    public static List<string> Resolve(IEnumerable<string?>? saved, IEnumerable<string> plugins)
+    {
+        var order = Clean(saved) ?? [.. Default];
+        for (int i = 0; i < Default.Count; i++)
+        {
+            if (order.Contains(Default[i])) continue;
+            int at = 0;
+            for (int j = i - 1; j >= 0 && at == 0; j--) at = order.IndexOf(Default[j]) + 1;
+            order.Insert(at, Default[i]);
+        }
+        foreach (var key in plugins) if (!order.Contains(key)) order.Add(key);
+        return order;
+    }
 }
 
 /// <summary>Providers on or off. Off: they search nowhere, and a scope chip with no provider left is hidden.</summary>
@@ -816,6 +880,7 @@ internal sealed class SettingsStore : IDisposable
         search.Providers ??= new();
         var sizes = search.SectionSizes ??= new();
         foreach (var (get, set) in SectionSizes.ByKind.Values) set(sizes, Math.Clamp(get(sizes), 0, SectionSizes.Max));
+        search.SectionOrder = SectionOrder.Clean(search.SectionOrder);
         var folders = s.Folders ??= new();
         folders.OpenIn = string.Equals(folders.OpenIn?.Trim(), FolderSettings.Tab, StringComparison.OrdinalIgnoreCase)
             ? FolderSettings.Tab : FolderSettings.Window;

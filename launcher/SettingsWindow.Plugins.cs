@@ -65,6 +65,7 @@ public partial class SettingsWindow
             }
             if (row > 0) PluginPanel.Children.Add(grid);
         }
+        LoadSectionOrder();
     }
 
     private static void Place(Grid grid, UIElement element, int row, int column)

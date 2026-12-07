@@ -22,6 +22,9 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Order in All (2026-12-07)** · `verify`. Settings › Search › Order in All: Move up / down, Alt+↑ / ↓ repeating
+  with the focus kept, Reset to default, the notes (off, 0 rows, plugin off, not connected), and the launcher's sections
+  following the new order at once (a hand edit of `search.sectionOrder` too).
 - **The window in front, `#` (2026-12-07)** · `verify`. Checked live through the pipe on test windows (see launcher.md).
   With the real keyboard: `#` then `#3` ↵, `#float`, `#top`, Alt+Shift+3 while the launcher is open, `@3` then ↓ ↵;
   Explorer with many files, a zip, a share, This PC and a tabbed window (the active tab's folder); Duplicate this folder
@@ -156,7 +159,10 @@ and actions around it.
 
 - **Settings window, Workspaces page** · `idea` · S. A read-only overview (the user's choice): each monitor with its
   group and workspaces, a Sync now button, and the settle watch on/off (needs a setting in `WorkspaceManager`).
-- **Search page: provider order and editable scope prefixes** · `idea` · S.
+- **Search page: editable scope prefixes** · `idea` · M. Change a built-in prefix (`?` to something else). Makes
+  `Scopes.List` settings-driven: validate one printable character, unique, not `@`, `*`, `#` or a plugin's prefix
+  (`PluginParser.TakenPrefixes` follows), and keep the placeholders, home footer, section hints, Keys cheat sheet and the
+  Search page's prefix column in sync. (The provider order half was done 2026-12-07.)
 - **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request, browse a typed path
   (`D:\Ga`; see "Paths and environment variables").
 - **Open with: Choose an app ranking** · `idea` · S. Indexed copies of the same exe crowd the list (`notepad` → eight

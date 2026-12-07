@@ -121,8 +121,9 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   them), then every open window (other workspaces first, "Open windows") as a window switcher. The Files scope (`?`) with
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
-- **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
-  order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Settings (3), Files and folders (5), Keys (0 by default: keys show only through `!`). A section with more ends in a
+- **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind, by
+  default in this order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Settings (3), Files and folders (5), Keys (0 by default: keys show only through `!`), Clipboard (0 by default), then the plugin searches. The order is a setting
+  (Settings › Search › Order in All, `search.sectionOrder`); it moves only the sections, not the top hit. A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General). Each section is
@@ -764,6 +765,13 @@ is the launcher's behaviour from before the key existed.
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
   (copied text shows only after `"`); `calculator` the calculator's row pinned on top of All for typed math, **1 by
   default** (it's one row; any size above 0 shows it, the Search page offers 0–1), 0 = only after `=`.
+- `search.sectionOrder` (absent by default = the built-in order, plugin searches after it): the order of the sections in
+  All, as keys: `windows`, `apps`, `shortcuts`, `tabs`, `favorites`, `explorerTabs`, `commands`, `settings`, `files`,
+  `keys`, `clipboard`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
+  sections move: the top hit is still the best match from any section, the calculator's row stays on top, and the scope
+  chips keep their order. A built-in section missing from the list goes back after the one it follows by default; a plugin
+  search not in the list goes at the end; a saved plugin search that isn't connected keeps its place. Built-in names are
+  matched in any case; unknown names and repeats are dropped on load, and the default order is stored as absent.
 - `clipboard`: `keepAfterRestart` (`true`; `false`: on disk only while the launcher runs, deleted at quit and start),
   `maxSizeMB` (1024, 10–1,048,576: database plus images), `keepEntries` (0 = no limit, up to 10,000,000), `keepDays`
   (0 = no limit, up to 36,500), `images` (`true`), `files` (`true`), `excludedApps` (process names without `.exe`, any
@@ -821,7 +829,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   The three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands, Windows actions, Windows Settings, Calculator, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
+  Files and folders, Shortcut folders, Commands, Windows actions, Windows Settings, Calculator, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix; then
+  plugins and the order of the sections in All (below).
 - **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
   never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
   1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
@@ -839,6 +848,9 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   its id and state (`connected · 2 instances`, `running`, `not running`, `off · …`, `not answering`, a declaration error)
   and declaration warnings, and per search its rows in All and its prefix (saved on leaving the field or Enter; the tooltip
   says the plugin's own prefix). Rebuilt when plugins connect or disconnect.
+  Order in All (`search.sectionOrder`): every section in its current order (built-in ones, then each plugin search with its
+  plugin's name), each with its rows in All, "0 rows: not in All", "off", "plugin off" or "not connected", and its prefix as
+  a tag; Move up / Move down (or Alt+↑ / Alt+↓ in the list) save at once, Reset to default clears the setting.
   Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
   "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
@@ -1133,7 +1145,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
 | `PresentModeTests.cs` | Present mode on a fake GlazeWM catalog with the launcher's real keys: a GlazeWM key with its other keys and expected change, GlazeWM and workspace keys only while connected, a binding mode's keys replacing GlazeWM's normal ones (an unknown mode too), inside keys only while the launcher is open, the Windows list switch, digit ranges, label ↔ VK; privacy: typing, Shift+letters, unknown chords and the editing keys show nothing, a mode's letters only while it's on, and the source has no key logging; `KeyTracker` (modifiers, auto-repeat, a missed key-up, synthetic keys, a stale modifier, the tick count wrapping); `LineQueue` (×N, another key of the same entry, the roll, idle and clear, notices); `OutcomeTracker` (workspace, focus (app name, never the title), move, late and older lines ignored, launcher runs); `SafeName`; the launcher's 400 ms grace (none before it ever showed); `ActiveMode`; `OutcomeOf`; displays (follow focus, primary, by device path, a missing one and an unplugged twin fall back to focus, labels and positions, ripples only on the chosen display); the idle options (`keepUntilNextKey`, a lone notice still fades, kept lines still roll out); settings cleanup (`idleSeconds` up to 60, `display`) and no saved on/off |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
-| `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
+| `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped; the section order (cleaned on load, the default not written, missing sections back in their default place, new plugin searches last, a saved order moving built-in and plugin sections but not the top hit) |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
 | `CalculatorTests.cs` | The calculator: a table of about 100 expressions (precedence, `^` right to left, unary minus, `%` as remainder and percent, `of`, implicit multiplication, separators inside and outside function arguments, `_`, scientific notation, hex and binary, functions, degrees, exact decimals, the double fallback for big and tiny numbers); about 40 errors as messages (division by zero, incomplete, missing operator, unknown name, bad separators, too big, not real, `ans` unset, bad targets, argument counts) and the length and nesting limits; conversions (hex, bin, dec, byte units, auto unit) with title and copy text; grouping, hex and binary forms; the normalized subtitle; `ans`; what counts as math and the All pre-check (dates, paths, words); no allocations while typing; the provider (the row and subtitle, the inert error row, pinned in All only for math, Enter / Ctrl+Enter / copy expression, hex and binary, `ans` and the empty `=`); the engine (no "Try *…" row, size 0, switch off hides the chip) |
 | `SettingsPageTests.cs` | Windows Settings pages with a fake system and opener (nothing real opens): the table's shape (ids, page names, lower-case keywords, rename order, every category named and with a glyph); on the real PC, every page the table offers for its build is one the Settings app knows (skipped when the names can't be read); builds 17763, 22631 and 26100 (pages added, removed, renamed; categories that moved); old names find renamed pages; battery pages; unknown pages, missing tool files and no `ms-settings` handler; the binary scan and its sanity check; `showonly:` / `hide:`, DisallowCpl, RestrictCpl, NoControlPanel (no chip); policies re-read on open, the environment once; keywords (wifi, resolution, dark, path, bluetooth, mic, hidden files, time zone) with the subtitle highlight; main page before the privacy one; All without loose matches and Start-menu tools, `@N`, home recents, an empty `$`; the engine (switch default on, 3 rows, `$`, size 0, switch off hides the chip; an app of the same name first); Enter, elevation, Ctrl+Shift+Enter, Copy link / command, `mmc.exe` for an elevated console; alias names |
@@ -1154,6 +1166,9 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
+
+- **Order in All (2026-12-07):** built with unit tests; the Settings › Search list (Move up / down, Alt+↑ / ↓ keeping the
+  focus, Reset to default, the notes) isn't checked by hand yet, nor a hand edit of `search.sectionOrder` taking effect.
 
 - **The window in front (2026-12-07):** see the change log entry for what was checked live. Not yet checked by hand: `#`
   and Alt+Shift+0–9 with the real keyboard (the hotkey reaching the launcher while it's open), Explorer with real
@@ -1451,6 +1466,15 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Provider order in All** (user request; backlog "Search page: provider order and editable scope prefixes", the order
+  half). New setting `search.sectionOrder` and `SectionOrder` (`Clean`, `Resolve`) in `Settings.cs`; `SearchEngine.Search`
+  places the built-in and plugin sections in one loop over the resolved order (`SearchEngine.Sections` now carries each
+  section's key and is internal); `IScopedProvider.Key` ("plugin id:search id", already on `PluginSearchProvider`).
+  Settings › Search › Order in All (`SettingsWindow.Search.cs`, `.xaml`; refreshed with the plugin rows). User decisions:
+  only the sections move (not the top hit, not the scope chips; the calculator stays pinned on top); new plugin searches
+  go at the end, remembered as `plugin:<plugin id>:<search id>`; Move up / down, Alt+↑ / ↓ and Reset to default, no
+  drag; editable scope prefixes left for later (still in the backlog). Tests in `SearchOptionsTests`. Not deployed yet;
+  the Settings list is unchecked by hand.
 - **Actions on the window in front, and Explorer in front** (user request; the next launcher feature done one at a time;
   covers the backlog's "Explorer in front"). New `FrontWindow.cs` (`FrontWindowSource`, `FrontWindow`, `ExplorerContext`,
   `IWindowFacts`, `FrontWindowSearchProvider`); `ActionKits.FrontWindow` and its Explorer and Move to monitor rows in

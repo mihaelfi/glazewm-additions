@@ -264,4 +264,110 @@ public partial class SettingsWindow
         }
         else SearchStatus.Text = "";
     }
+
+    // ---- order in All ----
+
+    /// <summary>The provider switches behind each built-in section: it's off when all of them are.</summary>
+    private static readonly Dictionary<string, string[]> SectionSwitches = new()
+    {
+        [SectionOrder.Windows] = [ProviderSwitches.WindowsKey],
+        [SectionOrder.Apps] = [ProviderSwitches.AppsKey],
+        [SectionOrder.Shortcuts] = [ProviderSwitches.ShortcutsKey],
+        [SectionOrder.Tabs] = [ProviderSwitches.TabsKey],
+        [SectionOrder.Favorites] = [ProviderSwitches.FavoritesKey],
+        [SectionOrder.ExplorerTabs] = [ProviderSwitches.ExplorerTabsKey],
+        [SectionOrder.Commands] = [ProviderSwitches.CommandsKey, ProviderSwitches.WindowsActionsKey],
+        [SectionOrder.Settings] = [ProviderSwitches.SettingsPagesKey],
+        [SectionOrder.Files] = [ProviderSwitches.FilesKey, ProviderSwitches.FoldersKey],
+        [SectionOrder.Keys] = [ProviderSwitches.KeysKey],
+        [SectionOrder.Clipboard] = [ProviderSwitches.ClipboardKey],
+    };
+
+    private static string RowsNote(int rows) => rows == 0 ? "0 rows: not in All" : rows == 1 ? "1 row" : $"{rows} rows";
+
+    /// <summary>Fills the list: every section in the current order, with whether it shows in All and its prefix.</summary>
+    private void LoadSectionOrder()
+    {
+        var search = _settings.Current.Search;
+        var plugins = new Dictionary<string, Row>(StringComparer.Ordinal);
+        foreach (var status in _plugins?.Statuses() ?? [])
+            foreach (var s in status.Searches)
+            {
+                var note = !status.Enabled ? "plugin off" : RowsNote(s.SectionSize);
+                plugins.TryAdd(SectionOrder.ForPlugin($"{status.Id}:{s.Id}"),
+                    new Row(s.Title, $"{status.Name} · {note}", s.Prefix?.ToString(), SectionOrder.ForPlugin($"{status.Id}:{s.Id}")));
+            }
+
+        var rows = new List<Row>();
+        foreach (var key in SectionOrder.Resolve(search.SectionOrder, plugins.Keys))
+        {
+            if (plugins.TryGetValue(key, out var pluginRow)) { rows.Add(pluginRow); continue; }
+            int index = Array.FindIndex(SearchEngine.Sections, s => s.Key == key);
+            if (index < 0)
+            {
+                rows.Add(new Row(SectionOrder.PluginSearchKey(key) ?? key, "plugin search · not connected", null, key));
+                continue;
+            }
+            var (kind, name, scope, _) = SearchEngine.Sections[index];
+            bool on = SectionSwitches[key].Any(search.Providers.IsOn);
+            var prefix = Scopes.List.First(s => s.Scope == scope).Prefix;
+            rows.Add(new Row(name, on ? RowsNote(search.SectionSizes.For(kind)) : "off", prefix?.ToString(), key));
+        }
+
+        var selected = (SectionOrderList.SelectedItem as Row)?.Value as string;
+        if (SectionOrderList.ItemsSource is List<Row> shown && shown.SequenceEqual(rows)) return;
+        bool focused = SectionOrderList.IsKeyboardFocusWithin;
+        SectionOrderList.ItemsSource = rows;
+        SelectSection(selected, focused);
+    }
+
+    /// <summary>Selects a section by key, and gives it the keyboard focus when the list had it (so Alt+↑ can repeat).</summary>
+    private void SelectSection(string? key, bool focus)
+    {
+        if (SectionOrderList.ItemsSource is not List<Row> rows || rows.FirstOrDefault(r => (string?)r.Value == key) is not { } row) return;
+        SectionOrderList.SelectedItem = row;
+        SectionOrderList.ScrollIntoView(row);
+        if (focus)
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                () => (SectionOrderList.ItemContainerGenerator.ContainerFromItem(row) as ListBoxItem)?.Focus());
+    }
+
+    private void SectionUp_Click(object sender, RoutedEventArgs e) => MoveSection(-1);
+    private void SectionDown_Click(object sender, RoutedEventArgs e) => MoveSection(1);
+
+    private void SectionOrderList_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Alt) return;
+        int delta = e.SystemKey switch { Key.Up => -1, Key.Down => 1, _ => 0 };
+        if (delta == 0) return;
+        e.Handled = true;
+        MoveSection(delta);
+    }
+
+    private void MoveSection(int delta)
+    {
+        if (SectionOrderList.ItemsSource is not List<Row> rows) return;
+        int i = SectionOrderList.SelectedIndex, j = i + delta;
+        if (i < 0) { SectionOrderStatus.Text = "Select a section first."; return; }
+        if (j < 0 || j >= rows.Count) return;
+        var keys = rows.Select(r => (string)r.Value!).ToList();
+        (keys[i], keys[j]) = (keys[j], keys[i]);
+        SaveSectionOrder(keys, keys[j]);
+    }
+
+    private void SectionOrderReset_Click(object sender, RoutedEventArgs e) =>
+        SaveSectionOrder(null, (SectionOrderList.SelectedItem as Row)?.Value as string);
+
+    private void SaveSectionOrder(List<string>? keys, string? select)
+    {
+        if (!_settings.Update(s => s.Search.SectionOrder = SectionOrder.Clean(keys)))
+        {
+            SectionOrderStatus.Text = NotSaved;
+            return;
+        }
+        SectionOrderStatus.Text = keys is null ? "Back to the default order." : "";
+        bool focused = SectionOrderList.IsKeyboardFocusWithin;
+        LoadSectionOrder();
+        SelectSection(select, focused);
+    }
 }

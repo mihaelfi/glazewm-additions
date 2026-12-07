@@ -105,6 +105,8 @@ internal sealed record ScopeInfo(SearchScope Scope, string Name, char? Prefix, s
 internal interface IScopedProvider : ISearchProvider
 {
     ScopeInfo ScopeInfo { get; }
+    /// <summary>"plugin id:search id": where its section goes in All (<see cref="SectionOrder.ForPlugin"/>).</summary>
+    string Key { get; }
     /// <summary>The section header in All.</summary>
     string SectionTitle { get; }
     /// <summary>Rows in All; 0 keeps it out of All.</summary>
@@ -735,21 +737,22 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     private const int MaxListed = 400;
 
-    /// <summary>Sections of the mixed results, in order; how many rows each shows before "Show all" is a setting
+    /// <summary>Sections of the mixed results in their default order (<see cref="SectionOrder"/> keys; the user can reorder
+    /// them, <see cref="SearchSettings.SectionOrder"/>); how many rows each shows before "Show all" is a setting
     /// (<see cref="SectionSizes"/>).</summary>
-    private static readonly (ResultKind Kind, string Name, SearchScope Scope)[] Sections =
+    internal static readonly (ResultKind Kind, string Name, SearchScope Scope, string Key)[] Sections =
     [
-        (ResultKind.Window, "Windows", SearchScope.Windows),
-        (ResultKind.App, "Apps", SearchScope.Apps),
-        (ResultKind.Shortcut, "Shortcuts", SearchScope.Files),
-        (ResultKind.Tab, "Browser tabs", SearchScope.Tabs),
-        (ResultKind.Favorite, "Favorites", SearchScope.Tabs),
-        (ResultKind.ExplorerTab, "Explorer tabs", SearchScope.Tabs),
-        (ResultKind.Command, "Commands", SearchScope.Commands),
-        (ResultKind.Setting, "Settings", SearchScope.Settings),
-        (ResultKind.File, "Files and folders", SearchScope.Files),
-        (ResultKind.Key, "Keys", SearchScope.Keys),
-        (ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard),
+        (ResultKind.Window, "Windows", SearchScope.Windows, SectionOrder.Windows),
+        (ResultKind.App, "Apps", SearchScope.Apps, SectionOrder.Apps),
+        (ResultKind.Shortcut, "Shortcuts", SearchScope.Files, SectionOrder.Shortcuts),
+        (ResultKind.Tab, "Browser tabs", SearchScope.Tabs, SectionOrder.Tabs),
+        (ResultKind.Favorite, "Favorites", SearchScope.Tabs, SectionOrder.Favorites),
+        (ResultKind.ExplorerTab, "Explorer tabs", SearchScope.Tabs, SectionOrder.ExplorerTabs),
+        (ResultKind.Command, "Commands", SearchScope.Commands, SectionOrder.Commands),
+        (ResultKind.Setting, "Settings", SearchScope.Settings, SectionOrder.Settings),
+        (ResultKind.File, "Files and folders", SearchScope.Files, SectionOrder.Files),
+        (ResultKind.Key, "Keys", SearchScope.Keys, SectionOrder.Keys),
+        (ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard, SectionOrder.Clipboard),
     ];
 
     /// <summary>
@@ -900,7 +903,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             // Only a few rows of each section show, so each kind keeps just its best (one more than its rows, in case the
             // top hit is among them) and its count, instead of sorting thousands of loose matches for a short query.
             var caps = new Dictionary<ResultKind, int>();
-            foreach (var (kind, _, _) in Sections) caps[kind] = Rows(sizes.For(kind), query.Loose);
+            foreach (var (kind, _, _, _) in Sections) caps[kind] = Rows(sizes.For(kind), query.Loose);
             foreach (var provider in all.OfType<IScopedProvider>()) caps[provider.Kind] = Rows(provider.SectionSize, query.Loose);
             // A kind kept out of All still shows the rows its aliases found.
             if (aliasOnly is not null)
@@ -924,8 +927,17 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 count = group.Count - (kind == top.Kind ? 1 : 0);
                 return group.Top.Where(entry => !ReferenceEquals(entry.Result.Item, top.Result.Item)).ToList();
             }
-            foreach (var (kind, name, sectionScope) in Sections)
+            // The sections in the user's order (SectionOrder): the built-in ones, and a section per plugin search.
+            var plugins = new Dictionary<string, IScopedProvider>(StringComparer.Ordinal);
+            var pluginKeys = new List<string>();
+            foreach (var provider in all.OfType<IScopedProvider>())
+                if (plugins.TryAdd(SectionOrder.ForPlugin(provider.Key), provider)) pluginKeys.Add(SectionOrder.ForPlugin(provider.Key));
+            foreach (var key in SectionOrder.Resolve(options.Search.SectionOrder, pluginKeys))
             {
+                if (plugins.TryGetValue(key, out var provider)) { AddPluginSection(provider); continue; }
+                int index = Array.FindIndex(Sections, s => s.Key == key);
+                if (index < 0) continue; // a plugin search that isn't connected
+                var (kind, name, sectionScope, _) = Sections[index];
                 int cap = caps[kind];
                 var inSection = InSection(kind, out int count);
                 if (count == 0) continue;
@@ -937,13 +949,12 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 if (count > cap || kind == ResultKind.File && count >= cap)
                     ranked.Add(ShowAll(kind == ResultKind.File ? "Show more files and folders" : $"Show all {total} {name.ToLowerInvariant()}", sectionScope));
             }
-            // Plugin searches: a section each, after the launcher's own, in the plugins' order.
-            foreach (var provider in all.OfType<IScopedProvider>())
+            void AddPluginSection(IScopedProvider provider)
             {
                 var kind = provider.Kind;
                 int cap = caps[kind];
                 var inSection = InSection(kind, out int count);
-                if (count == 0 || cap == 0) continue;
+                if (count == 0 || cap == 0) return;
                 var info = provider.ScopeInfo;
                 ranked.Add(ResultItem.Header(provider.SectionTitle, info.Prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
                 ranked.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));

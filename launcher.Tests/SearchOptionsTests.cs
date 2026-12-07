@@ -254,4 +254,68 @@ public sealed class SearchOptionsTests : IDisposable
         foreach (var (kind, (get, _)) in SectionSizes.ByKind)
             Assert.Equal(kind == ResultKind.App ? 0 : SectionSizes.Max, get(store.Current.Search.SectionSizes));
     }
+
+    [Fact]
+    public void A_saved_section_order_is_cleaned_and_the_default_isnt_written()
+    {
+        Assert.DoesNotContain("sectionOrder", File.ReadAllText(TestData.Settings(_dir).FilePath));
+        var store = TestData.Settings(_dir, """
+            { "search": { "sectionOrder": [" Files ", "nope", "files", "plugin:", "", null, "plugin:vs:code", "WINDOWS"] } }
+            """);
+        Assert.Equal(["files", "plugin:vs:code", "windows"], store.Current.Search.SectionOrder);
+        Assert.Null(TestData.Settings(_dir, $$"""{ "search": { "sectionOrder": [{{string.Join(", ", SectionOrder.Default.Select(k => $"\"{k}\""))}}] } }""")
+            .Current.Search.SectionOrder);
+        Assert.Null(SectionOrder.Clean([]));
+    }
+
+    [Fact]
+    public void Missing_sections_go_to_their_default_place_and_new_plugin_searches_go_last()
+    {
+        Assert.Equal([.. SectionOrder.Default, "plugin:a:x"], SectionOrder.Resolve(null, ["plugin:a:x"]));
+        Assert.Equal(
+            ["files", "keys", "clipboard", "plugin:gone:z", "windows", "apps", "shortcuts", "tabs", "favorites", "explorerTabs", "commands",
+             "settings", "plugin:a:x"],
+            SectionOrder.Resolve(["files", "plugin:gone:z", "windows"], ["plugin:a:x", "plugin:gone:z"]));
+    }
+
+    [Fact]
+    public void The_saved_order_moves_the_sections_but_not_the_top_hit()
+    {
+        var store = TestData.Settings(_dir, """{ "search": { "sectionOrder": ["commands", "files", "apps", "windows"] } }""");
+        var engine = Engine(store,
+            new FakeProvider(ResultKind.Window, TestData.Hit("w0", MatchQuality.Exact, 1000), TestData.Hit("w1")),
+            new FakeProvider(ResultKind.App, TestData.Hit("a0"), TestData.Hit("a1")),
+            new FakeProvider(ResultKind.Command, TestData.Hit("c0")),
+            new FakeProvider(ResultKind.File, TestData.Hit("f0")));
+
+        Assert.Equal(["Top hit", "w0", "Commands", "c0", "Files and folders", "f0", "Apps", "a0", "a1", "Windows", "w1"],
+            Titles(engine.Search(Query.Parse("x"), TestData.Snapshot())));
+    }
+
+    [Fact]
+    public void Plugin_sections_follow_the_saved_order_and_unplaced_ones_come_last()
+    {
+        IReadOnlyList<ISearchProvider> plugins = [new FakePluginSearch("a:s", "A", TestData.Hit("x0")), new FakePluginSearch("b:s", "B", TestData.Hit("b0"))];
+        var app = new FakeProvider(ResultKind.App, TestData.Hit("a0", MatchQuality.Exact, 1000), TestData.Hit("a1"));
+        SearchEngine With(SettingsStore store) => new([app], _usage, TestData.Aliases(store), store, () => plugins);
+
+        Assert.Equal(["Top hit", "a0", "Apps", "a1", "A", "x0", "B", "b0"],
+            Titles(With(TestData.Settings(_dir)).Search(Query.Parse("x"), TestData.Snapshot())));
+        Assert.Equal(["Top hit", "a0", "B", "b0", "Apps", "a1", "A", "x0"],
+            Titles(With(TestData.Settings(_dir, """{ "search": { "sectionOrder": ["plugin:b:s", "apps", "plugin:gone:s"] } }"""))
+                .Search(Query.Parse("x"), TestData.Snapshot())));
+    }
+
+    /// <summary>A plugin search: its own scope and section in All.</summary>
+    private sealed class FakePluginSearch(string key, string title, params ProviderResult[] rows) : IScopedProvider
+    {
+        public ResultKind Kind { get; } = (ResultKind)PluginKinds.For("test-order:" + key);
+        public int Priority => 0;
+        public string Key => key;
+        public ScopeInfo ScopeInfo => new((SearchScope)(int)Kind, title, null, "");
+        public string SectionTitle => title;
+        public int SectionSize => 3;
+        public bool HasMore => false;
+        public IEnumerable<ProviderResult> Search(SearchContext context) => rows;
+    }
 }
