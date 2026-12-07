@@ -36,8 +36,13 @@
 }
 
 /* Now / Avg / Peak tables (`process-history.tsx`): every popup's process list. */
-.history-process-table th:nth-child(2) { width: 58px; }
-.history-process-table th:nth-child(n+3) { width: 78px; }
+/* Each popup sets its column widths with these variables (and narrower ones below 440 px). */
+.history-process-table { --pid-width: 58px; --value-width: 78px; --extra-width: 78px; }
+.history-process-table :is(th, td) { padding-block: var(--row-padding, 3px); }
+.history-process-table tbody tr:last-child td { border-bottom: 0; }
+.history-process-table th:nth-child(2) { width: var(--pid-width); }
+.history-process-table th:nth-child(n+3) { width: var(--value-width); }
+.history-process-table th:nth-child(6) { width: var(--extra-width); }
 .history-process-table td:nth-child(n+3) { text-align: right; color: var(--muted); }
 .history-process-table th:nth-child(n+3) { text-align: right; }
 .history-process-table td.sorted { color: var(--hue, var(--accent)); }
@@ -53,3 +58,7 @@
 .sort-button:hover { color: #fff; }
 .sort-button.active { color: var(--hue, var(--accent)); }
 .sort-button.active::after { content: " ▾"; }
+
+@media (max-width: 440px) {
+  .history-process-table .process-meter { display: none; }
+}

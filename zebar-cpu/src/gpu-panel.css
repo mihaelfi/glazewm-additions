@@ -81,17 +81,10 @@
   background: var(--graph-face);
 }
 
-.gpu-processes .process-table :is(th, td) { padding-block: 3px; }
-.gpu-processes .process-table tbody tr:last-child td { border-bottom: 0; }
-.gpu-process-table th:nth-child(2) { width: 54px; }
-.gpu-process-table th:nth-child(n+3) { width: 62px; }
-.gpu-process-table th:nth-child(6) { width: 96px; }
+.gpu-process-table { --pid-width: 54px; --value-width: 62px; --extra-width: 96px; }
 
 @media (max-width: 440px) {
   .gpu-capacity > div { padding-inline: 5px; }
   .gpu-capacity dd { font-size: 13px; }
-  .gpu-process-table th:nth-child(2) { width: 46px; }
-  .gpu-process-table th:nth-child(n+3) { width: 48px; }
-  .gpu-process-table th:nth-child(6) { width: 74px; }
-  .gpu-process-table .process-meter { display: none; }
+  .gpu-process-table { --pid-width: 46px; --value-width: 48px; --extra-width: 74px; }
 }

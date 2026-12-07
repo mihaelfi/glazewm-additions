@@ -51,15 +51,10 @@
   font-weight: 700;
   line-height: 1;
 }
-.io-process-table :is(th, td) { padding-block: 3px; }
-.io-process-table tbody tr:last-child td { border-bottom: 0; }
-.io-process-table th:nth-child(n+3) { width: 88px; }
-.io-process-table td:nth-child(n+3) { font-variant-numeric: tabular-nums; }
+.io-process-table { --value-width: 88px; }
 
 @media (max-width: 440px) {
-  .io-process-table th:nth-child(2) { width: 50px; }
-  .io-process-table th:nth-child(n+3) { width: 74px; }
-  .io-process-table .process-meter { display: none; }
+  .io-process-table { --pid-width: 50px; --value-width: 74px; }
   .io-caveat-text { display: none; }
   .io-metrics button { min-width: 0; }
 }

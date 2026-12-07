@@ -129,6 +129,26 @@
 .activity-scroll-card .panel-section-heading { flex: none; }
 .activity-scroll-card .panel-section-body { display: flex; min-height: 0; flex: 1; }
 .activity-scroll-card .panel-section-body[hidden] { display: none; }
+/* A card of tiles (Storage's drives, Network's adapters): the list scrolls inside it. */
+.tile-card .panel-section-body { padding: 8px; }
+.tile-list {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.tile-list:focus-visible { outline: 1px solid var(--activity-accent); outline-offset: -1px; }
+/* A tile's history graph fills the box it sits in. */
+.tile-graph { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: var(--graph-face); }
+/* A small meter under a tile's value (drive busy time, link use). */
+.tile-meter { grid-column: 1 / -1; --segment-height: 3px; --segment-gap: 1.5px; }
 /* Icon tabs under the header (`panel-tabs.tsx`): Clock, Storage, Network. */
 .popup-tabs {
   display: grid;
@@ -252,4 +272,5 @@
 
 @media (max-width: 440px) {
   .panel-section-heading button { gap: 5px; }
+  .activity-stats > div { padding-inline: 8px; }
 }

@@ -16,14 +16,10 @@
 .ram-meter { display: flex; align-items: center; gap: 10px; margin: -2px 0 8px; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
 .ram-meter .segment-meter { flex: 1; }
 .ram-meter b { color: var(--text); font-weight: 600; }
-.ram-processes .process-table :is(th, td) { padding-block: 3px; }
-.ram-processes .process-table tbody tr:last-child td { border-bottom: 0; }
-.ram-process-table th:nth-child(n+3) { width: 92px; }
+.ram-process-table { --value-width: 92px; }
 
 @media (max-width: 440px) {
   .ram-capacity > div { padding-inline: 5px; }
   .ram-capacity dd { font-size: 13px; }
-  .ram-processes .process-table th:nth-child(2) { width: 48px; }
-  .ram-processes .process-table th:nth-child(n+3) { width: 74px; }
-  .ram-processes .process-meter { display: none; }
+  .ram-process-table { --pid-width: 48px; --value-width: 74px; }
 }

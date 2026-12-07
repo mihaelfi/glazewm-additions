@@ -107,7 +107,7 @@ export function AdapterTile(props: {
       <div class="network-adapter-telemetry">
         <div class="network-adapter-plot">
           <div class="network-adapter-graph">
-            <MirrorGraph class="network-history-graph" samples={props.samples} length={props.length} ceiling={props.ceiling}
+            <MirrorGraph class="tile-graph" samples={props.samples} length={props.length} ceiling={props.ceiling}
               up={sample => sample.rates?.[adapter.id]?.download}
               down={sample => sample.rates?.[adapter.id]?.upload} />
             <span class="graph-corner">{props.scale}</span>
@@ -123,7 +123,7 @@ export function AdapterTile(props: {
             <div class="network-link-use" title="Current rate as a share of the link speed">
               <dt>Link use</dt>
               <dd><Quantity value={shareText(use()!)} unit="%" color={heatColor(use()!)} /></dd>
-              <SegmentMeter value={use()} segments={10} />
+              <SegmentMeter class="tile-meter" value={use()} segments={10} />
             </div>
           </Show>
           <StatCell label="Peak" parts={networkParts(peak())} />

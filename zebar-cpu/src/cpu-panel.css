@@ -75,14 +75,10 @@
 }
 .cpu-processor-grid.dense .sparkline { margin-top: 2px; }
 
-.cpu-processes .process-table th,
-.cpu-processes .process-table td { padding-block: 2px; }
-.cpu-processes .process-table tbody tr:last-child td { border-bottom: 0; }
+.cpu-process-table { --row-padding: 2px; }
 
 @media (max-width: 440px) {
   .cpu-processor-grid { --tile-width: 103px; }
   .cpu-processor-grid.dense { --tile-width: 84px; }
-  .cpu-processes .cpu-process-table th:nth-child(2) { width: 48px; }
-  .cpu-processes .cpu-process-table th:nth-child(n+3) { width: 49px; }
-  .cpu-processes .cpu-process-table .process-meter { display: none; }
+  .cpu-process-table { --pid-width: 48px; --value-width: 49px; }
 }

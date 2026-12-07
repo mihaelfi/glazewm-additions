@@ -68,7 +68,7 @@ function NetworkPanel() {
 
       <Show when={tab() === 'adapters'}>
         <div id="network-view-adapters" role="tabpanel" aria-labelledby="network-tab-adapters">
-          <PanelSection scope="network" id="adapters" label="Adapters" class="popup-frame activity-card activity-scroll-card" detail={
+          <PanelSection scope="network" id="adapters" label="Adapters" class="popup-frame activity-card activity-scroll-card tile-card" detail={
             <span class="panel-section-detail graph-legends">
               <Show when={network()} fallback={'Network data unavailable'}>
                 <GraphLegend first="Down" second="Up" scale={scale()} window={formatWindow(seconds())} />
@@ -80,7 +80,7 @@ function NetworkPanel() {
                 {network() ? 'No active Wi-Fi or Ethernet adapters.' : status() === 'starting' ? 'Waiting for network data…' : 'Network data unavailable.'}
               </p>
             }>
-              <ul class="network-adapters" aria-label="Active adapters" tabIndex={0}>
+              <ul class="tile-list network-adapters" aria-label="Active adapters" tabIndex={0}>
                 <For each={adapters()}>
                   {adapter => (
                     <AdapterTile adapter={adapter} live={live(adapter)} rates={network()?.rates[adapter.id]} details={details()}

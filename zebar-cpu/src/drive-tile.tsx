@@ -57,7 +57,7 @@ export function DriveTile(props: {
           <span class="drive-free"><b>{free().value} {free().unit}</b> free of {formatDriveSize(drive.total)}</span>
         </span>
         <span class="drive-tile-graph">
-          <MirrorGraph class="drive-history-graph" samples={props.samples} length={props.length} ceiling={props.ceiling}
+          <MirrorGraph class="tile-graph" samples={props.samples} length={props.length} ceiling={props.ceiling}
             up={sample => sample.driveRates?.[drive.letter]?.read}
             down={sample => sample.driveRates?.[drive.letter]?.write} />
           <span class="graph-corner">{formatDriveRate(props.ceiling)}</span>
@@ -68,7 +68,7 @@ export function DriveTile(props: {
             <span class="drive-busy" title="Share of the last second the drive was busy">
               <span class="drive-key">Busy</span>
               <Quantity value={busy()!} unit="%" color={heatColor(busy()!)} />
-              <SegmentMeter value={busy()} segments={10} />
+              <SegmentMeter class="tile-meter" value={busy()} segments={10} />
             </span>
           </Show>
           <span class="drive-rate-line">

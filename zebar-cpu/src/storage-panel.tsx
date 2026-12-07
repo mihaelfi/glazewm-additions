@@ -84,7 +84,7 @@ function StoragePanel() {
 
       <Show when={tab() === 'drives'}>
         <div id="storage-view-drives" role="tabpanel" aria-labelledby="storage-tab-drives">
-          <PanelSection scope="storage" id="drives" label="Drives" class="popup-frame activity-card activity-scroll-card" detail={
+          <PanelSection scope="storage" id="drives" label="Drives" class="popup-frame activity-card activity-scroll-card tile-card" detail={
             <span class="panel-section-detail graph-legends">
               <Show when={status() !== 'unavailable'} fallback={'Collector unavailable'}>
                 <GraphLegend first="Read" second="Write" scale={formatDriveRate(ceiling())} window={formatWindow(historySeconds())} />
@@ -92,7 +92,7 @@ function StoragePanel() {
             </span>
           }>
             <Show when={drives().length} fallback={<p class="process-status" role="status">Loading drives…</p>}>
-              <ul class="drive-tiles" aria-label="Drives" tabIndex={0}>
+              <ul class="tile-list drive-tiles" aria-label="Drives" tabIndex={0}>
                 <For each={drives()}>
                   {drive => (
                     <DriveTile drive={drive} rate={driveRates()?.[drive.letter]} samples={samples()} length={historySeconds()}

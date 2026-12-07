@@ -1,22 +1,7 @@
-.drive-tiles {
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  grid-auto-rows: minmax(76px, 1fr);
-  gap: 7px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
-}
-.drive-tiles:focus-visible { outline: 1px solid var(--activity-accent); outline-offset: -1px; }
+.drive-tiles { grid-auto-rows: minmax(76px, 1fr); }
 .drive-tiles > li { display: flex; min-width: 0; }
 /* Match the six-drive layout even when an already-open popup has room to spare. */
 .drive-tiles:has(> li:only-child) { grid-auto-rows: minmax(76px, 83px); }
-.storage-panel .activity-scroll-card .panel-section-body { padding: 8px; }
 
 .drive-tile {
   display: grid;
@@ -71,7 +56,6 @@
 .drive-free b { color: var(--text); font-weight: 600; }
 
 .drive-tile-graph { position: relative; align-self: stretch; min-height: 56px; }
-.drive-history-graph { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: var(--graph-face); }
 
 .drive-tile-rates {
   display: grid;
@@ -82,7 +66,6 @@
 }
 .drive-busy { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 2px 6px; padding-bottom: 2px; }
 .drive-busy > .quantity { font-size: 18px; line-height: 1.05; text-align: end; }
-.drive-busy .segment-meter { grid-column: 1 / -1; --segment-height: 3px; --segment-gap: 1.5px; }
 .drive-rate-line { display: flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; }
 .drive-rate-line .quantity { margin-inline-start: auto; font-size: 11.5px; font-weight: 600; }
 .drive-key { color: var(--text-dim); font-size: 10.5px; }
@@ -92,5 +75,4 @@
   .drive-tiles:has(> li:only-child) { grid-auto-rows: max-content; }
   .drive-tile { grid-template-columns: minmax(0, 1fr) 92px; grid-template-rows: auto 56px; gap: 8px 10px; }
   .drive-tile-graph { grid-column: 1 / -1; grid-row: 2; }
-  .activity-stats > div { padding-inline: 8px; }
 }
