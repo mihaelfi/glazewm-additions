@@ -522,6 +522,33 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task A_query_plugin_gets_the_text_as_typed_with_its_case()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync("""
+            {"protocolVersion":1,"plugin":{"id":"notes","name":"Notes"},
+             "searches":[{"id":"notes","title":"Notes","mode":"query","sectionSize":2}],
+             "types":[{"id":"note","extends":"text"}]}
+            """);
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<(string? Query, bool Loose)>();
+        plugin.OnRequest = request =>
+        {
+            var p = request.GetProperty("params");
+            asked.Enqueue((p.GetProperty("query").GetString(), p.TryGetProperty("loose", out var l) && l.GetBoolean()));
+            return new JsonObject { ["items"] = new JsonArray() };
+        };
+        plugin.AnswerRequests();
+        var engine = Engine();
+
+        engine.Search(Query.Parse("GetUser"), TestData.Snapshot());
+        await Until(() => asked.Count >= 1);
+        engine.Search(Query.Parse("*base TFS"), TestData.Snapshot());
+        await Until(() => asked.Count >= 2);
+
+        Assert.Equal([("GetUser", false), ("base TFS", true)], asked.ToArray());
+    }
+
+    [Fact]
     public async Task A_plugin_switched_off_is_told_and_shows_nothing()
     {
         Assert.True(_settings.Update(s => s.Plugins["vscode"] = new PluginSettings { Enabled = false }));

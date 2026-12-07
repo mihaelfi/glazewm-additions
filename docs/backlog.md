@@ -217,9 +217,6 @@ and actions around it.
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.
 - **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
   2026-12-07; see `launcher.md`):
-  - **Text inside images (OCR)** · `idea` · M · 2026-12-07 (user idea). Search a screenshot by the words in it.
-    `Windows.Media.Ocr` works offline on Windows 10/11; run it on the writer thread after storing the image and index the
-    text in the same full-text index (a `body` for images), with a switch, since it costs CPU per image.
   - **Rich text and HTML** · `idea` · S–M. Keep `CF_HTML` / RTF next to the plain text (Paste keeps formatting,
     Ctrl+Shift+Enter pastes plain); they cost space and need their own size accounting.
   - **Preview pane** · `idea` · M. A larger view of the selected entry (the whole text, the full image) beside the list,
@@ -260,9 +257,6 @@ and actions around it.
   - **No static `Shared` instances** · M. `OpenWith.Shared`, `ExplorerFolders.Shared`, `WorkspaceGroups.LeftToRight`,
     `IndexStarter` as instances passed in, so tests could run in parallel.
   - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M.
-- **Plugin `query` arrives lower-cased** · `bug` · S · 2026-12-07. `plugins.md` says a query search's `query` is "not
-  lower-cased", but `SearchEngine.Search` lower-cases the query before any provider sees it, so plugins get lower case.
-  Either pass the typed text through to plugins or change the spec.
 - **Supervisor follow-ups** (each `idea` · S): match launchers by full path instead of by name when replacing them (a dev
   build elsewhere is ended too), and stop with one notice after many quick crashes instead of retrying every 60 s.
 

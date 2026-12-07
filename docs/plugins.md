@@ -446,7 +446,7 @@ For data that's too large to push: a note store, a code search, a remote service
 {"jsonrpc":"2.0","id":17,"method":"search","params":{"search":"notes","query":"meeting","limit":20,"scope":"all"}}
 ```
 
-- `query`: the text as typed, without the scope prefix and without an `@N` workspace token. Not lower-cased.
+- `query`: the text as typed, without the scope prefix and without an `@N` workspace token. Not lower-cased: the case is kept as typed (`GetUser`).
 - `loose`: `true` when the user typed the loose prefix `*` first (`*base tfs`, "words in any order, anywhere"); `query`
   then comes without the `*`. Missing otherwise. Optional to honour: a plugin that ignores it answers as for the plain
   words. Added 2026-12-07 (version 1 still: unknown fields are ignored by both sides).

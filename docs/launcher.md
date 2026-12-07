@@ -982,7 +982,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results |
 | `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text and images; a real SQLite database in a temp folder): the same content to the top keeping its source; private / blank / too-long text and excluded apps never kept; long text kept whole, its start in memory; optional count and age limits sparing pinned entries; settings defaults, clamping and the older keys dropped; switch off deletes the database and images; kept across a restart, or deleted at quit and start; the older `clipboard.dat` imported once (broken: skipped) and deleted; the size cap removes the oldest unpinned entries and their image files; clearing a range or all keeps pinned ones; older entries and deep matches found through the index (not under 3 letters, strict word order, `*`), arriving through `Changed`; images stored as PNG with a thumbnail, the same picture as a DIB deduplicated, found by word, size, program and date; images and files off, a huge or broken image skipped; copied files listed and pasted as files; matching, titles, subtitles and age; the engine (pinned then newest, Pinned badge, not in All at size 0, a section at size 1, the chip); Paste, Copy only (long text and images read from disk; a missing image file forgets the entry), nothing typed when the window is gone; Pin, Ctrl+Delete; the three clears need a second Enter (inert when empty, no usage from an entry's list) |
 | `ClipboardPerfTests.cs` | Startup, adding and every keystroke (the in-memory part and the index part) with 10,000 texts and 200 images, or 100,000 and 2,000 with `GLAZE_CLIPBOARD_BENCH=full`; prints p50 / p95 and the slowest index searches (see How it works, Clipboard history speed); generous bounds |
-| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`) |
+| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`, the text sent as typed with its case; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`) |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
@@ -1049,8 +1049,7 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   (the trigram index can't look up shorter terms); the index's hits for several words can take up to about 0.1 s with
   100,000 entries (in the background; every hit is checked with the launcher's own matching, reading a long text whole);
   rich text, HTML and other formats aren't kept (only plain text, images and file lists); an entry deleted or pinned
-  from a row that was bumped meanwhile (copied again) is left as it is until the list refreshes. Text inside images
-  (OCR) is a backlog idea.
+  from a row that was bumped meanwhile (copied again) is left as it is until the list refreshes.
 - **Clipboard history (2026-12-02): pasting into real apps is unchecked.** Checked live with synthetic text: the listener
   starts with the launcher; `"glz` lists the entries newest first with the right subtitles; a copy marked
   `ExcludeClipboardContentFromMonitorProcessing` isn't kept; copying the same text again moves it up; a match deep in
@@ -1185,6 +1184,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-plugin-query-case-20261207-165705` before query-mode plugins got the typed text.
 - On the work PC (2026-12-07), `<install>.before-present-display-20261207-154355` before present mode's display choice; the launcher
   settings were copied to `settings.json.before-present-display-20261207-154428` for the live check and put back after.
 - On the work PC (2026-12-07), `<install>.before-present-mode-20261207-152608` before present mode.
@@ -1232,6 +1232,13 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Query-mode plugins get the text as typed** (the backlog's "Plugin `query` arrives lower-cased"; the user chose to fix
+  the launcher, not the spec). `SearchEngine.Search` lower-cased the query before any provider saw it, so a plugin got
+  `getuser` for `GetUser`. `SearchContext.TypedText` now keeps the text before lower-casing (still without the scope
+  prefix, the loose `*` and an `@N` token), and `PluginSearchProvider` sends that as `query`; the launcher's own
+  matching, push-mode plugins and the built-in providers still use the lower-case text. Files: `Search.cs`,
+  `SearchProviders.cs`, `PluginSearchProvider.cs`. Test: one more in `PluginTests.cs` (`GetUser` → `GetUser`,
+  `*base TFS` → `base TFS` with `loose`).
 - **Present mode: the display to use, and a longer fade** (user request: they share a single screen in meetings). New
   `Displays.cs` (the connected displays with their device paths and EDID names, labels, positions, `Resolve`,
   `RippleShows`). `presentMode.display` (`focus`, the default and the earlier behaviour; `primary`; or a monitor's device

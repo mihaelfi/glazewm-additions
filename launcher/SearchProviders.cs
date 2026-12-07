@@ -16,6 +16,16 @@ internal readonly record struct SearchContext(
         init => _terms = value;
     }
 
+    private readonly string? _typedText;
+
+    /// <summary>The query text as typed, case kept (<see cref="Query"/>'s text is lower case once the engine has it); only
+    /// query-mode plugins get it. Like <see cref="Query"/>, without the scope prefix, the loose <c>*</c> and an "@N" token.</summary>
+    public string TypedText
+    {
+        get => _typedText ?? Query.Text;
+        init => _typedText = value;
+    }
+
     /// <summary>How the query matches a title (or any text that ranks as one).</summary>
     public TextMatch Match(string text) => Fuzzy.Match(Terms, text);
 

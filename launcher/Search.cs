@@ -701,6 +701,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// </summary>
     public List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope = SearchScope.All)
     {
+        var typed = query.Text;
         query = query with { Text = query.Text.ToLowerInvariant() };
         var terms = new SearchTerms(query.Text, query.Loose);
         var options = Options;
@@ -712,7 +713,11 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var recents = home
             ? usage.Top(currentWs, int.MaxValue).ToDictionary(entry => entry.Key, entry => entry.Score)
             : [];
-        var context = new SearchContext(query, wm, recents, home ? AliasBook.NoHits : aliases.Match(query.Text), scope) { Terms = terms };
+        var context = new SearchContext(query, wm, recents, home ? AliasBook.NoHits : aliases.Match(query.Text), scope)
+        {
+            Terms = terms,
+            TypedText = typed,
+        };
 
         var results = new List<(ProviderResult Result, double Score, ResultKind Kind)>(64);
         var pinned = new List<ResultItem>();

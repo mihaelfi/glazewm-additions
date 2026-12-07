@@ -115,7 +115,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
 
     private List<ProviderResult> SearchQuery(SearchContext context, Config config, bool own)
     {
-        var text = context.Query.Text;
+        // The plugin gets the text as typed (case kept); the launcher's own matching below stays lower case.
+        var text = context.TypedText;
         if (context.IsHome && !own) return [];
         if (!own && text.Length < config.Search.MinQueryLength) return [];
         var wanted = (text, own ? ScopedLimit : Math.Max(1, SearchEngine.Rows(config.SectionSize, context.Query.Loose) + 1), own,
