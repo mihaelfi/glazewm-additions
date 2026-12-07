@@ -3,6 +3,7 @@ import { availableMonitors, currentMonitor } from '@tauri-apps/api/window';
 import { onCleanup, onMount } from 'solid-js';
 import { currentWidget, startWidget } from 'zebar';
 
+/** Each popup's design height. The zpack.json presets repeat these, and openActivityPanel the widths (576, Clock 384): change both. */
 export const panelHeights = {
   'cpu-activity': 780,
   'ram-activity': 620,

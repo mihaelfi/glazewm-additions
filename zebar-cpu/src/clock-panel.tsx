@@ -174,15 +174,18 @@ function TimerPanel(props: { now: Accessor<number> }) {
   );
 }
 
-const tabs: readonly PanelTab<'Calendar' | 'Timer'>[] = [
-  { id: 'Calendar', label: 'Calendar', icon: 'calendar' },
-  { id: 'Timer', label: 'Timer', icon: 'timer' },
+type ClockTab = 'calendar' | 'timer';
+// Clock always opens on Calendar, so (unlike Storage and Network) it doesn't remember its tab. Both tabs stay mounted
+// (`hidden`), so the timer keeps its state while Calendar shows.
+const tabs: readonly PanelTab<ClockTab>[] = [
+  { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { id: 'timer', label: 'Timer', icon: 'timer' },
 ];
 
 function ClockPanel() {
   const close = useCloseActivityPanel();
   const now = useClockTime();
-  const [tab, setTab] = createSignal<'Calendar' | 'Timer'>('Calendar');
+  const [tab, setTab] = createSignal<ClockTab>('calendar');
 
   return (
     <main class="panel popup-frame activity-popup clock-panel tone-clock" aria-labelledby="clock-title">
@@ -192,10 +195,10 @@ function ClockPanel() {
         <p>{dateFormat.format(now())}</p>
       </div>
       <PanelTabs scope="clock" label="Clock views" tabs={tabs} selected={tab()} onSelect={setTab} />
-      <section id="clock-view-Calendar" role="tabpanel" aria-labelledby="clock-tab-Calendar" hidden={tab() !== 'Calendar'}>
+      <section id="clock-view-calendar" role="tabpanel" aria-labelledby="clock-tab-calendar" hidden={tab() !== 'calendar'}>
         <Calendar now={now} />
       </section>
-      <section id="clock-view-Timer" role="tabpanel" aria-labelledby="clock-tab-Timer" hidden={tab() !== 'Timer'}>
+      <section id="clock-view-timer" role="tabpanel" aria-labelledby="clock-tab-timer" hidden={tab() !== 'timer'}>
         <TimerPanel now={now} />
       </section>
     </main>
