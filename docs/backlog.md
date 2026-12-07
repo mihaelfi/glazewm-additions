@@ -22,7 +22,7 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
-- **Paths and environment variables (2026-12-07)** · `verify`. Not deployed yet (branch `feature/paths-env`). With the real
+- **Paths and environment variables (2026-12-07)** · `verify`. Deployed; checked live through the pipe (see launcher.md). With the real
   keyboard: `%user`, `%appd`, `%temp`, `%prog`, `%appdata%` then Enter (opens) and → (browses), Ctrl+K on a path variable
   (Terminal here), a text variable (Enter copies), a secret (masked; the second Enter; not in the clipboard history nor
   Win+V); a variable set in Windows' dialog showing on the next open; typed paths in All: `C:\Win`, `c:\windows\`,

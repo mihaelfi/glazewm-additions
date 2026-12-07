@@ -380,6 +380,18 @@ public sealed class PathAndEnvTests : IDisposable
     }
 
     [Fact]
+    public void Completions_outrank_a_window_titled_like_the_path_and_hidden_items_need_their_start_typed()
+    {
+        PathChild[] profile = [new("Documents", @"C:\Users\me\Documents", true, false), new("My Documents", @"C:\Users\me\My Documents", true, true)];
+        var (provider, _, _) = Paths(f => f == @"C:\Users\me" ? profile : DriveC);
+        var engine = Engine(null, provider, new FakeProvider(ResultKind.Window, TestData.Hit(@"C:\windows\system32\cmd.exe", MatchQuality.Strong, 990)));
+
+        var all = Settled(() => engine.Search(Query.Parse(@"C:\Win"), TestData.Snapshot()).ToList());
+        Assert.Equal(["Top hit", "Windows"], all.Take(2).Select(r => r.Title));
+        Assert.Equal(["Documents"], Settled(() => Rows(Engine(null, provider), @"~\Doc", SearchScope.Files)).Select(r => r.Title));
+    }
+
+    [Fact]
     public void A_network_folder_is_listed_off_the_callers_thread_and_completes_instead_of_browsing()
     {
         using var release = new ManualResetEventSlim();

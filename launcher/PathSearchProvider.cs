@@ -115,14 +115,15 @@ internal sealed class PathRows
             for (int i = 0; i < items.Count && added < MaxChildren; i++)
             {
                 var child = items[i];
-                // Hidden items only when their name is being typed (~\AppD → AppData).
-                if (leaf.Length == 0 && child.Hidden) continue;
+                // Hidden items only when their name is being typed from its start (~\AppD → AppData; not My Documents).
+                if (child.Hidden && (leaf.Length == 0 || pass == 1)) continue;
                 int at = leaf.Length == 0 ? 0 : child.Name.IndexOf(leaf, StringComparison.OrdinalIgnoreCase);
                 if (pass == 0 ? at != 0 : at <= 0) continue;
                 if (self && string.Equals(child.Path.TrimEnd('\\'), typed.Full.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
                 var matches = leaf.Length == 0 ? [] : Enumerable.Range(at, leaf.Length).ToArray();
+                // A typed path is what's wanted: its completions outrank a window whose title happens to start the same.
                 var match = pass == 0
-                    ? new TextMatch(MatchQuality.Strong, 900 - added * 0.01)
+                    ? new TextMatch(MatchQuality.Exact, 900 - added * 0.01)
                     : new TextMatch(MatchQuality.Substring, 600 - added * 0.01);
                 list.Add(new ProviderResult(ItemFor(child.Path, child.Name, child.Folder, network, matches), match));
                 added++;

@@ -291,7 +291,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   `\\server`), with forward slashes, and with a trailing separator (which lists the folder).
   - **Rows:** the path itself when it exists (a folder or a file, with its usual actions), then the items of its folder
     that complete the last name: names that start with the typed part, then names that contain it (folders first, then
-    by name; hidden items only when their name is being typed: `~\AppD` → AppData). A trailing `\` lists the folder. A
+    by name; hidden items only when the typed part starts their name: `~\AppD` → AppData). Completions that start with
+    the typed part rank in the top tier, so a typed path's rows come first in All. A trailing `\` lists the folder. A
     missing path says "Not found"; while the background answers are on their way, "Looking…".
   - **Nothing waits on a disk or server:** existence comes from `PathExistence` and the folder's items from
     `PathChildren.cs` (GlazeIndex's `children` for indexed local folders; a direct read for the network, removable
@@ -1241,7 +1242,10 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
-- **Paths and environment variables (2026-12-07):** built with unit tests only (not deployed). Not yet checked by hand:
+- **Paths and environment variables (2026-12-07):** deployed and checked live on the work PC through the pipe (snapshots):
+  `%user` (USERNAME, USERDOMAIN, USERPROFILE… and the all-users folders), `%appd` (APPDATA and LOCALAPPDATA, with Open and
+  → browse), `C:\Win` (Windows on top), `~\Doc` (Documents, then .docker), a secret-named variable masked, and a pasted
+  `C:\\…\\…` path with doubled backslashes resolving to its folder. Not yet checked by hand:
   the `%` chip with the real registry (a variable set while the launcher runs showing on the next open), `.\` typed in All
   (the Apps chip giving way), → on a network folder and on a local one, `%appdata% code`, a path in the browse filter,
   the private copy of a secret (absent from both clipboard histories), Edit environment variables, and the two Settings ›
@@ -1502,6 +1506,8 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-paths-env-20261207-211743` before typed paths and environment variables (`%`),
+  and `<install>.before-paths-fix-20261207-212130` before the two typed-path fixes from the live check.
 - On the work PC (2026-12-07), `<install>.before-front-window-20261207-200403` before the window in front (`#`).
 - On the work PC (2026-12-07), `<install>.before-run-elevated-20261207-194025` before Open another / Restart as administrator.
 - On the work PC (2026-12-07), `<install>.before-aliases-20261207-191045` before aliases for every kind of result; the
@@ -1556,8 +1562,12 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Typed paths: two fixes from the live check.** A window titled `C:\windows\system32\cmd.exe` was the top hit for
+  `C:\Win`, above the Windows folder: completions that start with the typed name now rank in the top tier
+  (`PathSearchProvider.cs`). The hidden `My Documents` junction showed for `~\Doc` as a substring match: hidden items now
+  show only when the typed part starts their name. Test in `PathAndEnvTests.cs`. Deployed.
 - **Paths and environment variables** (user request; the next launcher feature done one at a time; backlog "Paths and
-  environment variables"). Built on branch `feature/paths-env`, not merged or deployed yet. New `TypedPath.cs` (Win+R-style
+  environment variables"). Built on a branch, rebased onto the window preview and deployed. New `TypedPath.cs` (Win+R-style
   path text: drive, UNC, `~`, `.\`/`..\`, `%VAR%`; pasted forms: quotes, doubled backslashes, `/`; `SplitScoped` for `~ words` / `%VAR% words`), `PathChildren.cs` (a
   folder's items in the background: GlazeIndex `children`, else a direct read, network on its own thread),
   `EnvironmentTable.cs` (process and registry variables merged, refreshed on open; `EnvSecrets`; `ShellFolders`),
