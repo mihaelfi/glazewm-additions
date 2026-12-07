@@ -159,8 +159,7 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   tried live against a running launcher. To check: with the supervisor running from `.glzr\launcher`, start a launcher
   from another folder (a dev build): the supervisor logs that it leaves it alone and waits, and starts its own once that
   one quits. A launcher that crashes right after every start (e.g. a broken settings file) gets one "GlazeLauncher
-  stopped" notice after about 7 minutes and the supervisor exits; Alt+Space still starts it. Not yet in `launcher.md`'s
-  Supervisor section (that doc was being edited elsewhere); see the supervisor's own header comment.
+  stopped" notice after about 7 minutes and the supervisor exits; Alt+Space still starts it.
 - **Windows:** Enter restores a minimized floating window; the window rescue when a new GlazeWM starts within 3 s of the
   old one dying.
 - **Focus border (2026-12-05):** by eye on the Windows 10 1809 guest and here: a focus

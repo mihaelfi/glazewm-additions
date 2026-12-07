@@ -1211,12 +1211,18 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   - exit code 3 (`App.ExitAnotherInstance`): its start found a launcher it didn't start running (GlazeWM's `--ensure`
     during a restart wait). The supervised start forwards nothing (no toggle); the supervisor asks that launcher to quit
     (ends it after 5 s) and starts a supervised one; three in a row and it waits 60 s;
-  - any other exit (crash, killed): restart at once; repeats within 2 min wait 2 s, 10 s, then 60 s;
+  - any other exit (crash, killed): restart at once; repeats within 2 min wait 2 s, 10 s, then 60 s. After 10 crashes
+    within 10 minutes (about 7 minutes of a launcher that crashes right after every start) it stops restarting, logs it,
+    shows one "GlazeLauncher stopped" notice and exits; Alt+Space (`--ensure`) still starts the launcher, unsupervised
+    until GlazeWM starts the supervisor again;
   - every 2 s, `IsHungAppWindow` on the launcher's top-level windows (Windows' "not responding": no message processing
     for 5 s); three hung checks in a row end the process (exit code `0xDEAD`) and it restarts. A hang is caught about
     11 s after it starts.
   - A launcher already running when the supervisor starts is asked to quit over the pipe (ended after 5 s if it doesn't) and
-    replaced by a supervised one.
+    replaced by a supervised one. Only launchers started from the supervisor's own folder are replaced (matched by full
+    path), and "quit" goes over the pipe only when its server is one of them (`GetNamedPipeServerProcessId`). A launcher
+    from another folder (a dev build) is left running; the supervisor logs it and waits for it to exit before starting
+    its own. A launcher whose path can't be read counts as its own.
   - The hotkeys stay in the launcher (decided 2026-11-27: the supervisor doesn't own them, so key presses never pass
     through it and Windows' foreground rules are unaffected). A key pressed during the few seconds of a hang is lost.
   - Log: `%LOCALAPPDATA%\GlazeLauncher\supervisor.log` (removed at start when over 256 KB).
@@ -1377,7 +1383,8 @@ What is built but not yet checked by hand is listed in [`backlog.md`](backlog.md
 change was checked with is in the git history of this file. The limits and behaviour to know about:
 
 - **The workspace keys need the launcher.** The supervisor restarts it at once after a crash and after a hang in about
-  11 s; keys pressed in between do nothing. Without the supervisor (Quit, or never started), a crash leaves the keys dead
+  11 s; keys pressed in between do nothing. Without the supervisor (Quit, never started, or given up after a crash loop), a
+  crash leaves the keys dead
   until GlazeWM or the supervisor is started again. The settle watch only fixes windows GlazeWM manages; an app that
   moves itself more than 30 s after a display change needs Ctrl+Alt+R.
 - **PowerToys Run must stay off.** It takes Alt+Space: `RegisterHotKey` fails with error 1409, and the launcher retries
@@ -1452,6 +1459,11 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-08
+- **Supervisor hardening** (`supervisor/main.rs`; backlog "Supervisor follow-ups"): launchers matched by full path, so a
+  dev build elsewhere is no longer ended (it's waited for instead); "quit" only to a pipe server that is ours; after 10
+  crashes in 10 minutes one notice and the supervisor exits. Unit tests for the crash timing and the path matching; the
+  pipe's server check tried live against a running launcher. Not deployed (no supervisor runs on the work PC); left to
+  check by hand (backlog).
 - **Accessibility** (from an accessibility and usability review): UI Automation names for the search box, lists, rows and
   action rows (`Spoken` in the new `Accessibility.cs`, `ResultItem.AccessibleName`, `ActionRow.AccessibleName`); automation
   peers for the drawn `KeyHints` and `TrackedText`; a hidden polite live region that reads the count and selected row
