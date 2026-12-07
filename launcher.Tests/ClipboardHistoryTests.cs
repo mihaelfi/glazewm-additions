@@ -92,7 +92,7 @@ public sealed class ClipboardHistoryTests : IDisposable
         Add(history, "alpha text", "beta text");
         var paster = new ClipboardPaster(new FakeClipboard(), new FakeInput([]), NoWait);
         var provider = new ClipboardSearchProvider(history, paster, () => IntPtr.Zero, () => _now) { Aliases = _aliases };
-        var engine = new SearchEngine([provider], new UsageStore(_dir.File("usage.json")), _aliases, _settings);
+        var engine = new SearchEngine([provider], TestData.Usage(_dir), _aliases, _settings);
         var entry = history.Entries.Single(e => e.Text == "alpha text");
 
         Assert.True(_aliases.Add("sig", "clip:" + entry.Id));
@@ -332,7 +332,8 @@ public sealed class ClipboardHistoryTests : IDisposable
         // Held briefly (as an antivirus scan does): deleted on the retry after the transaction.
         var firstPath = history.ImagePath(first)!;
         var scan = new FileStream(firstPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        _ = Task.Delay(30).ContinueWith(_ => scan.Dispose());
+        // Its own thread, not a timer on the thread pool, which a busy run can delay past the retries.
+        new Thread(() => { Thread.Sleep(30); scan.Dispose(); }) { IsBackground = true }.Start();
         history.Delete(first.Id);
         history.Flush();
         Assert.False(File.Exists(firstPath));
@@ -533,7 +534,7 @@ public sealed class ClipboardHistoryTests : IDisposable
     {
         var (provider, _, _) = Provider(history);
         return new SearchEngine([provider, new ClipboardCommandProvider(history)],
-            new UsageStore(_dir.File("usage.json")), _aliases, _settings);
+            TestData.Usage(_dir), _aliases, _settings);
     }
 
     [Fact]

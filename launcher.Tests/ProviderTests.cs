@@ -11,7 +11,7 @@ public sealed class ProviderTests : IDisposable
     public ProviderTests()
     {
         WorkspaceGroups.LeftToRight = false;
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        _actions = TestData.Actions(_dir);
         _aliases = TestData.Aliases(TestData.Settings(_dir));
     }
 
@@ -66,7 +66,7 @@ public sealed class ProviderTests : IDisposable
     [Fact]
     public void The_app_named_after_the_typed_exe_wins_and_open_windows_show_as_a_badge()
     {
-        var shell = new ShellIndex(new StaWorker("test"))
+        var shell = new ShellIndex(TestData.Sta)
         {
             Apps =
             [
@@ -95,7 +95,7 @@ public sealed class ProviderTests : IDisposable
         new() { Name = name, Id = id, TargetPath = target, HasArguments = arguments, MatchIds = new(ids, StringComparer.OrdinalIgnoreCase) };
 
     /// <summary>In name order, as the AppsFolder lists them: several shortcuts start powershell.exe, pwsh.exe or cmd.exe.</summary>
-    private static ShellIndex Shells() => new(new StaWorker("test"))
+    private static ShellIndex Shells() => new(TestData.Sta)
     {
         Apps =
         [
@@ -202,7 +202,7 @@ public sealed class ProviderTests : IDisposable
     public void Known_folders_match_by_name_and_can_be_browsed()
     {
         var id = Guid.NewGuid();
-        var shell = new ShellIndex(new StaWorker("test")) { Folders = [new KnownFolder(id, "Downloads", @"C:\Users\someone\Downloads")] };
+        var shell = new ShellIndex(TestData.Sta) { Folders = [new KnownFolder(id, "Downloads", @"C:\Users\someone\Downloads")] };
         var provider = new FolderSearchProvider(shell);
 
         var result = Assert.Single(provider.Search(Context("down")));

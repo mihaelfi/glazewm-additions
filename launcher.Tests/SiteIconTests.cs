@@ -253,7 +253,7 @@ public sealed class SiteIconTests : IDisposable
     public void Tab_rows_ask_for_site_icons_only_with_the_setting_on()
     {
         var edgeWindow = TestData.Window("Microsoft Edge", "msedge", "11");
-        var actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        var actions = TestData.Actions(_dir);
         var context = new SearchContext(Query.Parse("mail").ToLower(), TestData.Snapshot(edgeWindow),
             new Dictionary<string, double>(), AliasBook.NoHits);
         BrowserTabSearchProvider Provider(string json, SiteIcons? icons) =>

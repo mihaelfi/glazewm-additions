@@ -40,7 +40,7 @@ public class BackgroundWorkTests
         var clock = Stopwatch.StartNew();
         Assert.Null(existence.Get(@"\\gone\share\report.docx"));
         Assert.Null(existence.Get(@"C:\docs\a.txt"));
-        Assert.True(clock.ElapsedMilliseconds < 500);
+        Assert.True(clock.Elapsed < Wait / 2); // the hung check holds its thread for Wait; the caller never waits on it
         Assert.True(localDone.Wait(Wait));
         release.Set();
     }
@@ -81,7 +81,7 @@ public class BackgroundWorkTests
         using var changed = new ManualResetEventSlim();
         int callerThread = Environment.CurrentManagedThreadId;
         bool checkedOnCaller = false;
-        var provider = new FileSearchProvider(new IndexClient(), new ShellIndex(new StaWorker("test")))
+        var provider = new FileSearchProvider(new IndexClient(), TestData.Shell())
         {
             Opened = new WindowsRecent(dir.Path),
             Existence = new PathExistence(path =>
@@ -96,7 +96,7 @@ public class BackgroundWorkTests
 
         var clock = Stopwatch.StartNew();
         Assert.Empty(provider.Search(context));
-        Assert.True(clock.ElapsedMilliseconds < 500);
+        Assert.True(clock.Elapsed < Wait / 2); // the checks wait for the release; the search doesn't
 
         release.Set();
         Assert.True(changed.Wait(Wait));
@@ -119,7 +119,7 @@ public class BackgroundWorkTests
         Assert.True(recent.Items[0].Unchecked);
 
         var state = PathState.Missing;
-        var provider = new FileSearchProvider(new IndexClient(), new ShellIndex(new StaWorker("test")))
+        var provider = new FileSearchProvider(new IndexClient(), TestData.Shell())
         {
             Opened = recent,
             Existence = new PathExistence(_ => state, _ => true) { Clock = () => DateTime.UtcNow.AddHours(1) },
@@ -130,7 +130,7 @@ public class BackgroundWorkTests
 
         state = PathState.File;
         var existence = new PathExistence(_ => state, _ => true);
-        provider = new FileSearchProvider(new IndexClient(), new ShellIndex(new StaWorker("test"))) { Opened = recent, Existence = existence };
+        provider = new FileSearchProvider(new IndexClient(), TestData.Shell()) { Opened = recent, Existence = existence };
         provider.Search(Home());
         Assert.True(SpinWait.SpinUntil(() => provider.Search(Home()).Any(), Wait));
         var row = Assert.Single(provider.Search(Home()));

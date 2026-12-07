@@ -11,7 +11,7 @@ public sealed class WindowPreviewTests : IDisposable
     public WindowPreviewTests()
     {
         WorkspaceGroups.LeftToRight = false;
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        _actions = TestData.Actions(_dir);
     }
 
     public void Dispose() => _dir.Dispose();
@@ -55,7 +55,7 @@ public sealed class WindowPreviewTests : IDisposable
     [Fact]
     public void A_running_app_previews_the_window_Enter_focuses_and_an_app_that_is_not_running_none()
     {
-        var shell = new ShellIndex(new StaWorker("test"))
+        var shell = new ShellIndex(TestData.Sta)
         {
             Apps =
             [
@@ -140,7 +140,7 @@ public sealed class WindowPreviewTests : IDisposable
     [Fact]
     public void Results_that_are_not_windows_have_no_preview()
     {
-        var shell = new ShellIndex(new StaWorker("test")) { Folders = [new KnownFolder(Guid.NewGuid(), "Downloads", @"C:\Users\someone\Downloads")] };
+        var shell = new ShellIndex(TestData.Sta) { Folders = [new KnownFolder(Guid.NewGuid(), "Downloads", @"C:\Users\someone\Downloads")] };
 
         Assert.Null(Assert.Single(new FolderSearchProvider(shell).Search(Context("down", TestData.Snapshot()))).Item.Preview);
         Assert.All(new CommandSearchProvider(_actions).Search(Context("reload", TestData.Snapshot())), r => Assert.Null(r.Item.Preview));

@@ -13,7 +13,7 @@ public sealed class BrowserTabTests : IDisposable
     public BrowserTabTests()
     {
         WorkspaceGroups.LeftToRight = false;
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        _actions = TestData.Actions(_dir);
     }
 
     public void Dispose() => _dir.Dispose();

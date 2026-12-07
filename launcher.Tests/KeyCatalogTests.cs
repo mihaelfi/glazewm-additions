@@ -42,7 +42,7 @@ public sealed class KeyCatalogTests : IDisposable
     {
         _path = _dir.File("config.yaml");
         File.WriteAllText(_path, Config);
-        _usage = new UsageStore(_dir.File("usage.json"));
+        _usage = TestData.Usage(_dir);
     }
 
     public void Dispose() => _dir.Dispose();
@@ -178,15 +178,9 @@ public sealed class KeyCatalogTests : IDisposable
     [Fact]
     public void The_config_path_follows_GLAZEWM_CONFIG_PATH()
     {
-        var previous = Environment.GetEnvironmentVariable("GLAZEWM_CONFIG_PATH");
-        try
-        {
-            Environment.SetEnvironmentVariable("GLAZEWM_CONFIG_PATH", _path);
-            Assert.Equal(_path, KeyCatalog.ConfigPath);
-            Environment.SetEnvironmentVariable("GLAZEWM_CONFIG_PATH", null);
+        using (new ScopedEnv("GLAZEWM_CONFIG_PATH", _path)) Assert.Equal(_path, KeyCatalog.ConfigPath);
+        using (new ScopedEnv("GLAZEWM_CONFIG_PATH", null))
             Assert.EndsWith(Path.Combine(".glzr", "glazewm", "config.yaml"), KeyCatalog.ConfigPath);
-        }
-        finally { Environment.SetEnvironmentVariable("GLAZEWM_CONFIG_PATH", previous); }
     }
 
     [Fact]

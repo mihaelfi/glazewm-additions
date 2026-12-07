@@ -10,7 +10,7 @@ public sealed class PathAndEnvTests : IDisposable
     private readonly TempDir _dir = new();
     private readonly UsageStore _usage;
 
-    public PathAndEnvTests() => _usage = new UsageStore(_dir.File("usage.json"));
+    public PathAndEnvTests() => _usage = TestData.Usage(_dir);
 
     public void Dispose() => _dir.Dispose();
 
@@ -406,7 +406,7 @@ public sealed class PathAndEnvTests : IDisposable
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Assert.Equal("Looking…", Rows(engine, @"\\srv\share\d", SearchScope.Files).Single().Title);
-        Assert.True(clock.ElapsedMilliseconds < 500);
+        Assert.True(clock.Elapsed < Wait / 2); // the listing waits for the release; the search doesn't
         release.Set();
 
         var row = Settled(() => Rows(engine, @"\\srv\share\d", SearchScope.Files)).Single();

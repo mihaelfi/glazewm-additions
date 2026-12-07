@@ -52,7 +52,7 @@ public sealed class FavoriteTests : IDisposable
         _userData = Path.Combine(_dir.Path, "User Data");
         _cache = Path.Combine(_dir.Path, "cache");
         _edge = BrowserProfile.Edge with { UserDataDirectory = _userData };
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        _actions = TestData.Actions(_dir);
     }
 
     public void Dispose()
@@ -694,7 +694,7 @@ public sealed class FavoriteTests : IDisposable
     // ---- in the engine ---------------------------------------------------------------------
 
     private SearchEngine Engine(SettingsStore settings, params ISearchProvider[] providers) =>
-        new(providers, new UsageStore(_dir.File("usage.json")), TestData.Aliases(settings), settings);
+        new(providers, TestData.Usage(_dir), TestData.Aliases(settings), settings);
 
     private static ProviderResult[] Many(string prefix, int count) =>
         Enumerable.Range(0, count).Select(i => TestData.Hit($"{prefix}{i}", score: 500 - i)).ToArray();

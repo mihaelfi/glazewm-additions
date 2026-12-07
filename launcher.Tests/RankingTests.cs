@@ -9,7 +9,7 @@ public sealed class RankingTests : IDisposable
 
     public RankingTests()
     {
-        _usage = new UsageStore(_dir.File("usage.json"));
+        _usage = TestData.Usage(_dir);
         _aliases = TestData.Aliases(TestData.Settings(_dir));
     }
 

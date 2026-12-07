@@ -1,7 +1,8 @@
 using System.Runtime.CompilerServices;
 
-// The launcher keeps some state in statics (WorkspaceGroups.LeftToRight, OpenWith.Shared, the data folder),
-// so tests run one at a time. They take well under a second together.
+// The launcher keeps some state in statics (WorkspaceGroups.LeftToRight, OpenWith.Shared, ExplorerFolders.Shared,
+// Log.MaxBytes, the data folder) and tests set GLAZEWM_CONFIG_PATH (ScopedEnv),
+// so tests run one at a time.
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace GlazeLauncher.Tests;
@@ -50,6 +51,21 @@ internal static class TestSetup
             return false;
         }
     }
+}
+
+/// <summary>An environment variable set for one test and put back on dispose.</summary>
+internal sealed class ScopedEnv : IDisposable
+{
+    private readonly string _name;
+    private readonly string? _before;
+
+    public ScopedEnv(string name, string? value)
+    {
+        (_name, _before) = (name, Environment.GetEnvironmentVariable(name));
+        Environment.SetEnvironmentVariable(name, value);
+    }
+
+    public void Dispose() => Environment.SetEnvironmentVariable(_name, _before);
 }
 
 /// <summary>A temp folder deleted on dispose.</summary>
@@ -117,6 +133,19 @@ internal static class TestData
     }
 
     public static AliasBook Aliases(SettingsStore settings) => new(settings, target => target);
+
+    /// <summary>The test folder's usage (frecency) file.</summary>
+    public static UsageStore Usage(TempDir dir, string name = "usage.json") => new(dir.File(name));
+
+    /// <summary>Actions with a GlazeWM client that isn't connected (or <paramref name="glaze"/>), the test folder's usage
+    /// and no windows known.</summary>
+    public static Actions Actions(TempDir dir, GlazeClient? glaze = null) => new(glaze ?? new GlazeClient(), Usage(dir), new WindowIdentity());
+
+    /// <summary>One shell worker for the run: each <see cref="StaWorker"/> is a thread that lives until the process ends.</summary>
+    public static StaWorker Sta { get; } = new("test");
+
+    /// <summary>An app and folder index with nothing in it (set <c>Apps</c> or <c>Folders</c>), on <see cref="Sta"/>.</summary>
+    public static ShellIndex Shell() => new(Sta);
 
     public static ResultItem Item(string title, string? id = null) => new()
     {

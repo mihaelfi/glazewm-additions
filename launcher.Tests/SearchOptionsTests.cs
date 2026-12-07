@@ -6,7 +6,7 @@ public sealed class SearchOptionsTests : IDisposable
     private readonly TempDir _dir = new();
     private readonly UsageStore _usage;
 
-    public SearchOptionsTests() => _usage = new UsageStore(_dir.File("usage.json"));
+    public SearchOptionsTests() => _usage = TestData.Usage(_dir);
 
     public void Dispose() => _dir.Dispose();
 

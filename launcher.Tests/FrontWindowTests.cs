@@ -34,7 +34,7 @@ public sealed class FrontWindowTests : IDisposable
     };
 
     private Actions NewActions(GlazeClient? glaze = null) =>
-        new(glaze ?? Glaze(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        new(glaze ?? Glaze(), TestData.Usage(_dir), new WindowIdentity());
 
     private static FrontWindow Front(WmWindow window, string? exe = @"C:\Program Files\Editor\editor.exe", ExplorerContext? explorer = null) =>
         new(new IntPtr(window.Handle), window.Title, window.ProcessName, exe, explorer is not null) { Explorer = explorer };
@@ -84,7 +84,8 @@ public sealed class FrontWindowTests : IDisposable
         var reads = new Dictionary<long, TaskCompletionSource<ExplorerContext?>> { [5] = new(), [6] = new() };
         var source = new FrontWindowSource(NewActions(), () => new FrontWindowSettings(), facts, handle => reads[handle].Task);
         int changed = 0;
-        source.Changed += () => Interlocked.Increment(ref changed);
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.Changed += () => { Interlocked.Increment(ref changed); settled.TrySetResult(); };
 
         source.Capture(5);
         Assert.Null(source.Current!.Explorer);
@@ -93,7 +94,7 @@ public sealed class FrontWindowTests : IDisposable
         await Task.Delay(50);
         Assert.Equal(0, changed);
         reads[6].SetResult(new ExplorerContext(@"C:\Users\me\Documents", "Documents", [new(@"C:\Users\me\Documents\a.txt", false)], 1));
-        for (int i = 0; i < 100 && Volatile.Read(ref changed) == 0; i++) await Task.Delay(10);
+        await settled.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(1, changed);
         Assert.Equal(@"C:\Users\me\Documents", source.Current!.Explorer!.Folder);
@@ -167,7 +168,7 @@ public sealed class FrontWindowTests : IDisposable
     public void Without_glazewm_there_are_no_glazewm_rows()
     {
         var window = TestData.Window("notes", "notepad", "11");
-        var actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        var actions = TestData.Actions(_dir);
 
         var list = ActionKits.FrontWindow(actions, Front(window), new ActionContext(TestData.Snapshot(window), null));
 
@@ -232,7 +233,7 @@ public sealed class FrontWindowTests : IDisposable
 
     private SearchEngine Engine(FrontWindowSource source, Actions actions, SettingsStore settings) =>
         new([new WorkspaceSearchProvider(actions), new FrontWindowSearchProvider(source, actions)],
-            new UsageStore(_dir.File("usage.json")), TestData.Aliases(settings), settings);
+            TestData.Usage(_dir), TestData.Aliases(settings), settings);
 
     private (FrontWindowSource Source, Actions Actions, SettingsStore Settings) Setup(WmWindow window, string? json = null)
     {

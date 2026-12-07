@@ -13,7 +13,7 @@ public sealed class ActionTests : IDisposable
     {
         WorkspaceGroups.LeftToRight = false;
         OpenWith.Shared = null;
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        _actions = TestData.Actions(_dir);
     }
 
     public void Dispose() => _dir.Dispose();
@@ -121,7 +121,7 @@ public sealed class ActionTests : IDisposable
     {
         var commands = new List<string>();
         var client = new GlazeClient { SendOverride = message => { commands.Add(message); return Task.FromResult(default(JsonElement)); } };
-        var actions = new Actions(client, new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        var actions = TestData.Actions(_dir, client);
         var here = TestData.Window("Local document", "editor", "11");
         var hidden = TestData.Window("Remote document", "editor", "22");
         var wm = TestData.TwoMonitors(hidden, here);
@@ -168,7 +168,7 @@ public sealed class ActionTests : IDisposable
             },
         };
         await client.RefreshAsync();
-        var actions = new Actions(client, new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        var actions = TestData.Actions(_dir, client);
         await actions.MoveTab(host, destination, () => { commands.Add("select tab"); return Task.CompletedTask; });
 
         var expected = new List<string>();

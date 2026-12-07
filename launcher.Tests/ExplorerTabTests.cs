@@ -14,7 +14,7 @@ public sealed class ExplorerTabTests : IDisposable
     public ExplorerTabTests()
     {
         WorkspaceGroups.LeftToRight = false;
-        _usage = new UsageStore(_dir.File("usage.json"));
+        _usage = TestData.Usage(_dir);
         _actions = new Actions(new GlazeClient(), _usage, _identity);
         _identity.Remember(_work, @"C:\Windows\explorer.exe");
         _identity.Remember(_home, @"C:\Windows\explorer.exe");
@@ -26,7 +26,7 @@ public sealed class ExplorerTabTests : IDisposable
         new(Query.Parse(query).ToLower(), wm, new Dictionary<string, double>(), AliasBook.NoHits, scope);
 
     private ExplorerTabSearchProvider Provider(params ExplorerTab[] tabs) =>
-        new(new GlazeClient(), _identity, _actions, new ExplorerTabs(new StaWorker("test"))) { Tabs = tabs };
+        new(new GlazeClient(), _identity, _actions, new ExplorerTabs(TestData.Sta)) { Tabs = tabs };
 
     private ExplorerTab Tab(WmWindow window, string path, string name, bool active = false, long tabHandle = 0) =>
         new(window.Handle, tabHandle, path, name, active);

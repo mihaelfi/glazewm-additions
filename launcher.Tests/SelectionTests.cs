@@ -9,7 +9,7 @@ public sealed class SelectionTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     private SearchEngine Engine(params ISearchProvider[] providers) =>
-        new(providers, new UsageStore(_dir.File("usage.json")), TestData.Aliases(TestData.Settings(_dir)));
+        new(providers, TestData.Usage(_dir), TestData.Aliases(TestData.Settings(_dir)));
 
     [Fact]
     public void A_title_starting_with_the_query_beats_an_open_window_elsewhere()

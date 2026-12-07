@@ -10,6 +10,7 @@ namespace GlazeLauncher.Tests;
 /// Normal runs use 10,000 texts and 200 images; <c>GLAZE_CLIPBOARD_BENCH=full</c> uses 100,000 texts (mixed sizes) and
 /// 2,000 images (see docs/launcher.md, Search speed). Prints the numbers; the bounds are generous for busy machines.
 /// </summary>
+[Trait("Category", "Perf")] // timing budgets; skip with --filter Category!=Perf
 public sealed class ClipboardPerfTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempDir _dir = new();

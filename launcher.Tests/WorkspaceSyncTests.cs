@@ -76,15 +76,10 @@ public sealed class WorkspaceSyncTests : IDisposable
     {
         var config = _dir.File("custom.yaml");
         File.WriteAllText(config, Anchors);
-        var before = Environment.GetEnvironmentVariable("GLAZEWM_CONFIG_PATH");
-        Environment.SetEnvironmentVariable("GLAZEWM_CONFIG_PATH", config);
-        try
-        {
-            var manager = new WorkspaceManager(Glaze((_, _) => default), memoryPath: _dir.File("merges.json"));
-            Assert.True(await manager.WriteBindings([0], 0));
-            Assert.Contains("&group1_monitor 0", File.ReadAllText(config));
-        }
-        finally { Environment.SetEnvironmentVariable("GLAZEWM_CONFIG_PATH", before); }
+        using var env = new ScopedEnv("GLAZEWM_CONFIG_PATH", config);
+        var manager = new WorkspaceManager(Glaze((_, _) => default), memoryPath: _dir.File("merges.json"));
+        Assert.True(await manager.WriteBindings([0], 0));
+        Assert.Contains("&group1_monitor 0", File.ReadAllText(config));
     }
 
     [Fact]

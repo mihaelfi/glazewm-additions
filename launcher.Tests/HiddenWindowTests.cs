@@ -31,7 +31,7 @@ public sealed class HiddenWindowTests : IDisposable
     }
 
     private Actions NewActions(GlazeClient? glaze = null) =>
-        new(glaze ?? new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        new(glaze ?? new GlazeClient(), TestData.Usage(_dir), new WindowIdentity());
 
     private static SearchContext Context(string query, WmSnapshot wm, SearchScope scope = SearchScope.All) =>
         new(Query.Parse(query).ToLower(), wm, NoRecents, AliasBook.NoHits, scope);
@@ -117,7 +117,7 @@ public sealed class HiddenWindowTests : IDisposable
     public void An_app_whose_only_window_is_hidden_counts_as_open_and_Enter_shows_it()
     {
         var (hidden, window) = HideOne("Signal", "signal");
-        var shell = new ShellIndex(new StaWorker("test")) { Apps = [new AppEntry { Name = "Signal", Id = "Signal", MatchIds = ["signal"] }] };
+        var shell = new ShellIndex(TestData.Sta) { Apps = [new AppEntry { Name = "Signal", Id = "Signal", MatchIds = ["signal"] }] };
         var provider = new AppSearchProvider(shell, new WindowIdentity(), NewActions(), hidden);
 
         var item = Assert.Single(provider.Search(Context("signal", TestData.Snapshot()))).Item;

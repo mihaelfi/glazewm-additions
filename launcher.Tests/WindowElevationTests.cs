@@ -23,7 +23,7 @@ public sealed class WindowElevationTests : IDisposable
         WorkspaceGroups.LeftToRight = false;
         OpenWith.Shared = null;
         _elevation = new WindowElevation(_system, () => _settings, () => _apps);
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity()) { Elevation = _elevation };
+        _actions = new Actions(new GlazeClient(), TestData.Usage(_dir), new WindowIdentity()) { Elevation = _elevation };
     }
 
     public void Dispose() => _dir.Dispose();

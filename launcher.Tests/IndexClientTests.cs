@@ -48,7 +48,7 @@ public class IndexClientTests
         });
         using var dir = new TempDir();
         var settings = TestData.Settings(dir, """{ "search": { "sectionSizes": { "files": 11 } } }""");
-        var provider = new FileSearchProvider(new IndexClient(name), new ShellIndex(new StaWorker("test")), settings);
+        var provider = new FileSearchProvider(new IndexClient(name), TestData.Shell(), settings);
         using var changed = new ManualResetEventSlim();
         provider.Changed += changed.Set;
         var query = Query.Parse(typed);

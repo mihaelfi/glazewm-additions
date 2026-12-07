@@ -80,8 +80,8 @@ public sealed class AliasTests : IDisposable
     {
         var settings = TestData.Settings(_dir, """{ "aliases": { "rl": "cmd:Reload GlazeWM config" } }""");
         var book = TestData.Aliases(settings);
-        var actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
-        var engine = new SearchEngine([new CommandSearchProvider(actions)], new UsageStore(_dir.File("usage.json")), book);
+        var actions = TestData.Actions(_dir);
+        var engine = new SearchEngine([new CommandSearchProvider(actions)], TestData.Usage(_dir), book);
 
         var rows = engine.Search(Query.Parse("rl"), TestData.Snapshot());
 
@@ -98,7 +98,7 @@ public sealed class AliasTests : IDisposable
         return new(parsed, wm ?? TestData.Snapshot(), new Dictionary<string, double>(), book.Match(parsed.Text), scope);
     }
 
-    private Actions NewActions() => new(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+    private Actions NewActions() => new(new GlazeClient(), TestData.Usage(_dir), new WindowIdentity());
 
     /// <summary>A provider whose rows and alias rows the test supplies.</summary>
     private sealed class FakeProvider(ResultKind kind, Func<SearchContext, IEnumerable<ProviderResult>> search,
@@ -169,7 +169,7 @@ public sealed class AliasTests : IDisposable
     {
         var settings = TestData.Settings(_dir, $$"""{ "aliasesEverywhere": {{(everywhere ? "true" : "false")}} }""");
         var book = TestData.Aliases(settings);
-        var engine = new SearchEngine([], new UsageStore(_dir.File("usage.json")), book, settings);
+        var engine = new SearchEngine([], TestData.Usage(_dir), book, settings);
 
         var titles = engine.ActionsFor(Row("r", "Report", key), default).Select(a => a.Title).ToList();
 
@@ -185,7 +185,7 @@ public sealed class AliasTests : IDisposable
         var provider = new FakeProvider(ResultKind.Clipboard, _ => [new(Row("other", "sig other"), new TextMatch(MatchQuality.Strong, 900))],
             context => context.AliasHits.TryGetValue("clip:1", out var hit)
                 ? [new ProviderResult(Row("clip:1", "Signature", "clip:1", hit.Alias), hit.Match)] : []);
-        var engine = new SearchEngine([provider], new UsageStore(_dir.File("usage.json")), book, settings);
+        var engine = new SearchEngine([provider], TestData.Usage(_dir), book, settings);
 
         var rows = engine.Search(Query.Parse("sig"), TestData.Snapshot());
 
@@ -206,7 +206,7 @@ public sealed class AliasTests : IDisposable
         var provider = new FakeProvider(ResultKind.Command,
             context => [new(Row("k", "Kill", "cmd:k", "kk"), context.WithAlias("cmd:k", default, out _))],
             context => [new(Row("k", "Kill", "cmd:k", "kk"), new TextMatch(MatchQuality.Exact, 1000))]);
-        var engine = new SearchEngine([provider], new UsageStore(_dir.File("usage.json")), book, settings);
+        var engine = new SearchEngine([provider], TestData.Usage(_dir), book, settings);
 
         Assert.Single(engine.Search(Query.Parse("kk"), TestData.Snapshot()), r => !r.IsHeader);
     }
@@ -217,7 +217,7 @@ public sealed class AliasTests : IDisposable
         const string report = @"C:\Docs\Report.docx", gone = @"C:\Docs\gone.txt";
         var book = Book($$"""{ "aliases": { "rep": "path:{{report.Replace(@"\", @"\\")}}", "old": "path:{{gone.Replace(@"\", @"\\")}}" } }""");
         var existence = new PathExistence(path => path == gone ? PathState.Missing : PathState.File);
-        var provider = new FileSearchProvider(new IndexClient(), new ShellIndex(new StaWorker("test"))) { Existence = existence };
+        var provider = new FileSearchProvider(new IndexClient(), TestData.Shell()) { Existence = existence };
 
         Assert.Empty(provider.AliasResults(Context("rep", book)));   // not checked yet: the check runs in the background
         Assert.True(SpinWait.SpinUntil(() => existence.Get(report) is not null && existence.Get(gone) is not null, TimeSpan.FromSeconds(5)));
@@ -238,7 +238,7 @@ public sealed class AliasTests : IDisposable
         var explorer = TestData.Window("Projects", "explorer", "12");
         var wm = TestData.Snapshot(explorer);
         var book = Book("""{ "aliases": { "pj": "path:C:\\Work\\Projects" } }""");
-        var provider = new ExplorerTabSearchProvider(new GlazeClient(), new WindowIdentity(), NewActions(), new ExplorerTabs(new StaWorker("test")))
+        var provider = new ExplorerTabSearchProvider(new GlazeClient(), new WindowIdentity(), NewActions(), new ExplorerTabs(TestData.Sta))
         {
             Tabs = [new ExplorerTab(explorer.Handle, 1, @"c:\work\projects", "Projects", true)],
         };

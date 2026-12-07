@@ -100,7 +100,7 @@ public sealed class TabUrlTests : IDisposable
     {
         var settings = TestData.Settings(_dir, settingsJson);
         var provider = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(),
-            new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity()), settings,
+            TestData.Actions(_dir), settings,
             browsers: [_edge]) { Tabs = tabs };
         return provider;
     }
@@ -157,7 +157,7 @@ public sealed class TabUrlTests : IDisposable
         var settings = TestData.Settings(_dir, """{ "aliases": { "guide": "url:docs.example.com/guide" } }""");
         var book = TestData.Aliases(settings);
         var provider = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(),
-            new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity()), settings, browsers: [_edge])
+            TestData.Actions(_dir), settings, browsers: [_edge])
         {
             Tabs = [notes],
             InferredUrls = new Dictionary<string, InferredUrl> { [TabUrls.Key(notes)] = new("https://docs.example.com/guide", 1) },
@@ -194,7 +194,7 @@ public sealed class TabUrlTests : IDisposable
         var reader = new BrowserTabReader([_edge]) { ReadOverride = (_, _) => [notes] };
         var urls = new TabUrls(new DatabaseCopies(Path.Combine(_dir.Path, "cache")));
         var provider = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(),
-            new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity()), TestData.Settings(_dir, "{}"),
+            TestData.Actions(_dir), TestData.Settings(_dir, "{}"),
             browsers: [_edge], reader: reader, tabUrls: urls);
         int changed = 0;
         provider.Changed += () => Interlocked.Increment(ref changed);

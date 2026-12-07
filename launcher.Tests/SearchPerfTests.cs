@@ -8,6 +8,7 @@ namespace GlazeLauncher.Tests;
 /// 300 apps and 100 clipboard entries, matched the way the real providers match them (title, subtitle fields, loose
 /// words across both), through <see cref="SearchEngine"/> with its ranking and sections. Synthetic data.
 /// </summary>
+[Trait("Category", "Perf")] // timing budgets; skip with --filter Category!=Perf
 public sealed class SearchPerfTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempDir _dir = new();
@@ -88,7 +89,7 @@ public sealed class SearchPerfTests(ITestOutputHelper output) : IDisposable
         var clips = Enumerable.Range(0, 100).Select(_ => Words(random, random.Next(5, 400))).ToArray();
         var settings = TestData.Settings(_dir, """{ "search": { "sectionSizes": { "clipboard": 2 } } }""");
         // Some frecency, as a real usage.json has (global and per workspace).
-        var usage = new UsageStore(_dir.File("usage.json"));
+        var usage = TestData.Usage(_dir);
         for (int i = 0; i < 400; i++) usage.Record($"{(i % 2 == 0 ? ResultKind.Favorite : ResultKind.Tab)}:{i * 7 % 500}", (11 + i % 9).ToString());
         return new SearchEngine(
         [

@@ -143,7 +143,7 @@ public sealed class TabCaptureTests : IDisposable
         var docs = Tab(_edge, "1", "Docs", active: true);
         captures.AfterRead([docs]);
         var provider = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(),
-            new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity()), captures: captures)
+            TestData.Actions(_dir), captures: captures)
         {
             Tabs = [docs with { IsActive = false }, Tab(_edge, "2", "Mail", active: true)],
         };

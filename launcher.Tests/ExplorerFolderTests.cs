@@ -12,7 +12,7 @@ public sealed class ExplorerFolderTests : IDisposable
     public ExplorerFolderTests()
     {
         WorkspaceGroups.LeftToRight = false;
-        _actions = new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity());
+        _actions = TestData.Actions(_dir);
     }
 
     public void Dispose()
@@ -27,7 +27,7 @@ public sealed class ExplorerFolderTests : IDisposable
     private void UseMode(string? json)
     {
         var settings = TestData.Settings(_dir, json);
-        ExplorerFolders.Shared = new ExplorerFolders(settings, new ExplorerTabs(new StaWorker("test")), new GlazeClient(), _actions);
+        ExplorerFolders.Shared = new ExplorerFolders(settings, new ExplorerTabs(TestData.Sta), new GlazeClient(), _actions);
     }
 
     // ---- where a folder opens ----------------------------------------------------------------
@@ -113,7 +113,7 @@ public sealed class ExplorerFolderTests : IDisposable
     public void Known_folders_follow_the_mode_too()
     {
         var id = Guid.NewGuid();
-        var shell = new ShellIndex(new StaWorker("test")) { Folders = [new KnownFolder(id, "Downloads", @"C:\Users\someone\Downloads")] };
+        var shell = new ShellIndex(TestData.Sta) { Folders = [new KnownFolder(id, "Downloads", @"C:\Users\someone\Downloads")] };
         var provider = new FolderSearchProvider(shell);
         var ctx = new ActionContext(TestData.Snapshot(), null);
         SearchContext Search() => new(Query.Parse("down"), TestData.Snapshot(), new Dictionary<string, double>(), AliasBook.NoHits);

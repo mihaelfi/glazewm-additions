@@ -431,7 +431,7 @@ public sealed class CalculatorTests : IDisposable
     [Fact]
     public void In_the_search_the_row_answers_math_without_a_loose_suggestion_and_obeys_its_settings()
     {
-        var usage = new UsageStore(_dir.File("usage.json"));
+        var usage = TestData.Usage(_dir);
         var engine = new SearchEngine([Provider().Provider], usage, _aliases, _settings);
         Assert.True(new LauncherSettings().Search.Providers.Calculator);
         Assert.Equal(1, new LauncherSettings().Search.SectionSizes.Calculator);

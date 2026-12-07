@@ -435,7 +435,7 @@ public sealed class ShortcutFolderTests : IDisposable
     public void With_folders_in_tabs_shift_enter_opens_a_new_window()
     {
         ExplorerFolders.Shared = new ExplorerFolders(TestData.Settings(_dir, """{ "folders": { "openIn": "tab" } }"""),
-            new ExplorerTabs(new StaWorker("test")), new GlazeClient(), new Actions(new GlazeClient(), new UsageStore(_dir.File("usage.json")), new WindowIdentity()));
+            new ExplorerTabs(TestData.Sta), new GlazeClient(), TestData.Actions(_dir));
         var (provider, _, _) = Provider(Item("Public share", ShortcutKind.Folder, @"\\server\share\public", network: true));
 
         var actions = ActionsOf(provider, "public");
@@ -488,7 +488,7 @@ public sealed class ShortcutFolderTests : IDisposable
     // ---- in the engine ---------------------------------------------------------------------------
 
     private SearchEngine Engine(SettingsStore settings, params ISearchProvider[] providers) =>
-        new(providers, new UsageStore(_dir.File("usage.json")), TestData.Aliases(settings), settings);
+        new(providers, TestData.Usage(_dir), TestData.Aliases(settings), settings);
 
     private static ProviderResult[] Many(string prefix, int count) =>
         Enumerable.Range(0, count).Select(i => TestData.Hit($"{prefix}{i}", score: 500 - i)).ToArray();

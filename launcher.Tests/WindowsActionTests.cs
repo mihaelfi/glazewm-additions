@@ -148,7 +148,7 @@ public sealed class WindowsActionTests : IDisposable
     [Fact]
     public void The_switch_is_on_by_default_and_off_keeps_them_out_of_every_scope()
     {
-        var usage = new UsageStore(_dir.File("usage.json"));
+        var usage = TestData.Usage(_dir);
         Assert.True(new LauncherSettings().Search.Providers.WindowsActions);
         var engine = new SearchEngine([Provider(new FakeSession())], usage, _aliases, _settings);
 

@@ -174,7 +174,7 @@ public sealed class PluginTests : IDisposable
     }
 
     private SearchEngine Engine() =>
-        new([], new UsageStore(_dir.File("usage.json")), TestData.Aliases(_settings), _settings, () => _host.Providers);
+        new([], TestData.Usage(_dir), TestData.Aliases(_settings), _settings, () => _host.Providers);
 
     private static List<string> Titles(IEnumerable<ResultItem> rows) => rows.Select(r => r.Title).ToList();
 
@@ -923,7 +923,7 @@ public sealed class PluginTests : IDisposable
         Assert.Single(host.Providers);                      // the chip is there before it runs
         Assert.Contains(host.Statuses(), s => s.Id == "projects" && s.State == "not running");
 
-        var engine = new SearchEngine([], new UsageStore(_dir.File("usage.json")), TestData.Aliases(_settings), _settings, () => host.Providers);
+        var engine = new SearchEngine([], TestData.Usage(_dir), TestData.Aliases(_settings), _settings, () => host.Providers);
         engine.Search(Query.Parse("alp"), TestData.Snapshot());   // starts it
         await Until(() => host.Rows("projects", "projects").Count == 2, 20_000);
         var row = Assert.Single(engine.Search(Query.Parse("alp"), TestData.Snapshot()), r => r.Title == "alpha");

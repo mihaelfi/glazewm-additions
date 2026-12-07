@@ -314,7 +314,7 @@ public sealed class SettingsPageTests : IDisposable
     {
         Assert.True(new LauncherSettings().Search.Providers.SettingsPages);
         Assert.Equal(3, new LauncherSettings().Search.SectionSizes.Settings);
-        var usage = new UsageStore(_dir.File("usage.json"));
+        var usage = TestData.Usage(_dir);
         var engine = new SearchEngine([Provider(Win11)], usage, _aliases, _settings);
 
         Assert.Contains(SearchScope.Settings, engine.AvailableScopes());
@@ -336,7 +336,7 @@ public sealed class SettingsPageTests : IDisposable
     [Fact]
     public void An_app_of_the_same_name_ranks_above_the_page()
     {
-        var usage = new UsageStore(_dir.File("usage.json"));
+        var usage = TestData.Usage(_dir);
         var app = new FakeProvider(ResultKind.App, _ => [TestData.Hit("Camera", MatchQuality.Exact, 1000)], priority: 12);
         var engine = new SearchEngine([app, Provider(Win10)], usage, _aliases, _settings);
         var rows = engine.Search(Query.Parse("camera"), TestData.Snapshot());
