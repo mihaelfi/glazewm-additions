@@ -116,6 +116,16 @@ Assert ((Get-SetupIdentityDecision $me @() $true $false).Allowed) 'Without Explo
 
 $repo = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $repo 'zebar-cpu\dist'
+$templatePath = Join-Path $repo 'zebar-cpu\zpack.json'
+if (!(Test-Path -LiteralPath (Join-Path $build 'bar.html'))) {
+    # A fresh checkout has no widget build: stand in with the files setup reads (the entries and shell-paths.json).
+    $build = Join-Path $root 'unbuilt-dist'
+    $null = [IO.Directory]::CreateDirectory($build)
+    Copy-Item -LiteralPath (Join-Path $repo 'zebar-cpu\public\shell-paths.json') -Destination $build
+    foreach ($entry in (Get-Content -LiteralPath $templatePath -Raw | ConvertFrom-Json).widgets) {
+        Set-Content -LiteralPath (Join-Path $build ($entry.htmlPath -replace '^\./dist/', '')) -Value ''
+    }
+}
 $widgetStage = New-ChangeStage (Join-Path $root 'staged-widgets') 'explorer' $build
 $expectedExplorer = 'D:\Windows Install\explorer.exe'
 Assert ((Get-WindowsExplorer) -eq (Join-Path ([Environment]::GetFolderPath('Windows')) 'explorer.exe')) 'Expected the Windows system directory.'
@@ -123,7 +133,6 @@ $explorer = Set-WidgetExplorerPath $widgetStage.Stage $expectedExplorer
 Assert ((Set-WidgetExplorerPath $root 'C:\WINDOWS\explorer.exe') -ceq 'C:\Windows\explorer.exe') 'Legacy widgets require the original spelling.'
 $shellPaths = Get-Content -LiteralPath (Join-Path $widgetStage.Stage 'shell-paths.json') -Raw | ConvertFrom-Json
 Assert ($shellPaths.explorer -ceq $expectedExplorer) 'Expected the detected Explorer path in the staged JSON.'
-$templatePath = Join-Path $repo 'zebar-cpu\zpack.json'
 $widgets = Get-InstalledWidgetManifest $templatePath $root $explorer '1.0.7'
 Assert-WidgetEntries $widgets $widgetStage.Stage
 Assert ($widgets.version -eq '1.0.7') 'Expected the bundle version on the installed pack.'
