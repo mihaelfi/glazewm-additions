@@ -66,25 +66,40 @@ impl<K: Copy + Eq + Hash, T: Copy> Window<K, T> {
     /// Current, average and peak of one value per process over the last `window` seconds. Seconds a process
     /// isn't in count as zero. Returns the seconds covered and one summary per process, in no particular order.
     pub fn summarize(&self, window: usize, value: impl Fn(T) -> u64) -> (usize, Vec<Summary<K>>) {
+        let (window, summaries) = self.summarize_each(window, |item| [value(item)]);
+        (window, summaries.into_iter().map(|[summary]| summary).collect())
+    }
+
+    /// Like `summarize` for `N` values per process at once (a total and its parts), in one pass over the window.
+    /// Each value's peak is its own busiest second.
+    pub fn summarize_each<const N: usize>(
+        &self,
+        window: usize,
+        values: impl Fn(T) -> [u64; N],
+    ) -> (usize, Vec<[Summary<K>; N]>) {
         let (window, samples) = self.recent(window);
-        let mut totals: HashMap<K, (u64, u64)> = HashMap::new();
+        let mut totals: HashMap<K, [(u64, u64); N]> = HashMap::new();
         for sample in samples {
             for (key, item) in sample {
-                let value = value(*item);
-                let entry = totals.entry(*key).or_default();
-                entry.0 += value;
-                entry.1 = entry.1.max(value);
+                let entry = totals.entry(*key).or_insert([(0, 0); N]);
+                for ((sum, peak), value) in entry.iter_mut().zip(values(*item)) {
+                    *sum += value;
+                    *peak = (*peak).max(value);
+                }
             }
         }
-        let latest: HashMap<K, u64> = self.latest().map(|(key, item)| (*key, value(*item))).collect();
+        let latest: HashMap<K, [u64; N]> = self.latest().map(|(key, item)| (*key, values(*item))).collect();
         let seconds = window.max(1) as u64;
         let summaries = totals
             .into_iter()
-            .map(|(key, (sum, peak))| Summary {
-                key,
-                current: latest.get(&key).copied().unwrap_or(0),
-                average: sum / seconds,
-                peak,
+            .map(|(key, totals)| {
+                let current = latest.get(&key).copied().unwrap_or([0; N]);
+                std::array::from_fn(|index| Summary {
+                    key,
+                    current: current[index],
+                    average: totals[index].0 / seconds,
+                    peak: totals[index].1,
+                })
             })
             .collect();
         (window, summaries)

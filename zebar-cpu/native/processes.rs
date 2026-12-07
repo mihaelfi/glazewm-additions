@@ -190,20 +190,25 @@ impl ProcessSampler {
         });
     }
 
-    /// The top processes from per-process summaries, ranked by average, then peak.
-    fn rank<P>(&self, summaries: Vec<Summary<Key>>, make: impl Fn(&Summary<Key>, String) -> P) -> Vec<P> {
+    /// The top processes from per-process summaries, ranked by the first summary's average, then its peak.
+    fn rank<const N: usize, P>(
+        &self,
+        summaries: Vec<[Summary<Key>; N]>,
+        make: impl Fn(&[Summary<Key>; N], String) -> P,
+    ) -> Vec<P> {
         let mut summaries = summaries;
         summaries.sort_unstable_by(|a, b| {
+            let (a, b) = (&a[0], &b[0]);
             b.average.cmp(&a.average).then(b.peak.cmp(&a.peak)).then(a.key.0.cmp(&b.key.0))
         });
         summaries.truncate(RESPONSE_LIMIT);
-        summaries.iter().map(|summary| make(summary, self.name(summary.key))).collect()
+        summaries.iter().map(|summary| make(summary, self.name(summary[0].key))).collect()
     }
 
     /// Current, average and peak share of total CPU per process over the last `window` seconds.
     pub fn cpu_summary(&self, window: usize) -> Processes<HistoryProcess<f32>> {
-        let (window, summaries) = self.cpu_history.summarize(window, u64::from);
-        let processes = self.rank(summaries, |summary, name| HistoryProcess {
+        let (window, summaries) = self.cpu_history.summarize_each(window, |value| [u64::from(value)]);
+        let processes = self.rank(summaries, |[summary], name| HistoryProcess {
             name,
             pid: summary.key.0,
             current: hundredths(summary.current),
@@ -216,8 +221,8 @@ impl ProcessSampler {
     /// Current, average and peak working set per process over the last `window` seconds, in bytes.
     /// The current value is exact; the history holds working sets of at least `MIN_MEMORY`.
     pub fn memory_summary(&self, window: usize) -> Processes<HistoryProcess<u64>> {
-        let (window, summaries) = self.memory_history.summarize(window, |kib| u64::from(kib) * 1024);
-        let processes = self.rank(summaries, |summary, name| HistoryProcess {
+        let (window, summaries) = self.memory_history.summarize_each(window, |kib| [u64::from(kib) * 1024]);
+        let processes = self.rank(summaries, |[summary], name| HistoryProcess {
             name,
             pid: summary.key.0,
             current: self.memory.get(&summary.key).copied().unwrap_or(0),
@@ -229,28 +234,22 @@ impl ProcessSampler {
 
     /// Current, average and peak reads plus writes per process over the last `window` seconds, each also split.
     pub fn io_summary(&self, window: usize) -> Processes<IoProcess> {
-        let (window, totals) = self.io_history.summarize(window, |(read, write)| u64::from(read) + u64::from(write));
-        let (_, reads) = self.io_history.summarize(window, |(read, _)| u64::from(read));
-        let (_, writes) = self.io_history.summarize(window, |(_, write)| u64::from(write));
-        let reads: HashMap<Key, Summary<Key>> = reads.into_iter().map(|summary| (summary.key, summary)).collect();
-        let writes: HashMap<Key, Summary<Key>> = writes.into_iter().map(|summary| (summary.key, summary)).collect();
-        let zero = |key| Summary { key, current: 0, average: 0, peak: 0 };
-        let processes = self.rank(totals, |total, name| {
-            let read = reads.get(&total.key).map_or_else(|| zero(total.key), |summary| *summary);
-            let write = writes.get(&total.key).map_or_else(|| zero(total.key), |summary| *summary);
-            IoProcess {
-                name,
-                pid: total.key.0,
-                current: total.current,
-                average: total.average,
-                peak: total.peak,
-                current_read: read.current,
-                current_write: write.current,
-                average_read: read.average,
-                average_write: write.average,
-                peak_read: read.peak,
-                peak_write: write.peak,
-            }
+        let (window, summaries) = self.io_history.summarize_each(window, |(read, write)| {
+            let (read, write) = (u64::from(read), u64::from(write));
+            [read + write, read, write]
+        });
+        let processes = self.rank(summaries, |[total, read, write], name| IoProcess {
+            name,
+            pid: total.key.0,
+            current: total.current,
+            average: total.average,
+            peak: total.peak,
+            current_read: read.current,
+            current_write: write.current,
+            average_read: read.average,
+            average_write: write.average,
+            peak_read: read.peak,
+            peak_write: write.peak,
         });
         Processes { window, processes }
     }
