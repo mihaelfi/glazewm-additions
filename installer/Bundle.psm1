@@ -128,6 +128,18 @@ function Get-StalePayloadWarning([string] $Name, [string[]] $PayloadFiles, [stri
     }
 }
 
+# Which of these paths (the build PC's profile and checkouts) a payload file contains, as UTF-8 or UTF-16 text. Compilers
+# embed source and debug paths, which would carry the build PC's user name and folders to every target.
+function Find-BuildPaths([string] $Path, [string[]] $Needles) {
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString([IO.File]::ReadAllBytes($Path))
+    foreach ($needle in @($Needles | Where-Object { $_ } | Select-Object -Unique)) {
+        foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
+            if ($text.IndexOf($latin1.GetString($encoding.GetBytes($needle)), [StringComparison]::OrdinalIgnoreCase) -ge 0) { $needle; break }
+        }
+    }
+}
+
 function Assert-SetupDependencies($Components, [hashtable] $Versions) {
     foreach ($component in $Components) {
         foreach ($dependency in $component.requires.PSObject.Properties) {
@@ -510,4 +522,4 @@ function Read-VsCodeVsix([string] $Path) {
 }
 
 Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies,
-    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix
+    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix

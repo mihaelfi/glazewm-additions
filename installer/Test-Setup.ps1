@@ -549,5 +549,16 @@ $writeBundle = {
 Assert ((Read-SetupBundle $package).Components.ContainsKey('vscode')) 'An update bundle can carry the VS Code extension.'
 & $writeBundle "$recorded-other"
 try { $null = Read-SetupBundle $package; throw 'Expected a version error.' } catch { if ($_.Exception.Message -notlike '*manifest says*') { throw } }
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, options, components, startup waits, uninstall targets, and the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles).'
+
+# New-Bundle.ps1 warns about payloads that carry the build PC's paths, in either text encoding and any letter case.
+$leaky = Join-Path $root 'leaky.bin'
+$buildPaths = @('C:\Users\builder', 'C:/Users/builder', 'D:\src\glazewm-additions')
+[IO.File]::WriteAllBytes($leaky, [byte[]] (@(0, 1) + [Text.Encoding]::UTF8.GetBytes('panic at c:\users\BUILDER\.cargo\x.rs') + @(0) +
+    [Text.Encoding]::Unicode.GetBytes('D:\src\glazewm-additions\obj\a.pdb')))
+Assert ((@(Find-BuildPaths $leaky $buildPaths) -join '|') -eq 'C:\Users\builder|D:\src\glazewm-additions') 'Both encodings must be found.'
+[IO.File]::WriteAllBytes($leaky, [Text.Encoding]::UTF8.GetBytes('/cargo/registry/src/serde/x.rs C:\Users\builder2'))
+Assert ((@(Find-BuildPaths $leaky $buildPaths) -join '|') -eq 'C:\Users\builder') 'A mapped path is clean; a prefix still counts.'
+[IO.File]::WriteAllBytes($leaky, [Text.Encoding]::UTF8.GetBytes('/cargo/registry/src/serde/x.rs'))
+Assert (!@(Find-BuildPaths $leaky $buildPaths).Count) 'A mapped build must pass.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path checks, options, components, startup waits, uninstall targets, and the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles).'
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

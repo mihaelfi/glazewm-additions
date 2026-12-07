@@ -39,15 +39,34 @@ $commit = (& git -C $repo rev-parse HEAD).Trim()
 # The Rust programs report these with --version (GlazeIndex) and in their logs.
 $env:GLAZE_RELEASE = $ReleaseVersion.ToString()
 $env:GLAZE_COMMIT = $commit
+$cargoManifests = @('supervisor\Cargo.toml', 'browser-host\Cargo.toml', 'indexer\Cargo.toml', 'zebar-cpu\Cargo.toml')
 
+# Compilers embed source and debug paths. Map this PC's ones (the checkout, and cargo's registry folders, named after the
+# user and the registry) to neutral names, so the release carries no build-PC user name or folders.
 $publish = Join-Path $PSScriptRoot 'out\launcher'
 if (Test-Path -LiteralPath $publish) { Remove-Item -LiteralPath $publish -Recurse -Force }
 Invoke-Native 'Publishing GlazeLauncher' $repo 'dotnet' @(
     'publish', 'launcher/GlazeLauncher.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-o', $publish,
-    "-p:Version=$ReleaseVersion", "-p:SourceRevisionId=$commit")
-foreach ($manifest in @('supervisor\Cargo.toml', 'browser-host\Cargo.toml', 'indexer\Cargo.toml', 'zebar-cpu\Cargo.toml')) {
-    Invoke-Native "Building $manifest" $repo 'cargo' (@('build', '--release', '--locked', '--manifest-path', $manifest) + $CargoArguments)
+    "-p:Version=$ReleaseVersion", "-p:SourceRevisionId=$commit", "-p:PathMap=$repo\=/glazewm-additions/")
+foreach ($manifest in $cargoManifests) {
+    Invoke-Native "Fetching the crates of $manifest" $repo 'cargo' (@('fetch', '--locked', '--manifest-path', $manifest) + $CargoArguments)
 }
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$remaps = @("$repo=/glazewm-additions", "$cargoHome=/cargo") + @(
+    # rustc applies the last matching mapping, so these come after the cargo folder itself.
+    foreach ($folder in @('registry\src', 'git\checkouts')) {
+        Get-ChildItem -LiteralPath (Join-Path $cargoHome $folder) -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { "$($_.FullName)=/cargo/$($folder.Replace('\', '/'))" }
+    }) | ForEach-Object { "--remap-path-prefix=$_" }
+$rustFlags = if ($env:CARGO_ENCODED_RUSTFLAGS) { @($env:CARGO_ENCODED_RUSTFLAGS -split [char] 0x1f) }
+    elseif ($env:RUSTFLAGS) { @($env:RUSTFLAGS -split '\s+' | Where-Object { $_ }) } else { @() }
+$savedRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$env:CARGO_ENCODED_RUSTFLAGS = (@($rustFlags) + $remaps) -join [char] 0x1f
+try {
+    foreach ($manifest in $cargoManifests) {
+        Invoke-Native "Building $manifest" $repo 'cargo' (@('build', '--release', '--locked', '--manifest-path', $manifest) + $CargoArguments)
+    }
+} finally { $env:CARGO_ENCODED_RUSTFLAGS = $savedRustFlags }
 foreach ($folder in @((Join-Path $repo 'zebar-cpu'), (Join-Path $PluginsRepository 'vscode'))) {
     Invoke-Native "Installing the npm packages of $folder" $folder 'npm' $NpmInstallArguments
     Invoke-Native "Building $folder" $folder 'npm' @('run', 'build')

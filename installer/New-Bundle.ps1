@@ -167,6 +167,22 @@ try {
             }
         }
     }
+    # Our own payloads must not carry this PC's paths (its user name and folders); Build-Release.ps1 maps them away.
+    $buildPaths = @(
+        foreach ($path in @($repo, $PluginsRepository, $env:USERPROFILE, $env:CARGO_HOME)) {
+            if (!$path) { continue }
+            $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
+            if ($full.Length -gt 3) { $full; $full.Replace('\', '/') }
+        }
+    )
+    foreach ($id in $sources.Keys) {
+        if ($id -in @('glazewm', 'zebar', 'vcredist', 'webview2')) { continue }
+        $inputs = $sources[$id].Inputs
+        $leaks = @(foreach ($name in $inputs.Keys) { if (@(Find-BuildPaths $inputs[$name] $buildPaths).Count) { $name } })
+        if ($leaks.Count) {
+            $warnings.Add("The $id payload contains this PC's build paths (user name and folders) in $(($leaks | Select-Object -First 5) -join ', ')$(if ($leaks.Count -gt 5) { ' and more' }). Build with Build-Release.ps1, which maps them away.")
+        }
+    }
     foreach ($named in @(@('glazewm-additions', $repositorySource), @('glazelauncher-plugins', $pluginSource))) {
         if ($named[1] -and $named[1].dirty) { $warnings.Add("$($named[0]) has uncommitted changes; the bundle records commit $($named[1].commit) with them.") }
     }
