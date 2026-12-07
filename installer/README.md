@@ -67,7 +67,7 @@ Existing launcher and bar preferences take precedence over the wizard's first an
 | `browser` | The browser extension folder and its signed CRX | `%LOCALAPPDATA%\GlazeLauncher\browser` | `-Include Browser` |
 | `vscode` | The VS Code extension (`glazelauncher.vsix`) | VS Code's extensions folder (through `code --install-extension`) | `-Include VsCode` |
 | `glazewm.yaml` | The GlazeWM config template | `%USERPROFILE%\.glzr\glazewm\config.yaml` (new installs) | every bundle carries it |
-| `trust\`, `diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check | stays in the folder | full bundles |
+| `trust\`, `diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check and an installation check | stays in the folder | full bundles |
 
 `Bundle\bundle.json` lists every payload file with its SHA-256, each component's version, and where the bundle was
 built from: the commits of this repository and of the plugins repository, whether either had uncommitted changes, and
@@ -246,6 +246,11 @@ both widgets' shell permissions and their local `dist/shell-paths.json`.
 call the script in PowerShell (`& .\installer\Build-Release.ps1 …`) rather than through `powershell -File`. The ZIP
 lands in `installer/out/`.
 
+Compilers embed source paths (Rust for panic messages, .NET for the PDB). `Build-Release.ps1` maps the checkout and
+cargo's registry folders to neutral names (`--remap-path-prefix`, `PathMap`), so the binaries carry no user name, folder
+or registry name of the build PC. `New-Bundle.ps1` warns when one of our payloads still contains the checkouts' or the
+user profile's path (a payload built by hand).
+
 ### The inputs
 
 Place these in `installer/out/dependencies`:
@@ -318,10 +323,48 @@ Use a new release version for updated payloads, and copy only the update to the 
   - the startup waits, rollback and the uninstall targets
   - bundle and version checks, the CRX and VSIX packers, and the browser policies
 - `Install.cmd -PlanOnly`, with `-Reconfigure`, `-BrowserExtension`, `-VsCodeExtension` or `-Uninstall`, checks a real
-  bundle on a real PC without changing it.
+  bundle on a real PC without changing it. It lists each prerequisite as installed or to install.
+- `diagnostics\Check-GlazeInstall.cmd` checks an installation against the bundle it came from, read-only: the installed
+  files' hashes, the prerequisites and GlazeWM's signature, the running apps, the GlazeWM config, the sign-in entry, the
+  browser host and the VS Code extension. It ends with "All checks passed" or the number of failures.
+
+### Clean-machine test
+
+Run it on Windows 10 1809 (the oldest target) and on Windows 11, each from a checkpoint taken right after Windows setup,
+with the virtual network adapter disconnected and Basic Session in VMConnect (see [VM acceptance](#vm-acceptance)).
+Never on a PC someone works on.
+
+1. **Media.** Put `GlazeDesktop-<version>-x64.zip` and its `.sha256` on an ISO and attach it. In the guest, copy the ZIP
+   to the disk and check that `(Get-FileHash .\GlazeDesktop-<version>-x64.zip).Hash` matches the `.sha256` file. To
+   test a downloaded ZIP too, mark it first:
+   `Set-Content .\GlazeDesktop-<version>-x64.zip -Stream Zone.Identifier -Value '[ZoneTransfer]', 'ZoneId=3'`.
+2. **Extract** with Explorer's Extract All to a new folder, without Unblock.
+3. **Plan.** `Install.cmd -PlanOnly` must print `full bundle <version> verified`, both commits without "with
+   uncommitted changes", all four prerequisites as "would install", and no warning about an existing GlazeWM config.
+   The 1809 LTSC image has only the old Edge, so there is no browser question there; Windows 11 offers Edge.
+4. **Install.** Run `Install.cmd` as the desktop user. Answer yes to the bar, indexing, clipboard history and (Windows 11)
+   the Edge extension. Expect one administrator prompt per prerequisite. Note how long it takes and any "Still waiting"
+   lines.
+5. **Check.** `diagnostics\Check-GlazeInstall.cmd` must end with "All checks passed". Then by hand:
+   - Alt+Space opens the launcher. Alt+1…9 switch workspaces. The bar sits at the top and its popups open.
+   - A file created after the install shows in file search. A copied text shows in the clipboard history.
+   - Windows 11: load the extension in `edge://extensions` (the path setup printed); the open tabs show in the launcher.
+6. **Sign out and back in.** GlazeWM, the bar and the launcher start by themselves; run the check again.
+7. **Reconfigure.** `Install.cmd -Reconfigure`: turn the bar off (it goes, the check passes without it), then on again.
+8. **Update.** Apply a component bundle with a newer version (`-Include Launcher`, then `-Include Widgets,Collector`).
+   Component bundles carry no `diagnostics\`, so run the full bundle's check against the update:
+   `Check-GlazeInstall.cmd -BundleDirectory <update folder>\Bundle` passes for the updated components. The launcher's and
+   the bar's settings and a running timer survive.
+9. **Uninstall.** `Uninstall.cmd -PlanOnly`, then `Uninstall.cmd`: the files go, the user data stays, and the check
+   reports no installation record. Restore the checkpoint and try `Uninstall.cmd -RemoveUserData -RemoveVendorApps`.
+
+Keep for each run: the Windows build, the ZIP's SHA-256, the console text of setup and of the check, and on a failure
+`%LOCALAPPDATA%\GlazeLauncher\launcher.log` and `%USERPROFILE%\.glzr\glazewm\errors.log`.
 
 ## Troubleshooting
 
+- **Something doesn't work after setup:** run `diagnostics\Check-GlazeInstall.cmd` from the bundle folder. It says which
+  file, prerequisite, app, entry or extension is missing or different, without changing anything.
 - **The Zebar bar sits in the middle of the screen** (setup 1.0.5 and earlier). Zebar 3.3.1 shows each widget window
   first and only then marks it as a tool window, which GlazeWM skips. When GlazeWM 3.10.1 catches the bar in between,
   which is likelier on a busy or slow PC at sign-in, it manages the bar. The bar can't be resized, so GlazeWM makes it
@@ -444,6 +487,32 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-08 (end-to-end check of the offline bundle)
+- **A real full bundle, checked without installing.** Built 1.0.8 with `Build-Release.ps1` from this repository and the
+  plugins repository, with the real GlazeWM and Zebar MSIs (pinned hashes) and the WebView2 `158.0.4370.61` and VC++
+  `14.52.37029.0` installers of the 1.0.5 release (all four signed and valid). Extracted with every file marked as from
+  the internet: `Install.cmd -PlanOnly` cleared the marks and verified every hash and version. The `-BrowserExtension`
+  (Edge, Chrome, both, None, an invalid name), `-VsCodeExtension` and `-ReplaceGlazeConfig` plans ran as a first install
+  on this PC, and the update, `-Reconfigure` and `-Uninstall` (all, components, `-RemoveBrowserExtension`) plans against
+  a throwaway profile with an installed record; none changed anything. Nothing in setup or the plan uses the
+  network; administrator rights are asked only by the prerequisites (and, by choice, the force-install and trust
+  repair), as documented.
+- **No build-PC paths in the binaries.** The Rust programs carried the build user's profile and the cargo registry's
+  folder name (panic locations), and `GlazeLauncher.dll` the checkout path (its PDB path). `Build-Release.ps1` now maps
+  them away (`--remap-path-prefix` through `CARGO_ENCODED_RUSTFLAGS` after a `cargo fetch`, and `PathMap`), and
+  `New-Bundle.ps1` warns about a payload that still has them (`Find-BuildPaths`).
+- **Fixes:** the wizard and the uninstall confirmation stopped with a null-method error when input had ended (setup run
+  with redirected input); they now take the defaults and "no". Setup's registry reads threw for a missing value (turning
+  the sign-in entry off where it wasn't set, a PC without `EnableLUA`, an App Paths key without a default value); they
+  now read it as nothing (`Get-RegistryValue` in `Bundle.psm1`). `Test-Setup.ps1` failed on a checkout without a widget
+  build; it now stands in with the zpack entries.
+- **The plan says more:** each prerequisite as already installed or to install (with the administrator approval), and on
+  a first install over an existing GlazeWM config, that setup stops there without `-ReplaceGlazeConfig`.
+- **`diagnostics\Check-GlazeInstall.cmd`:** a read-only check of an installation against its bundle (`Compare-InstalledFiles`
+  in `Bundle.psm1`), and a [clean-machine test](#clean-machine-test) checklist for 1809 and Windows 11 VMs.
+- **Checked:** `Test-Setup.ps1` passes (Windows PowerShell 5.1), with cases for each fix. Not run for real on this PC; the
+  clean-machine test is still to do (`docs/backlog.md`, Check by hand).
 
 ### 2026-12-08 (wording)
 - The wizard says Enter keeps the answer in [brackets] and lists the choices after a wrong answer; setup's last line names

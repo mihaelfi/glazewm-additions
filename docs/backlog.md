@@ -194,11 +194,13 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 ### Installer and GlazeWM (`installer/README.md`, `glazewm.md`)
 
-- **A clean offline install** · `verify` · updated 2026-12-07. On a fresh Windows 10 1809 checkpoint (no network,
-  Basic Session) and on Windows 11: the full bundle with missing prerequisites, then sign-in startup, Alt+Space, the
-  workspace keys, the bar and its popups. Answer yes to indexing, and check that a file created after the start shows in
-  search (GlazeIndex's unprivileged journal read on 1809). Then apply a launcher-only and a widget-only update, and force
-  a failed start to see the rollback. The 1.0.5 retry worked on the existing 1809 VM; a clean checkpoint was never run.
+- **A clean offline install** · `verify` · updated 2026-12-08. Follow the [clean-machine test](../installer/README.md#clean-machine-test)
+  on a fresh Windows 10 1809 checkpoint (no network, Basic Session) and on Windows 11, ending each step with
+  `diagnostics\Check-GlazeInstall.cmd`: the full bundle with missing prerequisites, sign-in startup, Alt+Space, the
+  workspace keys, the bar and its popups, a file created after the start in search (GlazeIndex's unprivileged journal
+  read on 1809), the launcher-only and widget-only updates, `-Reconfigure` and the uninstall. Force a failed start once
+  to see the rollback. The 1.0.8 bundle (2026-12-08, real prerequisites) passed every check short of installing; the 1.0.5
+  retry worked on the existing 1809 VM; a clean checkpoint was never run.
 - **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
   - `Uninstall.cmd -Component Bar`, then `Index`, then everything: files gone, user data kept, GlazeWM's config moved
     aside, the sign-in entry removed.
@@ -218,9 +220,10 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
     security prompt appears when the apps start.
   - A PC whose Group Policy allows only signed scripts: the message, and no PowerShell error.
   - On the slow 1809 VM, the "Still waiting" lines, and a startup that takes over 60 s finishing without a rollback.
-- **`Build-Release.ps1` at home (2026-12-07)** · `verify`. With `npm ci` and the real WebView2 and VC++ installers: the
-  ZIP, its `.sha256`, and `bundle.json` naming a clean commit of both repositories. Checked on the work PC with a registry
-  mirror and placeholder runtimes only.
+- **`Build-Release.ps1` at home (2026-12-07)** · `verify` · updated 2026-12-08. With `npm ci`: the ZIP, its `.sha256`,
+  `bundle.json` naming a clean commit of both repositories, and `New-Bundle.ps1` printing no build-path warning. Checked
+  on the work PC with a registry mirror and the real WebView2 and VC++ installers (1.0.8, 2026-12-08), in PowerShell 7
+  only; the ZIP step (`Compress-Archive`) is unchecked in Windows PowerShell 5.1.
 - **Zebar bar centred on the air-gapped PC** · `verify` · 2026-12-06. GlazeWM managed the bar because the installer's
   template lacked the `zebar` ignore rule (`glazewm.md`, change log). Installer 1.0.6 adds it. On the air-gapped PC:
   apply an update, check that `-PlanOnly` lists the rules and that the backup appears, then sign out and back in several
@@ -484,6 +487,8 @@ Follow-ups from the 2026-12-07 review (each `idea`):
 - **The app functions in a module** · M. `Install.ps1` still holds the vendor, start/stop and browser-context functions
   that use its paths; with a context object they could move to a module and get tests.
 - **Windows 11 test media** · S. The VM checks have only the 1809 ISO.
+- **The installation check in every bundle** · S (2026-12-08). `diagnostics\` (with `Check-GlazeInstall.cmd`) comes only
+  with full bundles; a component update is checked with the full bundle's copy and `-BundleDirectory`.
 
 ## Zebar: theme and layout
 - **Rename a screen profile** · `idea` · S. Profiles are named from their screens ("3 screens: 1920×1080 ×3"); a
