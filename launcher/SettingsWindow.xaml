@@ -578,7 +578,8 @@
 
           <ContentControl Style="{StaticResource Section}" Content="SPACE"/>
           <StackPanel Orientation="Horizontal">
-            <TextBox x:Name="ClipboardSizeBox" Width="80" LostKeyboardFocus="ClipboardSize_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBox x:Name="ClipboardSizeBox" Width="80" LostKeyboardFocus="ClipboardSize_LostFocus" KeyDown="Field_KeyDown"
+                     AutomationProperties.Name="Clipboard history size"/>
             <Button x:Name="ClipboardSizeUnit" Content="GB" MinWidth="50" Margin="8,0,0,0" Click="ClipboardSizeUnit_Click"
                     ToolTip="Switch between MB and GB"/>
             <TextBlock Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"

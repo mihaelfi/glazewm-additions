@@ -30,7 +30,8 @@ internal static class Spoken
     }
 
     private static string Word(string word) =>
-        Symbols.TryGetValue(word, out var spoken) ? spoken : word.Replace("‒", " to ").Replace("–", " to ");
+        Symbols.TryGetValue(word, out var spoken) ? spoken
+        : word.Replace("↵", "Enter").Replace("⇧", "Shift").Replace("‒", " to ").Replace("–", " to ");
 
     /// <summary>A result row: title (or its "press Enter again" text), the alias that found it, the subtitle, the
     /// workspace badge in words and a cheat-sheet row's keys. A section header reads as "Top hit section".</summary>
@@ -74,7 +75,7 @@ internal static class Spoken
     {
         text = text.Trim();
         int end = text.Length;
-        foreach (var stop in new[] { ". ", ": ", " (" })
+        foreach (var stop in new[] { ". ", ": ", "; ", " (" })
         {
             int at = text.IndexOf(stop, StringComparison.Ordinal);
             if (at > 0 && at < end) end = at;
@@ -144,6 +145,12 @@ internal static class AccessibleNames
                     AutomationProperties.SetName(check, Spoken.ShortName(text.Text));
                     if (text.Text.Length > AutomationProperties.GetName(check).Length) AutomationProperties.SetHelpText(check, text.Text);
                     break;
+                // A row built in code (a provider, plugin or drive): its first line is the name, the others the help.
+                case CheckBox check when string.IsNullOrEmpty(AutomationProperties.GetName(check)) && check.Content is Panel lines
+                                         && lines.Children.OfType<TextBlock>().ToList() is [var first, .. var rest]:
+                    AutomationProperties.SetName(check, first.Text);
+                    if (rest.Count > 0) AutomationProperties.SetHelpText(check, string.Join(". ", rest.Select(t => t.Text)));
+                    break;
                 case TextBlock status when IsStatus(status):
                     watches.Add(MakeLive(status));
                     break;
@@ -161,8 +168,8 @@ internal static class AccessibleNames
         return comma > 0 ? name[..comma] : name;
     }
 
-    /// <summary>The text that labels a field: a ToolTip string, the TextBlock in the next column of the same grid row, or
-    /// the TextBlock right above it in its panel.</summary>
+    /// <summary>The text that labels a field: the TextBlock in the next column of the same grid row, a ToolTip string, or
+    /// the TextBlock right above it in its panel (not an empty-list note, whose name ends with "Empty").</summary>
     internal static string? LabelFor(TextBox box)
     {
         if (box.Parent is Grid grid)
@@ -171,15 +178,16 @@ internal static class AccessibleNames
             var beside = grid.Children.OfType<TextBlock>().FirstOrDefault(t => Grid.GetRow(t) == row && Grid.GetColumn(t) == column + 1);
             if (beside is { Text.Length: > 0 }) return beside.Text;
         }
+        if (box.ToolTip is string { Length: > 0 } tip) return tip;
         if (box.Parent is Panel panel)
         {
-            int index = panel.Children.IndexOf(box);
             // A field inside a DockPanel with buttons: the label is above the DockPanel.
-            if (index > 0 && panel.Children[index - 1] is TextBlock { Text.Length: > 0 } above && panel is not DockPanel) return above.Text;
-            if (panel is DockPanel && panel.Parent is Panel outer && outer.Children.IndexOf(panel) is > 0 and var at
-                && outer.Children[at - 1] is TextBlock { Text.Length: > 0 } overDock) return overDock.Text;
+            var (container, index) = panel is DockPanel && panel.Parent is Panel outer
+                ? (outer, outer.Children.IndexOf(panel)) : (panel, panel.Children.IndexOf(box));
+            if (index > 0 && container.Children[index - 1] is TextBlock { Text.Length: > 0 } above
+                && !above.Name.EndsWith("Empty", StringComparison.Ordinal)) return above.Text;
         }
-        return box.ToolTip as string;
+        return null;
     }
 
     private static bool IsStatus(TextBlock text) =>

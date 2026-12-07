@@ -44,6 +44,7 @@ public partial class SettingsWindow
             if (node is not JsonObject d) continue;
             DriveList.Children.Add(DriveRow(d));
         }
+        AccessibleNames.Apply(DriveList);
 
         if (Ok(settings) && settings["settings"] is JsonObject s)
         {

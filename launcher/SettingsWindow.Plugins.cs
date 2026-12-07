@@ -63,6 +63,8 @@ public partial class SettingsWindow
                 };
                 prefix.LostKeyboardFocus += PluginPrefix_LostFocus;
                 prefix.KeyDown += Field_KeyDown;
+                System.Windows.Automation.AutomationProperties.SetName(size, $"{search.Title}: rows in All");
+                System.Windows.Automation.AutomationProperties.SetName(prefix, $"{search.Title}: prefix");
                 Place(grid, label, row, 0);
                 Place(grid, size, row, 1);
                 Place(grid, prefix, row, 2);
@@ -70,6 +72,7 @@ public partial class SettingsWindow
             }
             if (row > 0) PluginPanel.Children.Add(grid);
         }
+        AccessibleNames.Apply(PluginPanel);
         LoadSectionOrder();
     }
 

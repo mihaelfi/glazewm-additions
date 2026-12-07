@@ -70,6 +70,7 @@ public partial class SettingsWindow
             else
             {
                 var size = new TextBox { Width = 60, Tag = sizeKey, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                System.Windows.Automation.AutomationProperties.SetName(size, $"{title}: rows in All");
                 size.LostKeyboardFocus += Number_LostFocus;
                 size.KeyDown += Field_KeyDown;
                 _sizeBoxes[sizeKey] = size;

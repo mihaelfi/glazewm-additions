@@ -29,6 +29,7 @@ public sealed class AccessibilityTests
     [InlineData("→ browse", "Right arrow browse")]
     [InlineData("Ctrl+1‒9 move to workspace", "Ctrl+1 to 9 move to workspace")]
     [InlineData("Hint  ›", "Hint")]
+    [InlineData("Ctrl+↵ Open new window", "Ctrl+Enter Open new window")]
     [InlineData("", "")]
     public void Key_hints_read_as_words(string hints, string spoken) => Assert.Equal(spoken, Spoken.Keys(hints));
 
@@ -97,9 +98,12 @@ public sealed class AccessibilityTests
         var named = new TextBox();
         AutomationProperties.SetName(named, "Mine");
         var check = new CheckBox { Content = new TextBlock { Text = "Reduce motion. The launcher opens without animation." } };
+        var row = new CheckBox { Content = new StackPanel { Children = { new TextBlock { Text = "Apps" }, new TextBlock { Text = "Start menu" } } } };
+        var afterEmpty = new TextBox { ToolTip = "A process name; Enter adds it" };
         var status = new TextBlock { Name = "GeneralStatus" };
         var panel = new StackPanel();
-        foreach (var child in new System.Windows.UIElement[] { grid, new TextBlock { Text = "Program" }, below, named, check, status })
+        foreach (var child in new System.Windows.UIElement[]
+                 { grid, new TextBlock { Text = "Program" }, below, named, check, row, new TextBlock { Name = "AppsEmpty", Text = "None" }, afterEmpty, status })
             panel.Children.Add(child);
 
         var unwatch = AccessibleNames.Apply(panel);
@@ -109,6 +113,9 @@ public sealed class AccessibilityTests
         Assert.Equal("Program", AutomationProperties.GetName(below));
         Assert.Equal("Mine", AutomationProperties.GetName(named));
         Assert.Equal("Reduce motion", AutomationProperties.GetName(check));
+        Assert.Equal("Apps", AutomationProperties.GetName(row));
+        Assert.Equal("Start menu", AutomationProperties.GetHelpText(row));
+        Assert.Equal("A process name", AutomationProperties.GetName(afterEmpty));
         Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
         unwatch();
     });
