@@ -183,7 +183,7 @@ public sealed class SearchOptionsTests : IDisposable
     [Fact]
     public void The_home_footer_lists_the_available_prefixes()
     {
-        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",
+        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   $ settings   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter(Scopes.List.Select(s => s.Scope)));
         Assert.Equal("Type to search   . apps   < windows and tabs   > commands   * loose   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter([SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Commands]));
@@ -248,7 +248,7 @@ public sealed class SearchOptionsTests : IDisposable
     {
         var store = TestData.Settings(_dir, """
             { "search": { "sectionSizes": { "windows": 99, "apps": -3, "shortcuts": 99, "tabs": 99, "explorerTabs": 99,
-              "favorites": 99, "commands": 99, "files": 99, "keys": 99, "clipboard": 99 } } }
+              "favorites": 99, "commands": 99, "settings": 99, "files": 99, "keys": 99, "clipboard": 99 } } }
             """);
 
         foreach (var (kind, (get, _)) in SectionSizes.ByKind)

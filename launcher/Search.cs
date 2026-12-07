@@ -12,16 +12,17 @@ internal sealed record LauncherCommand(string Title, string Subtitle, string Gly
 }
 
 /// <summary>What a provider returns; decides its section and which scopes show it.</summary>
-internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard }
+internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting }
 
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
-internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard }
+internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings }
 
 internal static class Scopes
 {
     /// <summary>The chips in order, with the prefix that selects each (PowerToys Run's keywords where they fit:
-    /// <c>.</c> programs, <c>&lt;</c> Window Walker, <c>?</c> file search; <c>&gt;</c> commands as in VS Code; <c>^</c> tabs,
-    /// which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard history, "quoted" text).</summary>
+    /// <c>.</c> programs, <c>&lt;</c> Window Walker, <c>?</c> file search, <c>$</c> Windows settings; <c>&gt;</c> commands as
+    /// in VS Code; <c>^</c> tabs, which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard
+    /// history, "quoted" text).</summary>
     public static readonly (SearchScope Scope, string Name, char? Prefix, string Placeholder)[] List =
     [
         (SearchScope.All, "All", null, "Apps, windows, files…   * any order   @3 → ws 3"),
@@ -30,6 +31,7 @@ internal static class Scopes
         (SearchScope.Tabs, "Tabs", '^', "Search browser and Explorer tabs…"),
         (SearchScope.Files, "Files", '?', "Search files and folders…"),
         (SearchScope.Commands, "Commands", '>', "Search commands…"),
+        (SearchScope.Settings, "Settings", '$', "Search Windows settings and Control Panel…"),
         (SearchScope.Keys, "Keys", '!', "Search GlazeWM and launcher keys…"),
         (SearchScope.Clipboard, "Clipboard", '"', "Search clipboard history…"),
     ];
@@ -44,7 +46,7 @@ internal static class Scopes
     /// placeholder mentions it already.</summary>
     public static string ShownPlaceholder(ScopeInfo info) =>
         info.Scope is SearchScope.Apps or SearchScope.Windows or SearchScope.Tabs or SearchScope.Commands or SearchScope.Keys
-            or SearchScope.Clipboard ? $"{info.Placeholder}   {Query.LoosePrefix} any order" : info.Placeholder;
+            or SearchScope.Clipboard or SearchScope.Settings ?  $"{info.Placeholder}   {Query.LoosePrefix} any order" : info.Placeholder;
 
     private static readonly Dictionary<SearchScope, string> LegendNames = new()
     {
@@ -53,6 +55,7 @@ internal static class Scopes
         [SearchScope.Tabs] = "tabs",
         [SearchScope.Files] = "files",
         [SearchScope.Commands] = "commands",
+        [SearchScope.Settings] = "settings",
         [SearchScope.Keys] = "keys",
         [SearchScope.Clipboard] = "clipboard",
     };
@@ -85,6 +88,7 @@ internal static class Scopes
         SearchScope.Commands => kind == ResultKind.Command,
         SearchScope.Keys => kind == ResultKind.Key,
         SearchScope.Clipboard => kind == ResultKind.Clipboard,
+        SearchScope.Settings => kind == ResultKind.Setting,
         // A plugin search's scope shows exactly that search (PluginKinds gives both the same number).
         _ => PluginKinds.IsPlugin(scope) && (int)kind == (int)scope,
     };
@@ -688,6 +692,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         (ResultKind.Favorite, "Favorites", SearchScope.Tabs),
         (ResultKind.ExplorerTab, "Explorer tabs", SearchScope.Tabs),
         (ResultKind.Command, "Commands", SearchScope.Commands),
+        (ResultKind.Setting, "Settings", SearchScope.Settings),
         (ResultKind.File, "Files and folders", SearchScope.Files),
         (ResultKind.Key, "Keys", SearchScope.Keys),
         (ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard),

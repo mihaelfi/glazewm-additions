@@ -27,8 +27,12 @@ public partial class App
         _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
         FavoriteSearchProvider? favorites = null;
         ShortcutSearchProvider? shortcuts = null;
+        SettingsPageSearchProvider? settingsPages = null;
         var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target)
+            ?? settingsPages?.Describe(target)
             ?? _plugins?.Describe(target));
+        // Reads the build, the Settings app's pages and the policies in the background, ready before the first $.
+        var settingsProvider = settingsPages = new SettingsPageSearchProvider(new WindowsSettingsSystem(), new ShellSettingsOpener(), aliases);
         var siteIcons = new SiteIcons();
         bool siteIconsOn = _settings.Current.BrowserTabs.SiteIcons;
         _settings.Changed += s =>
@@ -88,6 +92,8 @@ public partial class App
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), aliases, _usage.Save),
                 new ClipboardCommandProvider(clipboard, aliases),
+                // Windows Settings pages and classic tools ($): the table narrowed to this build and its policies.
+                settingsProvider,
                 new WorkspaceSearchProvider(actions),
                 files,
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.

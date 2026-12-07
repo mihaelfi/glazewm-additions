@@ -122,7 +122,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind in a fixed
-  order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Files and folders (5), Keys (0 by default: keys show only through `!`). A section with more ends in a
+  order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Settings (3), Files and folders (5), Keys (0 by default: keys show only through `!`). A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
   providers search at all, and the home screen's sizes are settings (Settings › Search and General). Each section is
@@ -131,7 +131,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
-  `>` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  `>` · Settings `$` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
   lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. **When the chips don't
@@ -143,7 +143,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   files, folders and the shortcut folders' contents. In a scope, everything matching is one ranked list, and an empty query lists all of it (all
   apps, all commands, all windows and tabs; Files lists recent files, the known folders and every shortcut). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` or `?` is literal, so `?.gitignore` searches files for `.gitignore`.
-  Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `$` Windows settings, `_`
+  Reserved for later providers, with PowerToys' meanings: `=` calculator, `??` web search, `_`
   Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
 - **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
   filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
@@ -182,6 +182,45 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     it's already empty. Windows doesn't ask again (the second Enter was the confirmation); its progress window stays.
   - **Turn off screen** waits half a second (so the Enter key's release doesn't wake it) and sends `SC_MONITORPOWER` to
     the launcher's own window.
+- **Windows Settings pages (the Settings scope, `$`;** `search.providers.settingsPages`, on by default; All's "Settings"
+  section, 3 rows, after Commands): about 120 Settings pages (`ms-settings:` URIs: System, Bluetooth & devices, Network,
+  Personalization, Apps, Accounts, Time & language, Gaming, Accessibility, the common Privacy pages, Windows Update and
+  security) and about 30 classic tools (Control Panel items, MMC consoles: Network Connections, Sound Control Panel, System
+  Properties, Advanced system settings, Performance options, **Environment variables** for your account
+  (`rundll32 sysdm.cpl,EditEnvironmentVariables`, no admin needed), Device Manager, Programs and Features, Credential
+  Manager, Power Options, File Explorer Options, Internet Options, Indexing Options, user certificates, Disk Management…).
+  The table is `SettingsPages.All` in `SettingsPages.cs`, one row per page: id, Windows 10 title, later titles by build,
+  category (Windows 10's and, when it moved, Windows 11's), target, keywords, min/max build, and for tools their System32
+  file, Control Panel canonical name, `Admin` and `InStartMenu`. A row is all it takes to add a page.
+  - **Matching:** the usual fuzzy tiers on the title, then on the page's other names (renamed pages: "Apps & features" still
+    finds "Installed apps") and its keywords ("wifi" → Wi-Fi, "resolution" → Display, "uninstall" → Installed apps and
+    Programs and Features, "dark" → Colors, "path" → Environment variables, "hidden files" → File Explorer Options). A word
+    that matched shows, highlighted, in the subtitle (`Settings › System · resolution`); such a match is never in the Exact
+    tier and ranks after title matches of its tier, so "bluetooth" puts "Bluetooth & devices" before "Devices". Privacy
+    and accessibility pages that share a name (Camera, Speech, Mouse) come after the main one. In All only real word
+    matches count (no loose letter-by-letter), the provider adds nothing to the score (an app of the same name ranks
+    first), and the tools the Start menu already has (Control Panel, Services, Event Viewer, Task Scheduler, Computer
+    Management) show only under `$`, since Apps finds them. Aliases and frecency work as elsewhere (usage key `set:<id>`);
+    the home screen shows only recently used pages; an empty `$` lists them all.
+  - **Subtitle:** `Settings › <category>` (Windows 10's names on Windows 10: `Update & Security`, `Ease of Access`), or
+    `Control Panel` / `Windows Tools` (`Administrative Tools` on 10), plus `· needs administrator`. Glyph by category.
+  - **Enter** opens the page (ShellExecute: no inherited handles) and the launcher closes. Disk Management, Local Users and
+    Groups, Local Group Policy Editor and Windows Features need an administrator: Enter is "Open as administrator" (UAC;
+    a console through `mmc.exe` with its full path; a declined prompt is not an error). Ctrl+K: Run as administrator
+    (Ctrl+Shift+Enter, classic tools only), Copy link / Copy command, aliases.
+  - **Version-aware** (Windows 10 1809, build 17763, through Windows 11): a page shows when the build is within its
+    min/max (e.g. Volume mixer from 1903, Optional updates from 2004, Bluetooth & devices, Cameras, Disks & volumes from
+    Windows 11, Dynamic Lighting from 22H2, Hearing devices from 24H2; Tablet mode, Backup and Background apps only before
+    Windows 11) **and** the Settings app knows it: the launcher reads the `ms-settings:` names compiled into
+    `%WINDIR%\ImmersiveControlPanel\*.dll` once per run, in the background (266 names on build 26300; removed pages such
+    as `cortana` and `tabletmode` aren't there). Fewer than 100 names, or no `display`, means the read went wrong, and then
+    only the table counts. Titles follow the build (Apps & features → Installed apps on 22H2; Power & sleep → Power &
+    battery; Focus assist → Focus). Battery pages show only with a battery; a tool shows only when its file is in
+    System32 (Home editions lack `gpedit.msc` and `lusrmgr.msc`); no `ms-settings` handler hides every Settings page.
+  - **Policy-aware**, read again on each open: `NoControlPanel` ("Prohibit access to Control Panel and PC settings")
+    hides everything and the chip; `SettingsPageVisibility` (`showonly:` / `hide:` page lists, the machine policy before
+    the user's) hides Settings pages; `DisallowCpl` / `RestrictCpl` hide classic tools by canonical name (tools without a
+    Control Panel item, such as Environment variables, aren't covered by RestrictCpl).
 - **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text, images and copied
   files, kept on this PC across restarts (`clipboard.db` and `clipboard-images\` in the data folder) up to a size limit
   (1 GB by default). An empty `"` lists pinned entries first, then the newest; typing searches all of it (a word or
@@ -513,8 +552,8 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true },
-    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "files": 5, "keys": 0 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true, "settingsPages": true },
+    "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "settings": 3, "files": 5, "keys": 0 }
   },
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true },
@@ -610,14 +649,16 @@ is the launcher's behaviour from before the key existed.
   `!` is then plain text). Turning `keys` off also stops the config.yaml check on open. `windowsActions` the Windows
   actions (default on; behind `>`, sharing the Commands section and its size; off also stops the Recycle Bin check on open).
   `clipboard` clipboard history (default on; behind `"`, plus the three "Clear clipboard history" commands under `>`; off
-  stops listening and deletes the history: `clipboard.db` and `clipboard-images\`).
+  stops listening and deletes the history: `clipboard.db` and `clipboard-images\`). `settingsPages` Windows Settings pages
+  and classic tools (default on; behind `$`; off hides the Settings chip and stops the policy check on open).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
   the Search page.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
   the known folders and GlazeIndex; the index is asked for 12 results, or one more than a larger section. `explorerTabs`
   is the "Explorer tabs" section (its own, so the browser tabs' section and size are unchanged); `favorites` the
-  "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4); `keys` the "Keys" section,
+  "Favorites" section, between them; `shortcuts` the "Shortcuts" section, right after Apps (4); `settings` the "Settings"
+  section (Windows Settings pages and classic tools), after Commands (3); `keys` the "Keys" section,
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
   (copied text shows only after `"`).
 - `clipboard`: `keepAfterRestart` (`true`; `false`: on disk only while the launcher runs, deleted at quit and start),
@@ -670,7 +711,7 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   The three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands, Windows actions, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
+  Files and folders, Shortcut folders, Commands, Windows actions, Windows Settings, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix.
 - **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
   never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
   1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
@@ -770,6 +811,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
+| `SettingsPages.cs` | The Windows Settings pages and classic tools table (`SettingsPage`: titles by build, category, target, keywords, min/max build, System32 file, canonical name, admin, Start menu), category names and glyphs |
+| `SettingsCatalog.cs` | Which pages show (`SettingsCatalog.Available`: build, the Settings app's page names, battery, tool files, policies), reading the `ms-settings:` names from the Settings binaries (`ScanPageNames`, `Trusted`), `SettingsPolicy` (NoControlPanel, SettingsPageVisibility, DisallowCpl, RestrictCpl), `WindowsSettingsSystem` (the real reads), `ShellSettingsOpener` (ShellExecute, `runas`, consoles through `mmc.exe`) |
+| `SettingsPageSearchProvider.cs` | The `$` provider: the shown pages (environment once, policies on each open), matching by title, other names and keywords (shown in the subtitle), All's limits, actions (Open / Open as administrator, Run as administrator, Copy link / command), alias names |
 | `WindowsSession.cs` | `IWindowsSession` (the test seam) and `WindowsSession`: `LockWorkStation`, `SetSuspendState`, `ExitWindowsEx` after enabling `SeShutdownPrivilege` (hybrid when `HiberbootEnabled`), `SHEmptyRecycleBin` on its own STA thread, `SHQueryRecycleBin`, `SC_MONITORPOWER` posted to the launcher's window, Modern Standby from `GetPwrCapabilities` (`AoAc`) |
 | `ClipboardHistory.cs` | `ClipboardEntry` (text, image or files; only the first 8 KB of text in memory), `ClipboardCapture`, `ClipboardHistory` (one writer thread fed by a queue: batched transactions, then the limits; the in-memory cache of the newest 2,000 and pinned entries; `Configure` for the switch and `keepAfterRestart`; `Flush` / `Shutdown`; `Older` and `SearchDatabase`: the full-text search on a background task, newest query only, paging within a 40 ms budget, `Changed` when hits arrive; `FullText` for pasting), `DpapiClipboardVault` (reads the older `clipboard.dat` once, through `Dpapi`) |
 | `ClipboardStore.cs` | The SQLite store (`clipboard.db`, WAL, incremental auto-vacuum, small columns before the text): upsert by SHA-256 (a repeat gets a new, higher id: id order is recency), a contentless FTS5 trigram index with the id as rowid, PNG files named by hash, eviction by size (estimated per entry from the database's share per text byte), count and age, clears, merge + incremental vacuum + checkpoint after deletes, a read-only connection for searches; `PrivateAcl` (user, SYSTEM, Administrators; not inherited) |
@@ -971,6 +1015,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
+| `SettingsPageTests.cs` | Windows Settings pages with a fake system and opener (nothing real opens): the table's shape (ids, page names, lower-case keywords, rename order, every category named and with a glyph); on the real PC, every page the table offers for its build is one the Settings app knows (skipped when the names can't be read); builds 17763, 22631 and 26100 (pages added, removed, renamed; categories that moved); old names find renamed pages; battery pages; unknown pages, missing tool files and no `ms-settings` handler; the binary scan and its sanity check; `showonly:` / `hide:`, DisallowCpl, RestrictCpl, NoControlPanel (no chip); policies re-read on open, the environment once; keywords (wifi, resolution, dark, path, bluetooth, mic, hidden files, time zone) with the subtitle highlight; main page before the privacy one; All without loose matches and Start-menu tools, `@N`, home recents, an empty `$`; the engine (switch default on, 3 rows, `$`, size 0, switch off hides the chip; an app of the same name first); Enter, elevation, Ctrl+Shift+Enter, Copy link / command, `mmc.exe` for an elevated console; alias names |
 | `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3 |
 | `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
 | `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
@@ -1060,6 +1105,13 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   `clipboard.persist` across a restart (now replaced by the database, 2026-12-07). Known limits: an elevated window (an admin terminal) ignores the Ctrl+V (Windows blocks typed input from a
   normal program into it), so the text is only on the clipboard; apps that paste with
   another key (some terminals use Ctrl+Shift+V) get Ctrl+V.
+- **Windows Settings pages (2026-12-07):** checked live on the work PC (Windows 11, build 26300) through the pipe's
+  `query:` and one real open (Display). **To check by hand:** on Windows 10 1809 (the air-gapped PCs) that the Settings
+  binaries' page names are read (`settings pages: build 17763, N page names` in `launcher.log`; fewer than 100 falls back
+  to the table) and that the pages shown open the right page; a PC with `SettingsPageVisibility` or `NoControlPanel` set;
+  the UAC prompt for Disk Management and Windows Features at home (admin) and here (no admin: Windows asks for an
+  administrator's password); Run as administrator on a classic tool; and that the category glyphs read well on 1809's
+  Segoe MDL2 Assets.
 - **Windows actions (2026-12-02) were checked live only up to the confirmation step** (through the pipe). Lock, Sleep,
   Hibernate, Shut down, Restart, Sign out, Turn off screen and Empty Recycle Bin have not been run by an agent, on
   purpose. Unverified: Sleep on a Modern Standby PC (it turns the screen off; whether Windows then enters standby as
@@ -1184,6 +1236,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-settings-pages-20261207-180555` before the Windows Settings pages (`$`).
 - On the work PC (2026-12-07), `<install>.before-plugin-query-case-20261207-165705` before query-mode plugins got the typed text.
 - On the work PC (2026-12-07), `<install>.before-present-display-20261207-154355` before present mode's display choice; the launcher
   settings were copied to `settings.json.before-present-display-20261207-154428` for the live check and put back after.
@@ -1232,6 +1285,21 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Windows Settings pages (`$`)** (user request; first of the launcher features done one at a time). New
+  `SettingsPages.cs` (the curated table: 122 Settings pages and 31 classic tools, each with min/max build, later titles by
+  build, Windows 10 and 11 categories, keywords; Control Panel canonical names, admin and Start-menu flags for tools),
+  `SettingsCatalog.cs` (which pages show: build, the `ms-settings:` names read from the Settings app's binaries with a
+  sanity fallback, battery, tool files, NoControlPanel / SettingsPageVisibility / DisallowCpl / RestrictCpl; the real
+  reads and the ShellExecute opener) and `SettingsPageSearchProvider.cs`. `Search.cs`: `ResultKind.Setting`,
+  `SearchScope.Settings` with the `$` chip, placeholder and footer legend, a "Settings" section after Commands.
+  `Settings.cs`: `search.providers.settingsPages` (on) and `search.sectionSizes.settings` (3). Settings › Search: a
+  "Windows Settings" row. `App.Composition.cs`: the provider, and alias names (`set:<id>`; "setting" on the Aliases page,
+  `SettingsWindow.Aliases.cs`). `PluginProtocol.cs`: `$` moved from the reserved to the launcher's own prefixes (still taken). The
+  Keys cheat sheet lists `$` from the scope table. User decisions: 3 rows in All; the binary scan as a second filter;
+  admin-only tools included (Enter elevates); the common Privacy pages only. Sources: Microsoft Learn's "Launch the
+  Windows Settings app", cross-checked against PowerToys Run's Windows settings list and this PC's Settings app. Tests:
+  new `SettingsPageTests.cs`; the scope, prefix, footer and section-size tests updated on purpose (820 in all).
+  Deployed and checked live (Known issues lists what's left).
 - **Query-mode plugins get the text as typed** (the backlog's "Plugin `query` arrives lower-cased"; the user chose to fix
   the launcher, not the spec). `SearchEngine.Search` lower-cased the query before any provider saw it, so a plugin got
   `getuser` for `GetUser`. `SearchContext.TypedText` now keeps the text before lower-casing (still without the scope

@@ -71,6 +71,7 @@ public class QueryAndScopeTests
     [InlineData('>', SearchScope.Commands)]
     [InlineData('!', SearchScope.Keys)]
     [InlineData('"', SearchScope.Clipboard)]
+    [InlineData('$', SearchScope.Settings)]
     public void Each_scope_has_its_prefix(char prefix, object scope)
     {
         Assert.Equal((SearchScope)scope, Scopes.ForPrefix(prefix));
@@ -79,7 +80,6 @@ public class QueryAndScopeTests
     [Theory]
     [InlineData('@')]   // workspaces
     [InlineData('=')]
-    [InlineData('$')]
     [InlineData('_')]
     [InlineData('{')]
     [InlineData('a')]
@@ -93,13 +93,13 @@ public class QueryAndScopeTests
     public void Chips_are_in_order_with_All_first()
     {
         Assert.Equal(
-            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Commands, SearchScope.Keys, SearchScope.Clipboard],
+            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Commands, SearchScope.Settings, SearchScope.Keys, SearchScope.Clipboard],
             Scopes.List.Select(s => s.Scope));
         Assert.Null(Scopes.List[0].Prefix);
     }
 
     [Theory]
-    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Key, ResultKind.Clipboard })]
+    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Key, ResultKind.Clipboard, ResultKind.Setting })]
     [InlineData(SearchScope.Apps, new[] { ResultKind.App })]
     [InlineData(SearchScope.Windows, new[] { ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab })]
     [InlineData(SearchScope.Tabs, new[] { ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite })]
@@ -107,6 +107,7 @@ public class QueryAndScopeTests
     [InlineData(SearchScope.Commands, new[] { ResultKind.Command })]
     [InlineData(SearchScope.Keys, new[] { ResultKind.Key })]
     [InlineData(SearchScope.Clipboard, new[] { ResultKind.Clipboard })]
+    [InlineData(SearchScope.Settings, new[] { ResultKind.Setting })]
     public void A_scope_shows_its_kinds_only(object scope, object kinds)
     {
         Assert.Equal((ResultKind[])kinds, Enum.GetValues<ResultKind>().Where(kind => Scopes.Includes((SearchScope)scope, kind)));

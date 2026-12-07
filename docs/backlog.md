@@ -22,6 +22,11 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Windows Settings pages `$` (2026-12-07)** · `verify`. On Windows 10 1809: the page names read from the Settings app
+  (`launcher.log`), and a few pages per category opening the right page; renamed titles on 22H2+ at home; the UAC prompt
+  for Disk Management and Windows Features; Run as administrator on a classic tool; a PC with `SettingsPageVisibility`
+  or `NoControlPanel`; whether 3 rows in All feel right or crowd ordinary searches. Follow-up ideas: the rest of the
+  Privacy pages and Windows 11 sub-pages if asked for; `ms-settings:` deep links with parameters (an app's own page).
 - **Present mode (2026-12-07)** · `verify`. With the real keyboard and mouse: GlazeWM keys (Alt+H, Alt+3, Alt+R then
   L / Esc), holding a key (one press), the launcher's keys while it's open and Enter's outcome, Alt+Tab and Win keys,
   AltGr on a Hebrew layout; the tray item and the settings page; `top` and the three sizes; 125/150 % and mixed-DPI
@@ -162,7 +167,6 @@ and actions around it.
 
 - **Launcher features, one session each** (user request 2026-12-02; each its own toggleable provider: a
   `ProviderSwitches` property + key + `ByKey` row and a Settings › Search row):
-  - **Windows Settings pages** · `idea` · M. `ms-settings:` pages (Display, Bluetooth, Sound…), PowerToys' `$`.
   - **Calculator** · `idea` · M. PowerToys' `=`; also as a top hit for a typed expression.
   - **Web search** · `idea` · S–M. PowerToys' `??`, in the default browser.
 - **Paths and environment variables** · `idea` · M. Typing `%appdata%`, `C:\…` or `~` behaves like Win+R: expands the

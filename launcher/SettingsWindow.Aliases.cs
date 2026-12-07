@@ -30,7 +30,8 @@ public partial class SettingsWindow
         : target.StartsWith("folder:", StringComparison.Ordinal) ? "folder"
         : target.StartsWith("fav:", StringComparison.Ordinal) ? "favorite"
         : target.StartsWith(Shortcut.KeyPrefix, StringComparison.Ordinal) ? "shortcut"
-        : target.StartsWith("cmd:", StringComparison.Ordinal) ? "command" : "";
+        : target.StartsWith("cmd:", StringComparison.Ordinal) ? "command"
+        : target.StartsWith("set:", StringComparison.Ordinal) ? "setting" : "";
 
     private void AliasList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowAlias();
 

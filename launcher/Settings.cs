@@ -331,7 +331,8 @@ internal sealed class ProviderSwitches
 {
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
-        ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard";
+        ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard",
+        SettingsPagesKey = "settingsPages";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -358,6 +359,9 @@ internal sealed class ProviderSwitches
     /// <summary>Clipboard history (<see cref="ClipboardSearchProvider"/>): text, images and files copied while the launcher
     /// runs, in the Clipboard scope (<c>"</c>). Off: the launcher stops listening and deletes the history.</summary>
     public bool Clipboard { get; set; } = true;
+    /// <summary>Windows Settings pages and classic tools (<see cref="SettingsPageSearchProvider"/>): Display, Wi-Fi, Device
+    /// Manager, environment variables…, in the Settings scope (<c>$</c>).</summary>
+    public bool SettingsPages { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -378,6 +382,7 @@ internal sealed class ProviderSwitches
             [KeysKey] = (s => s.Keys, (s, on) => s.Keys = on),
             [WindowsActionsKey] = (s => s.WindowsActions, (s, on) => s.WindowsActions = on),
             [ClipboardKey] = (s => s.Clipboard, (s, on) => s.Clipboard = on),
+            [SettingsPagesKey] = (s => s.SettingsPages, (s, on) => s.SettingsPages = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
@@ -405,6 +410,8 @@ internal sealed class SectionSizes
     /// <summary>The "Favorites" section, after "Browser tabs".</summary>
     public int Favorites { get; set; } = 3;
     public int Commands { get; set; } = 3;
+    /// <summary>The "Settings" section (Windows Settings pages and classic tools), after "Commands".</summary>
+    public int Settings { get; set; } = 3;
     /// <summary>Files and folders (GlazeIndex and the known folders share the section).</summary>
     public int Files { get; set; } = 5;
     /// <summary>The "Keys" section (the cheat sheet), last. 0 by default: the keys show only after <c>!</c>, so
@@ -428,6 +435,7 @@ internal sealed class SectionSizes
             [ResultKind.Favorite] = (s => s.Favorites, (s, n) => s.Favorites = n),
             [ResultKind.Shortcut] = (s => s.Shortcuts, (s, n) => s.Shortcuts = n),
             [ResultKind.Command] = (s => s.Commands, (s, n) => s.Commands = n),
+            [ResultKind.Setting] = (s => s.Settings, (s, n) => s.Settings = n),
             [ResultKind.File] = (s => s.Files, (s, n) => s.Files = n),
             [ResultKind.Key] = (s => s.Keys, (s, n) => s.Keys = n),
             [ResultKind.Clipboard] = (s => s.Clipboard, (s, n) => s.Clipboard = n),
