@@ -12,17 +12,17 @@ internal sealed record LauncherCommand(string Title, string Subtitle, string Gly
 }
 
 /// <summary>What a provider returns; decides its section and which scopes show it.</summary>
-internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting, Calculation }
+internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting, Calculation, Path, Env }
 
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
-internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator }
+internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator, Env }
 
 internal static class Scopes
 {
     /// <summary>The chips in order, with the prefix that selects each (PowerToys Run's keywords where they fit:
     /// <c>.</c> programs, <c>&lt;</c> Window Walker, <c>?</c> file search, <c>$</c> Windows settings, <c>=</c> calculator; <c>&gt;</c> commands as
     /// in VS Code; <c>^</c> tabs, which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard
-    /// history, "quoted" text).</summary>
+    /// history, "quoted" text; <c>%</c> environment variables, as Win+R writes them).</summary>
     public static readonly (SearchScope Scope, string Name, char? Prefix, string Placeholder)[] List =
     [
         (SearchScope.All, "All", null, "Apps, windows, files…   * any order   @3 → ws 3"),
@@ -30,6 +30,7 @@ internal static class Scopes
         (SearchScope.Windows, "Windows", '<', "Search open windows and tabs…"),
         (SearchScope.Tabs, "Tabs", '^', "Search browser and Explorer tabs…"),
         (SearchScope.Files, "Files", '?', "Search files and folders…"),
+        (SearchScope.Env, "Env", '%', "Search environment variables and folders…"),
         (SearchScope.Commands, "Commands", '>', "Search commands…"),
         (SearchScope.Settings, "Settings", '$', "Search Windows settings and Control Panel…"),
         (SearchScope.Calculator, "Calculator", '=', "Calculate: 2^10, sqrt(2), 200 + 15%, 0xff in bin, 1.5GB in MB…"),
@@ -55,6 +56,7 @@ internal static class Scopes
         [SearchScope.Windows] = "windows and tabs",
         [SearchScope.Tabs] = "tabs",
         [SearchScope.Files] = "files",
+        [SearchScope.Env] = "env",
         [SearchScope.Commands] = "commands",
         [SearchScope.Settings] = "settings",
         [SearchScope.Calculator] = "calculator",
@@ -87,7 +89,8 @@ internal static class Scopes
         SearchScope.Apps => kind == ResultKind.App,
         SearchScope.Windows => kind is ResultKind.Window or ResultKind.Tab or ResultKind.ExplorerTab,
         SearchScope.Tabs => kind is ResultKind.Tab or ResultKind.ExplorerTab or ResultKind.Favorite,
-        SearchScope.Files => kind is ResultKind.File or ResultKind.Shortcut,
+        SearchScope.Files => kind is ResultKind.File or ResultKind.Shortcut or ResultKind.Path,
+        SearchScope.Env => kind == ResultKind.Env,
         SearchScope.Commands => kind == ResultKind.Command,
         SearchScope.Keys => kind == ResultKind.Key,
         SearchScope.Clipboard => kind == ResultKind.Clipboard,
@@ -169,6 +172,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public int[]? FixedTitleMatches { get; init; }
     /// <summary>A folder → can open inside the launcher (folder browsing).</summary>
     public string? BrowsePath { get; init; }
+    /// <summary>→ puts this text in the search box (a typed network folder: <c>\\server\share\docs\</c> lists what's in it,
+    /// where browsing, which needs GlazeIndex, can't).</summary>
+    public string? CompletePath { get; init; }
     /// <summary>A section header in the mixed results: not selectable, no actions.</summary>
     public bool IsHeader { get; init; }
     /// <summary>A "Show all …" row: Enter switches to this scope.</summary>
@@ -745,6 +751,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// (<see cref="SectionSizes"/>).</summary>
     internal static readonly (ResultKind Kind, string Name, SearchScope Scope, string Key)[] Sections =
     [
+        (ResultKind.Path, "Paths", SearchScope.Files, SectionOrder.Paths),
         (ResultKind.Window, "Windows", SearchScope.Windows, SectionOrder.Windows),
         (ResultKind.App, "Apps", SearchScope.Apps, SectionOrder.Apps),
         (ResultKind.Shortcut, "Shortcuts", SearchScope.Files, SectionOrder.Shortcuts),
@@ -754,6 +761,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         (ResultKind.Command, "Commands", SearchScope.Commands, SectionOrder.Commands),
         (ResultKind.Setting, "Settings", SearchScope.Settings, SectionOrder.Settings),
         (ResultKind.File, "Files and folders", SearchScope.Files, SectionOrder.Files),
+        (ResultKind.Env, "Environment variables", SearchScope.Env, SectionOrder.Env),
         (ResultKind.Key, "Keys", SearchScope.Keys, SectionOrder.Keys),
         (ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard, SectionOrder.Clipboard),
     ];

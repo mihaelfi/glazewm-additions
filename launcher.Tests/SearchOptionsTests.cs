@@ -183,7 +183,7 @@ public sealed class SearchOptionsTests : IDisposable
     [Fact]
     public void The_home_footer_lists_the_available_prefixes()
     {
-        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   > commands   $ settings   = calculator   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",
+        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   % env   > commands   $ settings   = calculator   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter(Scopes.List.Select(s => s.Scope)));
         Assert.Equal("Type to search   . apps   < windows and tabs   > commands   * loose   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter([SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Commands]));
@@ -248,7 +248,8 @@ public sealed class SearchOptionsTests : IDisposable
     {
         var store = TestData.Settings(_dir, """
             { "search": { "sectionSizes": { "windows": 99, "apps": -3, "shortcuts": 99, "tabs": 99, "explorerTabs": 99,
-              "favorites": 99, "commands": 99, "settings": 99, "files": 99, "keys": 99, "clipboard": 99, "calculator": 99 } } }
+              "favorites": 99, "commands": 99, "settings": 99, "files": 99, "keys": 99, "clipboard": 99, "calculator": 99,
+              "paths": 99, "env": 99 } } }
             """);
 
         foreach (var (kind, (get, _)) in SectionSizes.ByKind)
@@ -273,7 +274,7 @@ public sealed class SearchOptionsTests : IDisposable
     {
         Assert.Equal([.. SectionOrder.Default, "plugin:a:x"], SectionOrder.Resolve(null, ["plugin:a:x"]));
         Assert.Equal(
-            ["files", "keys", "clipboard", "plugin:gone:z", "windows", "apps", "shortcuts", "tabs", "favorites", "explorerTabs", "commands",
+            ["paths", "files", "env", "keys", "clipboard", "plugin:gone:z", "windows", "apps", "shortcuts", "tabs", "favorites", "explorerTabs", "commands",
              "settings", "plugin:a:x"],
             SectionOrder.Resolve(["files", "plugin:gone:z", "windows"], ["plugin:a:x", "plugin:gone:z"]));
     }

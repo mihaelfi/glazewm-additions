@@ -30,6 +30,10 @@ internal sealed class FolderBrowser(IndexClient client)
     public string? Path { get; private set; }
     public BrowseSort Sort { get; private set; } = BrowseSort.Name;
 
+    /// <summary>Rows for a typed path in the filter (filter, folder being browsed); null when the filter isn't a path
+    /// (<see cref="PathRows.BrowseRows"/>).</summary>
+    public Func<string, string, List<ResultItem>?>? TypedPaths { get; init; }
+
     /// <summary>Raised on a background thread when a listing or a deep search arrived.</summary>
     public event Action? Changed;
 
@@ -73,6 +77,8 @@ internal sealed class FolderBrowser(IndexClient client)
     {
         var rows = new List<ResultItem>();
         if (Path is not { } path) return rows;
+        // A path typed in the filter (D:\Ga, ..\other, %appdata%\Code): its rows; → browses there.
+        if (TypedPaths?.Invoke(filter, path) is { } typed) return typed;
 
         var key = new ListingKey(path, Sort, Reversed);
         if (_downFor == key)

@@ -35,6 +35,19 @@ public partial class MainWindow
         Refresh(keepSelection: false);
     }
 
+    /// <summary>→ on a typed network folder: its path in the search box, which lists its items (browsing needs GlazeIndex,
+    /// which doesn't index the network). The % scope's paths go back to All, where typed paths are.</summary>
+    private void CompletePath(string path)
+    {
+        if (!Browsing && _scope is not (SearchScope.All or SearchScope.Files) && _available.Contains(SearchScope.All))
+        {
+            SetScope(SearchScope.All, path);
+            return;
+        }
+        SetQueryText(path);
+        Refresh(keepSelection: false);
+    }
+
     /// <summary>← or Backspace with an empty filter: the parent folder, selecting the one we came from.</summary>
     private void BrowseUp()
     {
@@ -124,6 +137,7 @@ public partial class MainWindow
         ShowEnterHint(item, actions.Count > 0 ? actions[0] : null);
         if (actions.Count > 0) parts.Add("↵ " + actions[0].Title);
         if (item?.BrowsePath is not null) parts.Add("→ open here");
+        else if (item?.CompletePath is not null) parts.Add("→ list it");
         if (QueryBox.Text.Length == 0) parts.Add("← up");
         parts.Add("Ctrl+S sort");
         parts.Add("Ctrl+Shift+S reverse");

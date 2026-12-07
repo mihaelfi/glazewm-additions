@@ -22,6 +22,12 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Paths and environment variables (2026-12-07)** · `verify`. Not deployed yet (branch `feature/paths-env`). With the real
+  keyboard: `%user`, `%appd`, `%temp`, `%prog`, `%appdata%` then Enter (opens) and → (browses), Ctrl+K on a path variable
+  (Terminal here), a text variable (Enter copies), a secret (masked; the second Enter; not in the clipboard history nor
+  Win+V); a variable set in Windows' dialog showing on the next open; typed paths in All: `C:\Win`, `c:\windows\`,
+  `~\AppD`, `.\` over an Explorer window and `..\`, a share (`\\server\share\` → completes, a gone server holding back
+  nothing), `%appdata% code`; a path typed in the folder-browse filter; the two Settings › Search rows and switches.
 - **Window preview (2026-12-07)** · `verify`. Checked live through the pipe (see launcher.md). With the real keyboard:
   arrowing fast (no flicker); the auto fallback on a small or 150 % screen; a monitor change while open; a plugin item
   with a window; an elevated window; whether a window on another workspace updates live.
@@ -166,8 +172,8 @@ and actions around it.
   `Scopes.List` settings-driven: validate one printable character, unique, not `@`, `*`, `#` or a plugin's prefix
   (`PluginParser.TakenPrefixes` follows), and keep the placeholders, home footer, section hints, Keys cheat sheet and the
   Search page's prefix column in sync. (The provider order half was done 2026-12-07.)
-- **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request, browse a typed path
-  (`D:\Ga`; see "Paths and environment variables").
+- **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request. (Browsing to a typed path
+  was done 2026-12-07 with "Paths and environment variables".)
 - **Open with: Choose an app ranking** · `idea` · S. Indexed copies of the same exe crowd the list (`notepad` → eight
   Wine copies); prefer Program Files and the user's apps, or group copies by name.
 - **Open with on folders** · `idea` · S. Open with › on folders (VS Code on a folder), if wanted.
@@ -209,8 +215,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **Launcher features, one session each** (user request 2026-12-02; each its own toggleable provider: a
   `ProviderSwitches` property + key + `ByKey` row and a Settings › Search row):
   - **Web search** · `idea` · S–M. PowerToys' `??`, in the default browser.
-- **Paths and environment variables** · `idea` · M. Typing `%appdata%`, `C:\…` or `~` behaves like Win+R: expands the
-  path, suggests child folders as you type, and opens the folder or file.
+- **Paths and environment variables: follow-ups** · `idea` · S each. Expand `shell:` names (`shell:startup`) as Win+R
+  does; list a server's shares for `\\server\` (`NetShareEnum`, in the background); let the user add names to the secret
+  rule if a variable slips through; Tab to complete a typed path into the box (Tab moves the selection today).
 - **IDE plugins: Rider and Visual Studio** · `idea` · M each. The plugin protocol ([`plugins.md`](plugins.md)) and the
   VS Code extension (in [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins)) are done;
   the other IDEs would follow the VS Code extension's pattern in the same repository.

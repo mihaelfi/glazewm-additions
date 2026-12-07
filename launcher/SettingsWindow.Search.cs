@@ -22,6 +22,8 @@ public partial class SettingsWindow
         (ProviderSwitches.FoldersKey, "Known folders", "Home, Desktop, Downloads, Documents, Pictures, Music, Videos", null, "?"),
         (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items", "size.files", "?"),
         (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed below: shortcuts, links and files", "size.shortcuts", "?"),
+        (ProviderSwitches.PathsKey, "Typed paths", "C:\\Win, \\\\server\\share, ~\\Docs, .\\ (from the Explorer folder in front): the path and the items that complete it; ~ notes searches inside a folder", "size.paths", "?"),
+        (ProviderSwitches.EnvKey, "Environment variables", "%user, %appd, %temp: user, system and session variables and folders such as Startup and SendTo; a path value opens, others copy. Secret-looking names are hidden. 0 rows = only after %", "size.env", "%"),
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands", "size.commands", ">"),
         (ProviderSwitches.WindowsActionsKey, "Windows actions", "Lock, sleep, shut down, restart, sign out, screen off, empty the Recycle Bin", null, ">"),
         (ProviderSwitches.SettingsPagesKey, "Windows Settings", "Settings pages and Control Panel tools for this Windows version (Display, Wi-Fi, Device Manager, environment variables…)", "size.settings", "$"),
@@ -281,6 +283,8 @@ public partial class SettingsWindow
         [SectionOrder.Files] = [ProviderSwitches.FilesKey, ProviderSwitches.FoldersKey],
         [SectionOrder.Keys] = [ProviderSwitches.KeysKey],
         [SectionOrder.Clipboard] = [ProviderSwitches.ClipboardKey],
+        [SectionOrder.Paths] = [ProviderSwitches.PathsKey],
+        [SectionOrder.Env] = [ProviderSwitches.EnvKey],
     };
 
     private static string RowsNote(int rows) => rows == 0 ? "0 rows: not in All" : rows == 1 ? "1 row" : $"{rows} rows";

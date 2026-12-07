@@ -37,6 +37,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     {
         if (context.IsHome) return Recents(context);
         if (context.Query.WorkspaceToken is not null) return [];
+        // "%appdata% code" is a search inside that folder (PathRows), not words for the whole index.
+        if (TypedPath.SplitScoped(context.TypedText, out _, out _)) return [];
         // A loose query's * is already off the text (Query.Parse); "*.zip" stays the service's extension filter. Files stay
         // strict either way: the service matches whole words in any order, never letter by letter.
         var text = context.Query.Text;
@@ -139,9 +141,12 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         return true;
     }
 
-    /// <summary>A file or folder result (also used by folder browsing, which passes its own subtitle and title matches).</summary>
+    /// <summary>A file or folder result (also used by folder browsing, which passes its own subtitle and title matches).
+    /// <paramref name="browsable"/> false: no → browsing (a network folder); <paramref name="completePath"/> is what → puts
+    /// in the search box instead.</summary>
     internal static ResultItem Item(string path, string name, bool folder, long? size, (int Start, int Length)? highlight,
-        string? subtitle = null, int[]? matches = null, bool excluded = false, string? alias = null)
+        string? subtitle = null, int[]? matches = null, bool excluded = false, string? alias = null, bool browsable = true,
+        string? completePath = null)
     {
         var parent = Path.GetDirectoryName(path) ?? path;
         var sizeText = size is { } bytes ? Format.Size(bytes) + " · " : "";
@@ -155,7 +160,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             UsageKey = KeyPrefix + path,
             AliasKey = KeyPrefix + path,
             MatchedAlias = alias,
-            BrowsePath = folder ? path : null,
+            BrowsePath = folder && browsable ? path : null,
+            CompletePath = completePath,
             FixedTitleMatches = matches ?? (highlight is { Length: > 0 } h && h.Start + h.Length <= name.Length
                 ? Enumerable.Range(h.Start, h.Length).ToArray() : null),
             Actions = folder ? _ => ActionKits.Folder(path, excluded) : _ => ActionKits.File(path),

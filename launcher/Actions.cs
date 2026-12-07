@@ -226,6 +226,23 @@ internal sealed class Actions
         }
     }
 
+    /// <summary>Copies text marked private, as password managers do: clipboard history (the launcher's and Windows') and
+    /// cloud clipboard leave it out (<c>ExcludeClipboardContentFromMonitorProcessing</c>, <c>CanIncludeInClipboardHistory</c>
+    /// and <c>CanUploadToCloudClipboard</c> = 0).</summary>
+    public static void CopyPrivateText(string text)
+    {
+        var data = new System.Windows.DataObject();
+        data.SetText(text);
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[4]));
+        data.SetData("CanIncludeInClipboardHistory", new MemoryStream(new byte[4]));
+        data.SetData("CanUploadToCloudClipboard", new MemoryStream(new byte[4]));
+        for (int attempt = 0; ; attempt++)
+        {
+            try { System.Windows.Clipboard.SetDataObject(data, copy: true); return; }
+            catch (System.Runtime.InteropServices.COMException) when (attempt < 4) { Thread.Sleep(30); }
+        }
+    }
+
     /// <summary>Moves a window to a workspace; following switches there and focuses it.
     /// Returns true if the move succeeds or the window is already there.</summary>
     public async Task<bool> MoveWindow(WmWindow w, string workspace, bool follow)

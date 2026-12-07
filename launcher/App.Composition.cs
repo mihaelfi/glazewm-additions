@@ -53,6 +53,9 @@ public partial class App
         IndexStarter.Configure(() => settingsStore.Current.FileIndex);
         IndexStarter.EnsureRunningSoon();
         var files = new FileSearchProvider(index, shellIndex, _settings);
+        // Typed paths and environment variables (%): the registry's variables are read in the background on each open.
+        var environment = new EnvironmentTable();
+        _ = environment.RefreshAsync();
         var openWith = OpenWith.Shared = new OpenWith(_settings, shellIndex, index);
         // Explorer's tabs are read and switched on the shell worker, as icons are: COM and UI Automation, never the UI thread.
         var explorerTabs = new ExplorerTabs(sta);
@@ -73,6 +76,9 @@ public partial class App
         // and selection are read on the shell worker.
         var front = _front = new FrontWindowSource(actions, () => settingsStore.Current.FrontWindow, new Win32WindowFacts(),
             handle => explorerTabs.ReadFrontAsync(handle));
+        // .\ and ..\ start from the Explorer folder in front, else the profile.
+        var pathRows = new PathRows(environment, new PathChildren(index), files.Existence, index,
+            () => front.Current?.Explorer is { IsShellOnly: false } explorer ? explorer.Folder : null);
         // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
         var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
         var shortcuts = new ShortcutSearchProvider(shortcutIndex);
@@ -104,6 +110,9 @@ public partial class App
                 // Under "Go to workspace N": "Move notepad to workspace N" for the window in front; the home row.
                 new FrontWindowSearchProvider(front, actions),
                 files,
+                // Typed paths (C:\Win, \\server\share, ~\Docs, .\) and the % scope; nothing waits on a disk or server.
+                new PathSearchProvider(pathRows, environment),
+                new EnvSearchProvider(environment, pathRows, files.Existence),
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
                 new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
@@ -116,8 +125,11 @@ public partial class App
         _workspaces = new WorkspaceManager(_glaze);
         _ = new WindowRescue(_glaze, Dispatcher);
 
-        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index), _settings, front);
+        _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index) { TypedPaths = pathRows.BrowseRows },
+            _settings, front);
         files.Changed += _window.RefreshResults;
+        pathRows.Changed += _window.RefreshResults;
+        environment.Changed += _window.RefreshResults;
         favorites.Changed += _window.RefreshResults;
         shortcutIndex.Changed += _window.RefreshResults;
         _ = shortcutIndex.StartAsync();

@@ -131,9 +131,9 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   provider with many loose matches never pushes another's strong match off the list; the top hit is the single best.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
-- **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Commands
-  `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
-  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text). Typing a prefix first in the All scope
+- **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Env `%` ·
+  Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. **When the chips don't
   fit** (plugin chips added), the row scrolls sideways (`ChipScroll.cs`, `MainWindow.Scopes.cs`): the mouse wheel over it
@@ -281,6 +281,48 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     dates (`2026-12-07`, `7/12/2026`), loose queries and `@N` show nothing. The "Try *…" row isn't offered then. A text
     that starts with another scope's prefix (`.5*2`) picks that scope; type `=.5*2`. `sectionSizes.calculator` 0 keeps it
     to `=` only.
+- **Typed paths (in All and Files `?`;** `search.providers.paths`, on by default; `search.sectionSizes.paths` 6, the
+  "Paths" section, first in All): typing a path behaves like Win+R. `C:\Win`, `c:/windows/`, `\\server\share\docs`, `~\Docs`
+  (`~` is the profile), `.\` and `..\` (from the folder of the Explorer window that was in front, else the profile; `.\`
+  typed in All works although `.` is the Apps prefix), and `%VAR%\sub` (in `?`, or in All when the `%` scope is off).
+  `TypedPath.cs` works the text out without touching the disk; a variable that's unknown or a secret makes it no path.
+  Pasted paths work as they come: in quotes (`"C:\x\"`, `'…'`; a quoted path pasted whole in All isn't taken as the
+  clipboard prefix `"`), with doubled backslashes from a JSON or C# string (`C:\\src\\x`; a UNC start `\\\\server` becomes
+  `\\server`), with forward slashes, and with a trailing separator (which lists the folder).
+  - **Rows:** the path itself when it exists (a folder or a file, with its usual actions), then the items of its folder
+    that complete the last name: names that start with the typed part, then names that contain it (folders first, then
+    by name; hidden items only when their name is being typed: `~\AppD` → AppData). A trailing `\` lists the folder. A
+    missing path says "Not found"; while the background answers are on their way, "Looking…".
+  - **Nothing waits on a disk or server:** existence comes from `PathExistence` and the folder's items from
+    `PathChildren.cs` (GlazeIndex's `children` for indexed local folders; a direct read for the network, removable
+    drives or when the index can't list it, a network one on a thread of its own; at most 2000 items, kept 30 s). A server
+    or share name (`\\server`, `\\server\share`) is one row that Explorer opens; it's never listed.
+  - **→** on a local folder browses it as usual; on a network folder (GlazeIndex doesn't index the network) it puts
+    `path\` in the search box, which lists its items. Enter opens (`folders.openIn` applies).
+  - **A folder search:** `~ notes` or `%appdata% code` (a variable or `~`, a space, words) searches the file index
+    inside that folder (`search` with `in`, 40 results); plain file search leaves such a query alone.
+  - **In folder browsing**, a path typed in the filter (`D:\Ga`, `..\other`, `%appdata%\Code`) shows the path rows
+    (relative ones from the folder being browsed); → browses there.
+- **Environment variables (the Env scope, `%`;** `search.providers.env`, on by default; `search.sectionSizes.env` **0** =
+  only after `%`): the user's, the machine's and the sign-in session's variables from the registry plus the launcher's
+  own, read again in the background each time the launcher opens (`EnvironmentTable.cs`; the user's value wins, `Path`
+  is the machine's then the user's), and well-known folders without a variable: Desktop, Documents, Downloads,
+  Pictures, Music, Videos, Startup (yours and all users'), Start menu programs (yours and all users'), SendTo, Recent,
+  Fonts, Templates, the GlazeWM config (`~\.glzr\glazewm`), the Zebar config, the launcher's data folder and GlazeIndex's.
+  - **Matching** by name: `%user` → USERPROFILE, USERNAME, USERDOMAIN; `%appd` → APPDATA, LOCALAPPDATA; `%prog` →
+    ProgramFiles, ProgramData. A closing `%` puts that variable on top (`%appdata%`). Only when no name matches, values
+    match too (`%roaming` → APPDATA). An empty `%` lists everything.
+  - **Rows:** `%NAME%`, the value, and for a path value whether it exists (`· folder`, `· file`, `· not found`); the badge
+    says user, system, session or process. A path value: Enter opens it, → browses it; Ctrl+K: Copy value, Copy `%NAME%`,
+    Open shell here › (Ctrl+Enter Terminal), Open file location (a file value gets the file actions). Other values (and
+    lists such as PATH): Enter copies the value. Every row: Edit environment variables (Windows' dialog).
+  - **Paths in the scope:** `%appdata%\Code` (typed after the chip as `appdata%\Code`) is a typed path, and
+    `%appdata% code` a folder search, as above.
+  - **Secrets:** a name that contains `TOKEN`, `SECRET`, `PASSW`, `PWD`, `CRED`, `KEY`, `AUTH`, `CERT`, `COOKIE` or
+    `SESSION`, or with a part between `_`, `-` or `.` that is `PAT`, `PASS`, `PW`, `SAS` or `CONNSTR` (any case;
+    `REGISTRY_PAT` and `GH_TOKEN` yes, `PATH` no; `EnvSecrets`). Its row shows `•••••••• hidden`; the value is never
+    matched, never expanded into a path, never logged (the log names actions and the variable only); Copy value needs a
+    second Enter and marks the copy private, so neither the launcher's clipboard history nor Windows' keeps it.
 - **Clipboard history (the Clipboard scope, `"`;** `search.providers.clipboard`, on by default): text, images and copied
   files, kept on this PC across restarts (`clipboard.db` and `clipboard-images\` in the data folder) up to a size limit
   (1 GB by default). An empty `"` lists pinned entries first, then the newest; typing searches all of it (a word or
@@ -657,8 +699,8 @@ is the launcher's behaviour from before the key existed.
   "home": { "recent": 6, "recentlyOpened": 4, "openWindows": 40 },
   "search": {
     "openWindowsFirst": true,
-    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true,     "keys": true, "windowsActions": true, "settingsPages": true, "calculator": true },
-        "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "settings": 3, "files": 5, "keys": 0, "calculator": 1 }
+    "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true, "folders": true, "files": true, "commands": true,     "keys": true, "windowsActions": true, "settingsPages": true, "calculator": true, "paths": true, "env": true },
+        "sectionSizes": { "windows": 5, "apps": 4, "shortcuts": 4, "tabs": 3, "explorerTabs": 3, "favorites": 3, "commands": 3, "settings": 3, "files": 5, "keys": 0, "calculator": 1, "paths": 6, "env": 0 }
   },
   "folders": { "openIn": "window" },
   "browserTabs": { "matchUrls": true, "siteIcons": true },
@@ -773,7 +815,9 @@ is the launcher's behaviour from before the key existed.
   `clipboard` clipboard history (default on; behind `"`, plus the three "Clear clipboard history" commands under `>`; off
   stops listening and deletes the history: `clipboard.db` and `clipboard-images\`). `settingsPages` Windows Settings pages
   and classic tools (default on; behind `$`; off hides the Settings chip and stops the policy check on open). `calculator`
-  the calculator (default on; behind `=`; off hides the chip and the row in All).
+  the calculator (default on; behind `=`; off hides the chip and the row in All). `paths` typed paths (default on; in All
+  and behind `?`). `env` environment variables and folders (default on; behind `%`; off hides the Env chip, and a typed
+  `%` is then plain text, so `%appdata%\Code` in All is a typed path).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, and one row on
   the Search page.
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
@@ -784,10 +828,11 @@ is the launcher's behaviour from before the key existed.
   section (Windows Settings pages and classic tools), after Commands (3); `keys` the "Keys" section,
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
   (copied text shows only after `"`); `calculator` the calculator's row pinned on top of All for typed math, **1 by
-  default** (it's one row; any size above 0 shows it, the Search page offers 0–1), 0 = only after `=`.
+  default** (it's one row; any size above 0 shows it, the Search page offers 0–1), 0 = only after `=`; `paths` the "Paths"
+  section (typed paths), first, 6; `env` the "Environment variables" section, after Files, **0 by default** (only after `%`).
 - `search.sectionOrder` (absent by default = the built-in order, plugin searches after it): the order of the sections in
-  All, as keys: `windows`, `apps`, `shortcuts`, `tabs`, `favorites`, `explorerTabs`, `commands`, `settings`, `files`,
-  `keys`, `clipboard`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
+  All, as keys: `paths`, `windows`, `apps`, `shortcuts`, `tabs`, `favorites`, `explorerTabs`, `commands`, `settings`, `files`,
+  `env`, `keys`, `clipboard`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
   sections move: the top hit is still the best match from any section, the calculator's row stays on top, and the scope
   chips keep their order. A built-in section missing from the list goes back after the one it follows by default; a plugin
   search not in the list goes at the end; a saved plugin search that isn't connected keeps its place. Built-in names are
@@ -851,7 +896,7 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   The three home-screen sizes, and "Open windows first".
   Numbers save when the field loses focus or on Enter, clamped to their range.
 - **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Commands, Windows actions, Windows Settings, Calculator, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix; then
+  Files and folders, Shortcut folders, Typed paths, Environment variables, Commands, Windows actions, Windows Settings, Calculator, Keyboard shortcuts, Clipboard history) with its switch, its rows in All (Known folders share the Files row, Windows actions the Commands row) and its prefix; then
   plugins and the order of the sections in All (below).
 - **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
   never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
@@ -1015,6 +1060,10 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `FileSearchProvider.cs` | Files and folders from GlazeIndex: background query (only the newest in flight), cached reply, `Changed` → `MainWindow.RefreshResults`; recents for the home screen, whose existence comes from `PathExistence` (never a disk check on the UI thread); `ResultItem.FixedTitleMatches` carries the service's highlight; hits inside a shortcut folder are dropped while the shortcuts provider is on (`ShortcutRoots`, `IsInside`) |
 | `Native.cs`, `Infrastructure.cs` | Win32 interop; the log (rolls over to `launcher.log.1` past 512 KB); the shared background STA worker, whose `urgent` work (Explorer tab select / new tab / the read at Enter) runs ahead of queued icon loads |
 | `PathExistence.cs` | Whether paths exist, from a cache checked in the background (30 s fresh); a network path is checked on a thread of its own, so an unreachable server holds back nothing; `Changed` when something shows differently |
+| `TypedPath.cs` | Typed path text worked out without touching the disk (`Resolve`: drive, UNC, `~`, `.\`/`..\`, `%VAR%`; the path, the folder to list and the typed name), `LooksLikePath`, `SplitScoped` (`~ words`, `%VAR% words`), `Expand` |
+| `PathChildren.cs` | A folder's items for completing typed paths, from a cache filled in the background: GlazeIndex `children` for local folders, else a direct read (network on a thread of its own), at most 2000, 30 s fresh, 32 folders |
+| `EnvironmentTable.cs` | Environment variables (process, then the registry's machine, session and user values; `Merge`), refreshed in the background on each open; `EnvSecrets` (the secret rule); `ShellFolders` (the well-known folders without a variable) |
+| `PathSearchProvider.cs` | `PathRows` (a typed path's rows: the path, completions, "Looking…" / "Not found", a server row, the folder search; the browse filter's rows), `PathSearchProvider` (All and `?`), `EnvSearchProvider` (the `%` scope: name match, values only when no name matches, masked secrets) and `EnvActions` |
 
 - **Matching a window to an app.** An app's IDs are its AppsFolder ID (an AUMID or a path), its exe name, its name with spaces removed, and for packaged apps the family name plus a small alias table (`PackagedProcessAliases`: Terminal, Notepad, Calculator, Paint). A window's IDs are its process name, its process's packaged AUMID (`GetApplicationUserModelId`), and its window AUMID (`PKEY_AppUserModel_ID`). They match if the two sets share any ID. Squirrel apps (Discord) point at `Update.exe`, which is ignored; the name match covers them.
 - **Adding a provider.** Register it in `App.xaml.cs`. Search reads a cached snapshot and returns `ProviderResult` entries with a stable ID, match, optional hosting `WmWindow`, display fields, and an `Actions` function. That function is only called for the selected result (footer, Enter, a shortcut, the list), so a search allocates no actions; reuse `ActionKits` where it fits and `ActionKits.Single` for one action. The engine ranks results centrally and the UI renders the supplied icon, text and key hints. Providers with `IRefreshableSearchProvider` update their cache asynchronously when the launcher opens. The browser provider uses the hosting window for workspace ranking and `Actions.FocusWindow` before selecting the tab. The tab cache holds titles and runtime IDs in memory, and frecency stores one key per browser.
@@ -1171,6 +1220,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped; the section order (cleaned on load, the default not written, missing sections back in their default place, new plugin searches last, a saved order moving built-in and plugin sections but not the top hit) |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
+| `PathAndEnvTests.cs` | Typed paths (`TypedPath.Resolve` for drives, `/`, `~`, `%VAR%`, `.\` from a base or the profile, `..\`, UNC, a lone `%`; servers and shares never listed; non-paths, unknown and secret variables; `SplitScoped`); the secret rule (secrets and ordinary names); the table (`Merge`: registry over process, `Path` joined, sources; `ValueForPath` refuses secrets; the well-known folders on this PC); the `%` scope (`%user`, `%appd`, `%temp`, `%prog`, a closing `%` on top with its highlight, a secret masked, never matched by value or expanded, its copy confirmed and its value in no action; folder and text values' actions; listing, value and folder matches; kept out of All at size 0); typed paths in the engine (completion order and highlights, a trailing `\` and hidden items, an existing path as the top hit in All, "Not found", the switch and scopes, a network folder listed off the caller's thread with → completing, a server row read from nothing, relative paths from Explorer and from the browsed folder, `appdata%\Co` in `%`) |
 | `CalculatorTests.cs` | The calculator: a table of about 100 expressions (precedence, `^` right to left, unary minus, `%` as remainder and percent, `of`, implicit multiplication, separators inside and outside function arguments, `_`, scientific notation, hex and binary, functions, degrees, exact decimals, the double fallback for big and tiny numbers); about 40 errors as messages (division by zero, incomplete, missing operator, unknown name, bad separators, too big, not real, `ans` unset, bad targets, argument counts) and the length and nesting limits; conversions (hex, bin, dec, byte units, auto unit) with title and copy text; grouping, hex and binary forms; the normalized subtitle; `ans`; what counts as math and the All pre-check (dates, paths, words); no allocations while typing; the provider (the row and subtitle, the inert error row, pinned in All only for math, Enter / Ctrl+Enter / copy expression, hex and binary, `ans` and the empty `=`); the engine (no "Try *…" row, size 0, switch off hides the chip) |
 | `SettingsPageTests.cs` | Windows Settings pages with a fake system and opener (nothing real opens): the table's shape (ids, page names, lower-case keywords, rename order, every category named and with a glyph); on the real PC, every page the table offers for its build is one the Settings app knows (skipped when the names can't be read); builds 17763, 22631 and 26100 (pages added, removed, renamed; categories that moved); old names find renamed pages; battery pages; unknown pages, missing tool files and no `ms-settings` handler; the binary scan and its sanity check; `showonly:` / `hide:`, DisallowCpl, RestrictCpl, NoControlPanel (no chip); policies re-read on open, the environment once; keywords (wifi, resolution, dark, path, bluetooth, mic, hidden files, time zone) with the subtitle highlight; main page before the privacy one; All without loose matches and Start-menu tools, `@N`, home recents, an empty `$`; the engine (switch default on, 3 rows, `$`, size 0, switch off hides the chip; an app of the same name first); Enter, elevation, Ctrl+Shift+Enter, Copy link / command, `mmc.exe` for an elevated console; alias names |
 | `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3 |
@@ -1190,6 +1240,12 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
 
 ## Known issues and unverified
+
+- **Paths and environment variables (2026-12-07):** built with unit tests only (not deployed). Not yet checked by hand:
+  the `%` chip with the real registry (a variable set while the launcher runs showing on the next open), `.\` typed in All
+  (the Apps chip giving way), → on a network folder and on a local one, `%appdata% code`, a path in the browse filter,
+  the private copy of a secret (absent from both clipboard histories), Edit environment variables, and the two Settings ›
+  Search rows. A share listed directly is capped at 2000 items and kept 30 s, so a file added meanwhile shows later.
 
 - **Window preview (2026-12-07):** deployed and checked live on the work PC (three 1920×1080 screens at 100 %) through
   the pipe, with screen captures around the launcher: windows on other workspaces, a minimized (cloaked) window, an
@@ -1500,6 +1556,22 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Paths and environment variables** (user request; the next launcher feature done one at a time; backlog "Paths and
+  environment variables"). Built on branch `feature/paths-env`, not merged or deployed yet. New `TypedPath.cs` (Win+R-style
+  path text: drive, UNC, `~`, `.\`/`..\`, `%VAR%`; pasted forms: quotes, doubled backslashes, `/`; `SplitScoped` for `~ words` / `%VAR% words`), `PathChildren.cs` (a
+  folder's items in the background: GlazeIndex `children`, else a direct read, network on its own thread),
+  `EnvironmentTable.cs` (process and registry variables merged, refreshed on open; `EnvSecrets`; `ShellFolders`),
+  `PathSearchProvider.cs` (`PathRows`, `PathSearchProvider`, `EnvSearchProvider`, `EnvActions`). `Search.cs`:
+  `ResultKind.Path` / `Env`, `SearchScope.Env` (`%`, after Files), the Paths section first and the Environment variables
+  section after Files, `ResultItem.CompletePath`. `Settings.cs`: switches `paths` / `env`, sizes `paths` 6 / `env` 0, section
+  keys. `FileSearchProvider.cs`: `Item` takes `browsable` / `completePath`; folder searches (`%appdata% code`) aren't sent
+  to the whole index. `FolderBrowser.cs`: `TypedPaths` (a path in the browse filter). `MainWindow`: → on `CompletePath`,
+  `.\` typed in All (the `.` chip gives way), footer "→ list it". `Actions.CopyPrivateText` (clipboard-history-private copy).
+  `KnownFolder.PathOf`. Settings › Search: "Typed paths" and "Environment variables" rows. User decisions: `%` is its own
+  chip; network folders are listed directly in the background and → completes them; `.\` from the Explorer folder in
+  front, else the profile; `%VAR% words` narrows file search; the secret rule as proposed (fixed); all the proposed
+  folders. Tests: new `PathAndEnvTests.cs`; the chip, scope, footer, section order and clamping tests updated on purpose.
+  Unchecked by hand: see Known issues.
 - **Window preview: two fixes from the live check.** The caption (title, program, note) was centred vertically behind
   the thumbnail (its panel had a fixed height and no top alignment); it's at the top now. A minimized window showed no
   preview: its window and frame rectangles are the minimized stub's, so the crop came out tiny; a minimized window now

@@ -409,13 +409,14 @@ internal sealed class SearchSettings
 internal static class SectionOrder
 {
     public const string Windows = "windows", Apps = "apps", Shortcuts = "shortcuts", Tabs = "tabs", Favorites = "favorites",
-        ExplorerTabs = "explorerTabs", Commands = "commands", Settings = "settings", Files = "files", Keys = "keys", Clipboard = "clipboard";
+        ExplorerTabs = "explorerTabs", Commands = "commands", Settings = "settings", Files = "files", Keys = "keys", Clipboard = "clipboard",
+        Paths = "paths", Env = "env";
 
     private const string PluginPrefix = "plugin:";
 
-    /// <summary>The built-in sections in their default order.</summary>
+    /// <summary>The built-in sections in their default order. Typed paths come first: a path typed is what's wanted.</summary>
     public static readonly IReadOnlyList<string> Default =
-        [Windows, Apps, Shortcuts, Tabs, Favorites, ExplorerTabs, Commands, Settings, Files, Keys, Clipboard];
+        [Paths, Windows, Apps, Shortcuts, Tabs, Favorites, ExplorerTabs, Commands, Settings, Files, Env, Keys, Clipboard];
 
     /// <summary>A plugin search's key, from its "plugin id:search id".</summary>
     public static string ForPlugin(string pluginSearchKey) => PluginPrefix + pluginSearchKey;
@@ -466,7 +467,7 @@ internal sealed class ProviderSwitches
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
         ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard",
-        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator";
+        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator", PathsKey = "paths", EnvKey = "env";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -499,6 +500,11 @@ internal sealed class ProviderSwitches
     /// <summary>The calculator (<see cref="CalculatorSearchProvider"/>): the Calculator scope (<c>=</c>), and a result row on
     /// top of All for math typed there (<see cref="SectionSizes.Calculator"/>).</summary>
     public bool Calculator { get; set; } = true;
+    /// <summary>Typed paths (<see cref="PathSearchProvider"/>): <c>C:\Win</c>, <c>\\server\share</c>, <c>~\Docs</c>, <c>.\</c>
+    /// in All and Files (<c>?</c>), completed from the folder's items.</summary>
+    public bool Paths { get; set; } = true;
+    /// <summary>Environment variables and well-known folders (<see cref="EnvSearchProvider"/>), in the Env scope (<c>%</c>).</summary>
+    public bool Env { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -521,6 +527,8 @@ internal sealed class ProviderSwitches
             [ClipboardKey] = (s => s.Clipboard, (s, on) => s.Clipboard = on),
             [SettingsPagesKey] = (s => s.SettingsPages, (s, on) => s.SettingsPages = on),
             [CalculatorKey] = (s => s.Calculator, (s, on) => s.Calculator = on),
+            [PathsKey] = (s => s.Paths, (s, on) => s.Paths = on),
+            [EnvKey] = (s => s.Env, (s, on) => s.Env = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
@@ -561,6 +569,11 @@ internal sealed class SectionSizes
     /// <summary>The calculator's row on top of All for math typed there (<c>12*7</c>); it has one row, so any size above 0
     /// shows it. 0: only after <c>=</c>.</summary>
     public int Calculator { get; set; } = 1;
+    /// <summary>The "Paths" section (typed paths: the path and the items completing it), first.</summary>
+    public int Paths { get; set; } = 6;
+    /// <summary>The "Environment variables" section, after "Files and folders". 0 by default: they show only after
+    /// <c>%</c>, so ordinary searches don't get variable rows.</summary>
+    public int Env { get; set; } = 0;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -581,6 +594,8 @@ internal sealed class SectionSizes
             [ResultKind.Key] = (s => s.Keys, (s, n) => s.Keys = n),
             [ResultKind.Clipboard] = (s => s.Clipboard, (s, n) => s.Clipboard = n),
             [ResultKind.Calculation] = (s => s.Calculator, (s, n) => s.Calculator = n),
+            [ResultKind.Path] = (s => s.Paths, (s, n) => s.Paths = n),
+            [ResultKind.Env] = (s => s.Env, (s, n) => s.Env = n),
         };
 
     /// <summary>Rows in that kind's section; unlimited for kinds without a section (the go-to-workspace row).</summary>

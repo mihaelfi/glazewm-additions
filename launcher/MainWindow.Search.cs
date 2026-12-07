@@ -25,11 +25,21 @@ public partial class MainWindow
             OpenFrontActions(QueryBox.Text[1..]);
             return;
         }
-        // A prefix typed first in the All scope (. < ? >) picks that scope and becomes its chip.
+        // A prefix typed first in the All scope (. < ? >) picks that scope and becomes its chip; not the . of a pasted .\path.
         if (_scope == SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length > 0
+            && QueryBox.Text is not (['.', '\\' or '/', ..] or ['.', '.', '\\' or '/', ..])
+            // A quoted path pasted whole ("C:\x\"): a path, not the clipboard prefix.
+            && !(QueryBox.Text.Length > 3 && QueryBox.Text[0] == '"' && TypedPath.LooksLikePath(QueryBox.Text))
             && _search.ForPrefix(QueryBox.Text[0]) is { } prefixed && _available.Contains(prefixed))
         {
             SetScope(prefixed, QueryBox.Text[1..]);
+            return;
+        }
+        // ".\" or "..\" typed in All: the . became the Apps chip, but it's a relative path (typed paths are in All).
+        if (_scope == SearchScope.Apps && !InActionMode && !Browsing && _available.Contains(SearchScope.All)
+            && QueryBox.Text is ['\\' or '/', ..] or ['.', '\\' or '/', ..])
+        {
+            SetScope(SearchScope.All, "." + QueryBox.Text);
             return;
         }
         if (InActionMode) RenderActions();
@@ -227,6 +237,7 @@ public partial class MainWindow
         }
         if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
         if (item.BrowsePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ browse");
+        else if (item.CompletePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ list it");
         // Not for the calculator's row: "* any order" means nothing to "12 * 7".
         if (LooseHint.Length > 0 && !CalculatorSearchProvider.IsRow(item)) parts.Add(LooseHint.TrimEnd());
         parts.Add("Ctrl+Tab scope");
