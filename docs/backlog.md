@@ -22,6 +22,21 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Launcher backlog batch (2026-12-08)** · `verify`. With the real keyboard and mouse:
+  - The tip on the home screen: Enter on an empty box still runs the first recent item, ↑ then Enter opens Keys, and the
+    tip is gone after F1 or Ctrl+K; Settings › General › Accessibility shows it again. No default `cheatSheetHotkey`:
+    every candidate clashes (launcher.md, First-run tip).
+  - Present mode with Reduce motion on, and with Windows' animations off: lines appear and go without sliding, a
+    repeated key doesn't pulse, click rings stay still, and the idle fade still clears the lines.
+  - Open Recycle Bin and Lock and turn off screen for real (does the lock screen stay dark?). UEFI firmware settings
+    at home with admin rights: the UAC prompt, then the firmware screen; a declined prompt does nothing.
+  - Ctrl+K filter: `end`, `win`, `raa`, `admin` on a window and a file; the switch in General › Keyboard.
+  - Choose an app… on a `notepad` search with several copies indexed: one row, "N more copies", Another copy ›.
+  - Ctrl+K › Open with › on a `.sln` with Visual Studio, Rider or VS Code installed (VS Code opens the folder); the
+    Settings › Open with › Solutions switch.
+  - `??` then words, Enter: the default browser opens the search; Settings › Search's address field (DuckDuckGo, a
+    refused address, Default) and the switch.
+
 - **Accessibility (2026-12-08)** · `verify`. Names and the announcer's text checked over UI Automation. With Narrator
   (Ctrl+Win+Enter) or NVDA: open the launcher, type, ↑ ↓ (hear the count and each row), Ctrl+K, a confirm row; Settings:
   Tab through General (field names, headings with H in scan mode, a refused hotkey read aloud), Tab to "Edit settings.json"
@@ -268,22 +283,16 @@ and actions around it.
   Search page's prefix column in sync. (The provider order half was done 2026-12-07.)
 - **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request. (Browsing to a typed path
   was done 2026-12-07 with "Paths and environment variables".)
-- **Open with: Choose an app ranking** · `idea` · S. Indexed copies of the same exe crowd the list (`notepad` → eight
-  Wine copies); prefer Program Files and the user's apps, or group copies by name.
 - **Open with on folders** · `idea` · S. Open with › on folders (VS Code on a folder), if wanted.
 
 ### Actions on results
 
-- **Action list: closer filter matching** · `idea` · S. The action filter uses the result matcher, so loose subsequence
-  matches show too (`end` also lists "Close window"). Consider prefix and word-start matches only for the short action list.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.
 - **Aliases for plugin searches kept out of All** · `idea` · S. A plugin search with `sectionSize` 0 isn't searched in
   All, so its items' aliases need its prefix; `PluginSearchProvider` could implement `IAliasTargets.AliasResults` for
   `list` searches (the launcher has their items).
-- **`.sln` / `.slnx` → Open with Rider, Visual Studio or VS Code** · `idea` · S–M. Detect which IDEs are installed
-  (an Open with rule already covers one IDE per extension).
 - **Text entry for other actions** · `idea`. The text-entry action level built for aliases (`ResultAction.Input`) could
   serve web search or "Rename" style actions.
 
@@ -308,9 +317,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### New result sources (providers)
 
-- **Launcher features, one session each** (user request 2026-12-02; each its own toggleable provider: a
-  `ProviderSwitches` property + key + `ByKey` row and a Settings › Search row):
-  - **Web search** · `idea` · S–M. PowerToys' `??`, in the default browser.
 - **Paths and environment variables: follow-ups** · `idea` · S each. Expand `shell:` names (`shell:startup`) as Win+R
   does; list a server's shares for `\\server\` (`NetShareEnum`, in the background); let the user add names to the secret
   rule if a variable slips through; Tab to complete a typed path into the box (Tab moves the selection today).
@@ -378,8 +384,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **Paste with another key** · `idea` · S. (Paste as plain text was built on 2026-12-07.) Some terminals paste with Ctrl+Shift+V; a per-app paste key
     (by process name) or a "Type it" action (`SendInput` with Unicode characters) would cover them. An elevated window
     can't be typed into by a normal program at all; the text stays on the clipboard for a manual paste there.
-- **Windows actions: Open Recycle Bin, UEFI firmware settings, Lock and turn off screen together** · `idea` · S.
-  PowerToys has the first two; the third is one row more.
 - **Older ideas:** user-defined script commands (JSON), per-workspace "default apps". Both `idea`.
 - **Speech to text in the launcher** · `idea` · M–L · 2026-12-07 (user idea). Dictate the query (or text to paste)
   instead of typing it. Needs a choice of engine (Windows' own speech recognition / `Windows.Media.SpeechRecognition`,
@@ -399,10 +403,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     `forced-colors` with system colours.
   - **Text size** · S–M. WPF ignores Windows' "Make text bigger"; a launcher "Text size" setting (a scale on the content)
     and slightly larger 10.5 px keycaps and section labels.
-  - **Present mode and reduced motion** · S. Its slides, pulse and ripple ignore Windows' animation setting and
-    `accessibility.reduceMotion`; its fade callbacks need care.
-  - **First-run tip** · S. A one-time home-screen row ("F1 lists every key, Ctrl+K acts on a result"), and a default
-    `cheatSheetHotkey`.
   - **GlazeWM key clashes** · S. Decide on Alt+←/→/↑, Alt+Enter, Alt+D/F/V, AltGr+R (Ctrl+Alt+R) and confirmations for
     Alt+Shift+Q / E (`glazewm.md`, Known issues).
   - **Installer wording** · S. A plain-language pass over the remaining errors (exit codes, `-ReplaceGlazeConfig`,
@@ -449,8 +449,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     `StartHotkeys` / `StartFocusBorder` already are.
   - **Calculator in parts** · M. `Calculator.cs` (about 850 lines) as tokenizer and parser, evaluator, and units and
     formatting.
-  - **Malformed plugin messages** · S. Tests for truncated, oversized, wrong-type and duplicate-id frames on the plugin
-    pipe (untrusted input; check what `PluginTests` covers first).
   - **Shorter tables in launcher.md** · M. The How it works and Tests tables still have cells of 1–2 KB; one line per
     file, with the details in subsections, would make them readable.
 

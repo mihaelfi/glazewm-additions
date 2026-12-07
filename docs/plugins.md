@@ -579,7 +579,7 @@ Standard JSON-RPC codes, plus the protocol's own:
 | Code | Name | Meaning |
 |---|---|---|
 | -32700 | Parse error | A line that isn't valid JSON. The host never sends this for a plugin's line; it counts it (below). |
-| -32600 | Invalid request | Not a JSON-RPC 2.0 message (a batch, no `method`...). |
+| -32600 | Invalid request | Not a JSON-RPC 2.0 message: a batch, or an `id` that is an object, array or boolean, or a `method` that isn't a string (answered with the message's id when it has a valid one, else `null`, and counted as a bad line). |
 | -32601 | Method not found | |
 | -32602 | Invalid params | `initialize` with an invalid declaration (`data.problems`), a `search` for an unknown search... |
 | -32603 | Internal error | |
@@ -588,6 +588,10 @@ Standard JSON-RPC codes, plus the protocol's own:
 | -32002 | Item gone | The item doesn't exist any more; the launcher hides it until the next list. |
 | -32003 | Unsupported version | `initialize` with a `protocolVersion` the launcher can't speak; `data.supported` is `{"min": 1, "max": 1}`. |
 | -32004 | Not now | The plugin can't do it at the moment (its app is busy, a modal dialog). Shown like -32001. |
+
+**An error reply** fails the launcher's request whatever its shape: an `error` that isn't `null` counts even as a bare
+string or with a `code` that isn't a number (then `-32603`). A second reply to the same request, or one to a request the
+launcher no longer waits for, is ignored.
 
 **A misbehaving plugin is disconnected, never trusted to recover on its own:** no `initialize` within 5 s; 10 lines that
 aren't valid JSON or JSON-RPC within a minute; a line longer than `maxMessageBytes`; a declaration error. The disconnect
