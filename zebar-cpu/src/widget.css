@@ -297,7 +297,7 @@ h1, h2, p { margin: 0; }
   .settings-drive small, .settings-profile small { display: none; }
 }
 
-/* Now / Avg / Peak tables (`process-history.tsx`): CPU, and I/O in Storage and Network. */
+/* Now / Avg / Peak tables (`process-history.tsx`): every popup's process list. */
 .history-process-table th:nth-child(2) { width: 58px; }
 .history-process-table th:nth-child(n+3) { width: 78px; }
 .history-process-table td:nth-child(n+3) { text-align: right; color: var(--muted); }

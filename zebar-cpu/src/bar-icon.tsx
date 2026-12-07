@@ -25,3 +25,13 @@ export function BarIcon(props: { name: keyof typeof paths }) {
     </svg>
   );
 }
+
+/** The Settings gear: dashes on the outer ring form the teeth. */
+export function GearIcon(props: { class: string }) {
+  return (
+    <svg class={props.class} viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="2.75 2.75" />
+      <circle cx="10" cy="10" r="4.6" fill="none" stroke="currentColor" stroke-width="2" />
+    </svg>
+  );
+}

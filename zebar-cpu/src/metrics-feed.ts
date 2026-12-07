@@ -3,9 +3,6 @@ import { currentWidget, shellSpawn } from 'zebar';
 import schema from './settings-schema.json';
 import type { Timer } from './timer';
 
-/** Seconds of history used when no setting is available. */
-export const DEFAULT_HISTORY_SECONDS = 60;
-
 export interface MemorySample {
   used: number;
   available: number;
@@ -106,6 +103,24 @@ type FeedStatus = 'starting' | 'live' | 'unavailable';
 /** A poll returns about one sample; a full window can be hundreds of KB on a busy machine. */
 const POLL_TIMEOUT_MS = 900;
 const FULL_FETCH_TIMEOUT_MS = 5000;
+/** A live feed with no new sample for this long shows as unavailable. */
+const STALE_AFTER_MS = 3000;
+/** A failed poll this soon after the page loaded still shows "starting": the collector may be starting too. */
+const STARTUP_GRACE_MS = 4000;
+/** The bar starts the collector again at most this often while polls fail. */
+const RESPAWN_EVERY_MS = 6000;
+
+/** The collector exe in the pack folder, from a widget page's path (`…\pack\dist\bar.html`). */
+export const collectorPath = (htmlPath: string) =>
+  `${htmlPath.replace(/[\\/]dist[\\/][^\\/]+$/, '')}\\zebar-cpu-collector.exe`;
+
+/**
+ * The samples a feed keeps after a poll, at most `limit`: the response alone when it starts a new window (`fresh`:
+ * the first fetch, a longer window, a restarted collector), else the response appended to what was there.
+ */
+export function mergeSamples<Sample>(previous: readonly Sample[], incoming: readonly Sample[], fresh: boolean, limit: number) {
+  return (fresh ? incoming : [...previous, ...incoming]).slice(-limit);
+}
 
 export async function requestMetrics<T>(path: string, timeoutMs = POLL_TIMEOUT_MS): Promise<T> {
   // Zebar's service worker caches cross-origin GET responses.
@@ -117,15 +132,9 @@ export async function requestMetrics<T>(path: string, timeoutMs = POLL_TIMEOUT_M
   return response.json();
 }
 
-/**
- * Polls the collector once a second and keeps the last `historySeconds` samples.
- * The bar passes `startCollector` so it can start the collector when it isn't running.
- */
-export function useMetricsFeed(
-  startCollector = false,
-  historySeconds: Accessor<number> = () => DEFAULT_HISTORY_SECONDS,
-) {
-  return useHistoryFeed<MetricsSample>(historySeconds, startCollector);
+/** Polls the collector once a second and keeps the last `historySeconds` samples (the CPU, RAM and GPU popups). */
+export function useMetricsFeed(historySeconds: Accessor<number>) {
+  return useHistoryFeed<MetricsSample>(historySeconds, false);
 }
 
 /** The bar's feed. It also starts the collector when it isn't running. */
@@ -183,13 +192,14 @@ function useHistoryFeed<Sample extends { sequence: number }>(
       setGpus(history.gpus ?? []);
 
       cachedLimit = Math.min(limit, historySeconds());
-      if (requestSession === 0 || history.session !== session) {
+      const fresh = requestSession === 0 || history.session !== session;
+      if (fresh) {
         session = history.session;
         lastSequence = 0;
         lastSampleAt = 0;
-        setSamples(history.samples.slice(-cachedLimit));
-      } else if (history.samples.length) {
-        setSamples(previous => [...previous, ...history.samples].slice(-cachedLimit));
+      }
+      if (fresh || history.samples.length) {
+        setSamples(previous => mergeSamples(previous, history.samples, fresh, cachedLimit));
       }
 
       const newest = history.samples.at(-1);
@@ -199,18 +209,17 @@ function useHistoryFeed<Sample extends { sequence: number }>(
         setDriveRates(history.driveRates);
         setNetwork(history.network ?? undefined);
         setStatus('live');
-      } else if (lastSampleAt === 0 || performance.now() - lastSampleAt > 3000) {
+      } else if (lastSampleAt === 0 || performance.now() - lastSampleAt > STALE_AFTER_MS) {
         setStatus(lastSampleAt === 0 ? 'starting' : 'unavailable');
       }
     } catch {
       if (stopped) return;
-      if (lastSampleAt || startedAt > 4000) setStatus('unavailable');
+      // `startedAt` counts from page load: a widget that has been open a while says so at once.
+      if (lastSampleAt || startedAt > STARTUP_GRACE_MS) setStatus('unavailable');
       if (startCollector && startedAt >= retryAt) {
-        retryAt = startedAt + 6000;
+        retryAt = startedAt + RESPAWN_EVERY_MS;
         try {
-          const packPath = currentWidget().htmlPath.replace(/[\\/]dist[\\/][^\\/]+$/, '');
-          const executable = `${packPath}\\zebar-cpu-collector.exe`;
-          await shellSpawn(executable, []);
+          await shellSpawn(collectorPath(currentWidget().htmlPath), []);
         } catch (error) {
           console.error('Could not start the metrics collector', error);
           setStatus('unavailable');

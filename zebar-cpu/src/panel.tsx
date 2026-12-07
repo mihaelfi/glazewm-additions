@@ -1,4 +1,4 @@
-import { createMemo, For, Index, Show } from 'solid-js';
+import { createEffect, createMemo, For, Index, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
@@ -24,9 +24,10 @@ const usageLabel = (value: number | undefined) => value === undefined ? '—' : 
 
 function Panel() {
   const close = useCloseActivityPanel();
-  const { settings } = useSettings();
+  const { settings, sync } = useSettings();
   const historySeconds = () => settings().historyMinutes * 60;
-  const { samples, status } = useMetricsFeed(false, historySeconds);
+  const { samples, status, settingsVersion } = useMetricsFeed(historySeconds);
+  createEffect(() => sync(settingsVersion()));
   const latest = () => samples().at(-1);
   const visibleSamples = createMemo(() => status() === 'live' ? samples() : []);
   const totalHistory = createMemo(() => visibleSamples().map(sample => sample.total));

@@ -1,6 +1,7 @@
 import { createSignal, For, onMount, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
+import { GearIcon } from './bar-icon';
 import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
@@ -191,12 +192,8 @@ function SettingsPanel() {
 
   return (
     <main class="panel popup-frame activity-popup settings-panel" aria-labelledby="settings-title">
-      <PanelHeader id="settings-title" title="Settings" onClose={close} settings={false} icon={
-        <svg class="bar-icon gear-icon" viewBox="0 0 20 20" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="2.75 2.75" />
-          <circle cx="10" cy="10" r="4.6" fill="none" stroke="currentColor" stroke-width="2" />
-        </svg>
-      } />
+      <PanelHeader id="settings-title" title="Settings" onClose={close} settings={false}
+        icon={<GearIcon class="bar-icon gear-icon" />} />
 
       <div class="settings-scroll">
       <Show when={loaded()} fallback={<p class="process-status" role="status">Loading settings…</p>}>

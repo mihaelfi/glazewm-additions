@@ -148,7 +148,7 @@ function Bar() {
 
   async function clickClock() {
     const timer = activeTimer();
-    if (!timer || !isOverdue(timer, Date.now())) {
+    if (!timer || !isOverdue(timer, now())) {
       await togglePanel('clock');
       return;
     }

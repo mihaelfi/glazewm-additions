@@ -1,4 +1,4 @@
-import { createMemo, Show } from 'solid-js';
+import { createEffect, createMemo, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
 import { BarIcon } from './bar-icon';
@@ -24,9 +24,10 @@ const formatUsage = (value: number | undefined) => value === undefined ? '—' :
 
 function RamPanel() {
   const close = useCloseActivityPanel();
-  const { settings } = useSettings();
+  const { settings, sync } = useSettings();
   const historySeconds = () => settings().historyMinutes * 60;
-  const { samples, status } = useMetricsFeed(false, historySeconds);
+  const { samples, status, settingsVersion } = useMetricsFeed(historySeconds);
+  createEffect(() => sync(settingsVersion()));
   const { processes, window: processWindow, status: processStatus } = useProcessHistory('/memory/processes', historySeconds);
 
   const memory = () => status() === 'live' ? samples().at(-1)?.memory : undefined;

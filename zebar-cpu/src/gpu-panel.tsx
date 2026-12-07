@@ -40,9 +40,10 @@ const loadOf = (sample: GpuSample | undefined, index: number | undefined) =>
 
 function GpuPanel() {
   const close = useCloseActivityPanel();
-  const { settings, loaded } = useSettings();
+  const { settings, loaded, sync } = useSettings();
   const historySeconds = () => settings().historyMinutes * 60;
-  const { samples, status, gpus } = useMetricsFeed(false, historySeconds);
+  const { samples, status, gpus, settingsVersion } = useMetricsFeed(historySeconds);
+  createEffect(() => sync(settingsVersion()));
   const [adapter, setAdapter] = createSignal(0);
   // Start on the GPU the bar follows, until the user picks a tab.
   let picked = false;
