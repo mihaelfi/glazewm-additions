@@ -734,6 +734,7 @@ This part is the launcher's behaviour, not the protocol, and may evolve without 
 
 A VS Code extension (in the separate plugins repository) offering open tabs and recent folders. Each VS Code window
 runs its own extension host, so each window is one instance, named by its folder.
+The offline installer packs it as `glazelauncher.vsix` and installs it where VS Code is found (`installer/README.md`).
 
 ### Declaration
 

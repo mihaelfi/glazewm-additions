@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Import-Module "$PSScriptRoot\Setup.psm1" -Force
 Import-Module "$PSScriptRoot\Bundle.psm1" -Force
+Import-Module "$PSScriptRoot\Plugins.psm1" -Force
 
 function Assert($Passed, $Message) {
     if (!$Passed) { throw $Message }
@@ -91,9 +92,9 @@ $unknown = Add-GlazeIgnoreRules "window_rules: [{ commands: ['ignore'] }]`n"
 Assert ($unknown.Warning -and !$unknown.Added.Count -and $unknown.Text -eq "window_rules: [{ commands: ['ignore'] }]`n") 'Unknown layouts stay unchanged.'
 $glazeFile = Join-Path $root 'config.yaml'
 [IO.File]::WriteAllText($glazeFile, $older, [Text.UTF8Encoding]::new($true))
-Assert ((Update-GlazeIgnoreRules $glazeFile).Added.Count -eq $standard.Count) 'Planning must report the missing rules.'
+Assert ((Update-GlazeConfig $glazeFile).Added.Count -eq $standard.Count) 'Planning must report the missing rules.'
 Assert (!(Test-Path -LiteralPath "$glazeFile.out")) 'Planning must not write.'
-$null = Update-GlazeIgnoreRules $glazeFile "$glazeFile.out"
+$null = Update-GlazeConfig $glazeFile "$glazeFile.out"
 $bytes = [IO.File]::ReadAllBytes("$glazeFile.out")
 Assert ($bytes[0] -eq 0xEF -and $bytes[3] -eq [byte][char]'g') 'Patching must keep a UTF-8 BOM exactly once.'
 Assert ([IO.File]::ReadAllText($glazeFile) -eq $older) 'Patching writes only the staged copy.'
@@ -352,4 +353,183 @@ Write-SetupJson (Join-Path $package 'bundle.json') @{ format = 1; kind = 'update
     }) }
 ) }
 Assert ((Read-SetupBundle $package).Components.ContainsKey('browser')) 'An update bundle can carry the browser extension.'
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule updates, the installing account, widget entry points, rollback, preference preservation, hash rejection, and the browser extension (policies, plans, registry, CRX packages, bundles).'
+# ---- options, components and reconfiguring ----
+$o = Get-SetupOptions -Defaults -VsCodeFound $true
+Assert ($o.vscodeExtension -and $o.indexInstalled -and !$o.index) 'Defaults: the VS Code extension where VS Code is, GlazeIndex installed, indexing off.'
+Assert (!(Get-SetupOptions -Defaults).vscodeExtension) 'Without VS Code there is no VS Code extension.'
+$saved = [pscustomobject] @{ zebar = $false; index = $true; clipboard = $true; browserTabs = $false; autostart = $false
+    barStyle = 'compact'; barHeight = 40; browserExtension = @('Edge') }
+$o = Get-SetupOptions -Defaults -Current $saved
+Assert (!$o.zebar -and $o.index -and $o.barStyle -eq 'compact' -and (@($o.browserExtension) -join ',') -eq 'Edge' -and
+    !$o.vscodeExtension -and $o.indexInstalled) 'Reconfiguring starts from the saved answers; older records get defaults for new options.'
+
+$components = @('launcher', 'index', 'widgets', 'collector', 'zebar', 'webview2', 'browser', 'vscode') |
+    ForEach-Object { [pscustomobject] @{ id = $_; version = '1.0.8'; requires = [pscustomobject] @{} } }
+$o = Get-SetupOptions -Defaults
+$selection = Select-SetupComponents $components $o @{} $true $false ([pscustomobject] @{})
+Assert ((@($selection.Active.id) -join ',') -eq 'launcher,index,widgets,collector,zebar,webview2') 'GlazeIndex is installed with indexing off.'
+Assert ((@($selection.Skipped.Id) -join ',') -eq 'browser,vscode') 'Plugins nobody chose are left out, with a reason.'
+$o.zebar = $false; $o.vscodeExtension = $true; $o.browserExtension = @('Chrome')
+$selection = Select-SetupComponents $components $o @{} $true $false ([pscustomobject] @{})
+Assert ((@($selection.Active.id) -join ',') -eq 'launcher,index,browser,vscode') 'Without the bar: no Zebar parts; chosen plugins are installed.'
+$o.indexInstalled = $false
+try {
+    $null = Select-SetupComponents @($components[1]) $o @{} $false $false ([pscustomobject] @{})
+    throw 'Expected a refusal.'
+} catch { if ($_.Exception.Message -notlike '*-Reconfigure*') { throw } }
+Assert (!@((Select-SetupComponents @($components[1]) $o @{} $false $true ([pscustomobject] @{})).Active).Count) 'Planning shows an uninstalled part as left out.'
+$o.browserExtension = @()
+Assert (!@((Select-SetupComponents @($components[6]) $o @{} $false $false ([pscustomobject] @{})).Active).Count) 'An update with an unchosen plugin installs nothing and does not fail.'
+try {
+    $null = Select-SetupComponents @($components[0]) $o @{ launcher = '1.0.9' } $false $false ([pscustomobject] @{})
+    throw 'Expected a downgrade error.'
+} catch { if ($_.Exception.Message -notlike '*downgrade*') { throw } }
+
+# Startup waits: done, an app that exits, a slow app that still runs, an app that never starts.
+$script:polls = 0
+Wait-SetupCondition { ++$script:polls -ge 3 } 'a test' -TimeoutSeconds 2 -PollSeconds 0.01 *> $null
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$script:polls = 0
+try {
+    Wait-SetupCondition { $false } 'a dying app' -TimeoutSeconds 30 -Alive { ++$script:polls -le 2 } -PollSeconds 0.01 *> $null
+    throw 'Expected a failure.'
+} catch { if ($_.Exception.Message -notlike '*exited*') { throw } }
+Assert ($clock.Elapsed.TotalSeconds -lt 5) 'An app that exits ends the wait at once.'
+$clock.Restart()
+try {
+    Wait-SetupCondition { $false } 'a slow app' -TimeoutSeconds 0.3 -Alive { $true } -PollSeconds 0.02 *> $null
+    throw 'Expected a timeout.'
+} catch { if ($_.Exception.Message -notlike 'Timed out*') { throw } }
+Assert ($clock.Elapsed.TotalSeconds -ge 0.55) 'A slow app that still runs gets twice the time.'
+$clock.Restart()
+try {
+    Wait-SetupCondition { $false } 'a missing app' -TimeoutSeconds 0.3 -Alive { $false } -PollSeconds 0.02 *> $null
+    throw 'Expected a timeout.'
+} catch { if ($_.Exception.Message -notlike 'Timed out*') { throw } }
+Assert ($clock.Elapsed.TotalSeconds -lt 0.55) 'An app that never started gets the plain timeout.'
+
+# The bar's commands in an existing GlazeWM config.
+$zebarPath = 'C:\Program Files\glzr.io\Zebar\zebar.exe'
+$o = Get-SetupOptions -Defaults
+$withBar = Get-GlazeConfig $o $zebarPath
+$o.zebar = $false
+$noBar = Get-GlazeConfig $o $zebarPath
+$zebarLines = { param($text) @($text -split "`r?`n" | Where-Object { $_ -match 'zebar\.exe' }) -join '|' }
+$on = Set-GlazeZebarCommands $noBar $true $zebarPath
+Assert ($on.Changed -and !$on.Warnings.Count -and (& $zebarLines $on.Text) -eq (& $zebarLines $withBar)) 'Turning the bar on writes the generated profile''s lines.'
+Assert (!(Set-GlazeZebarCommands $on.Text $true $zebarPath).Changed) 'Turning it on twice changes nothing.'
+$off = Set-GlazeZebarCommands $withBar $false $zebarPath
+Assert ($off.Changed -and !(& $zebarLines $off.Text) -and $off.Text.Contains('GlazeSupervisor.exe') -and $off.Text.Contains("shutdown_commands: []`r`n")) 'Turning the bar off removes only its lines.'
+$block = "general:`n  startup_commands:`n    - 'shell-exec %USERPROFILE%/x.exe'`n    - 'shell-exec C:/Program Files/glzr.io/Zebar/zebar.exe' # bar`n" +
+    "  shutdown_commands: # stop`n    - 'shell-exec --hide-window taskkill /IM zebar.exe /F'`ngaps: {}`n"
+Assert ((Set-GlazeZebarCommands $block $false $zebarPath).Text -eq "general:`n  startup_commands:`n    - 'shell-exec %USERPROFILE%/x.exe'`n  shutdown_commands: [] # stop`ngaps: {}`n") 'Block lists keep LF endings, comments and other entries.'
+Assert ((Set-GlazeZebarCommands "gaps: {}`n" $true $zebarPath).Warnings.Count) 'A config without general is left alone with a warning.'
+$byName = "general:`n  startup_commands:`n    - 'shell-exec zebar'`n  shutdown_commands: ['shell-exec taskkill /IM zebar.exe /F /T']`n"
+Assert (!(Set-GlazeZebarCommands $byName $true $zebarPath).Changed) 'Zebar started by name counts as started.'
+Assert ((Set-GlazeZebarCommands $byName $false $zebarPath).Text -eq "general:`n  startup_commands: []`n  shutdown_commands: []`n") 'Removing Zebar started by name empties both lists.'
+Assert ((Set-GlazeZebarCommands "general:`n  startup_commands:`n    - 'shell-exec C:/zebar-tools/x.exe'`n" $true $zebarPath).Changed) 'A path that only contains zebar is not Zebar.'
+$glazeFile2 = Join-Path $root 'config-bar.yaml'
+[IO.File]::WriteAllText($glazeFile2, $withBar, [Text.UTF8Encoding]::new($false))
+$plan = Update-GlazeConfig $glazeFile2 '' $false $zebarPath -SkipIgnoreRules
+Assert ($plan.ZebarChanged -and !$plan.Added.Count -and [IO.File]::ReadAllText($glazeFile2) -eq $withBar) 'Planning the bar''s removal writes nothing.'
+
+$zebarJson = [pscustomobject] @{ startupConfigs = @(
+    [pscustomobject] @{ pack = 'glzr-io.starter'; widget = 'vanilla'; preset = 'default' }
+    [pscustomobject] @{ pack = 'other'; widget = 'w'; preset = 'p' }) }
+$zebarJson = Set-ZebarStartupConfig $zebarJson $true
+Assert ((@($zebarJson.startupConfigs.pack) -join ',') -eq 'cpu-activity,other') 'The bar starts first and replaces the starter bar.'
+Assert ((@((Set-ZebarStartupConfig $zebarJson $false).startupConfigs.pack) -join ',') -eq 'other') 'Removing the bar keeps other packs.'
+Assert (@((Set-ZebarStartupConfig $null $true).startupConfigs).Count -eq 1) 'A missing settings file gets the bar.'
+
+$launcherJson = [pscustomobject] @{ hotkey = 'Alt+Space'; search = [pscustomobject] @{ providers = [pscustomobject] @{ files = $false; plugins = $true } } }
+$o = Get-SetupOptions -Defaults
+$o.index = $true; $o.clipboard = $true; $o.browserTabs = $false
+$launcherJson = Update-LauncherPreferences $launcherJson $o
+Assert ($launcherJson.hotkey -eq 'Alt+Space' -and $launcherJson.fileIndex.autoStart -and $launcherJson.search.providers.files -and
+    $launcherJson.search.providers.clipboard -and !$launcherJson.search.providers.tabs -and $launcherJson.search.providers.plugins) 'Reconfiguring changes only the wizard''s launcher settings.'
+
+# ---- uninstall ----
+Assert ((Resolve-UninstallComponents @('All')) -join ',' -eq 'Startup,Browser,VsCode,Bar,Index,Launcher') 'All removes every part, the launcher last.'
+Assert ((Resolve-UninstallComponents @('index,bar')) -join ',' -eq 'Bar,Index') 'Parts come in removal order.'
+try { $null = Resolve-UninstallComponents @('Launcher'); throw 'Expected a refusal.' } catch { if ($_.Exception.Message -notlike '*-Component takes*') { throw } }
+$uninstallPaths = @{ BrowserDir = 'B'; BrowserHostDir = 'BH'; PackDir = 'P'; IndexDir = 'I'; IndexData = 'ID'; LauncherDir = 'L'; LauncherData = 'LD' }
+$keepData = Get-UninstallTargets (Resolve-UninstallComponents 'All') $uninstallPaths $false
+Assert (@(@('L', 'I', 'B', 'BH', (Join-Path 'P' 'dist')) | Where-Object { $_ -notin $keepData.Remove }).Count -eq 0) 'Uninstall removes the installed files.'
+Assert (@(@('LD', 'ID', 'P') | Where-Object { $_ -in $keepData.Remove }).Count -eq 0 -and 'LD' -in $keepData.Keep -and (Join-Path 'P' 'settings.json') -in $keepData.Keep) 'User data stays by default.'
+$dropData = Get-UninstallTargets (Resolve-UninstallComponents 'All') $uninstallPaths $true
+Assert ('LD' -in $dropData.Remove -and 'ID' -in $dropData.Remove -and 'P' -in $dropData.Remove -and !$dropData.Keep.Count) '-RemoveUserData removes it too.'
+
+# ---- plugins: browser selection, VS Code ----
+$change = Get-BrowserSelectionChange @('Edge', 'Chrome') @('Chrome')
+Assert ((@($change.Dropped) -join ',') -eq 'Edge' -and !$change.Added.Count) 'A browser left out of the selection is dropped.'
+Assert ((@((Get-BrowserSelectionChange @('Edge') @()).Dropped) -join ',') -eq 'Edge') 'None drops every browser.'
+Assert ((@((Get-BrowserSelectionChange @() @('Edge')).Added) -join ',') -eq 'Edge') 'A new browser is added.'
+$fakeHosts = "HKCU:\Software\GlazeDesktopTest-$([guid]::NewGuid().ToString('N'))"
+try {
+    Set-BrowserHostKey $fakeHosts 'Chrome' 'C:\x\host.json'
+    Assert (Test-BrowserHostKey $fakeHosts 'Chrome') 'A registered host is found.'
+    $null = Remove-BrowserHostKey $fakeHosts 'Chrome'
+    Assert (!(Test-BrowserHostKey $fakeHosts 'Chrome')) 'A removed host is gone.'
+} finally { Remove-Item -LiteralPath $fakeHosts -Recurse -ErrorAction SilentlyContinue }
+
+Assert ((Get-VsCodeEngineMinimum '^1.80.0') -eq [version] '1.80.0' -and $null -eq (Get-VsCodeEngineMinimum '*')) 'Engine ranges give their lowest version.'
+Assert ((Test-VsCodeEngine '^1.80.0' ([version] '1.146.0')) -and !(Test-VsCodeEngine '^1.80.0' ([version] '1.79.2')) -and (Test-VsCodeEngine '^1.80.0' $null)) 'An older VS Code is refused; an unknown one passes.'
+$vsCodeRoot = Join-Path $root 'VS Code'
+$null = [IO.Directory]::CreateDirectory((Join-Path $vsCodeRoot 'bin'))
+Set-Content -LiteralPath (Join-Path $vsCodeRoot 'bin\code.cmd') -Value '@echo off'
+Copy-Item -LiteralPath $fixture -Destination (Join-Path $vsCodeRoot 'Code.exe')
+$found = Find-VsCode @((Join-Path $root 'missing\bin\code.cmd'), (Join-Path $vsCodeRoot 'bin\code.cmd'))
+Assert ($found.Cli -eq (Join-Path $vsCodeRoot 'bin\code.cmd') -and $found.Exe -eq (Join-Path $vsCodeRoot 'Code.exe')) 'VS Code is found by its command line next to Code.exe.'
+Assert ($null -eq (Find-VsCode @((Join-Path $root 'missing\bin\code.cmd')))) 'No VS Code, nothing found.'
+
+$vsCodeExtension = Join-Path $root 'vscode-extension'
+foreach ($dir in @('out\src', 'out\test')) { $null = [IO.Directory]::CreateDirectory((Join-Path $vsCodeExtension $dir)) }
+$vsCodePackage = [ordered]@{ name = 'glazelauncher'; publisher = 'mihaelfi'; version = '0.2.0'; main = './out/src/extension.js'
+    engines = @{ vscode = '^1.80.0' }; extensionKind = @('ui'); devDependencies = @{ typescript = '5.9.3' } }
+Write-SetupJson (Join-Path $vsCodeExtension 'package.json') $vsCodePackage
+foreach ($name in @('out\src\extension.js', 'out\src\extension.js.map', 'out\test\a.test.js', 'README.md', 'LICENSE')) {
+    Set-Content -LiteralPath (Join-Path $vsCodeExtension $name) -Value $name
+}
+$vsix = New-VsCodeVsix $vsCodeExtension (Join-Path $root 'a.vsix')
+$null = New-VsCodeVsix $vsCodeExtension (Join-Path $root 'b.vsix')
+Assert ($vsix.Id -eq (Get-VsCodeExtensionId) -and $vsix.Version -eq '0.2.0' -and $vsix.Engine -eq '^1.80.0') 'The VSIX names the extension, its version and engine.'
+Assert ((Get-FileHash -LiteralPath (Join-Path $root 'a.vsix')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $root 'b.vsix')).Hash) 'VSIX packing is reproducible.'
+$zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'a.vsix'))
+try {
+    Assert ((@($zip.Entries.FullName) -join ',') -eq '[Content_Types].xml,extension.vsixmanifest,extension/LICENSE.txt,extension/README.md,extension/out/src/extension.js,extension/package.json') 'The VSIX leaves out tests and source maps.'
+    $reader = [IO.StreamReader]::new($zip.GetEntry('extension.vsixmanifest').Open())
+    try { $vsixManifest = [xml] $reader.ReadToEnd() } finally { $reader.Dispose() }
+    Assert ($vsixManifest.PackageManifest.Metadata.Identity.Version -eq '0.2.0' -and $vsixManifest.PackageManifest.Metadata.Identity.Publisher -eq 'mihaelfi') 'The VSIX manifest is valid XML with the identity.'
+} finally { $zip.Dispose() }
+$vsCodePackage.dependencies = @{ ws = '8.0.0' }
+Write-SetupJson (Join-Path $vsCodeExtension 'package.json') $vsCodePackage
+try { $null = New-VsCodeVsix $vsCodeExtension (Join-Path $root 'c.vsix'); throw 'Expected a refusal.' } catch { if ($_.Exception.Message -notlike '*vsce*') { throw } }
+$vsCodePackage.Remove('dependencies')
+Write-SetupJson (Join-Path $vsCodeExtension 'package.json') $vsCodePackage
+Remove-Item -LiteralPath (Join-Path $vsCodeExtension 'out\src\extension.js')
+try { $null = New-VsCodeVsix $vsCodeExtension (Join-Path $root 'c.vsix'); throw 'Expected a refusal.' } catch { if ($_.Exception.Message -notlike "*isn't built*") { throw } }
+
+# A bundle with the VS Code extension, and the program versions New-Bundle.ps1 records.
+$package = Join-Path $root 'plugin-package'
+$vsixTarget = Join-Path $package 'payload\vscode\glazelauncher.vsix'
+$indexTarget = Join-Path $package 'payload\index\GlazeIndex.exe'
+foreach ($target in @($vsixTarget, $indexTarget)) { $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) }
+Copy-Item -LiteralPath (Join-Path $root 'a.vsix') -Destination $vsixTarget
+Copy-Item -LiteralPath $fixture -Destination $indexTarget
+$recorded = Get-FileProductVersion $indexTarget
+$writeBundle = {
+    param($version)
+    Write-SetupJson (Join-Path $package 'bundle.json') @{ format = 1; kind = 'update'; architecture = 'x64'; version = '1.0.8'
+        source = @{ repository = @{ commit = 'abc'; dirty = $false } }
+        components = @(
+            @{ id = 'vscode'; version = '0.2.0'; requires = @{}; files = @(@{ path = 'payload/vscode/glazelauncher.vsix'; sha256 = (Get-FileHash -LiteralPath $vsixTarget).Hash.ToLowerInvariant() }) }
+            @{ id = 'index'; version = '1.0.8'; requires = @{}; build = @{ commit = 'abc'; fileVersions = @{ 'GlazeIndex.exe' = $version } }
+                files = @(@{ path = 'payload/index/GlazeIndex.exe'; sha256 = (Get-FileHash -LiteralPath $indexTarget).Hash.ToLowerInvariant() }) }
+        ) }
+}
+& $writeBundle $recorded
+Assert ((Read-SetupBundle $package).Components.ContainsKey('vscode')) 'An update bundle can carry the VS Code extension.'
+& $writeBundle "$recorded-other"
+try { $null = Read-SetupBundle $package; throw 'Expected a version error.' } catch { if ($_.Exception.Message -notlike '*manifest says*') { throw } }
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, options, components, startup waits, uninstall targets, and the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles).'
+Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

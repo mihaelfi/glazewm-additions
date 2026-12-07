@@ -1,94 +1,251 @@
 # Air-gapped Glaze desktop setup
 
-Run `Install.cmd` from the extracted release folder as the intended Windows user. Setup targets x64 Windows 10
-1809 (build 17763) and later, including Windows 11. It asks about the Zebar bar, graph or compact metrics, bar height,
-system-drive indexing, clipboard history, browser tabs, the browser extension (Edge and Chrome, see below) and starting
-at sign-in. GlazeWM and GlazeLauncher are the
-core of the setup. `Install.cmd -Defaults` enables the bar, local browser tabs and sign-in startup, with indexing and
-clipboard history off. Clipboard history, when enabled, is kept on this PC across restarts (text, images and copied
-files, up to 1 GB by default; the launcher's Settings › Clipboard page changes that). Setup launches the desktop stack
-after installing it.
+One self-contained folder installs the whole Glaze desktop on an offline PC, including all its prerequisites:
+- GlazeWM
+- the Zebar bar and its collector
+- GlazeLauncher with its supervisor
+- GlazeIndex
+- the launcher's browser extension (Edge and Chrome) and its VS Code extension
 
-`Install.cmd -PlanOnly` checks the entire bundle without running installers or editing the machine. For an existing
-GlazeWM config, `-ReplaceGlazeConfig` explicitly selects the generated profile and saves the previous YAML next to
-it. Existing launcher preferences and bar preferences take precedence over initial wizard choices. On updates,
-the installer reads the previous installation's choices and leaves application data in its original locations.
-Updates keep an existing GlazeWM config except for one addition: GlazeWM's standard `ignore` window rules that the config
-lacks (Zebar, browser picture-in-picture, and PowerToys, Command Palette, Lively and Office popups) are added as one new
-rule at the top of `window_rules`. The rest of the file, comments included, stays as it is. `-PlanOnly` lists the rules
-it would add. Setup saves the previous YAML as `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM and restarts
-Zebar. An entry the config already has, in any quoting or style, isn't added again, nor is one covered by a broader entry.
+Setup targets x64 Windows 10 1809 (build 17763) and later, including Windows 11. It installs for the Windows account that
+runs it, and the same folder updates, reconfigures and removes the installation.
 
-The shared prerequisite installers request UAC elevation. If a prerequisite needs a reboot, restart and rerun
-setup. Full bundles use the upstream default installation directories under `Program Files\glzr.io`.
-Setup installs into the profile of the account that runs it, so it must run as the user of the desktop it runs on.
-Administrator rights are fine. It compares its account with the owner of Explorer in the same session and refuses a
-different account, for example one entered in a "Run as administrator" prompt. If setup runs elevated while UAC is on,
-it warns that GlazeWM, Zebar and the launcher start with administrator rights until you sign out and back in. With UAC
-off, every app runs that way, so there's no warning.
-Before starting GlazeWM, setup checks that Windows trusts its Authenticode signature. If the pinned GlazeWM 3.10.1
-binary has a trust error, the interactive installer offers to add its verified CA certificates to the machine stores
-with administrator approval. With `-Defaults`, setup reports the error and directs you to
-`trust\Repair-GlazeTrust.cmd` for the separate approval. During a widget install or update, setup finds Explorer in
-the Windows system directory and writes the same path into both widgets' shell permissions and their local
-`dist/shell-paths.json`.
+## Quick start
+
+1. On the build PC, `Build-Release.ps1` writes `GlazeDesktop-<version>-x64.zip` and a `.sha256` file next to it. Copy both
+   with your approved offline media.
+2. On the target PC, check the ZIP: `Get-FileHash GlazeDesktop-<version>-x64.zip` must print the hash in the `.sha256`
+   file. If the ZIP came through a browser, mail or chat, right-click it › Properties › **Unblock** before extracting, so
+   Windows doesn't treat every extracted file as coming from the internet. `Install.cmd` also clears that mark on its own
+   folder.
+3. Extract the ZIP to a new folder and run `Install.cmd` as the user of this desktop. Administrator rights are fine, but
+   don't use "Run as administrator" with another account (see [Accounts and rights](#accounts-and-rights)).
+4. Answer the wizard. Setup installs the prerequisites, asking for administrator approval for each, then the apps, and
+   starts them.
+
+`Install.cmd -PlanOnly` checks the whole bundle and prints what setup would do, without changing anything.
+
+## What setup asks
+
+| Question | `-Defaults` | Notes |
+| --- | --- | --- |
+| The Zebar status bar, then its metric style (graph or compact) and height | on, graph, 38 px | The bar's own Settings change style and height later |
+| Index files on the system drive | off | GlazeIndex is always installed. This turns on indexing of the system drive and starting GlazeIndex with the launcher. Other drives are turned on in the launcher's Settings › File index |
+| Clipboard history | off | Kept on this PC across restarts (text, images, copied files, up to 1 GB by default; Settings › Clipboard) |
+| Local browser tabs in search | on | |
+| The browser extension | no | Asked only for installed browsers: Edge, Chrome or both ([details](#browser-extension-edge-and-chrome)) |
+| The VS Code extension | on where VS Code is installed | Asked only when VS Code is installed ([details](#vs-code-extension)) |
+| Start GlazeWM at sign-in | on | |
+
+Existing launcher and bar preferences take precedence over the wizard's first answers. Updates reuse the saved answers;
+`-Reconfigure` asks again.
+
+## Switches
+
+| Switch | What it does |
+| --- | --- |
+| `-Defaults` | No questions: the defaults above. Setup reports a GlazeWM trust error instead of offering the repair |
+| `-PlanOnly` | Checks the bundle and prints the plan; changes nothing. With `-Reconfigure` it asks and then only prints |
+| `-Reconfigure` | Asks the wizard's questions again on an installed PC, with the saved answers as defaults, and applies the changes ([details](#changing-the-choices-later)) |
+| `-BrowserExtension Edge`, `Chrome`, `Edge,Chrome`, `None` | Sets the browser extension choice; `None` removes it |
+| `-VsCodeExtension Yes` / `No` | Installs or removes the VS Code extension |
+| `-ReplaceGlazeConfig` | Full bundles: installs the generated GlazeWM config over an existing one (saved next to it as `config.yaml.before-install-<id>-<timestamp>`) |
+| `-StartupTimeout <seconds>` | How long setup waits for each app to start (default 60). An app that still runs at the limit gets the same time again; one that exits fails at once |
+| `-BundleDirectory <folder>` | Uses another bundle's `Bundle` folder with this installer |
+| `-Uninstall [-Component …] [-RemoveUserData] [-RemoveVendorApps] [-Force]` | Removes the installation or parts of it ([details](#uninstall)). `Uninstall.cmd` is the same as `Install.cmd -Uninstall` |
+| `-RemoveBrowserExtension` | The same as `-Uninstall -Component Browser -Force` |
+
+## What a full bundle contains
+
+| Component | Contents | Installed to | Updated by |
+| --- | --- | --- | --- |
+| `vcredist`, `webview2` | Microsoft's VC++ v14 x64 redistributable and WebView2 Evergreen runtime installers | the system | full bundles |
+| `glazewm`, `zebar` | GlazeWM 3.10.1 and Zebar 3.3.1 MSIs (hashes pinned) | `Program Files\glzr.io` | full bundles |
+| `launcher` | GlazeLauncher (self-contained .NET), GlazeSupervisor, GlazeBrowserHost | `%USERPROFILE%\.glzr\launcher` | `-Include Launcher` |
+| `index` | GlazeIndex | `%LOCALAPPDATA%\Programs\GlazeIndex` | `-Include Index` |
+| `collector`, `widgets` | The Zebar widget pack and its collector | `%USERPROFILE%\.glzr\zebar\cpu-activity` | `-Include Collector`, `-Include Widgets` |
+| `browser` | The browser extension folder and its signed CRX | `%LOCALAPPDATA%\GlazeLauncher\browser` | `-Include Browser` |
+| `vscode` | The VS Code extension (`glazelauncher.vsix`) | VS Code's extensions folder (through `code --install-extension`) | `-Include VsCode` |
+| `glazewm.yaml` | The GlazeWM config template | `%USERPROFILE%\.glzr\glazewm\config.yaml` (new installs) | every bundle carries it |
+| `trust\`, `diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check | stays in the folder | full bundles |
+
+`Bundle\bundle.json` lists every payload file with its SHA-256, each component's version, and where the bundle was
+built from: the commits of this repository and of the plugins repository, whether either had uncommitted changes, and
+the version the programs report (the launcher's). Setup checks all of it before changing anything and prints the
+commits. It refuses a downgrade and a component that doesn't match the installed ones.
+
+Setup records the installation in `%LOCALAPPDATA%\GlazeDesktop\installation.json`: the answers, the component versions
+and their commits.
+
+## Updates
+
+Run the update's `Install.cmd`, or pass the update's `Bundle` folder to the installed setup with `-BundleDirectory`. A
+component update needs a full installation first.
+
+- Updates keep an existing GlazeWM config except for one addition: GlazeWM's standard `ignore` window rules that the
+  config lacks (Zebar, browser picture-in-picture, and PowerToys, Command Palette, Lively and Office popups) are added as
+  one new rule at the top of `window_rules`. The rest of the file, comments included, stays as it is. An entry the config
+  already has, in any quoting or style, isn't added again, nor is one covered by a broader entry. `-PlanOnly` lists the
+  rules it would add. Setup saves the previous YAML as `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM
+  and restarts Zebar.
+- Setup stages its per-user changes, saves replaced files and folders with a `.before-install-<id>-<timestamp>` suffix,
+  and checks that the affected apps start. A failed install or startup restores the previous versions and prints any
+  backup it could not restore. The vendor installers and the apps' own user data are outside this. If the PC loses power
+  during a swap, keep the backups and staged files for manual recovery.
+- Registry entries (sign-in, browser host, policy) and the VS Code extension are applied after the files are in place
+  and the apps run. A failure there is reported, and the installed files stay.
+- A widget release always ships the complete `dist`. Widgets and the collector must match: package the widget build
+  tested with that collector in the same bundle.
+- Every bundle carries the installer scripts and `glazewm.yaml`, so an update also delivers installer fixes.
+
+### Changing the choices later
+
+`Install.cmd -Reconfigure` asks the wizard's questions again, with the current answers as defaults, and applies the
+changes:
+- **Indexing:** turns the launcher's file search and GlazeIndex's start with the launcher on or off. Turning it on also
+  indexes the system drive.
+- **Clipboard history and browser tabs:** changes the launcher's settings.
+- **Browser and VS Code extensions:** installs them or removes them.
+- **Sign-in:** adds or removes the sign-in entry.
+- **The bar:** turning it on installs Zebar, the widgets and the collector, so run it from a full bundle. Setup adds
+  Zebar to its startup list and its start and stop commands to the GlazeWM config. Turning it off removes those entries;
+  the files stay (`-Uninstall -Component Bar` removes them), and so does the config's top gap.
+
+## Uninstall
+
+`Uninstall.cmd` (or `Install.cmd -Uninstall`) lists what it will remove and what it keeps, and asks before removing
+anything (`-Force` skips the question; `-PlanOnly` only lists). It runs from any bundle folder. Without `-Component` it
+removes everything:
+
+| Part | `-Component` | Removes |
+| --- | --- | --- |
+| Sign-in entry | `Startup` | The `GlazeDesktop` value under `HKCU\...\Run` |
+| Browser extension | `Browser` | The host registration (HKCU; HKLM and setup's force-install entries as administrator), `%LOCALAPPDATA%\GlazeLauncher\browser` and `browser-host` |
+| VS Code extension | `VsCode` | `mihaelfi.glazelauncher`, through VS Code's command line |
+| The bar | `Bar` | Zebar's startup entry for the pack, the bar's GlazeWM commands (backed up), the pack's `dist`, `zpack.json` and collector |
+| GlazeIndex | `Index` | `%LOCALAPPDATA%\Programs\GlazeIndex` |
+| Everything | (default, or `All`) | All of the above, the launcher (`%USERPROFILE%\.glzr\launcher`) and setup's record. The GlazeWM config is moved to `config.yaml.before-uninstall-<id>`, so GlazeWM writes its default config at its next start |
+
+User data stays unless `-RemoveUserData` is given:
+- `%LOCALAPPDATA%\GlazeLauncher`: settings, usage, clipboard history, logs and plugins.
+- `%LOCALAPPDATA%\GlazeIndex`: settings, the index snapshots and the log.
+- The bar's `settings.json` and `timer.json`.
+
+`-RemoveVendorApps` (with everything) also uninstalls the GlazeWM and Zebar apps. Windows asks for administrator
+approval. The shared WebView2 and VC++ runtimes stay. An unpacked browser extension is removed in the browser's
+extensions page. Without `-RemoveVendorApps`, GlazeWM keeps running until you sign out or press Alt+Shift+E.
 
 ## Browser extension (Edge and Chrome)
 
-The GlazeLauncher browser extension (the plugins repository's `browser/`) lists every open tab in the launcher with its URL
-and keeps pictures of tabs for the launcher's preview. The wizard offers it for the browsers that are installed (Edge,
-Chrome, both, or no; `-Defaults`: no). `-BrowserExtension Edge`, `Chrome`, `Edge,Chrome` or `None` sets the choice on
-the command line and changes a saved one. The bundle carries the extension when it was built with `-Include Browser`.
+The GlazeLauncher browser extension (the plugins repository's `browser/`) lists every open tab in the launcher with its
+URL, and keeps pictures of tabs for the launcher's preview. The wizard offers it for the installed browsers.
 
-How it gets into the browser depends on the PC, because Chrome and Edge force-install an extension from outside their
-stores only on a managed PC (joined to an AD domain or Entra ID, or enrolled in MDM). Policy written by a local
-administrator on a workgroup PC isn't enough; the browsers ignore it.
+How it gets into the browser depends on the PC. Chrome and Edge force-install an extension from outside their stores
+only on a managed PC (joined to an AD domain or Entra ID, or enrolled in MDM). Policy written by a local administrator
+on a workgroup PC isn't enough; the browsers ignore it.
 
-- **Always (no administrator rights):** the extension's folder goes to `%LOCALAPPDATA%\GlazeLauncher\browser\extension`,
-  and GlazeBrowserHost is registered as its native messaging host for the user
-  (`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser`, the same under `Google\Chrome`), with
-  the manifest `com.glazelauncher.browser.json` next to the folder. The host is `GlazeBrowserHost.exe` from the launcher
-  component, copied to `%LOCALAPPDATA%\GlazeLauncher\browser-host\` (the browser keeps it running, so it must not run from
-  the launcher's folder); a running copy is renamed aside and the new one takes its place. The launcher refreshes the
-  copy at each start too.
-- **Managed PC and setup running as administrator:** the signed package and an update manifest go to
-  `%ProgramData%\GlazeLauncher\browser\` (`GlazeLauncher.crx`, `updates.xml`, `file:///` URLs), and an
-  `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...` (the next free number; other entries
-  stay). The browser installs it at its next start. A Group Policy that manages the same list may remove the entry.
-  Edge's documentation names AD-joined PCs only, so on an Entra- or MDM-only PC check that it appears.
-- **Otherwise:** setup prints the steps: open `edge://extensions` or `chrome://extensions`, switch on Developer mode,
-  Load unpacked, pick the folder above. Keep Developer mode on (Chrome turns unpacked extensions off without it); Edge
-  asks at each start whether to turn developer-mode extensions off: keep them.
-- **Policies that block it** are read and reported (Edge and Chrome, machine and user): `ExtensionInstallBlocklist`
-  (`*` or the id, unless allowlisted), `ExtensionSettings` (`*` blocked, the id removed or blocked, `allowed_types`),
-  `ExtensionAllowedTypes`, `ExtensionDeveloperModeSettings` and `DeveloperToolsAvailability` (developer mode off),
-  `NativeMessagingBlocklist`, and `NativeMessagingUserLevelHosts` (then the host is registered for the PC when setup runs
-  as administrator).
+- **Always (no administrator rights):**
+  - The extension's folder goes to `%LOCALAPPDATA%\GlazeLauncher\browser\extension`.
+  - GlazeBrowserHost is registered as its native messaging host for the user, under
+    `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser` (the same under `Google\Chrome`). The
+    manifest `com.glazelauncher.browser.json` sits next to the extension folder.
+  - The host is `GlazeBrowserHost.exe` from the launcher component, copied to `%LOCALAPPDATA%\GlazeLauncher\browser-host\`.
+    The browser keeps the host running, so it must not run from the launcher's folder. A running copy is renamed aside
+    and the new one takes its place, and the launcher refreshes the copy at each start.
+- **Managed PC and setup running as administrator:**
+  - The signed package and an update manifest go to `%ProgramData%\GlazeLauncher\browser\` (`GlazeLauncher.crx` and
+    `updates.xml`, with `file:///` URLs).
+  - An `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...`, at the next free number; other
+    entries stay. The browser installs the extension at its next start.
+  - A Group Policy that manages the same list may remove the entry. Edge's documentation names AD-joined PCs only, so on
+    an Entra- or MDM-only PC, check that the extension appears.
+- **Otherwise:** setup prints the steps:
+  1. Open `edge://extensions` or `chrome://extensions`.
+  2. Switch on Developer mode.
+  3. Choose Load unpacked and pick the folder above.
 
-`Install.cmd -PlanOnly` shows all of it before installing: whether the PC is joined (domain, Entra ID, MDM), whether setup
-runs as administrator, and per installed browser the path (force-install, load unpacked, or blocked and why), plus what it
-would write. Updates that carry the extension replace the folder (the browser reloads an unpacked extension at its next
-start) or the package (a force-installed one updates from `updates.xml`). `Install.cmd -RemoveBrowserExtension` removes the
-host registration, setup's policy entries (as administrator) and the folders, and clears the choice; remove an unpacked
-copy in the browser's extensions page. The extension's id is pinned by the public key in its `manifest.json`; the host
-accepts only that id.
+  Keep Developer mode on; Chrome turns unpacked extensions off without it. Edge asks at each start whether to turn
+  developer-mode extensions off: keep them.
+- **Policies that block it** are read and reported, for Edge and Chrome, machine and user:
+  - `ExtensionInstallBlocklist` (`*` or the id, unless allowlisted)
+  - `ExtensionSettings` (`*` blocked, the id removed or blocked, `allowed_types`)
+  - `ExtensionAllowedTypes`
+  - `ExtensionDeveloperModeSettings` and `DeveloperToolsAvailability` (developer mode off)
+  - `NativeMessagingBlocklist`
+  - `NativeMessagingUserLevelHosts` (when setup runs as administrator, the host is then registered for the PC)
 
-## Make a release folder on the build PC
+`-PlanOnly` shows all of this before installing:
+- whether the PC is joined (domain, Entra ID, MDM)
+- whether setup runs as administrator
+- for each installed browser, the path (force-install, load unpacked, or blocked and why), plus what setup would write
 
-From the repository root, build the payloads before creating the bundle:
+Updates that carry the extension replace the folder, and the browser reloads an unpacked extension at its next start. A
+force-installed one updates from `updates.xml`. Dropping a browser from the choice (`-BrowserExtension` or
+`-Reconfigure`) removes its registration. Choosing none removes the folders too. The extension's id is pinned by the
+public key in its `manifest.json`, and the host accepts only that id.
+
+## VS Code extension
+
+The GlazeLauncher extension for VS Code (the plugins repository's `vscode/`, id `mihaelfi.glazelauncher`) gives the
+launcher the open tabs of every VS Code window and the recent folders.
+
+Setup looks for VS Code in this order:
+1. A per-user install (`%LOCALAPPDATA%\Programs\Microsoft VS Code`).
+2. A machine install (`Program Files`).
+3. Its App Paths entry.
+
+Setup offers the extension only where VS Code is found. It installs the bundled `glazelauncher.vsix` as the user with
+`code --install-extension`, which needs no network, and checks that VS Code is new enough for the extension's
+`engines.vscode`. New VS Code windows load the extension; reload open ones (Developer: Reload Window). A failure is
+reported and retried by the next run; it doesn't undo the rest of the installation.
+
+## Accounts and rights
+
+Setup installs into the profile of the account that runs it, so it must run as the user of the desktop it runs on:
+- Administrator rights are fine.
+- Setup compares its account with the owner of Explorer in the same session, and refuses a different account, for
+  example one entered in a "Run as administrator" prompt.
+- If setup runs elevated while UAC is on, it warns that GlazeWM, Zebar and the launcher start with administrator rights
+  until you sign out and back in. With UAC off every app runs that way, so there's no warning.
+
+The prerequisite installers (VC++, WebView2, GlazeWM, Zebar) ask for administrator approval each time. If one needs a
+reboot, restart and run setup again.
+
+`Install.cmd` runs PowerShell with `-ExecutionPolicy Bypass` for its own scripts, so Windows' default policy (Restricted
+on Windows 10) and a local RemoteSigned policy don't stop it. A Group Policy that requires signed scripts (AllSigned)
+overrides that. `Install.cmd` then says so and stops: an administrator must run setup or allow local scripts.
+
+Before starting GlazeWM, setup checks that Windows trusts GlazeWM's Authenticode signature. If the pinned GlazeWM
+3.10.1 binary has a trust error, the interactive installer offers to add its verified CA certificates to the machine
+stores, with administrator approval. With `-Defaults`, setup reports the error and points to
+`trust\Repair-GlazeTrust.cmd` for the separate approval.
+
+During a widget install or update, setup finds Explorer in the Windows system directory and writes the same path into
+both widgets' shell permissions and their local `dist/shell-paths.json`.
+
+## Build a release
+
+### Everything at once
+
+`Build-Release.ps1` runs from a checkout of this repository with the plugins repository next to it
+(`..\glazelauncher-plugins`, or `-PluginsRepository`):
+1. It builds every payload, stamped with the release version and the commit (the launcher's file version, GlazeIndex's
+   `--version`).
+2. It runs `New-Bundle.ps1 -Include Full`.
+3. It zips the result, with a `.sha256` file:
 
 ```powershell
-dotnet publish launcher/GlazeLauncher.csproj -c Release -r win-x64 --self-contained true -o installer/out/launcher
-cargo build --release --locked --manifest-path supervisor/Cargo.toml
-cargo build --release --locked --manifest-path indexer/Cargo.toml
-cargo build --release --locked --manifest-path zebar-cpu/Cargo.toml
-Push-Location zebar-cpu
-npm ci
-npm run build
-Pop-Location
+& .\installer\Build-Release.ps1 -ReleaseVersion 1.0.8 -ExtensionKey $extensionKeyPem `
+    -WebViewVersion $webViewRuntimeVersion -VcRuntimeVersion $vcRuntimeVersion
 ```
 
-Place these inputs in `installer/out/dependencies`:
+`-CargoArguments` and `-NpmInstallArguments` pass registry-mirror options to cargo and npm. They are string arrays, so
+call the script in PowerShell (`& .\installer\Build-Release.ps1 …`) rather than through `powershell -File`. The ZIP
+lands in `installer/out/`.
+
+### The inputs
+
+Place these in `installer/out/dependencies`:
 
 | Input | Source |
 | --- | --- |
@@ -97,95 +254,130 @@ Place these inputs in `installer/out/dependencies`:
 | `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` | [WebView2 Evergreen Standalone Installer, x64](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) |
 | `vc_redist.x64.exe` | [Visual C++ v14 x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) |
 
-Pass the WebView2 **runtime** version and VC++ version of the offline media to the packager. Release 1.0.2 used
-WebView2 `158.0.4370.61` and VC++ `14.52.37029.0`. Its ZIP contains the four vendor installers under
-`Bundle/payload/<component>/`. To reuse that exact media on another build PC, copy those files to
-`installer/out/dependencies` using the names in the table. Check the vendor redistributable terms before
-distributing the finished folder.
-The builder verifies the two upstream MSI hashes and records SHA-256 for every payload file. Full bundles also
-carry the pinned GlazeWM trust certificates in `trust/`. When updating the pinned GlazeWM MSI, verify the new
-executable hash, signer and timestamp chain against the CA sources in `trust/README.txt` and update the repair
-pins accordingly. Transfer the finished folder using your approved offline media. The manifest checks integrity
-against that source.
+- **WebView2 and VC++ versions:** pass the WebView2 **runtime** version and the VC++ version of the offline media to the
+  packager. Release 1.0.2 used WebView2 `158.0.4370.61` and VC++ `14.52.37029.0`. Its ZIP contains the four vendor
+  installers under `Bundle/payload/<component>/`; to reuse that exact media on another build PC, copy them to
+  `installer/out/dependencies` under the names in the table. Check the vendor redistributable terms before distributing
+  the finished folder.
+- **Pinned hashes:** the builder verifies the two upstream MSI hashes and records SHA-256 for every payload file. When
+  updating the pinned GlazeWM MSI, verify the new executable hash, signer and timestamp chain against the CA sources in
+  `trust/README.txt`, and update the repair pins.
+- **The extension key:** the browser extension is packed as a CRX3, signed with the PEM private key in `-ExtensionKey`.
+  The packer checks that the key's public half is the one `manifest.json` pins and that the id is the one setup expects.
+  Keep that key outside every repository and back it up: a new key means a new extension id. The packer is plain
+  PowerShell and .NET (`Bundle.psm1`, `New-ExtensionCrx`), with no browser or store needed. The zip is written by hand
+  (sorted, stored, fixed dates), so the same folder and key give the same bytes in Windows PowerShell and PowerShell 7.
+- **The VS Code extension:** `New-Bundle.ps1` packs the built `vscode` folder as a VSIX the same way
+  (`New-VsCodeVsix`: `extension/` with the package, its compiled `out\` without tests and source maps, the README,
+  CHANGELOG and LICENSE, plus the manifest files vsce writes). VS Code installs it like a vsce package. An extension
+  with runtime dependencies needs vsce; pass its `.vsix` with `-VsCodeExtension` instead.
+
+### Step by step
+
+The same as `Build-Release.ps1`, by hand, from the repository root:
 
 ```powershell
-# Set these to the actual versions in the runtime media above.
-.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.0 -OutputDirectory installer/out/full-1.0.0 `
+dotnet publish launcher/GlazeLauncher.csproj -c Release -r win-x64 --self-contained true -o installer/out/launcher -p:Version=1.0.8
+cargo build --release --locked --manifest-path supervisor/Cargo.toml
+cargo build --release --locked --manifest-path browser-host/Cargo.toml
+cargo build --release --locked --manifest-path indexer/Cargo.toml
+cargo build --release --locked --manifest-path zebar-cpu/Cargo.toml
+Push-Location zebar-cpu; npm ci; npm run build; Pop-Location
+Push-Location ..\glazelauncher-plugins\vscode; npm ci; npm run build; Pop-Location
+.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.8 -OutputDirectory installer/out/full-1.0.8 -ExtensionKey $extensionKeyPem `
     -WebViewVersion $webViewRuntimeVersion -VcRuntimeVersion $vcRuntimeVersion
-Compress-Archive -Path installer/out/full-1.0.0/* -DestinationPath installer/out/GlazeDesktop-1.0.0-x64.zip
 ```
 
-## Package an update
+`New-Bundle.ps1` warns when a payload is older than the last commit to its source folder (a forgotten rebuild), when a
+repository has uncommitted changes, and when the launcher wasn't built with the release version. A failed run leaves no
+half-made folder.
 
-The installer and format stay the same. Copy only the completed update to the target, and run its `Install.cmd` or
-pass the update's `Bundle` folder to the existing installer with `-BundleDirectory`. Use a new release version for
-updated payloads. Run the appropriate build command above before packaging.
+### Component updates
+
+Use a new release version for updated payloads, and copy only the update to the target.
 
 ```powershell
-.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.1 -Include Launcher -OutputDirectory installer/out/launcher-1.0.1
-.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.2 -Include Widgets -CollectorVersion 1.0.0 -OutputDirectory installer/out/widgets-1.0.2
-.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.3 -Include Widgets,Collector -WithWidgetManifest -OutputDirectory installer/out/widgets-1.0.3
-.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.8 -Include Launcher,Browser -OutputDirectory installer/out/browser-1.0.8 `
-    -BrowserExtension ..\glazelauncher-plugins\browser\extension -ExtensionKey $extensionKeyPem
+.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.9 -Include Launcher -OutputDirectory installer/out/launcher-1.0.9
+.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.9 -Include Widgets -CollectorVersion 1.0.8 -OutputDirectory installer/out/widgets-1.0.9
+.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.9 -Include Widgets,Collector -WithWidgetManifest -OutputDirectory installer/out/widgets-1.0.9
+.\installer\New-Bundle.ps1 -ReleaseVersion 1.0.9 -Include Browser,VsCode -ExtensionKey $extensionKeyPem -OutputDirectory installer/out/plugins-1.0.9
 ```
 
-`-Include Browser` (alone, with update components, or with `Full`) packs the extension folder as a CRX3 signed with the
-PEM private key in `-ExtensionKey`, after checking that the key's public half is the one `manifest.json` pins and that
-the id is the one setup expects. Keep that key outside every repository and back it up: a new key means a new
-extension id. The packer is plain PowerShell and .NET (`Bundle.psm1`, `New-ExtensionCrx`), with no browser or store
-needed: the zip is written by hand (sorted, stored, fixed dates), so the same folder and key give the same bytes in
-Windows PowerShell and PowerShell 7. The bundle's version for the component is the extension's own.
+- Use `-WithWidgetManifest` for changed widget entries, presets or shell permissions.
+- The browser and VS Code components take their versions from the extensions themselves.
+- An index-only update fails where GlazeIndex was uninstalled; `-Reconfigure` from a full bundle brings it back.
 
-A widget release always ships the complete `dist` directory. Use `-WithWidgetManifest` for changed widget entries,
-presets or shell permissions. If the collector version changes, package the widget build tested with that collector
-in the same bundle. Version and compatibility checks run before any target files change.
+## Testing
 
-Every bundle carries the installer scripts and `glazewm.yaml`, so an update can also deliver installer fixes. Release
-1.0.6 changes only those: the Zebar ignore rule above, and setup accepting administrators who install for their own
-desktop (until 1.0.5 it refused any account with an administrator token, which on PCs with UAC off is every
-administrator). Its smallest carrier on a 1.0.5 installation is a widget-only update
-of the current widgets (`-Include Widgets -CollectorVersion 1.0.5`). The collector alone doesn't work, because the
-installed widgets require collector 1.0.5. An index-only update fails where indexing was turned off.
+- `powershell -File installer\Test-Setup.ps1` (Windows PowerShell 5.1) tests the installer's logic, offline, with temp
+  folders and a throwaway HKCU key. It covers:
+  - the GlazeWM config edits, the wizard's answers and the component choice
+  - the startup waits, rollback and the uninstall targets
+  - bundle and version checks, the CRX and VSIX packers, and the browser policies
+- `Install.cmd -PlanOnly`, with `-Reconfigure`, `-BrowserExtension`, `-VsCodeExtension` or `-Uninstall`, checks a real
+  bundle on a real PC without changing it.
 
-Setup stages its per-user changes, saves replaced files or directories with a `.before-install-<id>-<timestamp>`
-suffix, and checks whether the affected apps start. A handled install or startup failure restores the staged
-files' previous versions and prints any backup that could not be restored. Vendor MSI/runtime installations are
-separate, as are user data written by the applications. If setup loses power during a swap, retain its backups
-and staged files for manual recovery.
+## Troubleshooting
 
-## Full release 1.0.5
+- **The Zebar bar sits in the middle of the screen** (setup 1.0.5 and earlier). Zebar 3.3.1 shows each widget window
+  first and only then marks it as a tool window, which GlazeWM skips. When GlazeWM 3.10.1 catches the bar in between,
+  which is likelier on a busy or slow PC at sign-in, it manages the bar. The bar can't be resized, so GlazeWM makes it
+  floating, and `floating.centered: true` centres it. GlazeWM's own default config has an `ignore` rule for the `zebar`
+  process to prevent this.
+  ([GlazeWM window management](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/manage_window.rs),
+  [Zebar widget windows](https://github.com/glzr-io/zebar/blob/v3.3.1/packages/desktop/src/widget_factory.rs).)
+  - Since 1.0.6, the template has the rule, and any update adds it to an existing config.
+  - To fix a PC by hand, add this line under the `GlazeLauncher` entry in `%USERPROFILE%\.glzr\glazewm\config.yaml`,
+    keeping its indentation:
 
-`installer/out/GlazeDesktop-1.0.5-x64.zip` uses the same application payloads as 1.0.4, including the launcher
-focus border and workspace actions and Zebar's Processes tabs and matching collector. Setup starts Zebar and
-GlazeSupervisor independently of its console, waits for each vendor installer's own exit, and starts GlazeWM
-if it is closed during a full upgrade. Setup verifies the local WebView2 runtime before telling Zebar's
-MSI to use it.
+    ```yaml
+          - window_process: { equals: 'zebar' }
+    ```
 
-Extract the ZIP and run `Install.cmd` for a fresh installation or to upgrade an installer-managed profile.
-Fresh profiles use the template that disables GlazeWM's own borders so the launcher draws the focus border.
-Existing GlazeWM profiles are preserved on upgrade. Use `-ReplaceGlazeConfig` only if you want to install the full
-new template with a backup. To keep a customized profile and use the launcher border, disable GlazeWM's own
-border effects in that profile.
+  - Then press Alt+Shift+R to reload the config, and restart Zebar so the bar returns to the top: in Task Manager, end
+    `zebar.exe`, then run `C:\Program Files\glzr.io\Zebar\zebar.exe`. Restarting GlazeWM (Alt+Shift+E, then start it
+    again) also works, because its startup commands start Zebar.
+- **"Timed out waiting for …"**: the app didn't start within `-StartupTimeout` (twice that while it still ran), and setup
+  restored the previous files. On a slow PC, run setup again with `-StartupTimeout 120`. Keep the last `Waiting for…`
+  lines and the error.
+- **GlazeWM reports "A referral was returned from the server"**: Windows doesn't trust GlazeWM's signature (an older
+  offline image). Run `trust\Repair-GlazeTrust.cmd`. See [VM acceptance](#vm-acceptance).
+- **GlazeWM reports "Failed to get container to focus"** in a Hyper-V Enhanced Session: see
+  [VM acceptance](#vm-acceptance) and `diagnostics\Check-GlazeDisplay.cmd`.
+- **Customized GlazeWM config and the launcher's focus border:** fresh profiles use a template that turns GlazeWM's own
+  borders off, so the launcher draws the focus border. Existing profiles are kept on updates: turn GlazeWM's border
+  effects off in yours, or use `-ReplaceGlazeConfig` for the whole new template (with a backup).
 
-## Known issue: the Zebar bar moves to the middle of the screen (fixed in 1.0.6)
+## Design notes
 
-Up to 1.0.5, the GlazeWM template ignored only GlazeLauncher. Zebar 3.3.1 shows each widget window first and only then
-marks it as a tool window, which GlazeWM skips. When GlazeWM 3.10.1 catches the bar in between, which is likelier on a
-busy or slow PC at sign-in, it manages the bar. The bar can't be resized, so GlazeWM makes it floating, and
-`floating.centered: true` centres it. GlazeWM's own default config has an `ignore` rule for the `zebar` process to prevent this.
-[GlazeWM window management](https://github.com/glzr-io/glazewm/blob/v3.10.1/packages/wm/src/commands/window/manage_window.rs),
-[Zebar widget windows](https://github.com/glzr-io/zebar/blob/v3.3.1/packages/desktop/src/widget_factory.rs).
+These are the decisions behind the installer (they were in `docs/backlog.md` until 2026-12-07):
+- **One x64 installer for Windows 10 1809 (build 17763) and later**, including Windows 11. 1809 is the oldest target
+  and the first test guest; match its edition and update level to the oldest air-gapped PC. GlazeLauncher declares
+  build 17763 as its minimum, and the collector's `SetProcessDpiAwarenessContext` exists from 1703. GlazeWM's own window
+  borders need Windows 11, so the launcher draws the focus border (see `docs/launcher.md`).
+- **Built on a connected PC; consumed offline.** The target takes only local bundles: a full one, or component updates.
+- **A full bundle carries everything:**
+  - the pinned GlazeWM and Zebar MSIs, and Microsoft's x64 WebView2 Evergreen Standalone installer and VC++ v14
+    redistributable (the collector, supervisor, GlazeIndex, browser host and GlazeWM import `VCRUNTIME140.dll`)
+  - the self-contained launcher with its supervisor and browser host, GlazeIndex, and the prebuilt widget pack and
+    collector
+  - the config template, the browser extension, the VS Code extension, and the CA certificates GlazeWM's signature may
+    need on older offline images
 
-The 1.0.6 template has the rule, and any 1.0.6 or later update adds it to an existing config (see above). To fix a PC by
-hand, add this line under the `GlazeLauncher` entry in `%USERPROFILE%\.glzr\glazewm\config.yaml`, keeping its indentation:
-
-```yaml
-      - window_process: { equals: 'zebar' }
-```
-
-Then press Alt+Shift+R to reload the config, and restart Zebar so the bar returns to the top: in Task Manager, end
-`zebar.exe`, then run `C:\Program Files\glzr.io\Zebar\zebar.exe`. Restarting GlazeWM (Alt+Shift+E, then start it again)
-also works, because its startup commands start Zebar.
+  The user's goal is to bring everything in one go, in one self-contained package. Until 2026-12-07 the plan kept plugin
+  installers such as the VS Code VSIX separate; now they are in.
+- **A durable update format.** A versioned manifest declares the architecture, component versions, compatibility,
+  hashes and provenance. The same installer handles a component bundle: it stages and verifies the complete payload,
+  stops what it replaces, swaps it at the stable path, and restores the previous files if startup fails. Settings,
+  usage, snapshots, timer state and local config stay out of the package and survive updates. Keep an upgrade test from
+  the first supported release.
+- **Widget updates** ship the complete `dist/` and declare the compatible Zebar and collector versions. Changed widget
+  entries need their `zpack.json` template, whose paths setup resolves for the user. A UI that needs a new collector API
+  ships with that collector.
+- **Target configuration.** GlazeWM's workspace anchors, startup commands, launcher hotkey and ignore rules come from
+  the template, and Zebar's startup pack from setup. Existing configs are backed up before setup changes them. Zebar
+  3.3.1 compares a requested shell path with the permission as an exact string, so setup writes one detected Explorer
+  path into `dist/shell-paths.json` and both popup permissions (a staged install on drive D passed).
 
 ## VM acceptance
 
@@ -250,6 +442,42 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ## Change log
 
+### 2026-12-07 (platform polish)
+- **One bundle carries everything.** `-Include Full` now adds the browser extension and the VS Code extension
+  (`vscode` component, `glazelauncher.vsix`). `New-Bundle.ps1` packs the built extension folder itself (`New-VsCodeVsix`;
+  checked with VS Code 1.146, which installed it like a vsce package). Setup finds VS Code, checks `engines.vscode`, asks
+  in the wizard (`-Defaults`: on where VS Code is), and installs it with `code --install-extension` after the swap.
+  `-VsCodeExtension Yes|No` sets the choice. This follows the user's goal of bringing everything in one go in one
+  self-contained package, and replaces the earlier "VSIX separate" decision (`docs/backlog.md`).
+- **Uninstall.** `-Uninstall` (and `Uninstall.cmd`) removes everything or parts of it: `-Component Startup, Browser,
+  VsCode, Bar, Index`. It keeps user data unless `-RemoveUserData`, and the vendor apps unless `-RemoveVendorApps`. It
+  asks first (`-Force`). `-RemoveBrowserExtension` is now `-Uninstall -Component Browser -Force`.
+- **GlazeIndex is always installed.** The indexing answer only says whether it indexes the system drive and starts with
+  the launcher. Earlier, "no" left GlazeIndex out, and turning file search on later couldn't work. Installations that
+  lack it get it with the next bundle that carries it.
+- **`-Reconfigure`** asks the wizard again and applies the changes: launcher settings, plugins, the sign-in entry, and
+  the bar (Zebar's startup list and its GlazeWM commands, `Set-GlazeZebarCommands`).
+- **`-BrowserExtension None` and dropped browsers** now remove the registration (and, for none, the folders), even with
+  a bundle that doesn't carry the extension. Earlier they did nothing.
+- **Registry entries and plugins** are applied after the swap, not inside its check, so a failure there no longer
+  leaves keys pointing at rolled-back files.
+- **Startup waits** default to 60 s (`-StartupTimeout`), print progress every 10 s, give an app that still runs twice
+  the time, and fail at once when it exits (`Wait-SetupCondition`).
+- **Mark-of-the-Web and execution policy.** The `.cmd` launchers clear the internet-zone mark on their folder, run with
+  `-ExecutionPolicy Bypass`, and explain a Group Policy that allows only signed scripts. Setup also unblocks the bundle.
+- **Provenance.** `bundle.json` records the commits of both repositories, whether they had uncommitted changes, and the
+  programs' versions; setup checks and prints them and keeps them in `installation.json`. `New-Bundle.ps1` warns about
+  stale payloads and dirty trees, and removes a half-made output on failure.
+- **`Build-Release.ps1`** builds every payload stamped with the version and commit, makes the full bundle, and writes
+  the ZIP with a `.sha256` file.
+- **Code layout.** The browser and VS Code functions moved to `Plugins.psm1`. `Update-GlazeIgnoreRules` is now
+  `Update-GlazeConfig`. `Install.ps1` reads as one flow: what to do, install, then post-install steps. The GlazeWM config
+  code stays in `Setup.psm1`, because the antivirus on the work PC removed it as a separate module.
+- **README** reorganised: quick start, questions, switches, bundle contents, updates, uninstall, plugins, rights,
+  building, testing, troubleshooting.
+- **Checked:** `Test-Setup.ps1` passes with the new cases. A full 1.0.8 bundle (placeholder WebView2 and VC++ files) was
+  built with `Build-Release.ps1` and planned with `Install.cmd -PlanOnly` (also `-Uninstall -PlanOnly`). Not run for
+  real here; the uninstall, `-Reconfigure` and the VS Code install need a live run on a test PC.
 ### 2026-12-07
 - **The browser extension in the offline installer** (user request: "the air-gapped installer must also deploy the
   browser extension for both Edge and Chrome"; the user's decision: both paths). Chrome and Edge force-install an

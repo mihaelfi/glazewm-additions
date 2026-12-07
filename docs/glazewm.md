@@ -1,10 +1,10 @@
 # GlazeWM configuration
 
-Read this when you touch the GlazeWM config, keybindings or `workspace.ps1`.
+Read this when you touch the GlazeWM config or keybindings.
 General rules and paths are in [`PROJECT_STATE.md`](../PROJECT_STATE.md); ideas and bugs are in [`backlog.md`](backlog.md).
 
-Live files (not in Git): `%USERPROFILE%\.glzr\glazewm\config.yaml` and
-`%USERPROFILE%\.glzr\glazewm\scripts\workspace.ps1`. Back up before editing (see PROJECT_STATE).
+Live file (not in Git): `%USERPROFILE%\.glzr\glazewm\config.yaml`. Back up before editing (see PROJECT_STATE). The old
+`scripts\workspace.ps1` is no longer used (see below).
 
 ## Current state
 
@@ -168,6 +168,12 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-07
+- **The installer can turn the bar on and off in an existing config** (`Install.cmd -Reconfigure`,
+  `-Uninstall -Component Bar`): it adds or removes only Zebar's `startup_commands` and `shutdown_commands` entries
+  (`Set-GlazeZebarCommands` in `installer\Setup.psm1`), with a backup, and keeps everything else byte for byte. Full
+  uninstall moves the config aside, so GlazeWM writes its default at its next start. Details: `installer/README.md`.
 
 ### 2026-12-06
 - **The installer's GlazeWM template now ignores Zebar** (and GlazeWM's other standard ignore rules: browser

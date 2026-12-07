@@ -43,9 +43,10 @@ function Read-SetupBundle([string] $Root) {
         launcher = 'GlazeLauncher.exe', 'GlazeLauncher.runtimeconfig.json', 'GlazeSupervisor.exe', 'GlazeBrowserHost.exe', 'coreclr.dll', 'e_sqlite3.dll'
         index = 'GlazeIndex.exe'; collector = 'zebar-cpu-collector.exe'; widgets = 'dist/bar.html'
         browser = 'extension/manifest.json', 'GlazeLauncher.crx'
+        vscode = 'glazelauncher.vsix'
     }
-    # Components a full bundle may leave out.
-    $optional = @('browser')
+    # Components a full bundle may leave out (bundles made before New-Bundle.ps1 always added them).
+    $optional = @('browser', 'vscode')
     $components = @{}
     $seen = @{}
     foreach ($component in $manifest.components) {
@@ -76,6 +77,17 @@ function Read-SetupBundle([string] $Root) {
                 throw 'GlazeLauncher must be a self-contained Windows Desktop publish.'
             }
         }
+        # The versions New-Bundle.ps1 read from the payload's programs must still be theirs.
+        if ($component.PSObject.Properties['build'] -and $component.build -and $component.build.PSObject.Properties['fileVersions']) {
+            foreach ($entry in $component.build.fileVersions.PSObject.Properties) {
+                $key = "payload/$id/$($entry.Name)"
+                if (!$index.ContainsKey($key)) { throw "Component '$id' records a version for the missing file '$($entry.Name)'." }
+                $actual = Get-FileProductVersion $index[$key]
+                if ($actual -ne [string] $entry.Value) {
+                    throw "Component '$id': $($entry.Name) is version '$actual', but the manifest says '$($entry.Value)'."
+                }
+            }
+        }
         $components.Add($id, $component)
     }
     if ($components.Count -eq 0 -or $seen.Count -ne $index.Count) { throw 'The manifest must list every payload file.' }
@@ -86,6 +98,34 @@ function Read-SetupBundle([string] $Root) {
         if (!$seen.ContainsKey('payload/widgets/zpack.json')) { throw 'The full bundle must include the widget manifest.' }
     }
     return [pscustomobject]@{ Manifest = $manifest; Components = $components }
+}
+
+function Get-FileProductVersion([string] $Path) {
+    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path).ProductVersion
+    if ($version) { $version.Trim() } else { '' }
+}
+
+# Where a build came from: the commit of the repository holding $Path, and whether tracked files differ from it.
+function Get-GitSource([string] $Path) {
+    if (!(Get-Command git -ErrorAction SilentlyContinue)) { return $null }
+    $directory = if (Test-Path -LiteralPath $Path -PathType Leaf) { Split-Path -Parent $Path } else { $Path }
+    $commit = (& git -C $directory rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0 -or !$commit) { return $null }
+    $changes = @(& git -C $directory status --porcelain --untracked-files=no 2>$null)
+    [ordered]@{ commit = ([string] $commit).Trim(); dirty = $changes.Count -gt 0 }
+}
+
+# A warning when a built payload is older than the last commit to its source folder (a forgotten rebuild).
+function Get-StalePayloadWarning([string] $Name, [string[]] $PayloadFiles, [string] $SourceFolder) {
+    if (!(Get-Command git -ErrorAction SilentlyContinue) -or !(Test-Path -LiteralPath $SourceFolder)) { return }
+    $stamp = (& git -C $SourceFolder log -1 --format=%ct -- . 2>$null)
+    if ($LASTEXITCODE -ne 0 -or !$stamp) { return }
+    $committed = [DateTimeOffset]::FromUnixTimeSeconds([long] $stamp).UtcDateTime
+    $newest = @($PayloadFiles | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } |
+        Sort-Object -Descending | Select-Object -First 1)
+    if ($newest.Count -and $newest[0] -lt $committed) {
+        "$Name was built $($newest[0].ToString('u')), before the last commit to $SourceFolder ($($committed.ToString('u'))). Rebuild it."
+    }
 }
 
 function Assert-SetupDependencies($Components, [hashtable] $Versions) {
@@ -374,4 +414,100 @@ function Read-ExtensionCrx([string] $Path) {
     return [GlazeCrx]::Read([IO.File]::ReadAllBytes($Path))
 }
 
-Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies, New-ExtensionCrx, Read-ExtensionCrx
+# ---- VS Code extension packages (VSIX) ----
+
+# Packs a built VS Code extension folder (package.json, its compiled main script) as a VSIX: extension/<files> plus the
+# extension.vsixmanifest and [Content_Types].xml that vsce writes, in the same reproducible zip as the CRX. It carries the
+# package, the README, CHANGELOG and LICENSE (as LICENSE.txt), and out\ without tests and source maps. An extension with
+# runtime dependencies needs vsce, which bundles node_modules. Returns what Read-VsCodeVsix reads back.
+function New-VsCodeVsix([string] $Source, [string] $Destination) {
+    Initialize-GlazeCrx
+    $root = (Get-Item -LiteralPath $Source).FullName.TrimEnd('\')
+    $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+    foreach ($field in @('publisher', 'name', 'version', 'main')) {
+        if (!$package.PSObject.Properties[$field] -or !$package.$field) { throw "The extension's package.json has no '$field'." }
+    }
+    if (!$package.PSObject.Properties['engines'] -or !$package.engines.PSObject.Properties['vscode']) {
+        throw "The extension's package.json has no engines.vscode."
+    }
+    if ($package.PSObject.Properties['dependencies'] -and @($package.dependencies.PSObject.Properties).Count) {
+        throw 'The extension has runtime dependencies; package it with vsce and pass the .vsix instead.'
+    }
+    $main = Join-Path $root ($package.main -replace '^\./', '')
+    if (!(Test-Path -LiteralPath $main -PathType Leaf) -and !(Test-Path -LiteralPath "$main.js" -PathType Leaf)) {
+        throw "The extension isn't built: '$($package.main)' is missing. Run npm run build in $root."
+    }
+
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ('GlazeVsix-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $extension = Join-Path $stage 'extension'
+        $null = [IO.Directory]::CreateDirectory($extension)
+        foreach ($name in @('package.json', 'README.md', 'CHANGELOG.md')) {
+            if (Test-Path -LiteralPath (Join-Path $root $name)) { Copy-Item -LiteralPath (Join-Path $root $name) -Destination $extension }
+        }
+        $license = @(Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Name -match '^LICEN[CS]E(\.(md|txt))?$' } | Select-Object -First 1)
+        if ($license.Count) { Copy-Item -LiteralPath $license[0].FullName -Destination (Join-Path $extension 'LICENSE.txt') }
+        $out = Join-Path $root 'out'
+        foreach ($file in Get-PlainFiles $out) {
+            $relative = $file.FullName.Substring($root.Length + 1)
+            if ($relative -like 'out\test\*' -or $file.Extension -eq '.map') { continue }
+            $target = Join-Path $extension $relative
+            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+        }
+
+        $escape = { param($text) [Security.SecurityElement]::Escape([string] $text) }
+        $kinds = @(if ($package.PSObject.Properties['extensionKind']) { $package.extensionKind }) -join ','
+        $description = if ($package.PSObject.Properties['description']) { $package.description } else { '' }
+        $displayName = if ($package.PSObject.Properties['displayName']) { $package.displayName } else { $package.name }
+        $licenseLine = if ($license.Count) { "    <License>extension/LICENSE.txt</License>`n" } else { '' }
+        $manifest = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n" +
+            "<PackageManifest Version=`"2.0.0`" xmlns=`"http://schemas.microsoft.com/developer/vsx-schema/2011`" xmlns:d=`"http://schemas.microsoft.com/developer/vsx-schema-design/2011`">`n" +
+            "  <Metadata>`n" +
+            "    <Identity Language=`"en-US`" Id=`"$(& $escape $package.name)`" Version=`"$(& $escape $package.version)`" Publisher=`"$(& $escape $package.publisher)`" />`n" +
+            "    <DisplayName>$(& $escape $displayName)</DisplayName>`n" +
+            "    <Description xml:space=`"preserve`">$(& $escape $description)</Description>`n" +
+            "    <Properties>`n" +
+            "      <Property Id=`"Microsoft.VisualStudio.Code.Engine`" Value=`"$(& $escape $package.engines.vscode)`" />`n" +
+            "      <Property Id=`"Microsoft.VisualStudio.Code.ExtensionKind`" Value=`"$(& $escape $kinds)`" />`n" +
+            "    </Properties>`n" + $licenseLine +
+            "  </Metadata>`n" +
+            "  <Installation>`n    <InstallationTarget Id=`"Microsoft.VisualStudio.Code`" />`n  </Installation>`n" +
+            "  <Dependencies />`n" +
+            "  <Assets>`n    <Asset Type=`"Microsoft.VisualStudio.Code.Manifest`" Path=`"extension/package.json`" Addressable=`"true`" />`n  </Assets>`n" +
+            "</PackageManifest>`n"
+        [IO.File]::WriteAllText((Join-Path $stage 'extension.vsixmanifest'), $manifest, [Text.UTF8Encoding]::new($false))
+        $types = @{ '.json' = 'application/json'; '.js' = 'application/javascript'; '.md' = 'text/markdown'; '.txt' = 'text/plain'; '.vsixmanifest' = 'text/xml' }
+        $extensions = @(Get-PlainFiles $stage | ForEach-Object { $_.Extension.ToLowerInvariant() } | Sort-Object -Unique)
+        $defaults = foreach ($ext in $extensions) {
+            $type = if ($types.ContainsKey($ext)) { $types[$ext] } else { 'application/octet-stream' }
+            "<Default Extension=`"$ext`" ContentType=`"$type`" />"
+        }
+        $contentTypes = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<Types xmlns=`"http://schemas.openxmlformats.org/package/2006/content-types`">" +
+            ($defaults -join '') + "</Types>`n"
+        [IO.File]::WriteAllText((Join-Path $stage '[Content_Types].xml'), $contentTypes, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllBytes($Destination, [GlazeCrx]::Zip($stage))
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return Read-VsCodeVsix $Destination
+}
+
+# A VSIX's identity from its extension/package.json: Id (publisher.name), Version and Engine (engines.vscode).
+function Read-VsCodeVsix([string] $Path) {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $entry = $zip.GetEntry('extension/package.json')
+        if (!$entry) { throw "'$Path' is not a VS Code extension package (no extension/package.json)." }
+        $reader = [IO.StreamReader]::new($entry.Open(), [Text.Encoding]::UTF8)
+        try { $package = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+    $engine = if ($package.PSObject.Properties['engines'] -and $package.engines.PSObject.Properties['vscode']) { [string] $package.engines.vscode } else { '' }
+    [pscustomobject] @{
+        Id = "$($package.publisher).$($package.name)".ToLowerInvariant(); Version = [string] $package.version; Engine = $engine
+    }
+}
+
+Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies,
+    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix

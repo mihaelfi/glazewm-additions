@@ -63,51 +63,154 @@ function Read-SetupChoice([string] $Label, [string[]] $Choices, [string] $Defaul
     } while ($true)
 }
 
-# The browsers that get the GlazeLauncher extension, offering only installed ones (none: no question).
-function Read-BrowserExtensionChoice([string[]] $InstalledBrowsers) {
+# The browsers that get the GlazeLauncher extension, offering only installed ones (none: no question). $Current is the
+# saved choice, offered as the default when setup runs again.
+function Read-BrowserExtensionChoice([string[]] $InstalledBrowsers, [string[]] $Current = @()) {
     $installed = @($InstalledBrowsers | Where-Object { $_ })
     if ($installed.Count -eq 0) { return }
     $choices = @($installed | ForEach-Object { $_.ToLowerInvariant() })
     if ($installed.Count -gt 1) { $choices += 'both' }
     $choices += 'no'
-    $answer = Read-SetupChoice 'Enable the GlazeLauncher browser extension (all open tabs and tab pictures in the launcher)' $choices 'no'
+    $kept = @($Current | Where-Object { $_ -in $installed })
+    $default = if ($kept.Count -gt 1) { 'both' } elseif ($kept.Count) { $kept[0].ToLowerInvariant() } else { 'no' }
+    $answer = Read-SetupChoice 'Enable the GlazeLauncher browser extension (all open tabs and tab pictures in the launcher)' $choices $default
     if ($answer -eq 'no') { return }
     if ($answer -eq 'both') { return $installed }
     return $installed | Where-Object { $_ -eq $answer }
 }
 
-function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @()) {
+# Fills in the options that installations from older releases didn't save.
+function Complete-SetupOptions($Options) {
+    $defaults = [ordered]@{ browserExtension = @(); vscodeExtension = $false; indexInstalled = $true }
+    foreach ($name in $defaults.Keys) {
+        if (!$Options.PSObject.Properties[$name]) { $Options | Add-Member -NotePropertyName $name -NotePropertyValue $defaults[$name] }
+    }
+    return $Options
+}
+
+# The wizard's answers. -Defaults answers nothing and takes the defaults (or $Current, the saved answers, when setup runs
+# again with -Reconfigure). GlazeIndex is always installed; "index" only says whether it indexes the system drive and starts
+# with the launcher. The bar's style and height are asked only when the bar is new: afterwards the bar's Settings own them.
+function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(), [bool] $VsCodeFound = $false, $Current) {
     $options = [ordered]@{
         zebar = $true; index = $false; clipboard = $false; browserTabs = $true
-        autostart = $true; barStyle = 'graph'; barHeight = 38; browserExtension = @()
+        autostart = $true; barStyle = 'graph'; barHeight = 38; browserExtension = @(); vscodeExtension = $VsCodeFound
+        indexInstalled = $true
     }
-    if (!$Defaults) {
-        Write-Host 'Glaze desktop setup'
-        $options.zebar = (Read-SetupChoice 'Enable the Zebar status bar' @('yes', 'no') 'yes') -eq 'yes'
-        if ($options.zebar) {
-            $options.barStyle = Read-SetupChoice 'Bar metric style' @('graph', 'compact') 'graph'
-            do {
-                $height = (Read-Host 'Bar height in pixels (34-52) [38]').Trim()
-                if (!$height) { $height = '38' }
-            } until ($height -match '^(3[4-9]|4[0-9]|5[0-2])$')
-            $options.barHeight = [int] $height
-        }
-        $options.index = (Read-SetupChoice 'Index files on the Windows system drive' @('yes', 'no') 'no') -eq 'yes'
-        $options.clipboard = (Read-SetupChoice 'Enable clipboard history (kept on this PC, up to 1 GB)' @('yes', 'no') 'no') -eq 'yes'
-        $options.browserTabs = (Read-SetupChoice 'Show local browser tabs in launcher search' @('yes', 'no') 'yes') -eq 'yes'
-        $options.browserExtension = @(Read-BrowserExtensionChoice $InstalledBrowsers)
-        $options.autostart = (Read-SetupChoice 'Start GlazeWM when you sign in' @('yes', 'no') 'yes') -eq 'yes'
+    if ($Current) {
+        foreach ($property in (Complete-SetupOptions $Current).PSObject.Properties) { $options[$property.Name] = $property.Value }
     }
+    if ($Defaults) { return [pscustomobject] $options }
+    $yesNo = { param($value) if ($value) { 'yes' } else { 'no' } }
+    Write-Host 'Glaze desktop setup'
+    $hadBar = $Current -and $Current.zebar
+    $options.zebar = (Read-SetupChoice 'Enable the Zebar status bar' @('yes', 'no') (& $yesNo $options.zebar)) -eq 'yes'
+    if ($options.zebar -and !$hadBar) {
+        $options.barStyle = Read-SetupChoice 'Bar metric style' @('graph', 'compact') $options.barStyle
+        do {
+            $height = (Read-Host "Bar height in pixels (34-52) [$($options.barHeight)]").Trim()
+            if (!$height) { $height = [string] $options.barHeight }
+        } until ($height -match '^(3[4-9]|4[0-9]|5[0-2])$')
+        $options.barHeight = [int] $height
+    }
+    $options.index = (Read-SetupChoice 'Index files on the Windows system drive for file search' @('yes', 'no') (& $yesNo $options.index)) -eq 'yes'
+    if ($options.index) { $options.indexInstalled = $true }
+    $options.clipboard = (Read-SetupChoice 'Enable clipboard history (kept on this PC, up to 1 GB)' @('yes', 'no') (& $yesNo $options.clipboard)) -eq 'yes'
+    $options.browserTabs = (Read-SetupChoice 'Show local browser tabs in launcher search' @('yes', 'no') (& $yesNo $options.browserTabs)) -eq 'yes'
+    $options.browserExtension = @(Read-BrowserExtensionChoice $InstalledBrowsers @($options.browserExtension))
+    if ($VsCodeFound) {
+        $options.vscodeExtension = (Read-SetupChoice 'Install the GlazeLauncher extension in VS Code (open tabs and recent folders in the launcher)' `
+            @('yes', 'no') (& $yesNo $options.vscodeExtension)) -eq 'yes'
+    }
+    $options.autostart = (Read-SetupChoice 'Start GlazeWM when you sign in' @('yes', 'no') (& $yesNo $options.autostart)) -eq 'yes'
     return [pscustomobject] $options
+}
+
+# Why setup leaves a bundle component out, or $null when it installs it.
+function Get-ComponentSkipReason([string] $Id, $Options) {
+    if ($Id -eq 'browser' -and !@($Options.browserExtension).Count) { return 'no browser selected for the extension' }
+    if ($Id -eq 'vscode' -and !$Options.vscodeExtension) { return 'the VS Code extension is not selected' }
+    if (!$Options.zebar -and $Id -in @('zebar', 'collector', 'widgets', 'webview2')) { return 'the Zebar bar is off' }
+    if ($Id -eq 'index' -and $Options.PSObject.Properties['indexInstalled'] -and !$Options.indexInstalled) { return 'GlazeIndex was uninstalled' }
+    return $null
+}
+
+# The bundle components setup installs for these options, with the versions that result. Refuses a downgrade, and a
+# component update for something this installation has turned off (-Reconfigure turns it back on).
+function Select-SetupComponents($Components, $Options, [hashtable] $Versions, [bool] $IsFull, [bool] $PlanOnly, $WidgetRequires) {
+    $versions = @{} + $Versions
+    $active = [Collections.Generic.List[object]]::new()
+    $skipped = [Collections.Generic.List[object]]::new()
+    foreach ($component in $Components) {
+        $reason = Get-ComponentSkipReason $component.id $Options
+        if ($reason) {
+            if (!$IsFull -and !$PlanOnly -and $component.id -notin @('browser', 'vscode')) {
+                throw "Component '$($component.id)' is off in this installation ($reason). Run Install.cmd -Reconfigure to turn it on."
+            }
+            $skipped.Add([pscustomobject] @{ Id = $component.id; Reason = $reason })
+            continue
+        }
+        $oldVersion = $versions[$component.id]
+        if ($oldVersion -and [version] $oldVersion -gt [version] $component.version) {
+            throw "Bundle would downgrade '$($component.id)' from $oldVersion to $($component.version)."
+        }
+        $versions[$component.id] = $component.version
+        if ($component.id -eq 'widgets') { $WidgetRequires = $component.requires }
+        $active.Add($component)
+    }
+    [pscustomobject] @{ Active = @($active); Skipped = @($skipped); Versions = $versions; WidgetRequires = $WidgetRequires }
+}
+
+# Waits until $Condition holds. Prints progress every 10 s. $Alive (optional) tells whether the program being waited for
+# still runs: once it ran, its exit is a real failure and ends the wait at once, while a program that still runs at the
+# timeout is only slow and gets up to twice the time before setup gives up.
+function Wait-SetupCondition([scriptblock] $Condition, [string] $Description, [double] $TimeoutSeconds = 60,
+    [scriptblock] $Alive, [double] $PollSeconds = 0.3, [double] $ProgressSeconds = 10) {
+    Write-Host "Waiting for $Description."
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $limit = $TimeoutSeconds
+    $nextNote = $ProgressSeconds
+    $seen = $false
+    $gone = 0
+    while ($true) {
+        if (& $Condition) { return }
+        $elapsed = $clock.Elapsed.TotalSeconds
+        if ($Alive) {
+            if (& $Alive) { $seen = $true; $gone = 0 }
+            elseif ($seen -and ++$gone -ge 3) { throw "Stopped waiting for ${Description}: the program exited after $([int] $elapsed) s." }
+        }
+        if ($elapsed -ge $limit) {
+            if ($Alive -and $seen -and $gone -eq 0 -and $limit -lt 2 * $TimeoutSeconds) {
+                $limit = 2 * $TimeoutSeconds
+                Write-Host "  It is still starting; waiting up to $([int] $limit) s in all."
+                continue
+            }
+            throw "Timed out waiting for $Description after $([int] $elapsed) s."
+        }
+        if ($elapsed -ge $nextNote) {
+            Write-Host "  Still waiting for $Description ($([int] $elapsed) s)."
+            $nextNote += $ProgressSeconds
+        }
+        Start-Sleep -Milliseconds ([int] ($PollSeconds * 1000))
+    }
+}
+
+# The GlazeWM commands that start and stop the Zebar bar, as the generated config writes them.
+function Get-ZebarGlazeCommands([string] $ZebarPath) {
+    [pscustomobject] @{
+        Startup = 'shell-exec ' + $ZebarPath.Replace('\', '/')
+        Shutdown = 'shell-exec --hide-window taskkill /IM zebar.exe /F'
+    }
 }
 
 function Get-GlazeConfig($Options, [string] $ZebarPath) {
     $startup = @()
+    $zebar = Get-ZebarGlazeCommands $ZebarPath
     if ($Options.zebar) {
-        $startup += "    - 'shell-exec " + $ZebarPath.Replace('\', '/').Replace("'", "''") + "'"
+        $startup += "    - '" + $zebar.Startup.Replace("'", "''") + "'"
     }
     $startup += "    - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeSupervisor.exe'"
-    $shutdown = if ($Options.zebar) { "['shell-exec --hide-window taskkill /IM zebar.exe /F']" } else { '[]' }
+    $shutdown = if ($Options.zebar) { "['" + $zebar.Shutdown + "']" } else { '[]' }
     $topGap = if ($Options.zebar) { $Options.barHeight + 16 } else { 20 }
     $workspaces = @(
         foreach ($group in 1..6) {
@@ -366,20 +469,205 @@ function Add-GlazeIgnoreRules([string] $Yaml) {
     return [pscustomobject] @{ Text = $text; Added = @($missing.Label); Warning = $null }
 }
 
-function Update-GlazeIgnoreRules([string] $Path, [string] $Destination) {
+# Plans (or, with $Destination, writes) the changes setup makes to an existing GlazeWM config: the missing standard ignore
+# rules, and with $Zebar set ($true or $false) adding or removing the Zebar bar's start and stop commands. The file's
+# encoding (UTF-8, with or without a BOM) and line endings stay as they are.
+function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $null, [string] $ZebarPath = '', [switch] $SkipIgnoreRules) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
     $offset = if ($bom) { 3 } else { 0 }
     try {
         $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes, $offset, $bytes.Length - $offset)
     } catch {
-        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.' }
+        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.'; ZebarChanged = $false; ZebarWarnings = @(); Changed = $false }
     }
-    $result = Add-GlazeIgnoreRules $text
-    if ($Destination -and $result.Added.Count) {
+    $result = if ($SkipIgnoreRules) { [pscustomobject] @{ Text = $text; Added = @(); Warning = $null } } else { Add-GlazeIgnoreRules $text }
+    $zebarChanged = $false
+    $zebarWarnings = @()
+    if ($null -ne $Zebar) {
+        $edit = Set-GlazeZebarCommands $result.Text ([bool] $Zebar) $ZebarPath
+        $zebarChanged = $edit.Changed
+        $zebarWarnings = $edit.Warnings
+        $result = [pscustomobject] @{ Text = $edit.Text; Added = $result.Added; Warning = $result.Warning }
+    }
+    $changed = $result.Added.Count -gt 0 -or $zebarChanged
+    if ($Destination -and $changed) {
         [IO.File]::WriteAllText($Destination, $result.Text, [Text.UTF8Encoding]::new($bom))
     }
-    return $result
+    return [pscustomobject] @{ Text = $result.Text; Added = $result.Added; Warning = $result.Warning
+        ZebarChanged = $zebarChanged; ZebarWarnings = @($zebarWarnings); Changed = $changed }
+}
+
+# Adds or removes the Zebar bar's start and stop commands in an existing GlazeWM config (general.startup_commands and
+# general.shutdown_commands) and keeps every other byte. It handles block lists and one-line flow lists, the forms the
+# generated profile and GlazeWM's own config use; any other layout stays as it is, with a warning.
+function Set-GlazeZebarCommands([string] $Yaml, [bool] $Enabled, [string] $ZebarPath) {
+    $commands = Get-ZebarGlazeCommands $ZebarPath
+    $newline = if ($Yaml.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $segments = [Collections.Generic.List[string]]::new()
+    foreach ($match in [regex]::Matches($Yaml, '[^\n]*\n|[^\n]+$')) { $segments.Add($match.Value) }
+    $lines = @(Get-YamlLineInfo $Yaml)
+    $warnings = [Collections.Generic.List[string]]::new()
+    $general = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i].Indent -eq 0 -and $lines[$i].Content -match '^general\s*:\s*$') { $general = $i; break }
+    }
+    if ($general -lt 0) {
+        return [pscustomobject] @{ Text = $Yaml; Changed = $false; Warnings = @('The config has no general section setup can edit.') }
+    }
+    $end = $lines.Count
+    for ($i = $general + 1; $i -lt $lines.Count; $i++) {
+        if (!$lines[$i].Blank -and $lines[$i].Indent -eq 0) { $end = $i; break }
+    }
+    $targets = @(
+        foreach ($key in @('startup_commands', 'shutdown_commands')) {
+            for ($i = $general + 1; $i -lt $end; $i++) {
+                if ($lines[$i].Indent -gt 0 -and $lines[$i].Content -match "^\s*$key\s*:(.*)$") {
+                    [pscustomobject] @{ Key = $key; Line = $i; Rest = $Matches[1].Trim()
+                        Command = $(if ($key -eq 'startup_commands') { $commands.Startup } else { $commands.Shutdown }) }
+                    break
+                }
+            }
+        }
+    )
+    # Zebar started or stopped by name, with or without .exe and a path (GlazeWM's own config says 'shell-exec zebar').
+    $zebarItem = '(?i)(^|[\s/\\''"])zebar(\.exe)?(?=$|[\s''",\]])'
+    $changed = $false
+    # Later lines first, so inserting or removing lines keeps the earlier indexes valid.
+    foreach ($target in @($targets | Sort-Object Line -Descending)) {
+        $keyLine = $lines[$target.Line]
+        $quoted = "'" + $target.Command.Replace("'", "''") + "'"
+        if (!$target.Rest) {
+            $items = @(
+                for ($j = $target.Line + 1; $j -lt $end; $j++) {
+                    $line = $lines[$j]
+                    if ($line.Blank) { continue }
+                    $isItem = $line.Content.TrimStart().StartsWith('-')
+                    if ($line.Indent -lt $keyLine.Indent -or ($line.Indent -eq $keyLine.Indent -and !$isItem)) { break }
+                    if ($isItem) { [pscustomobject] @{ Index = $j; Line = $line } }
+                }
+            )
+            $zebarItems = @($items | Where-Object { $_.Line.Content -match $zebarItem })
+            if ($Enabled -and !$zebarItems.Count) {
+                $indent = if ($items.Count) { $items[0].Line.Indent } else { $keyLine.Indent + 2 }
+                if (!$segments[$target.Line].EndsWith("`n")) { $segments[$target.Line] += $newline }
+                $segments.Insert($target.Line + 1, (' ' * $indent) + "- $quoted" + $newline)
+                $changed = $true
+            } elseif (!$Enabled) {
+                $removedAll = $zebarItems.Count -and $zebarItems.Count -eq $items.Count
+                foreach ($item in @($zebarItems | Sort-Object Index -Descending)) {
+                    $next = $item.Index + 1
+                    if ($next -lt $end -and !$lines[$next].Blank -and $lines[$next].Indent -gt $item.Line.Indent -and
+                        !$lines[$next].Content.TrimStart().StartsWith('-')) {
+                        $warnings.Add("A $($target.Key) entry for Zebar spans several lines; remove it by hand.")
+                        $removedAll = $false
+                        continue
+                    }
+                    $segments.RemoveAt($item.Index)
+                    $changed = $true
+                }
+                # An empty block list would read as null; GlazeWM expects a list.
+                if ($removedAll) {
+                    $raw = $keyLine.Raw
+                    $comment = $raw.Substring($keyLine.Content.Length)
+                    $segments[$target.Line] = $keyLine.Content.TrimEnd() + ' []' + $comment + $segments[$target.Line].Substring($raw.Length)
+                }
+            }
+        } elseif ($target.Rest -match '^\[(.*)\]$') {
+            $elements = @([regex]::Matches($Matches[1], "'(?:[^']|'')*'|`"(?:[^`"\\]|\\.)*`"|[^,\s][^,]*") |
+                ForEach-Object { $_.Value.Trim() } | Where-Object { $_ })
+            $hasZebar = @($elements | Where-Object { $_ -match $zebarItem }).Count -gt 0
+            $newElements = $null
+            if ($Enabled -and !$hasZebar) { $newElements = @($elements) + $quoted }
+            elseif (!$Enabled -and $hasZebar) { $newElements = @($elements | Where-Object { $_ -notmatch $zebarItem }) }
+            if ($null -ne $newElements) {
+                $raw = $keyLine.Raw
+                $comment = $raw.Substring($keyLine.Content.Length)
+                $terminator = $segments[$target.Line].Substring($raw.Length)
+                $segments[$target.Line] = $raw.Substring(0, $raw.IndexOf(':') + 1) + ' [' + ($newElements -join ', ') + ']' + $comment + $terminator
+                $changed = $true
+            }
+        } else {
+            $warnings.Add("$($target.Key) uses a layout setup cannot edit.")
+        }
+    }
+    if (!@($targets | Where-Object Key -eq 'startup_commands').Count) {
+        $warnings.Add('The config has no startup_commands under general.')
+    }
+    [pscustomobject] @{ Text = -join $segments; Changed = $changed; Warnings = @($warnings) }
+}
+
+# Zebar's settings.json with this pack's bar starting (first, replacing Zebar's starter bar) or not starting.
+function Set-ZebarStartupConfig($Settings, [bool] $Enabled) {
+    if (!$Settings) { $Settings = [pscustomobject] @{} }
+    $current = @(if ($Settings.PSObject.Properties['startupConfigs']) { $Settings.startupConfigs })
+    $others = @($current | Where-Object { $_ -and $_.pack -ne 'cpu-activity' })
+    $startup = if ($Enabled) {
+        @([pscustomobject] @{ pack = 'cpu-activity'; widget = 'bar'; preset = 'default' }) +
+            @($current | Where-Object { $_ -and $_.pack -ne 'glzr-io.starter' -and ($_.pack -ne 'cpu-activity' -or $_.widget -ne 'bar') })
+    } else { $others }
+    $Settings | Add-Member -NotePropertyName startupConfigs -NotePropertyValue @($startup) -Force
+    return $Settings
+}
+
+# The launcher's settings.json with the wizard's answers applied, keeping every other setting.
+function Update-LauncherPreferences($Settings, $Options) {
+    if (!$Settings) { $Settings = [pscustomobject] @{} }
+    $child = {
+        param($parent, $name)
+        if (!$parent.PSObject.Properties[$name] -or $parent.$name -isnot [pscustomobject]) {
+            $parent | Add-Member -NotePropertyName $name -NotePropertyValue ([pscustomobject] @{}) -Force
+        }
+        $parent.$name
+    }
+    $fileIndex = & $child $Settings 'fileIndex'
+    $fileIndex | Add-Member -NotePropertyName autoStart -NotePropertyValue ([bool] $Options.index) -Force
+    $providers = & $child (& $child $Settings 'search') 'providers'
+    foreach ($pair in @(@('files', $Options.index), @('tabs', $Options.browserTabs), @('clipboard', $Options.clipboard))) {
+        $providers | Add-Member -NotePropertyName $pair[0] -NotePropertyValue ([bool] $pair[1]) -Force
+    }
+    return $Settings
+}
+
+# ---- uninstall ----
+
+$script:UninstallOrder = @('Startup', 'Browser', 'VsCode', 'Bar', 'Index', 'Launcher')
+
+# The parts -Uninstall removes, in the order it removes them. All is every part; the launcher goes only with All, because
+# GlazeWM's config starts it.
+function Resolve-UninstallComponents([string[]] $Component) {
+    $names = @($Component | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (!$names.Count -or 'All' -in $names) { return $script:UninstallOrder }
+    $allowed = @($script:UninstallOrder | Where-Object { $_ -ne 'Launcher' })
+    foreach ($name in $names) {
+        if ($name -notin $allowed) { throw "-Component takes All or $($allowed -join ', '), not '$name'." }
+    }
+    @($allowed | Where-Object { $_ -in $names })
+}
+
+# The files and folders -Uninstall removes for these parts, and the user data it keeps unless -RemoveUserData. $Paths
+# holds the installation's paths (Install.ps1 has them).
+function Get-UninstallTargets([string[]] $Components, [hashtable] $Paths, [bool] $RemoveUserData) {
+    $remove = [Collections.Generic.List[string]]::new()
+    $keep = [Collections.Generic.List[string]]::new()
+    $add = { param($list, $path) if ($path -and !$list.Contains($path)) { $list.Add($path) } }
+    if ('Browser' -in $Components) { & $add $remove $Paths.BrowserDir; & $add $remove $Paths.BrowserHostDir }
+    if ('Bar' -in $Components) {
+        if ($RemoveUserData) { & $add $remove $Paths.PackDir }
+        else {
+            foreach ($name in @('dist', 'zpack.json', 'zebar-cpu-collector.exe')) { & $add $remove (Join-Path $Paths.PackDir $name) }
+            foreach ($name in @('settings.json', 'timer.json')) { & $add $keep (Join-Path $Paths.PackDir $name) }
+        }
+    }
+    if ('Index' -in $Components) {
+        & $add $remove $Paths.IndexDir
+        if ($RemoveUserData) { & $add $remove $Paths.IndexData } else { & $add $keep $Paths.IndexData }
+    }
+    if ('Launcher' -in $Components) {
+        & $add $remove $Paths.LauncherDir
+        if ($RemoveUserData) { & $add $remove $Paths.LauncherData } else { & $add $keep $Paths.LauncherData }
+    }
+    [pscustomobject] @{ Remove = @($remove); Keep = @($keep) }
 }
 
 function Get-SetupIdentityDecision($User, [object[]] $DesktopOwners, [bool] $IsAdmin, [bool] $UacEnabled) {
@@ -396,245 +684,6 @@ function Get-SetupIdentityDecision($User, [object[]] $DesktopOwners, [bool] $IsA
         'out and back in. Run Install.cmd without "Run as administrator" to avoid this.'
     }
     return [pscustomobject] @{ Allowed = $true; Warning = $warning; Error = $null }
-}
-
-# ---- browser extension (Edge and Chrome) ----
-
-$script:BrowserExtensionId = 'dbefjjpmfkaeoiojfjhlkgnhanbaijke'
-$script:BrowserHostName = 'com.glazelauncher.browser'
-$script:BrowserKeys = [ordered]@{
-    Edge = @{ Exe = 'msedge.exe'; Hosts = 'Microsoft\Edge\NativeMessagingHosts'; Policies = 'Policies\Microsoft\Edge'; Page = 'edge://extensions' }
-    Chrome = @{ Exe = 'chrome.exe'; Hosts = 'Google\Chrome\NativeMessagingHosts'; Policies = 'Policies\Google\Chrome'; Page = 'chrome://extensions' }
-}
-
-function Get-BrowserExtensionId { $script:BrowserExtensionId }
-
-# The browsers setup knows, in the wizard's order.
-function Get-SupportedBrowsers { @($script:BrowserKeys.Keys) }
-
-# The installed browsers: an App Paths entry (the user's or the machine's) whose exe exists.
-function Get-InstalledBrowsers([string[]] $SoftwareRoots = @('HKCU:\Software', 'HKLM:\SOFTWARE')) {
-    foreach ($browser in $script:BrowserKeys.Keys) {
-        foreach ($root in $SoftwareRoots) {
-            $key = Join-Path $root "Microsoft\Windows\CurrentVersion\App Paths\$($script:BrowserKeys[$browser].Exe)"
-            $exe = Get-ItemPropertyValue -LiteralPath $key -Name '(default)' -ErrorAction SilentlyContinue
-            if ($exe -and (Test-Path -LiteralPath ([string] $exe).Trim('"') -PathType Leaf)) { $browser; break }
-        }
-    }
-}
-
-# A browser's policies as one table (name → value; list policies, which are subkeys with numbered values, as arrays). The
-# first root that sets a policy wins, as machine policy wins over user policy in the browsers.
-function Read-BrowserPolicy([string] $Browser, [string[]] $SoftwareRoots = @('HKLM:\SOFTWARE', 'HKCU:\Software')) {
-    $policy = @{}
-    foreach ($root in $SoftwareRoots) {
-        $key = Join-Path $root $script:BrowserKeys[$Browser].Policies
-        if (!(Test-Path -LiteralPath $key)) { continue }
-        $item = Get-Item -LiteralPath $key
-        foreach ($name in $item.GetValueNames()) { if ($name -and !$policy.ContainsKey($name)) { $policy[$name] = $item.GetValue($name) } }
-        foreach ($sub in Get-ChildItem -LiteralPath $key) {
-            if ($policy.ContainsKey($sub.PSChildName)) { continue }
-            $policy[$sub.PSChildName] = @($sub.GetValueNames() | Sort-Object { $_ -as [int] } | ForEach-Object { [string] $sub.GetValue($_) })
-        }
-    }
-    return $policy
-}
-
-# What a browser's policies block for the extension (pure). Each field is a reason, or null when nothing blocks it:
-# Extension (the extension in any form), Unpacked (loading it unpacked in developer mode), Host (the native messaging
-# host at all) and UserHost (a host registered per user).
-function Get-BrowserPolicyBlocks([hashtable] $Policy) {
-    $id = $script:BrowserExtensionId
-    $result = [ordered]@{ Extension = $null; Unpacked = $null; Host = $null; UserHost = $null }
-    $list = { param($name) if ($Policy.ContainsKey($name)) { @($Policy[$name] | ForEach-Object { ([string] $_).Trim() }) } else { @() } }
-
-    if ($Policy.ContainsKey('ExtensionSettings') -and $Policy['ExtensionSettings']) {
-        try { $settings = ConvertFrom-Json -InputObject ([string] $Policy['ExtensionSettings']) } catch { $settings = $null }
-        if ($settings) {
-            $own = $settings.PSObject.Properties[$id]
-            $all = $settings.PSObject.Properties['*']
-            if ($own -and $own.Value.PSObject.Properties['installation_mode'] -and $own.Value.installation_mode -in @('blocked', 'removed')) {
-                $result.Extension = "ExtensionSettings blocks this extension ($($own.Value.installation_mode))"
-            } elseif (!$own -and $all -and $all.Value.PSObject.Properties['installation_mode'] -and $all.Value.installation_mode -eq 'blocked') {
-                $result.Unpacked = 'ExtensionSettings blocks extensions not listed by the organization'
-            }
-            if ($all -and $all.Value.PSObject.Properties['allowed_types'] -and @($all.Value.allowed_types) -notcontains 'extension') {
-                $result.Extension = 'ExtensionSettings allows no extensions of this type'
-            }
-        }
-    }
-    $allowedTypes = @(& $list 'ExtensionAllowedTypes')
-    if ($allowedTypes.Count -and $allowedTypes -notcontains 'extension') { $result.Extension = 'ExtensionAllowedTypes allows no extensions' }
-    $blocklist = @(& $list 'ExtensionInstallBlocklist')
-    $allowlist = @(& $list 'ExtensionInstallAllowlist')
-    if (($blocklist -contains '*' -or $blocklist -contains $id) -and $allowlist -notcontains $id -and !$result.Unpacked) {
-        $result.Unpacked = 'ExtensionInstallBlocklist blocks it'
-    }
-    if ($Policy.ContainsKey('ExtensionDeveloperModeSettings') -and [int] $Policy['ExtensionDeveloperModeSettings'] -eq 1) {
-        $result.Unpacked = 'ExtensionDeveloperModeSettings turns developer mode off'
-    } elseif (!$Policy.ContainsKey('ExtensionDeveloperModeSettings') -and $Policy.ContainsKey('DeveloperToolsAvailability') -and
-        [int] $Policy['DeveloperToolsAvailability'] -eq 2) {
-        $result.Unpacked = 'DeveloperToolsAvailability turns developer mode off'
-    }
-    $hostBlocklist = @(& $list 'NativeMessagingBlocklist')
-    $hostAllowlist = @(& $list 'NativeMessagingAllowlist')
-    if (($hostBlocklist -contains '*' -or $hostBlocklist -contains $script:BrowserHostName) -and $hostAllowlist -notcontains $script:BrowserHostName) {
-        $result.Host = 'NativeMessagingBlocklist blocks the launcher host'
-    }
-    if ($Policy.ContainsKey('NativeMessagingUserLevelHosts') -and [int] $Policy['NativeMessagingUserLevelHosts'] -eq 0) {
-        $result.UserHost = 'NativeMessagingUserLevelHosts allows only machine-wide hosts'
-    }
-    return [pscustomobject] $result
-}
-
-# Whether this PC is managed in a way that lets the browsers force-install an extension from outside their stores (pure):
-# joined to an AD domain or Entra ID, or enrolled in MDM. HKLM policy alone isn't enough (the browsers ignore off-store
-# force-installs on other PCs).
-function Get-DeviceJoinDescription($Join) {
-    $parts = @(
-        if ($Join.Domain) { "joined to the domain $($Join.DomainName)" }
-        if ($Join.Entra) { 'joined to Entra ID' }
-        if ($Join.Mdm) { 'enrolled in MDM' }
-    )
-    if ($parts.Count -gt 1) { $parts = @(($parts[0..($parts.Count - 2)] -join ', ') + ' and ' + $parts[-1]) }
-    if ($parts.Count) { 'This PC is ' + $parts[0] + '.' } else { 'This PC is not joined to a domain or Entra ID, nor enrolled in MDM.' }
-}
-
-# `dsregcmd /status` text → joined to Entra ID.
-function Test-EntraJoined([string] $DsregStatus) { $DsregStatus -match '(?m)^\s*AzureAdJoined\s*:\s*YES\s*$' }
-
-# How setup installs the extension in each selected, installed browser (pure). Mode: force (policy, from the CRX),
-# unpacked (setup prepares it; the user loads it once), blocked, or skipped. HostScope: user (HKCU) or machine (HKLM).
-function Get-BrowserExtensionPlan([string[]] $Selected, [string[]] $Installed, $Join, [bool] $IsAdmin, [hashtable] $Policies) {
-    $managed = $Join.Domain -or $Join.Entra -or $Join.Mdm
-    foreach ($browser in $script:BrowserKeys.Keys) {
-        $plan = [ordered]@{ Browser = $browser; Installed = $Installed -contains $browser; Selected = $Selected -contains $browser
-            Mode = 'skipped'; HostScope = $null; Reasons = @(); Notes = @() }
-        if ($plan.Installed) {
-            $blocks = Get-BrowserPolicyBlocks ($(if ($Policies -and $Policies.ContainsKey($browser)) { $Policies[$browser] } else { @{} }))
-            if ($blocks.Extension) { $plan.Reasons += $blocks.Extension }
-            if ($blocks.Host) { $plan.Reasons += $blocks.Host }
-            $plan.HostScope = 'user'
-            if ($blocks.UserHost) {
-                if ($IsAdmin) { $plan.HostScope = 'machine'; $plan.Notes += "$($blocks.UserHost); the host is registered for the whole PC" }
-                else { $plan.Reasons += "$($blocks.UserHost); run setup as administrator" }
-            }
-            if ($plan.Reasons.Count) { $plan.Mode = 'blocked' }
-            elseif ($managed -and $IsAdmin) {
-                $plan.Mode = 'force'
-                if ($browser -eq 'Edge' -and !$Join.Domain) { $plan.Notes += 'Edge documents force-installing outside its store for AD-joined PCs only; check that it appears' }
-            } elseif ($blocks.Unpacked) {
-                $plan.Mode = 'blocked'
-                $plan.Reasons += $blocks.Unpacked
-                if ($managed) { $plan.Notes += 'run setup as administrator to force-install it through policy instead' }
-            } else {
-                $plan.Mode = 'unpacked'
-                if ($managed) { $plan.Notes += 'run setup as administrator to force-install it instead' }
-            }
-            if (!$plan.Selected -and $plan.Mode -ne 'blocked') { $plan.Notes += 'not selected' }
-        }
-        [pscustomobject] $plan
-    }
-}
-
-# One line per browser for -PlanOnly and the end of setup.
-function Format-BrowserExtensionPlan($Plan) {
-    foreach ($p in $Plan) {
-        $what = if (!$p.Installed) { 'not installed' }
-            elseif ($p.Mode -eq 'force') { 'force-install through policy (no steps for the user)' }
-            elseif ($p.Mode -eq 'unpacked') { "load it once in $($script:BrowserKeys[$p.Browser].Page) (Developer mode, Load unpacked)" }
-            elseif ($p.Mode -eq 'blocked') { 'blocked: ' + ($p.Reasons -join '; ') }
-            else { $p.Mode }
-        $notes = @($p.Notes)
-        "  $($p.Browser): $what" + $(if ($notes.Count) { ' (' + ($notes -join '; ') + ')' } else { '' })
-    }
-}
-
-# The native messaging host manifest: GlazeBrowserHost.exe relays the extension to the launcher. It names the host's copy in
-# its own folder (Copy-BrowserHost), never the launcher's folder, which a running host would lock.
-function Get-BrowserHostManifest([string] $HostExe) {
-    [ordered]@{
-        name = $script:BrowserHostName
-        description = 'GlazeLauncher: relays the browser extension to the launcher'
-        path = $HostExe
-        type = 'stdio'
-        allowed_origins = @("chrome-extension://$($script:BrowserExtensionId)/")
-    }
-}
-
-function ConvertTo-FileUrl([string] $Path) {
-    $parts = @(([IO.Path]::GetFullPath($Path) -replace '\\', '/') -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) -replace '%3A', ':' })
-    'file:///' + ($parts -join '/')
-}
-
-# The update manifest the force-install policy points at (file:// URLs work offline).
-function Get-BrowserUpdateManifest([string] $CrxPath, [string] $Version) {
-    $codebase = [Security.SecurityElement]::Escape((ConvertTo-FileUrl $CrxPath))
-    @"
-<?xml version='1.0' encoding='UTF-8'?>
-<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
-  <app appid='$($script:BrowserExtensionId)'>
-    <updatecheck codebase='$codebase' version='$Version' />
-  </app>
-</gupdate>
-"@
-}
-
-# Copies the host deployed with the launcher to its own folder. A copy a browser is running can be renamed but not replaced:
-# it's moved aside (deleted on a later run, or by the launcher) and the new one takes its name. The launcher does the same at
-# each start (BrowserHost.cs).
-function Copy-BrowserHost([string] $Source, [string] $Target) {
-    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Target))
-    $staged = "$Target.new"
-    Copy-Item -LiteralPath $Source -Destination $staged -Force
-    try { Move-Item -LiteralPath $staged -Destination $Target -Force -ErrorAction Stop }
-    catch {
-        Move-Item -LiteralPath $Target -Destination "$Target.old-$(Get-Date -Format 'yyyyMMdd-HHmmss')" -Force -ErrorAction Stop
-        Move-Item -LiteralPath $staged -Destination $Target -ErrorAction Stop
-    }
-    Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($Target)) -Filter "$([IO.Path]::GetFileName($Target)).old-*" | ForEach-Object {
-        try { Remove-Item -LiteralPath $_.FullName -ErrorAction Stop } catch { }
-    }
-}
-
-# Registers the host for a browser under a Software root (HKCU:\Software, HKLM:\SOFTWARE, or a test key).
-function Set-BrowserHostKey([string] $SoftwareRoot, [string] $Browser, [string] $ManifestPath) {
-    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Hosts)\$($script:BrowserHostName)"
-    $null = New-Item -Path $key -Force
-    Set-Item -LiteralPath $key -Value $ManifestPath
-}
-
-function Remove-BrowserHostKey([string] $SoftwareRoot, [string] $Browser) {
-    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Hosts)\$($script:BrowserHostName)"
-    if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key; return $true }
-    return $false
-}
-
-# Adds or updates this extension's ExtensionInstallForcelist entry ("<id>;<update URL>") under a Software root's policies,
-# keeping every other entry (an organization's included).
-function Set-BrowserForceInstall([string] $SoftwareRoot, [string] $Browser, [string] $UpdateUrl) {
-    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Policies)\ExtensionInstallForcelist"
-    if (!(Test-Path -LiteralPath $key)) { $null = New-Item -Path $key -Force }
-    $item = Get-Item -LiteralPath $key
-    $entry = "$($script:BrowserExtensionId);$UpdateUrl"
-    $name = $item.GetValueNames() | Where-Object { ([string] $item.GetValue($_)).StartsWith("$($script:BrowserExtensionId);") } | Select-Object -First 1
-    if (!$name) {
-        $used = @($item.GetValueNames() | ForEach-Object { $_ -as [int] } | Where-Object { $_ })
-        $next = 1
-        while ($used -contains $next) { $next++ }
-        $name = [string] $next
-    }
-    $null = New-ItemProperty -LiteralPath $key -Name $name -Value $entry -PropertyType String -Force
-}
-
-# Removes this extension's ExtensionInstallForcelist entries; true when there were any.
-function Remove-BrowserForceInstall([string] $SoftwareRoot, [string] $Browser) {
-    $key = Join-Path $SoftwareRoot "$($script:BrowserKeys[$Browser].Policies)\ExtensionInstallForcelist"
-    if (!(Test-Path -LiteralPath $key)) { return $false }
-    $item = Get-Item -LiteralPath $key
-    $ours = @($item.GetValueNames() | Where-Object { ([string] $item.GetValue($_)).StartsWith("$($script:BrowserExtensionId);") })
-    foreach ($name in $ours) { Remove-ItemProperty -LiteralPath $key -Name $name }
-    return $ours.Count -gt 0
 }
 
 function Get-LauncherPreferences($Options) {
@@ -752,8 +801,3 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
         throw $failure
     }
 }
-
-Export-ModuleMember -Function Get-SetupOptions, Get-GlazeConfig, Add-GlazeIgnoreRules, Update-GlazeIgnoreRules, Get-SetupIdentityDecision, Get-LauncherPreferences, Get-BarPreferences, Get-WindowsExplorer, Get-InstalledWidgetManifest, Set-WidgetExplorerPath, Assert-WidgetEntries, New-ChangeStage, Invoke-SetupSwap, Copy-BrowserHost, Start-SetupAppDetached,
-    Get-BrowserExtensionId, Get-SupportedBrowsers, Get-InstalledBrowsers, Read-BrowserPolicy, Get-BrowserPolicyBlocks, Get-DeviceJoinDescription, Test-EntraJoined,
-    Get-BrowserExtensionPlan, Format-BrowserExtensionPlan, Get-BrowserHostManifest, ConvertTo-FileUrl, Get-BrowserUpdateManifest,
-    Set-BrowserHostKey, Remove-BrowserHostKey, Set-BrowserForceInstall, Remove-BrowserForceInstall
