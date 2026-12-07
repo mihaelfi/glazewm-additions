@@ -30,7 +30,6 @@ const ADDRESS: &str = "127.0.0.1:6128";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 const HISTORY_LENGTH: usize = settings::MAX_HISTORY_SECONDS;
-const PROCESS_INTERVAL: Duration = Duration::from_secs(3);
 const SAMPLER_RETRY: Duration = Duration::from_secs(30);
 const DETACHED_FLAG: &str = "--detached";
 
@@ -104,7 +103,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             HISTORY_LENGTH,
             std::thread::available_parallelism().map_or(1, usize::from),
         ),
-        gpu: gpu::GpuSampler::new(),
+        gpu: gpu::GpuSampler::new(HISTORY_LENGTH),
         disk: drive_io::Sampler::new(),
         network_sampler: network::Sampler::default(),
         network: None,
@@ -123,45 +122,12 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     watch_screens(&mut state);
     let mut sample_at = Instant::now() + SAMPLE_INTERVAL;
     let mut last_client = Instant::now();
-    let mut sequence = 0;
     state.timer.tick(state.settings.settings.repeat_timer_chime);
 
     while last_client.elapsed() < IDLE_TIMEOUT {
         let now = Instant::now();
         if now >= sample_at {
-            state.timer.tick(state.settings.settings.repeat_timer_chime);
-            watch_screens(&mut state);
-            restart_samplers(&mut state, now);
-            sample_network(&mut state);
-            let State { system, history, gpu, disk, processes, network, .. } = &mut state;
-            system.refresh_cpu_usage();
-            system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
-            processes.sample();
-            let usage: Vec<_> = system
-                .cpus()
-                .iter()
-                .map(|cpu| percent(cpu.cpu_usage()))
-                .collect();
-
-            if !usage.is_empty() {
-                if history.len() == HISTORY_LENGTH {
-                    history.pop_front();
-                }
-                sequence += 1;
-                history.push_back(Sample {
-                    sequence,
-                    total: percent(system.global_cpu_usage()),
-                    usage,
-                    memory: Memory {
-                        used: system.used_memory(),
-                        available: system.available_memory(),
-                        total: system.total_memory(),
-                    },
-                    gpu: gpu.as_mut().map(gpu::GpuSampler::sample).unwrap_or_default(),
-                    drive_rates: disk.as_mut().map(drive_io::Sampler::sample).unwrap_or_default(),
-                    network_rates: network.as_ref().map(|snapshot| snapshot.rates.clone()).unwrap_or_default(),
-                });
-            }
+            tick(&mut state, now);
             sample_at = now + SAMPLE_INTERVAL;
         }
 
@@ -185,6 +151,39 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     Ok(())
 }
 
+/// The one-second tick: the timer chime, screen profiles, samplers that need restarting, then one sample of
+/// everything into the history.
+fn tick(state: &mut State, now: Instant) {
+    state.timer.tick(state.settings.settings.repeat_timer_chime);
+    watch_screens(state);
+    restart_samplers(state, now);
+    sample_network(state);
+    let State { system, history, gpu, disk, processes, network, .. } = state;
+    system.refresh_cpu_usage();
+    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    processes.sample();
+    let usage: Vec<_> = system.cpus().iter().map(|cpu| percent(cpu.cpu_usage())).collect();
+    if usage.is_empty() {
+        return;
+    }
+    if history.len() == HISTORY_LENGTH {
+        history.pop_front();
+    }
+    history.push_back(Sample {
+        sequence: history.back().map_or(1, |sample| sample.sequence + 1),
+        total: percent(system.global_cpu_usage()),
+        usage,
+        memory: Memory {
+            used: system.used_memory(),
+            available: system.available_memory(),
+            total: system.total_memory(),
+        },
+        gpu: gpu.as_mut().map(gpu::GpuSampler::sample).unwrap_or_default(),
+        drive_rates: disk.as_mut().map(drive_io::Sampler::sample).unwrap_or_default(),
+        network_rates: network.as_ref().map(|snapshot| snapshot.rates.clone()).unwrap_or_default(),
+    });
+}
+
 fn missing_samplers(state: &State) -> String {
     let missing: Vec<_> = [(state.gpu.is_none(), "GPU counters"), (state.disk.is_none(), "disk counters")]
         .into_iter()
@@ -198,13 +197,13 @@ fn missing_samplers(state: &State) -> String {
 fn restart_samplers(state: &mut State, now: Instant) {
     if state.gpu.as_ref().is_some_and(gpu::GpuSampler::is_stale) {
         log::write("GPU counters no longer match the adapters; reading the adapters again");
-        state.gpu = gpu::GpuSampler::new();
+        state.gpu = gpu::GpuSampler::new(HISTORY_LENGTH);
     }
     if (state.gpu.is_some() && state.disk.is_some()) || now < state.retry_samplers_at {
         return;
     }
     state.retry_samplers_at = now + SAMPLER_RETRY;
-    if state.gpu.is_none() && let Some(sampler) = gpu::GpuSampler::new() {
+    if state.gpu.is_none() && let Some(sampler) = gpu::GpuSampler::new(HISTORY_LENGTH) {
         log::write(&format!("GPU counters available ({} adapters)", sampler.adapters.len()));
         state.gpu = Some(sampler);
     }
@@ -260,7 +259,7 @@ fn watch_screens(state: &mut State) {
 fn probe() -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut processes = processes::ProcessSampler::new(2, 1);
     processes.sample();
-    let mut gpu = gpu::GpuSampler::new();
+    let mut gpu = gpu::GpuSampler::new(HISTORY_LENGTH);
     let started = Instant::now();
     std::thread::sleep(SAMPLE_INTERVAL);
     processes.sample();

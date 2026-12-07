@@ -2,7 +2,11 @@
 //! names and memory sizes, the "GPU Engine" / "GPU Adapter Memory" performance
 //! counters for load and memory use, and D3DKMT perf data for temperature.
 
-use std::{collections::HashMap, ptr, time::Instant};
+use std::{
+    collections::HashMap,
+    ptr,
+    time::{Duration, Instant},
+};
 
 use serde::Serialize;
 use windows::{
@@ -36,6 +40,8 @@ const PROCESS_LIMIT: usize = 20;
 /// Processes below this engine load (percent) are left out of a sample.
 const MIN_LOAD: f64 = 0.5;
 const MICROSOFT_VENDOR: u32 = 0x1414;
+/// Per-process dedicated memory and names are read at most this often, and only while a GPU popup asks.
+const MEMORY_REFRESH: Duration = Duration::from_secs(3);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +73,7 @@ pub struct GpuProcess {
     current: f32,
     average: f32,
     peak: f32,
-    /// Dedicated memory in bytes, refreshed at most every `PROCESS_INTERVAL`.
+    /// Dedicated memory in bytes, refreshed at most every `MEMORY_REFRESH`.
     dedicated: u64,
 }
 
@@ -102,7 +108,8 @@ pub struct GpuSampler {
 const STALE_AFTER: u32 = 10;
 
 impl GpuSampler {
-    pub fn new() -> Option<Self> {
+    /// Keeps `capacity` seconds of per-process load history.
+    pub fn new(capacity: usize) -> Option<Self> {
         let (mut adapters, mut devices) = enumerate_adapters();
         let query = Query::open()?;
         let engine = query.add(w!("\\GPU Engine(*)\\Utilization Percentage"))?;
@@ -143,7 +150,7 @@ impl GpuSampler {
             process_query,
             process_dedicated,
             process_refreshed_at: None,
-            process_history: Window::new(super::HISTORY_LENGTH),
+            process_history: Window::new(capacity),
             process_memory: HashMap::new(),
             process_names: HashMap::new(),
             buffer,
@@ -269,9 +276,9 @@ impl GpuSampler {
         Processes { window, processes }
     }
 
-    /// Reads dedicated memory per process and the process names, at most every `PROCESS_INTERVAL`.
+    /// Reads dedicated memory per process and the process names, at most every `MEMORY_REFRESH`.
     fn refresh_process_memory(&mut self) {
-        if self.process_refreshed_at.is_some_and(|last| last.elapsed() < super::PROCESS_INTERVAL) {
+        if self.process_refreshed_at.is_some_and(|last| last.elapsed() < MEMORY_REFRESH) {
             return;
         }
         self.process_refreshed_at = Some(Instant::now());
@@ -352,7 +359,7 @@ fn enumerate_adapters() -> (Vec<AdapterInfo>, Vec<Adapter>) {
         found.push((desc.AdapterLuid, name, desc.DedicatedVideoMemory as u64, desc.SharedSystemMemory as u64));
     }
     // Largest dedicated memory first: on a desktop that's the discrete card.
-    found.sort_by(|a, b| b.2.cmp(&a.2));
+    found.sort_by_key(|adapter| std::cmp::Reverse(adapter.2));
     found.dedup_by(|a, b| a.0 == b.0);
 
     found
@@ -405,7 +412,7 @@ struct EngineInstance<'a> {
 }
 
 impl<'a> EngineInstance<'a> {
-    /// Parses `pid_4772_luid_0x00000000_0x000160ad_phys_0_eng_2_engtype_VideoDecode`.
+    /// Parses `pid_4772_luid_0x00000000_0x000160AD_phys_0_eng_2_engtype_VideoDecode` (upper-case hex, as in `luid_key`).
     fn parse(name: &'a str) -> Option<Self> {
         let rest = name.strip_prefix("pid_")?;
         let (pid, rest) = rest.split_once("_luid_")?;
@@ -441,4 +448,41 @@ fn engine_group(engine_type: &str) -> Option<usize> {
 
 fn percent(value: f64) -> u8 {
     value.round().clamp(0.0, 100.0) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_instances_parse_from_counter_names() {
+        let instance = EngineInstance::parse("pid_4772_luid_0x00000000_0x000160AD_phys_0_eng_2_engtype_VideoDecode")
+            .expect("a full instance name");
+        assert_eq!((instance.pid, instance.luid, instance.phys, instance.engine), (4772, "0x00000000_0x000160AD", 0, 2));
+        assert_eq!(engine_group(instance.engine_type), Some(2));
+        for broken in ["", "luid_0x0_0x1_phys_0_eng_0_engtype_3D", "pid_x_luid_0x0_0x1_phys_0_eng_0_engtype_3D",
+            "pid_1_luid_0x0_0x1_phys_0_engtype_3D"]
+        {
+            assert!(EngineInstance::parse(broken).is_none(), "{broken}");
+        }
+        assert_eq!(parse_pid("pid_1234_luid_0x00000000_0x000160AD_phys_0"), Some(1234));
+        assert_eq!(parse_pid("luid_0x0"), None);
+    }
+
+    #[test]
+    fn luid_keys_are_upper_case_like_counter_names() {
+        let key = luid_key(LUID { LowPart: 0x0001_60ad, HighPart: 0 });
+        assert_eq!(key, "0x00000000_0x000160AD");
+    }
+
+    #[test]
+    fn engine_groups_follow_the_display_order() {
+        let groups: Vec<_> = ["3D", "Copy", "VideoDecode", "VideoEncode", "Compute_0", "Cuda", "Security", "copy"]
+            .into_iter()
+            .map(engine_group)
+            .collect();
+        assert_eq!(groups, [Some(0), Some(1), Some(2), Some(3), Some(4), Some(4), None, Some(1)]);
+        assert_eq!(ENGINE_GROUPS[2], "Video Decode");
+        assert_eq!((percent(-3.0), percent(49.5), percent(250.0)), (0, 50, 100));
+    }
 }

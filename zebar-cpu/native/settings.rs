@@ -231,7 +231,7 @@ impl Settings {
         self.clock_format = self.clock_format.trim().to_owned();
         if self.clock_format.is_empty() || self.clock_format.encode_utf16().count() > 80
             || self.clock_format.chars().any(char::is_control)
-            || self.clock_format.matches('\'').count() % 2 != 0
+            || !self.clock_format.matches('\'').count().is_multiple_of(2)
         {
             self.clock_format = DEFAULT_CLOCK_FORMAT.into();
         }
@@ -699,8 +699,8 @@ mod tests {
         (reload(&path), path)
     }
 
-    fn reload(path: &PathBuf) -> SettingsStore {
-        SettingsStore::open(Some(path.clone()))
+    fn reload(path: &Path) -> SettingsStore {
+        SettingsStore::open(Some(path.to_path_buf()))
     }
 
     /// The widgets read their defaults and choices from this file; it must say what the collector does.
@@ -725,7 +725,7 @@ mod tests {
     }
 
     /// Removes a test file and any `.bad-…` copies of it.
-    fn remove(path: &PathBuf) {
+    fn remove(path: &Path) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         for entry in std::fs::read_dir(path.parent().unwrap()).unwrap().flatten() {
             if entry.file_name().to_string_lossy().starts_with(&name) {
@@ -734,7 +734,7 @@ mod tests {
         }
     }
 
-    fn bad_copies(path: &PathBuf) -> Vec<PathBuf> {
+    fn bad_copies(path: &Path) -> Vec<PathBuf> {
         let prefix = format!("{}.bad-", path.file_name().unwrap().to_string_lossy());
         std::fs::read_dir(path.parent().unwrap())
             .unwrap()
@@ -809,7 +809,7 @@ mod tests {
         remove(&path);
     }
 
-    fn file(path: &PathBuf) -> Value {
+    fn file(path: &Path) -> Value {
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
     }
 

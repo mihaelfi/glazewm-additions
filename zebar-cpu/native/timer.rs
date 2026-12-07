@@ -157,6 +157,8 @@ fn stop_chime() {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     const START: u64 = 1_800_000_000_000;
@@ -188,7 +190,7 @@ mod tests {
         CHIMES.with(std::cell::Cell::get)
     }
 
-    fn saved(path: &PathBuf) -> Option<Timer> {
+    fn saved(path: &Path) -> Option<Timer> {
         state_file::read::<Option<Timer>>(Some(path)).flatten()
     }
 
