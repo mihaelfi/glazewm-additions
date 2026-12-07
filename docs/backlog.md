@@ -335,8 +335,13 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     a child index would help the space map.
   - **Snapshot checksum** · `idea` · S. Structural checks catch truncation, not bit flips; a checksum changes the format
     (one walk after the upgrade).
-  - **Verify the pipe's server** · `idea` · S. The launcher trusts whoever serves the pipe; checking the server process's
-    path (`GetNamedPipeServerProcessId`) would close squatting while GlazeIndex isn't running.
+  - **Verify the pipe's server (launcher half)** · `ready` · S, for the launcher batch. GlazeIndex's side is checked
+    (2026-12-08, indexer.md): it claims the name first-instance-only and its DACL admits only SYSTEM and this user (a test
+    reads it back). Left: the launcher trusts whoever serves the pipe. Before sending a request, call
+    `GetNamedPipeServerProcessId` on the connected handle and accept the server only if its image path
+    (`QueryFullProcessImageName`) is the GlazeIndex.exe the launcher would start (`fileIndex.exePath`, next to the
+    launcher, or `%LOCALAPPDATA%\Programs\GlazeIndex\`); otherwise drop the reply and log it once. That covers squatting
+    while GlazeIndex isn't running and a same-user process adding its own pipe instance while it is.
   - **exFAT and ReFS drives** · `idea` · M. Today only NTFS; the folder walk already works there, changes would need
     `ReadDirectoryChangesW`.
   - **Ranking from use** · `idea` · S. Frecency already lifts opened results in the launcher; GlazeIndex could also learn

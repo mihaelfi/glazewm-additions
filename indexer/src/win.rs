@@ -171,6 +171,35 @@ unsafe extern "system" {
     pub fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
     pub fn LookupAccountSidW(system: *const u16, sid: *mut c_void, name: *mut u16, name_size: *mut u32, domain: *mut u16, domain_size: *mut u32, kind: *mut u32) -> i32;
     pub fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
+    #[cfg(test)]
+    pub fn GetSecurityInfo(handle: Handle, object_type: u32, info: u32, owner: *mut *mut c_void, group: *mut *mut c_void,
+        dacl: *mut *mut c_void, sacl: *mut *mut c_void, descriptor: *mut *mut c_void) -> u32;
+    #[cfg(test)]
+    pub fn ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor: *mut c_void, revision: u32, info: u32,
+        text: *mut *mut u16, length: *mut u32) -> i32;
+}
+
+/// The access list (DACL) of an open file or pipe as SDDL, e.g. `D:P(A;;FA;;;SY)`.
+#[cfg(test)]
+pub fn dacl_text(handle: Handle) -> Option<String> {
+    const SE_FILE_OBJECT: u32 = 1;
+    const DACL_SECURITY_INFORMATION: u32 = 4;
+    let null = std::ptr::null_mut();
+    let mut descriptor: *mut c_void = std::ptr::null_mut();
+    // SAFETY: only `descriptor` is asked for; Windows allocates it and it's freed below.
+    let error = unsafe { GetSecurityInfo(handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, null, null, null, null, &mut descriptor) };
+    if error != 0 { return None; }
+    let mut text: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `descriptor` is the valid descriptor from above; the text Windows allocates is read up to its NUL, then freed.
+    unsafe {
+        let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, DACL_SECURITY_INFORMATION, &mut text, std::ptr::null_mut());
+        LocalFree(descriptor);
+        if ok == 0 { return None; }
+        let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let sddl = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+        LocalFree(text as *mut c_void);
+        Some(sddl)
+    }
 }
 
 pub fn wide(s: &str) -> Vec<u16> {

@@ -54,7 +54,7 @@ and C:, D:, and E: are ready and return search results.
 | Snapshots | `%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix` (only this user can read them: they list file names) |
 | Pipe | `\\.\pipe\GlazeIndex` (SYSTEM and this user; remote clients refused) |
 | Single instance | Mutex `Local\GlazeIndex.User`, and the pipe itself (claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE`) |
-| Tests | `cargo test` in `indexer/` (45, all on in-memory data, temp files or this process's own settings; see Tests) |
+| Tests | `cargo test` in `indexer/` (46, all on in-memory data, temp files or this process's own settings; see Tests) |
 
 ```powershell
 cd indexer
@@ -203,13 +203,13 @@ E in 0.9 s, C (2.52 M entries) in 3.5 s; snapshots 31, 37 and 131 MB.
 
 ## Tests
 
-`cargo test` in `indexer/` (45 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
+`cargo test` in `indexer/` (46 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
 resolution; snapshot round trip and damaged files; USN record parsing (nameless, other versions, bad lengths); folder
 listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
 search parsing, ranking and filters; settings normalization, field-by-field repair and unreadable files; 16 concurrent
 settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
-connections, under a test name); log rotation; the sizes of the structs passed to Windows; quality of service (the process
+connections, its DACL read back, under a test name); log rotation; the sizes of the structs passed to Windows; quality of service (the process
 reads back power throttling off, a walk thread EcoQoS and then automatic again, which priority classes are raised); which
 drives start and stop when the drives change (`plan`), reading `WM_DEVICECHANGE` data, and a removal notice registered on
 the system drive's root folder.
@@ -316,9 +316,11 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 - **Moving a folder into or out of a noisy place** doesn't update its descendants' noisy flag until the next rescan.
 - **Hard links:** one name per file (C has 234 k extra hard-link names, mostly the Windows component store).
 - Alternate data streams are not counted in sizes.
-- **Pipe squatting:** the launcher trusts whoever serves `\\.\pipe\GlazeIndex`; a program running as the user could create it
-  first while GlazeIndex isn't running and feed fake results (no privilege gain). Checking the server's process path would
-  close it.
+- **Pipe squatting:** the launcher trusts whoever serves `\\.\pipe\GlazeIndex`. Another user or a remote machine can't
+  serve or open it (first instance claimed, DACL of SYSTEM and this user, remote clients rejected; checked 2026-12-08), but
+  a program running as this user can: create the name first while GlazeIndex isn't running, or add its own instance while
+  it is (this user's access includes creating instances, and as the owner it could change the DACL anyway), and feed fake
+  results (no privilege gain). The launcher checking the server's process path closes it (backlog).
 - **Path lookups scan the whole index** (`Index::resolve` and `children`, a few ms each on C); fine for the launcher, the
   space map may want a child index.
 - Several drives walk at once, so memory peaks above the steady state while walking.
@@ -348,6 +350,11 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 Newest first.
 
 ### 2026-12-08 (hardening)
+- **The pipe's security checked** (backlog item "Verify the pipe's server", GlazeIndex half). Already in place: the name
+  is claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE` before anything loads, the DACL is protected and admits only SYSTEM and
+  this user, remote clients are rejected. New test reading the DACL back from a live pipe (`pipe.rs`, `win::dacl_text`).
+  No code change. The launcher half (checking the server's process path) is in the backlog for the launcher batch; the
+  pipe-squatting known issue now says what a same-user program can still do.
 - **Drives added or removed while it runs** (backlog item). The session window (`run.rs`, now created before the engine)
   handles `WM_DEVICECHANGE`; a `drives` thread waits for a quiet second and checks the drives again (`engine.rs`:
   `plan` decides what starts and stops; `volumes::letters` is the cheap drive-letter check for device changes that

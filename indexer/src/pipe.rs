@@ -159,6 +159,15 @@ mod tests {
     }
 
     #[test]
+    fn only_system_and_this_user_may_open_the_pipe() {
+        let name = test_name("acl");
+        let listener = claim(&name, &user_sddl().unwrap()).ok().unwrap();
+        let sid = win::current_user_sid().unwrap();
+        // Protected (P: nothing inherited), full access for SYSTEM and this user, nobody else.
+        assert_eq!(win::dacl_text(listener.first.0).as_deref(), Some(format!("D:P(A;;FA;;;SY)(A;;FA;;;{sid})").as_str()));
+    }
+
+    #[test]
     fn serves_many_requests_and_keeps_the_name() {
         let name = test_name("serve");
         let sddl = user_sddl().unwrap();
