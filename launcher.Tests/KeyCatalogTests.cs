@@ -266,7 +266,7 @@ public sealed class KeyCatalogTests : IDisposable
     {
         var keys = KeyCatalog.InLauncher(emacsKeys: true).SelectMany(k => k.Combos).ToHashSet();
 
-        foreach (var (_, _, prefix, _) in Scopes.List)
+        foreach (var prefix in Scopes.List.Select(s => s.Prefix))
             if (prefix is { } p) Assert.Contains(p.ToString(), keys);
         Assert.Contains("Ctrl+K", keys);
         Assert.Contains("Ctrl+P", keys);

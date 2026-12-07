@@ -169,27 +169,13 @@ public partial class SettingsWindow
         StatusFor(box).Text = message;
     }
     /// <summary>The number fields: their range, and where each lives in the settings.</summary>
-    private static readonly Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> Numbers = new()
+    private static readonly Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> Numbers = WithSectionSizes(new()
     {
         ["width"] = (LauncherSettings.MinWindowWidth, LauncherSettings.MaxWindowWidth, s => s.WindowWidth, (s, v) => s.WindowWidth = v),
         ["preview.width"] = (PreviewSettings.MinWidth, PreviewSettings.MaxWidth, s => s.Preview.Width, (s, v) => s.Preview.Width = v),
         ["home.recent"] = (0, HomeSettings.MaxRows, s => s.Home.Recent, (s, v) => s.Home.Recent = v),
         ["home.recentlyOpened"] = (0, HomeSettings.MaxRows, s => s.Home.RecentlyOpened, (s, v) => s.Home.RecentlyOpened = v),
         ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
-        ["size.windows"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Windows, (s, v) => s.Search.SectionSizes.Windows = v),
-        ["size.apps"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Apps, (s, v) => s.Search.SectionSizes.Apps = v),
-        ["size.shortcuts"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Shortcuts, (s, v) => s.Search.SectionSizes.Shortcuts = v),
-        ["size.tabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Tabs, (s, v) => s.Search.SectionSizes.Tabs = v),
-        ["size.explorerTabs"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.ExplorerTabs, (s, v) => s.Search.SectionSizes.ExplorerTabs = v),
-        ["size.favorites"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Favorites, (s, v) => s.Search.SectionSizes.Favorites = v),
-        ["size.commands"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Commands, (s, v) => s.Search.SectionSizes.Commands = v),
-        ["size.settings"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Settings, (s, v) => s.Search.SectionSizes.Settings = v),
-        ["size.files"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Files, (s, v) => s.Search.SectionSizes.Files = v),
-        ["size.keys"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Keys, (s, v) => s.Search.SectionSizes.Keys = v),
-        ["size.clipboard"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Clipboard, (s, v) => s.Search.SectionSizes.Clipboard = v),
-        ["size.calculator"] = (0, 1, s => s.Search.SectionSizes.Calculator, (s, v) => s.Search.SectionSizes.Calculator = v),
-        ["size.paths"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Paths, (s, v) => s.Search.SectionSizes.Paths = v),
-        ["size.env"] = (0, SectionSizes.Max, s => s.Search.SectionSizes.Env, (s, v) => s.Search.SectionSizes.Env = v),
         ["clipboard.keepEntries"] = (0, ClipboardSettings.KeepEntriesLimit, s => s.Clipboard.KeepEntries, (s, v) => s.Clipboard.KeepEntries = v),
         ["focusBorder.width"] = (FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth, s => s.FocusBorder.Width, (s, v) => s.FocusBorder.Width = v),
         ["focusBorder.cornerRadius"] = (0, FocusBorderSettings.MaxRadius, s => s.FocusBorder.CornerRadius, (s, v) => s.FocusBorder.CornerRadius = v),
@@ -198,7 +184,19 @@ public partial class SettingsWindow
         ["present.maxLines"] = (PresentModeSettings.MinLines, PresentModeSettings.MaxLinesLimit, s => s.PresentMode.MaxLines, (s, v) => s.PresentMode.MaxLines = v),
         ["windowActions.restartTimeoutSeconds"] = (WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds,
             s => s.WindowActions.RestartTimeoutSeconds, (s, v) => s.WindowActions.RestartTimeoutSeconds = v),
-    };
+    });
+
+    /// <summary>Each section's rows in All (<c>size.&lt;key&gt;</c>), from <see cref="Sections"/>.</summary>
+    private static Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> WithSectionSizes(
+        Dictionary<string, (int Min, int Max, Func<LauncherSettings, int> Get, Action<LauncherSettings, int> Set)> numbers)
+    {
+        foreach (var section in Sections.All)
+        {
+            var size = SectionSizes.ByKind[section.Kind];
+            numbers[Sections.SizeField(section)] = (0, section.MaxRows, s => size.Get(s.Search.SectionSizes), (s, v) => size.Set(s.Search.SectionSizes, v));
+        }
+        return numbers;
+    }
 
     /// <summary>Saves a number field when it loses focus (or on Enter): clamped to its range, refused if not a number.</summary>
     private void Number_LostFocus(object sender, KeyboardFocusChangedEventArgs e)

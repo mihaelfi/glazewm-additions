@@ -244,6 +244,40 @@ public sealed class SearchOptionsTests : IDisposable
     }
 
     [Fact]
+    public void The_section_table_names_every_saved_size_and_switch_once()
+    {
+        // Its keys are the saved names (search.sectionSizes), so a rename would lose the user's sizes.
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(TestData.Settings(_dir).FilePath))!["search"]!;
+        Assert.Equal(saved["sectionSizes"]!.AsObject().Select(p => p.Key).Order(), Sections.All.Select(s => s.Key).Order());
+        Assert.Equal(saved["providers"]!.AsObject().Select(p => p.Key).Order(), Sections.All.SelectMany(s => s.Switches).Order());
+        Assert.Equal(SectionSizes.ByKind.Keys.Order(), Sections.All.Select(s => s.Kind).Order());
+        // Each section's "Show all" scope shows its kind; each kind of result has its built-in scope.
+        foreach (var section in Sections.All) Assert.True(Scopes.Includes(section.Scope, section.Kind), section.Key);
+        Assert.Equal(SectionOrder.Default, Sections.All.Where(s => s.Ordered).Select(s => s.Key));
+        Assert.Equal(Scopes.List.Count, Scopes.List.Select(s => s.Prefix).Distinct().Count());
+    }
+
+    [Fact]
+    public void Section_sizes_and_switches_saved_by_name_load_and_save_as_they_were()
+    {
+        // A settings file in the form every earlier build wrote: each value is distinct, so a mix-up would show.
+        var sizes = Sections.All.Select((s, i) => (s.Key, Rows: i + 1)).ToList();
+        var json = "{ \"search\": { \"sectionSizes\": { " + string.Join(", ", sizes.Select(s => $"\"{s.Key}\": {s.Rows}")) + " }, " +
+                   "\"providers\": { \"windowsActions\": false, \"folders\": false, \"settingsPages\": false } } }";
+        var store = TestData.Settings(_dir, json);
+
+        foreach (var (key, rows) in sizes)
+            Assert.Equal(rows, store.Current.Search.SectionSizes.For(Sections.ForKey(key)!.Kind));
+        var off = ProviderSwitches.ByKey.Keys.Where(k => !store.Current.Search.Providers.IsOn(k)).Order();
+        Assert.Equal(["folders", "settingsPages", "windowsActions"], off);
+
+        Assert.True(store.Update(s => s.WindowWidth = 800)); // any save writes the sections back
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(store.FilePath))!["search"]!;
+        foreach (var (key, rows) in sizes) Assert.Equal(rows, saved["sectionSizes"]![key]!.GetValue<int>());
+        Assert.False(saved["providers"]!["settingsPages"]!.GetValue<bool>());
+        Assert.True(saved["providers"]!["settings"] is null && saved["sectionSizes"]!["settingsPages"] is null);
+    }
+    [Fact]
     public void Every_section_size_is_clamped()
     {
         var store = TestData.Settings(_dir, """

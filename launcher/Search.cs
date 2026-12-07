@@ -17,93 +17,6 @@ internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerT
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
 internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator, Env }
 
-internal static class Scopes
-{
-    /// <summary>The chips in order, with the prefix that selects each (PowerToys Run's keywords where they fit:
-    /// <c>.</c> programs, <c>&lt;</c> Window Walker, <c>?</c> file search, <c>$</c> Windows settings, <c>=</c> calculator; <c>&gt;</c> commands as
-    /// in VS Code; <c>^</c> tabs, which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard
-    /// history, "quoted" text; <c>%</c> environment variables, as Win+R writes them).</summary>
-    public static readonly (SearchScope Scope, string Name, char? Prefix, string Placeholder)[] List =
-    [
-        (SearchScope.All, "All", null, "Apps, windows, files…   * any order   @3 → ws 3"),
-        (SearchScope.Apps, "Apps", '.', "Search apps…"),
-        (SearchScope.Windows, "Windows", '<', "Search open windows and tabs…"),
-        (SearchScope.Tabs, "Tabs", '^', "Search browser and Explorer tabs…"),
-        (SearchScope.Files, "Files", '?', "Search files and folders…"),
-        (SearchScope.Env, "Env", '%', "Search environment variables and folders…"),
-        (SearchScope.Commands, "Commands", '>', "Search commands…"),
-        (SearchScope.Settings, "Settings", '$', "Search Windows settings and Control Panel…"),
-        (SearchScope.Calculator, "Calculator", '=', "Calculate: 2^10, sqrt(2), 200 + 15%, 0xff in bin, 1.5GB in MB…"),
-        (SearchScope.Keys, "Keys", '!', "Search GlazeWM and launcher keys…"),
-        (SearchScope.Clipboard, "Clipboard", '"', "Search clipboard history…"),
-    ];
-
-    public static SearchScope? ForPrefix(char c) =>
-        List.FirstOrDefault(s => s.Prefix == c) is { Prefix: not null } hit ? hit.Scope : null;
-
-    public static string Placeholder(SearchScope scope) => List.First(s => s.Scope == scope).Placeholder;
-
-    /// <summary>What the search box shows when empty: the scope's placeholder, with the loose prefix mentioned in the
-    /// built-in scopes where it changes the matching (not Files: the index matches words in any order anyway). All's own
-    /// placeholder mentions it already.</summary>
-    public static string ShownPlaceholder(ScopeInfo info) =>
-        info.Scope is SearchScope.Apps or SearchScope.Windows or SearchScope.Tabs or SearchScope.Commands or SearchScope.Keys
-            or SearchScope.Clipboard or SearchScope.Settings ?  $"{info.Placeholder}   {Query.LoosePrefix} any order" : info.Placeholder;
-
-    private static readonly Dictionary<SearchScope, string> LegendNames = new()
-    {
-        [SearchScope.Apps] = "apps",
-        [SearchScope.Windows] = "windows and tabs",
-        [SearchScope.Tabs] = "tabs",
-        [SearchScope.Files] = "files",
-        [SearchScope.Env] = "env",
-        [SearchScope.Commands] = "commands",
-        [SearchScope.Settings] = "settings",
-        [SearchScope.Calculator] = "calculator",
-        [SearchScope.Keys] = "keys",
-        [SearchScope.Clipboard] = "clipboard",
-    };
-
-    /// <summary>The footer of an empty All scope: the prefixes of the scopes that are available (plugin scopes from
-    /// <paramref name="extra"/>, by their chip name), and <c>#</c> for the window in front when that's on.</summary>
-    public static string HomeFooter(IEnumerable<SearchScope> available, IEnumerable<ScopeInfo>? extra = null, bool frontWindow = false)
-    {
-        var parts = new List<string> { "Type to search" };
-        foreach (var (scope, _, prefix, _) in List)
-            if (prefix is { } p && available.Contains(scope)) parts.Add($"{p} {LegendNames[scope]}");
-        foreach (var info in extra ?? [])
-            if (info.Prefix is { } p && available.Contains(info.Scope)) parts.Add($"{p} {info.Name}");
-        if (frontWindow) parts.Add($"{FrontWindowSource.Prefix} this window");
-        parts.Add($"{Query.LoosePrefix} loose");
-        parts.Add("Ctrl+Tab scope");
-        parts.Add("Esc close");
-        return string.Join("   ", parts);
-    }
-
-    /// <summary>The Windows scope (<c>&lt;</c>) covers everything already open: windows, browser tabs and Explorer tabs. The
-    /// Tabs scope (<c>^</c>) covers both kinds of tab and browser favorites; Files (<c>?</c>) files, folders and the
-    /// shortcut folders' contents.</summary>
-    public static bool Includes(SearchScope scope, ResultKind kind) => scope switch
-    {
-        SearchScope.All => true,
-        SearchScope.Apps => kind == ResultKind.App,
-        SearchScope.Windows => kind is ResultKind.Window or ResultKind.Tab or ResultKind.ExplorerTab,
-        SearchScope.Tabs => kind is ResultKind.Tab or ResultKind.ExplorerTab or ResultKind.Favorite,
-        SearchScope.Files => kind is ResultKind.File or ResultKind.Shortcut or ResultKind.Path,
-        SearchScope.Env => kind == ResultKind.Env,
-        SearchScope.Commands => kind == ResultKind.Command,
-        SearchScope.Keys => kind == ResultKind.Key,
-        SearchScope.Clipboard => kind == ResultKind.Clipboard,
-        SearchScope.Settings => kind == ResultKind.Setting,
-        SearchScope.Calculator => kind == ResultKind.Calculation,
-        // A plugin search's scope shows exactly that search (PluginKinds gives both the same number).
-        _ => PluginKinds.IsPlugin(scope) && (int)kind == (int)scope,
-    };
-}
-
-/// <summary>A scope chip: its name, prefix and the search box's placeholder.</summary>
-internal sealed record ScopeInfo(SearchScope Scope, string Name, char? Prefix, string Placeholder);
-
 /// <summary>A provider with a scope chip and a section of its own, known only at run time (a plugin search).</summary>
 internal interface IScopedProvider : ISearchProvider
 {
@@ -731,7 +644,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     /// <summary>Every scope chip there is (built-in, then plugin), whether or not it's available now.</summary>
     public IReadOnlyList<ScopeInfo> ScopeList() =>
-        [.. Scopes.List.Select(s => new ScopeInfo(s.Scope, s.Name, s.Prefix, s.Placeholder)), .. Scoped.Select(p => p.ScopeInfo)];
+        [.. Scopes.List.Select(s => s.Info), .. Scoped.Select(p => p.ScopeInfo)];
 
     /// <summary>A scope's chip, or All's when it's gone (a plugin that disconnected).</summary>
     public ScopeInfo Info(SearchScope scope) => ScopeList().FirstOrDefault(s => s.Scope == scope) ?? ScopeList()[0];
@@ -748,26 +661,6 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         provider is IScopedProvider scoped ? scoped.SectionSize : sizes.For(provider.Kind);
 
     private const int MaxListed = 400;
-
-    /// <summary>Sections of the mixed results in their default order (<see cref="SectionOrder"/> keys; the user can reorder
-    /// them, <see cref="SearchSettings.SectionOrder"/>); how many rows each shows before "Show all" is a setting
-    /// (<see cref="SectionSizes"/>).</summary>
-    internal static readonly (ResultKind Kind, string Name, SearchScope Scope, string Key)[] Sections =
-    [
-        (ResultKind.Path, "Paths", SearchScope.Files, SectionOrder.Paths),
-        (ResultKind.Window, "Windows", SearchScope.Windows, SectionOrder.Windows),
-        (ResultKind.App, "Apps", SearchScope.Apps, SectionOrder.Apps),
-        (ResultKind.Shortcut, "Shortcuts", SearchScope.Files, SectionOrder.Shortcuts),
-        (ResultKind.Tab, "Browser tabs", SearchScope.Tabs, SectionOrder.Tabs),
-        (ResultKind.Favorite, "Favorites", SearchScope.Tabs, SectionOrder.Favorites),
-        (ResultKind.ExplorerTab, "Explorer tabs", SearchScope.Tabs, SectionOrder.ExplorerTabs),
-        (ResultKind.Command, "Commands", SearchScope.Commands, SectionOrder.Commands),
-        (ResultKind.Setting, "Settings", SearchScope.Settings, SectionOrder.Settings),
-        (ResultKind.File, "Files and folders", SearchScope.Files, SectionOrder.Files),
-        (ResultKind.Env, "Environment variables", SearchScope.Env, SectionOrder.Env),
-        (ResultKind.Key, "Keys", SearchScope.Keys, SectionOrder.Keys),
-        (ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard, SectionOrder.Clipboard),
-    ];
 
     /// <summary>
     /// The rows for a query. In the All scope with text, the best match comes first as the top hit, then a section per
@@ -917,7 +810,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             // Only a few rows of each section show, so each kind keeps just its best (one more than its rows, in case the
             // top hit is among them) and its count, instead of sorting thousands of loose matches for a short query.
             var caps = new Dictionary<ResultKind, int>();
-            foreach (var (kind, _, _, _) in Sections) caps[kind] = Rows(sizes.For(kind), query.Loose);
+            foreach (var section in Sections.Ordered) caps[section.Kind] = Rows(sizes.For(section.Kind), query.Loose);
             foreach (var provider in all.OfType<IScopedProvider>()) caps[provider.Kind] = Rows(provider.SectionSize, query.Loose);
             // A kind kept out of All still shows the rows its aliases found.
             if (aliasOnly is not null)
@@ -949,13 +842,12 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             foreach (var key in SectionOrder.Resolve(options.Search.SectionOrder, pluginKeys))
             {
                 if (plugins.TryGetValue(key, out var provider)) { AddPluginSection(provider); continue; }
-                int index = Array.FindIndex(Sections, s => s.Key == key);
-                if (index < 0) continue; // a plugin search that isn't connected
-                var (kind, name, sectionScope, _) = Sections[index];
+                if (Sections.ForKey(key) is not { Ordered: true } section) continue; // a plugin search that isn't connected
+                var (kind, name, sectionScope) = (section.Kind, section.Title, section.Scope);
                 int cap = caps[kind];
                 var inSection = InSection(kind, out int count);
                 if (count == 0) continue;
-                var prefix = Scopes.List.First(s => s.Scope == sectionScope).Prefix;
+                var prefix = Scopes.Chip(sectionScope).Prefix;
                 ranked.Add(ResultItem.Header(name, prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
                 ranked.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
                 // Files come 12 at a time from GlazeIndex, so their total isn't known here.

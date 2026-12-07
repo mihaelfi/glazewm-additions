@@ -262,7 +262,7 @@ internal static class KeyCatalog
         }
         yield return ("Move the selection by a page", ["PgUp", "PgDn"]);
         yield return ("Next / previous scope", ["Ctrl+Tab", "Ctrl+Shift+Tab"]);
-        foreach (var (_, _, prefix, placeholder) in Scopes.List)
+        foreach (var (prefix, placeholder) in Scopes.List.Select(s => (s.Prefix, s.Placeholder)))
             if (prefix is { } p) yield return ($"{placeholder.TrimEnd('…', '.')} (type {p} first)", [p.ToString()]);
         yield return ("Loose search: any word order, looser matching (type * first, also after a scope's prefix)", [Query.LoosePrefix.ToString()]);
         yield return ("Actions for the window that was in front (type # first; #3 ↵ moves it to workspace 3)", [FrontWindowSource.Prefix.ToString()]);

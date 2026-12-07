@@ -431,12 +431,13 @@ internal static class SectionOrder
     public const string Windows = "windows", Apps = "apps", Shortcuts = "shortcuts", Tabs = "tabs", Favorites = "favorites",
         ExplorerTabs = "explorerTabs", Commands = "commands", Settings = "settings", Files = "files", Keys = "keys", Clipboard = "clipboard",
         Paths = "paths", Env = "env";
+    /// <summary>The calculator's size key; its row is pinned on top of All, so it has no place in the order.</summary>
+    public const string Calculator = "calculator";
 
     private const string PluginPrefix = "plugin:";
 
-    /// <summary>The built-in sections in their default order. Typed paths come first: a path typed is what's wanted.</summary>
-    public static readonly IReadOnlyList<string> Default =
-        [Paths, Windows, Apps, Shortcuts, Tabs, Favorites, ExplorerTabs, Commands, Settings, Files, Env, Keys, Clipboard];
+    /// <summary>The built-in sections in their default order (<see cref="Sections.Ordered"/>).</summary>
+    public static readonly IReadOnlyList<string> Default = [.. Sections.Ordered.Select(s => s.Key)];
 
     /// <summary>A plugin search's key, from its "plugin id:search id".</summary>
     public static string ForPlugin(string pluginSearchKey) => PluginPrefix + pluginSearchKey;
