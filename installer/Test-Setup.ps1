@@ -298,6 +298,14 @@ try {
     Assert (@($policy['ExtensionInstallForcelist']).Count -eq 2) 'The forcelist is read as a list.'
     Assert (Remove-BrowserForceInstall $machine 'Chrome') 'Our forcelist entry is removed.'
     Assert ((@((Get-Item -LiteralPath $forcelist).GetValueNames()) -join ',') -eq '1') 'The organization''s entry stays.'
+    # A missing value (the sign-in entry when it's off) or key reads as nothing instead of stopping setup.
+    Assert ((Get-RegistryValue $forcelist '1') -like 'aaaa*' -and $null -eq (Get-RegistryValue $forcelist 'GlazeDesktop') -and
+        $null -eq (Get-RegistryValue "$fake\Missing" 'x')) 'Missing registry values and keys read as nothing.'
+    $appPaths = "$user\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"
+    $null = New-Item -Path $appPaths -Force
+    Assert ($null -eq (Get-RegistryValue $appPaths '(default)') -and !@(Get-InstalledBrowsers @($user)).Count) 'An App Paths key without a default value is no browser.'
+    Set-Item -LiteralPath $appPaths -Value $fixture
+    Assert ((Get-RegistryValue $appPaths '(default)') -eq $fixture -and (@(Get-InstalledBrowsers @($user)) -join ',') -eq 'Edge') 'An App Paths entry whose exe exists is a browser.'
 
     $appPaths = "$user\Microsoft\Windows\CurrentVersion\App Paths"
     $null = New-Item -Path "$appPaths\chrome.exe" -Force -Value $fixture

@@ -70,10 +70,6 @@ $trustRepair = Join-Path $PSScriptRoot 'trust\Repair-GlazeTrust.ps1'
 
 # ---- helpers ----
 
-function Get-RegistryValue($Path, $Name) {
-    Get-ItemPropertyValue -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
-}
-
 function Get-VendorVersion($Id) {
     switch ($Id) {
         'vcredist' {

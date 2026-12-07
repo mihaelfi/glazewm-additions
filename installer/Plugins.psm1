@@ -23,7 +23,8 @@ function Get-InstalledBrowsers([string[]] $SoftwareRoots = @('HKCU:\Software', '
     foreach ($browser in $script:BrowserKeys.Keys) {
         foreach ($root in $SoftwareRoots) {
             $key = Join-Path $root "Microsoft\Windows\CurrentVersion\App Paths\$($script:BrowserKeys[$browser].Exe)"
-            $exe = Get-ItemPropertyValue -LiteralPath $key -Name '(default)' -ErrorAction SilentlyContinue
+            # A key without a default value is skipped (Get-ItemPropertyValue would throw for it).
+            $exe = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue('') }
             if ($exe -and (Test-Path -LiteralPath ([string] $exe).Trim('"') -PathType Leaf)) { $browser; break }
         }
     }
@@ -271,8 +272,8 @@ function Find-VsCode([string[]] $Candidates, [string[]] $SoftwareRoots = @('HKCU
             Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd'
             Join-Path $env:ProgramFiles 'Microsoft VS Code\bin\code.cmd'
             foreach ($root in $SoftwareRoots) {
-                $exe = Get-ItemPropertyValue -LiteralPath (Join-Path $root 'Microsoft\Windows\CurrentVersion\App Paths\Code.exe') `
-                    -Name '(default)' -ErrorAction SilentlyContinue
+                $exe = Get-Item -LiteralPath (Join-Path $root 'Microsoft\Windows\CurrentVersion\App Paths\Code.exe') `
+                    -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue('') }
                 if ($exe) { Join-Path (Split-Path -Parent ([string] $exe).Trim('"')) 'bin\code.cmd' }
             }
         )

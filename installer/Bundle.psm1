@@ -140,6 +140,13 @@ function Find-BuildPaths([string] $Path, [string[]] $Needles) {
     }
 }
 
+# A registry value ('(default)' for the key's own), or $null when the key or the value is missing. Get-ItemPropertyValue
+# throws for a missing value under $ErrorActionPreference Stop, even with -ErrorAction SilentlyContinue.
+function Get-RegistryValue([string] $Path, [string] $Name) {
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($key -is [Microsoft.Win32.RegistryKey]) { $key.GetValue($(if ($Name -eq '(default)') { '' } else { $Name })) }
+}
+
 function Assert-SetupDependencies($Components, [hashtable] $Versions) {
     foreach ($component in $Components) {
         foreach ($dependency in $component.requires.PSObject.Properties) {
@@ -522,4 +529,4 @@ function Read-VsCodeVsix([string] $Path) {
 }
 
 Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies,
-    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix
+    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, Get-RegistryValue, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix
