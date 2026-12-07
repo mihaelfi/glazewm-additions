@@ -8,14 +8,13 @@ namespace GlazeLauncher;
 /// subtitle. In All only real word matches count, and the tools the Start menu already has (Services, Event Viewer…)
 /// stay out of it. Enter opens the page and the launcher closes; tools that need an administrator ask for it.
 /// </summary>
-internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider
+internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider, IAliasTargets
 {
     private const string SettingsSource = "Settings";
     private const string AdminNote = "needs administrator";
 
     private readonly ISettingsSystem _system;
     private readonly ISettingsOpener _opener;
-    private readonly AliasBook _aliases;
     private readonly IReadOnlyList<SettingsPage> _table;
     private readonly Lazy<SettingsEnvironment> _environment;
     private volatile Entry[]? _entries;
@@ -23,12 +22,11 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider
     /// <summary>A page with what doesn't change between keystrokes: its subtitle and the other names that find it.</summary>
     private sealed record Entry(AvailableSettingsPage Shown, string Subtitle, string[] OtherNames, string Glyph);
 
-    public SettingsPageSearchProvider(ISettingsSystem system, ISettingsOpener opener, AliasBook aliases,
+    public SettingsPageSearchProvider(ISettingsSystem system, ISettingsOpener opener,
         IReadOnlyList<SettingsPage>? table = null, bool loadNow = false)
     {
         _system = system;
         _opener = opener;
-        _aliases = aliases;
         _table = table ?? SettingsPages.All;
         _environment = new(system.ReadEnvironment, LazyThreadSafetyMode.ExecutionAndPublication);
         // The Settings app's pages are read once, in the background, so the first $ already has them.
@@ -71,9 +69,9 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider
     }
 
     /// <summary>A page's title by its usage key (an alias's target), or null.</summary>
-    public string? Describe(string usageKey) =>
-        (_entries ?? []).FirstOrDefault(e => e.Shown.Page.UsageKey == usageKey)?.Shown.Title
-        ?? _table.FirstOrDefault(p => p.UsageKey == usageKey)?.Title;
+    public string? DescribeAlias(string key) =>
+        (_entries ?? []).FirstOrDefault(e => e.Shown.Page.UsageKey == key)?.Shown.Title
+        ?? _table.FirstOrDefault(p => p.UsageKey == key)?.Title;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -83,7 +81,8 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider
         foreach (var entry in _entries ?? [])
         {
             var page = entry.Shown.Page;
-            if (all && page.InStartMenu) continue;
+            // Unless the user's alias asks for it.
+            if (all && page.InStartMenu && !context.AliasHits.ContainsKey(page.UsageKey)) continue;
             var match = context.WithAlias(page.UsageKey, context.Match(entry.Shown.Title), out var alias);
             string? word = null;
             if (!context.IsHome && alias is null)
@@ -111,7 +110,8 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider
                 Glyph = entry.Glyph,
                 UsageKey = page.UsageKey,
                 MatchedAlias = alias,
-                Actions = ActionKits.WithAliases(_aliases, page.UsageKey, entry.Shown.Title, _ => ActionsFor(page)),
+                AliasKey = page.UsageKey,
+                Actions = _ => ActionsFor(page),
             }, match);
         }
     }

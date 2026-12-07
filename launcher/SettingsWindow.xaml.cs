@@ -120,6 +120,7 @@ public partial class SettingsWindow : Window
         PresentPage.Visibility = key == "present" ? Visibility.Visible : Visibility.Collapsed;
         OpenWithPage.Visibility = key == "openwith" ? Visibility.Visible : Visibility.Collapsed;
         AliasPage.Visibility = key == "aliases" ? Visibility.Visible : Visibility.Collapsed;
+        if (key == "aliases") { LoadAliases(); RecheckAliasesSoon(); }
         IndexPage.Visibility = key == "index" ? Visibility.Visible : Visibility.Collapsed;
         if (key == "index" && !_indexLoaded) _ = LoadIndexAsync();
     }

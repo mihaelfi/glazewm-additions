@@ -4,12 +4,14 @@ namespace GlazeLauncher;
 /// Open tabs of every Chrome and Edge window GlazeWM manages, from the shared <see cref="BrowserTabReader"/> (read on a
 /// background thread when the launcher opens). Titles lose the browser's status suffixes (" - Sleeping"); with
 /// <c>browserTabs.matchUrls</c> the window's address bar gives its active tab's URL, which is matched and shown too.
-/// Enter selects the tab by its runtime ID within its original window.
+/// Enter selects the tab by its runtime ID within its original window. An alias on an active tab names its page
+/// (<c>url:…</c>): it finds the tab while the page is open in it, and otherwise a row that opens the page.
 /// </summary>
 internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null,
     SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null)
-    : IRefreshableSearchProvider
+    : IRefreshableSearchProvider, IAliasTargets
 {
+    private const string PageGlyph = "\uE774";
     /// <param name="IsActive">The window's selected tab.</param>
     /// <param name="Url">The address bar's text, on the active tab only, and only when it was read.</param>
     internal sealed record BrowserTab(WmWindow Host, uint ProcessId, string RuntimeId, string Title, bool IsActive = false, string? Url = null);
@@ -30,7 +32,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
     public async Task RefreshAsync(WmSnapshot snapshot)
     {
         var options = Options;
-        bool readAddress = options.MatchUrls || options.SiteIcons && siteIcons is not null;
+        bool readAddress = options.MatchUrls || options.SiteIcons && siteIcons is not null || HasPageAliases;
         await _reader.RefreshAsync(snapshot, readAddress);
         // Look the site icons up now (on their own thread), so most are ready by the time something is typed.
         if (options.SiteIcons && siteIcons is not null)
@@ -51,8 +53,19 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         var urlTerms = context.Terms.With(urlQuery);
         var windows = context.Wm.Windows.GroupBy(window => window.Id, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var pageAliases = PageAliasHits(context);
+        var saved = SavedPages;
         foreach (var tab in tabs)
         {
+            // The page alias key: the saved target for this page when there is one (so Aliases › lists it), else its URL.
+            string? aliasKey = null;
+            AliasHit pageHit = default;
+            if (tab.IsActive && tab.Url is { Length: > 0 } address)
+            {
+                var normalized = UrlMatch.Normalize(address);
+                aliasKey = saved.GetValueOrDefault(normalized) ?? PageKey(address);
+                if (pageAliases is not null && pageAliases.TryGetValue(normalized, out var h)) pageHit = h;
+            }
             var url = matchUrls && tab.IsActive && tab.Url is { } raw && UrlMatch.WithoutScheme(raw) is { Length: > 0 } shown ? shown : null;
             var match = context.IsHome ? default : context.Match(tab.Title);
             bool matchedUrl = false;
@@ -75,6 +88,13 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             }
             // Long tab titles match almost anything letter by letter; in the mixed results that's noise. A scope
             // (^ or <) still shows those loose matches, below the better ones, and so does a loose query (*) for titles.
+            string? alias = null;
+            if (pageHit.Alias is not null && pageHit.Match.CompareTo(match) > 0)
+            {
+                match = pageHit.Match;
+                alias = pageHit.Alias;
+                matchedUrl = false;
+            }
             if (context.Hides(match, matchedUrl)) continue;
             if (!context.IsHome && !match.Found || !windows.TryGetValue(tab.Host.Id, out var host) || host.Handle != tab.Host.Handle) continue;
 
@@ -89,6 +109,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 SubtitleMatchStart = matchedUrl ? prefix.Length : null,
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 UsageKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant(),
+                MatchedAlias = alias,
+                AliasKey = aliasKey,
                 // The tab glyph says "tab" at a glance (the row's own icon); the browser is the badge on its corner.
                 SourceIconPath = identity.ExePath(host),
                 Glyph = "\uE774",
@@ -100,6 +122,88 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 Actions = ctx => ActionKits.Tab(actions, host, ctx, "\uE774", () => ActivateTabAsync(tab), () => SelectTabAsync(tab)),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             }, match, host);
+        }
+    }
+
+    // ---- page aliases ----
+
+    /// <summary>The alias key of a page: <c>url:</c> and its address as the browser shows it.</summary>
+    internal static string PageKey(string address) => AliasKinds.Url + address.Trim();
+
+    /// <summary>The address to open for a page key (the address bar may leave out https://).</summary>
+    internal static string PageAddress(string key)
+    {
+        var address = key[AliasKinds.Url.Length..];
+        return address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address;
+    }
+
+    /// <summary>Saved page aliases exist (so the active tabs' addresses are read even without matchUrls or site icons).</summary>
+    private bool HasPageAliases => settings?.Current is { AliasesEverywhere: true } s
+        && s.Aliases.Values.Any(t => t.StartsWith(AliasKinds.Url, StringComparison.Ordinal));
+
+    /// <summary>The saved page targets by normalized address (<see cref="UrlMatch.Normalize"/>), case-insensitively.</summary>
+    private Dictionary<string, string> SavedPages
+    {
+        get
+        {
+            var current = settings?.Current;
+            if (ReferenceEquals(current, _savedFor)) return _saved;
+            var saved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var target in current?.Aliases.Values ?? Enumerable.Empty<string>())
+                if (target.StartsWith(AliasKinds.Url, StringComparison.Ordinal)) saved.TryAdd(UrlMatch.Normalize(target[AliasKinds.Url.Length..]), target);
+            _savedFor = current;
+            return _saved = saved;
+        }
+    }
+
+    private LauncherSettings? _savedFor;
+    private Dictionary<string, string> _saved = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The query's page alias hits by normalized address; null when there are none.</summary>
+    private static Dictionary<string, AliasHit>? PageAliasHits(SearchContext context)
+    {
+        Dictionary<string, AliasHit>? hits = null;
+        foreach (var (target, hit) in context.AliasHits)
+        {
+            if (!target.StartsWith(AliasKinds.Url, StringComparison.Ordinal)) continue;
+            hits ??= new(StringComparer.OrdinalIgnoreCase);
+            hits[UrlMatch.Normalize(target[AliasKinds.Url.Length..])] = hit;
+        }
+        return hits;
+    }
+
+    public string? DescribeAlias(string key) =>
+        key.StartsWith(AliasKinds.Url, StringComparison.Ordinal) ? UrlMatch.WithoutScheme(key[AliasKinds.Url.Length..]) : null;
+
+    /// <summary>A row that opens the page, for each page alias hit whose page isn't open in an active tab (that tab is
+    /// the result then).</summary>
+    public IEnumerable<ProviderResult> AliasResults(SearchContext context)
+    {
+        if (context.Query.WorkspaceToken is not null) yield break;
+        var open = _reader.Tabs.Where(t => t.IsActive && t.Url is { Length: > 0 }).Select(t => UrlMatch.Normalize(t.Url!))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (target, hit) in context.AliasHits)
+        {
+            if (!target.StartsWith(AliasKinds.Url, StringComparison.Ordinal)) continue;
+            if (open.Contains(UrlMatch.Normalize(target[AliasKinds.Url.Length..]))) continue;
+            var address = PageAddress(target);
+            var shown = UrlMatch.WithoutScheme(address);
+            yield return new ProviderResult(new ResultItem
+            {
+                Id = target,
+                Title = shown,
+                Subtitle = "Page · not open · opens in the default browser",
+                Glyph = PageGlyph,
+                UsageKey = "",
+                MatchedAlias = hit.Alias,
+                AliasKey = target,
+                Actions = _ =>
+                [
+                    new ResultAction("Open", PageGlyph, () => Task.Run(() => Actions.OpenShellItem(address)), Detail: shown),
+                    new ResultAction("Copy URL", "\uE8C8", () => { Actions.CopyText(address); return Task.CompletedTask; },
+                        Detail: address, Flags: ActionFlags.NoUsage),
+                ],
+            }, hit.Match);
         }
     }
 

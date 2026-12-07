@@ -3,7 +3,8 @@ namespace GlazeLauncher;
 /// <summary>
 /// Every tab of every File Explorer window GlazeWM manages (any workspace, any screen), matched by folder name and then
 /// path (from the older launcher). Read on the shell STA worker when the launcher opens, like browser tabs. Enter switches
-/// to the window's workspace, selects the tab and focuses the window.
+/// to the window's workspace, selects the tab and focuses the window. A tab on a folder shares the folder's alias
+/// (<c>path:…</c>): the alias finds the open tab and the folder.
 /// </summary>
 internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, ExplorerTabs explorer)
     : IRefreshableSearchProvider
@@ -47,6 +48,8 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
             var title = tab.Name.Length > 0 ? tab.Name : tab.Path;
             var match = default(TextMatch);
             bool matchedPath = false;
+            string? aliasKey = !tab.IsShellOnly && Path.IsPathFullyQualified(tab.Path) ? FileSearchProvider.KeyPrefix + tab.Path : null;
+            string? alias = null;
             if (!context.IsHome)
             {
                 match = context.Match(title);
@@ -64,6 +67,11 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
                     match = across;
                     matchedPath = true;
                 }
+                if (aliasKey is not null)
+                {
+                    match = context.WithAlias(aliasKey, match, out alias);
+                    if (alias is not null) matchedPath = false;
+                }
                 // Long paths match almost anything letter by letter; in the mixed results that's noise (as for browser tabs).
                 if (context.Hides(match, matchedPath)) continue;
                 if (!match.Found) continue;
@@ -80,6 +88,9 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == here,
                 UsageKey = UsageKey,
+                MatchedAlias = alias,
+                AliasKey = aliasKey,
+                AliasTitle = aliasKey is null ? null : Path.GetFileName(tab.Path.TrimEnd('\\')) is { Length: > 0 } folderName ? folderName : tab.Path,
                 // The folder's own icon (never asked of a network server), with Explorer as the badge on its corner.
                 Glyph = "\uE8B7",
                 IconPath = tab.IsNetwork ? null : tab.Path,

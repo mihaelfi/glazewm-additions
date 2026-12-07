@@ -11,9 +11,11 @@ namespace GlazeLauncher;
 /// program and the date; copied files match their paths. An empty <c>"</c> lists pinned entries, then the newest.
 /// The in-memory entries are matched at once; older ones come from the history's full-text index a moment later.
 /// Enter pastes into the window that was in front, Shift+Enter only copies, Ctrl+Delete forgets the entry.
+/// An entry can have aliases (<c>clip:&lt;id&gt;</c>): adding one pins it, deleting the entry removes them, and an alias
+/// finds the entry in All too.
 /// </summary>
 internal sealed class ClipboardSearchProvider(ClipboardHistory history, ClipboardPaster paster, Func<IntPtr> previousWindow,
-    Func<DateTime>? now = null) : ISearchProvider
+    Func<DateTime>? now = null) : ISearchProvider, IAliasTargets
 {
     public const string Source = "Clipboard";
     public const string PinnedBadge = "Pinned";
@@ -30,6 +32,38 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
     public int Priority => 0;
     public ResultKind Kind => ResultKind.Clipboard;
     public string SettingKey => ProviderSwitches.ClipboardKey;
+
+    /// <summary>For removing an entry's aliases when it's deleted (null in tests that don't need it).</summary>
+    internal AliasBook? Aliases { get; init; }
+
+    private static string AliasKeyOf(long id) => AliasKinds.Clip + id;
+
+    private static long? IdOf(string key) =>
+        key.StartsWith(AliasKinds.Clip, StringComparison.Ordinal) && long.TryParse(key.AsSpan(AliasKinds.Clip.Length), out var id) ? id : null;
+
+    public string? DescribeAlias(string key) =>
+        IdOf(key) is { } id && history.Entries.FirstOrDefault(e => e.Id == id) is { } entry ? DefaultTitle(entry) : null;
+
+    /// <summary>The entries the query's aliases found (pinned ones are always in memory).</summary>
+    public IEnumerable<ProviderResult> AliasResults(SearchContext context)
+    {
+        if (context.Query.WorkspaceToken is not null) yield break;
+        var now = _now();
+        List<ClipboardEntry>? entries = null;
+        foreach (var (target, hit) in context.AliasHits)
+        {
+            if (IdOf(target) is not { } id) continue;
+            entries ??= [.. history.Entries];
+            if (entries.FirstOrDefault(e => e.Id == id) is { } entry)
+                yield return new ProviderResult(Item(entry, DefaultTitle(entry), now, hit.Alias), hit.Match);
+        }
+    }
+
+    /// <summary>An alias pins its entry, so the limits never remove it.</summary>
+    public void AliasAdded(string key)
+    {
+        if (IdOf(key) is { } id) history.SetPinned(id, true);
+    }
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -53,7 +87,8 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
             shown.Add(entry.Id);
             // Newer entries win a tie of the same kind of match.
             var match = hit.Match with { Score = hit.Match.Score + Math.Max(0, 40 - i) };
-            yield return new ProviderResult(Item(entry, hit.Title, now), match);
+            match = context.WithAlias(AliasKeyOf(entry.Id), match, out var alias);
+            yield return new ProviderResult(Item(entry, hit.Title, now, alias), match);
         }
         var (older, current) = history.Older(context.Terms);
         foreach (var hit in older)
@@ -188,7 +223,7 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         return days == 1 ? "yesterday" : $"{days} days ago";
     }
 
-    private ResultItem Item(ClipboardEntry entry, string title, DateTime now) => new()
+    private ResultItem Item(ClipboardEntry entry, string title, DateTime now, string? alias = null) => new()
     {
         Id = "clip:" + entry.Id,
         Title = title.Length > 0 ? title : "(blank)",
@@ -201,6 +236,9 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         }),
         // Never recorded (every action is NoUsage): usage.json never sees clipboard text or IDs.
         UsageKey = "clip:" + entry.Id,
+        AliasKey = AliasKeyOf(entry.Id),
+        AliasTitle = DefaultTitle(entry),
+        MatchedAlias = alias,
         Actions = _ => ActionsFor(entry),
     };
 
@@ -256,7 +294,12 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
                     Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen)
                 : new ResultAction("Pin (never removed by the limits)", PinGlyph,
                     () => { history.SetPinned(entry.Id, true); return Task.CompletedTask; }, Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen),
-            new ResultAction("Delete entry", DeleteGlyph, () => { history.Delete(entry.Id); return Task.CompletedTask; },
+            new ResultAction("Delete entry", DeleteGlyph, () =>
+                {
+                    history.Delete(entry.Id);
+                    Aliases?.RemoveTarget(AliasKeyOf(entry.Id));
+                    return Task.CompletedTask;
+                },
                 Shortcut: new KeyChord(Key.Delete, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen),
             .. ClipboardCommandProvider.Commands.Select(c => ClipboardCommandProvider.ClearAction(history, c, recordUsage: false)),
         ];
@@ -265,7 +308,7 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
 
 /// <summary>"Clear clipboard history" (all), "…: last hour" and "…: last day" as commands (<c>&gt;</c> and All's
 /// Commands section), on the clipboard switch. A second Enter clears; pinned entries stay.</summary>
-internal sealed class ClipboardCommandProvider(ClipboardHistory history, AliasBook aliases) : ISearchProvider
+internal sealed class ClipboardCommandProvider(ClipboardHistory history) : ISearchProvider, IAliasTargets
 {
     internal sealed record ClearCommand(string UsageKey, string Title, TimeSpan? Within, string Range);
 
@@ -286,7 +329,7 @@ internal sealed class ClipboardCommandProvider(ClipboardHistory history, AliasBo
     public string SettingKey => ProviderSwitches.ClipboardKey;
 
     /// <summary>A command's title by its usage key (an alias's target), or null.</summary>
-    public static string? Describe(string usageKey) => Commands.FirstOrDefault(c => c.UsageKey == usageKey)?.Title;
+    public string? DescribeAlias(string key) => Commands.FirstOrDefault(c => c.UsageKey == key)?.Title;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -320,7 +363,8 @@ internal sealed class ClipboardCommandProvider(ClipboardHistory history, AliasBo
                 Glyph = ClipboardSearchProvider.ClearGlyph,
                 UsageKey = key,
                 MatchedAlias = alias,
-                Actions = ActionKits.WithAliases(aliases, key, title, _ => [ClearAction(history, command, recordUsage: true)]),
+                AliasKey = key,
+                Actions = _ => [ClearAction(history, command, recordUsage: true)],
             }, match);
         }
     }

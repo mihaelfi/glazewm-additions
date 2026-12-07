@@ -383,7 +383,7 @@ public sealed class FavoriteTests : IDisposable
     {
         var settings = TestData.Settings(_dir, settingsJson);
         reader ??= new BrowserTabReader([_edge]) { Tabs = tabs ?? [] };
-        return new FavoriteSearchProvider(new GlazeClient(), _actions, TestData.Aliases(settings), settings, reader, icons,
+        return new FavoriteSearchProvider(new GlazeClient(), _actions, settings, reader, icons,
             new FavoriteHistory(new DatabaseCopies(_cache)), browsers: [_edge])
         {
             Favorites = favorites.Length > 0 ? favorites :
@@ -527,7 +527,8 @@ public sealed class FavoriteTests : IDisposable
 
         var actions = item.Actions(new ActionContext(TestData.Snapshot(_edgeHere), null));
 
-        Assert.Equal(["Open", "Open in new tab", "Open in new window", "Copy URL", "Add alias…"], actions.Select(a => a.Title));
+        Assert.Equal(["Open", "Open in new tab", "Open in new window", "Copy URL"], actions.Select(a => a.Title));
+        Assert.Equal(item.UsageKey, item.AliasKey);
         Assert.Equal("Open in new window", actions[0].Shifted?.Title);
         Assert.Equal(KeyChord.CtrlEnter, actions[1].Shortcut);
         Assert.Equal("https://tracker.example.com/team", actions[3].Detail);
@@ -542,14 +543,14 @@ public sealed class FavoriteTests : IDisposable
         var team = Favorite("Team board", "https://tracker.example.com/team");
         var settings = TestData.Settings(_dir, $$"""{ "aliases": { "tb": "{{team.Key}}" } }""");
         var aliases = TestData.Aliases(settings);
-        var provider = new FavoriteSearchProvider(new GlazeClient(), _actions, aliases, settings, new BrowserTabReader([_edge]),
+        var provider = new FavoriteSearchProvider(new GlazeClient(), _actions, settings, new BrowserTabReader([_edge]),
             history: new FavoriteHistory(new DatabaseCopies(_cache)), browsers: [_edge]) { Favorites = [team] };
 
         var item = Assert.Single(provider.Search(Context("tb", aliases: aliases))).Item;
 
         Assert.Equal("tb", item.MatchedAlias);
-        Assert.Equal("Team board", provider.Describe(team.Key));
-        Assert.Null(provider.Describe("fav:Edge|Default|https://gone.example.com/"));
+        Assert.Equal("Team board", provider.DescribeAlias(team.Key));
+        Assert.Null(provider.DescribeAlias("fav:Edge|Default|https://gone.example.com/"));
     }
 
     [Fact]

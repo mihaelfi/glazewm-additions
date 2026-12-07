@@ -34,7 +34,7 @@ public sealed class WindowsActionTests : IDisposable
     }
 
     private WindowsActionSearchProvider Provider(FakeSession session, Action? beforeSessionEnd = null) =>
-        new(session, _aliases, beforeSessionEnd);
+        new(session, beforeSessionEnd);
 
     private static SearchContext Context(string query, SearchScope scope = SearchScope.All,
         IReadOnlyDictionary<string, double>? recents = null) =>
@@ -164,8 +164,9 @@ public sealed class WindowsActionTests : IDisposable
     [Fact]
     public void An_alias_names_its_windows_action()
     {
-        Assert.Equal("Shut down", WindowsActionSearchProvider.Describe("cmd:win:shutdown"));
-        Assert.Null(WindowsActionSearchProvider.Describe("cmd:win:nope"));
+        var provider = Provider(new FakeSession());
+        Assert.Equal("Shut down", provider.DescribeAlias("cmd:win:shutdown"));
+        Assert.Null(provider.DescribeAlias("cmd:win:nope"));
     }
 
     // ---- the result list's confirmation ----

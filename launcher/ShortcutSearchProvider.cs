@@ -9,7 +9,7 @@ namespace GlazeLauncher;
 /// by its folder, and carries the folder's badge. Nothing here touches a target on the network: no icon lookup, no
 /// existence check, no browsing.
 /// </summary>
-internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index, AliasBook aliases) : IRefreshableSearchProvider
+internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index) : IRefreshableSearchProvider, IAliasTargets
 {
     private const string FolderGlyph = "\uE8B7";
     private const string FileGlyph = "\uE8A5";
@@ -24,7 +24,7 @@ internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index, AliasBoo
     public Task RefreshAsync(WmSnapshot snapshot) => index.CheckRootsAsync();
 
     /// <summary>A shortcut's name by its <see cref="Shortcut.Key"/> (for aliases), or null when it's gone.</summary>
-    public string? Describe(string key) => index.Items.FirstOrDefault(s => s.Key == key)?.Name;
+    public string? DescribeAlias(string key) => index.Items.FirstOrDefault(s => s.Key == key)?.Name;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -94,8 +94,9 @@ internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index, AliasBoo
                 IconPath = shortcut.IconPath,
                 UsageKey = key,
                 MatchedAlias = alias,
+                AliasKey = key,
                 BrowsePath = localFolder ? shortcut.Target : null,
-                Actions = ActionKits.WithAliases(aliases, key, shortcut.Name, _ => ShortcutActions.For(shortcut)),
+                Actions = _ => ShortcutActions.For(shortcut),
             }, match);
         }
     }

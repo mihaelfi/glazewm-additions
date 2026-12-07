@@ -86,7 +86,7 @@ internal interface IRefreshableSearchProvider : ISearchProvider
     Task RefreshAsync(WmSnapshot snapshot);
 }
 
-internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identity, Actions actions, AliasBook aliases) : ISearchProvider
+internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identity, Actions actions) : ISearchProvider, IAliasTargets
 {
     private WmSnapshot? _previousSnapshot;
     private IReadOnlyList<AppEntry>? _previousApps;
@@ -95,6 +95,9 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
     public int Priority => 12;
     public ResultKind Kind => ResultKind.App;
     public string SettingKey => ProviderSwitches.AppsKey;
+
+    public string? DescribeAlias(string key) =>
+        key.StartsWith("app:", StringComparison.Ordinal) ? index.Apps.FirstOrDefault(app => app.UsageKey == key)?.Name : null;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -130,8 +133,9 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
                 Badge = badge,
                 UsageKey = app.UsageKey,
                 MatchedAlias = alias,
+                AliasKey = app.UsageKey,
                 IconPath = app.IconPath,
-                Actions = ctx => [.. ActionKits.App(actions, app, running, ctx), .. ActionKits.Aliases(aliases, app.UsageKey, app.Name)],
+                Actions = ctx => ActionKits.App(actions, app, running, ctx),
             }, match);
         }
     }
@@ -159,21 +163,54 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
     }
 }
 
-internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions) : ISearchProvider
+/// <summary>Open windows. A window's aliases are its app's (<c>app:…</c>, so an app alias finds the app and its windows),
+/// or <c>win:&lt;process&gt;</c> for a window of no known app; only while <see cref="AliasBook.Everywhere"/> is on.</summary>
+internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions, ShellIndex? index = null, AliasBook? aliases = null)
+    : ISearchProvider, IAliasTargets
 {
     private const string SubtitlePrefix = "Window · ";
+
+    private WmSnapshot? _aliasSnapshot;
+    private IReadOnlyList<AppEntry>? _aliasApps;
+    private Dictionary<string, (string Key, string Title)> _aliasTargets = [];
 
     public int Priority => 24;
     public ResultKind Kind => ResultKind.Window;
     public string SettingKey => ProviderSwitches.WindowsKey;
 
+    public string? DescribeAlias(string key) =>
+        key.StartsWith(AliasKinds.Window, StringComparison.Ordinal) ? key[AliasKinds.Window.Length..] : null;
+
+    /// <summary>The key a window's aliases are saved under, and the name "Add alias…" shows (by window id; worked out
+    /// once per snapshot).</summary>
+    private Dictionary<string, (string Key, string Title)> AliasTargets(WmSnapshot wm)
+    {
+        var apps = index?.Apps ?? [];
+        if (ReferenceEquals(wm, _aliasSnapshot) && ReferenceEquals(apps, _aliasApps)) return _aliasTargets;
+        var targets = new Dictionary<string, (string Key, string Title)>(StringComparer.Ordinal);
+        foreach (var window in wm.Windows)
+        {
+            var ids = identity.For(window);
+            var app = apps.FirstOrDefault(a => a.MatchIds.Overlaps(ids));
+            targets[window.Id] = app is not null
+                ? (app.UsageKey, app.Name)
+                : (AliasKinds.Window + window.ProcessName.ToLowerInvariant(), window.ProcessName);
+        }
+        _aliasSnapshot = wm;
+        _aliasApps = apps;
+        return _aliasTargets = targets;
+    }
+
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
+        var targets = aliases?.Everywhere == true ? AliasTargets(context.Wm) : null;
         foreach (var window in context.Wm.Windows)
         {
             var title = string.IsNullOrWhiteSpace(window.Title) ? window.ProcessName : window.Title;
             var match = default(TextMatch);
             bool matchedProcess = false;
+            string? alias = null;
+            (string Key, string Title)? target = targets is not null && targets.TryGetValue(window.Id, out var t) ? t : null;
             if (!context.IsHome)
             {
                 match = context.Match(title);
@@ -191,6 +228,11 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
                     match = across;
                     matchedProcess = true;
                 }
+                if (target is { } aliasTarget)
+                {
+                    match = context.WithAlias(aliasTarget.Key, match, out alias);
+                    if (alias is not null) matchedProcess = false;
+                }
                 if (!match.Found) continue;
             }
 
@@ -203,6 +245,9 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
                 Badge = "ws " + context.Wm.LabelFor(window.WorkspaceName),
                 BadgeHere = window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
                 UsageKey = "win:" + window.ProcessName,
+                MatchedAlias = alias,
+                AliasKey = target?.Key,
+                AliasTitle = target?.Title,
                 IconPath = identity.ExePath(window),
                 Actions = ctx => ActionKits.Window(actions, window, identity.ExePath(window), ctx),
             }, match, window);
@@ -210,13 +255,16 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
     }
 }
 
-internal sealed class FolderSearchProvider(ShellIndex index, AliasBook aliases) : ISearchProvider
+internal sealed class FolderSearchProvider(ShellIndex index) : ISearchProvider, IAliasTargets
 {
     private const string FolderSubtitle = "Folder · ";
 
     public int Priority => 16;
     public ResultKind Kind => ResultKind.File;
     public string SettingKey => ProviderSwitches.FoldersKey;
+
+    public string? DescribeAlias(string key) =>
+        key.StartsWith("folder:", StringComparison.Ordinal) ? index.Folders.FirstOrDefault(folder => $"folder:{folder.Id:D}" == key)?.Name : null;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -251,9 +299,9 @@ internal sealed class FolderSearchProvider(ShellIndex index, AliasBook aliases) 
                 IconFolderId = folder.Id,
                 UsageKey = id,
                 MatchedAlias = alias,
+                AliasKey = id,
                 BrowsePath = Path.IsPathFullyQualified(folder.Path) ? folder.Path : null,
-                Actions = ActionKits.WithAliases(aliases, id, folder.Name, _ =>
-                    [ActionKits.OpenFolder("Open in File Explorer", folder.Path, () => Actions.OpenShellItem(folder.Path))]),
+                Actions = _ => [ActionKits.OpenFolder("Open in File Explorer", folder.Path, () => Actions.OpenShellItem(folder.Path))],
             }, match);
         }
     }
@@ -286,7 +334,7 @@ internal sealed class WorkspaceSearchProvider(Actions actions) : ISearchProvider
     }
 }
 
-internal sealed class CommandSearchProvider(Actions actions, AliasBook aliases) : ISearchProvider
+internal sealed class CommandSearchProvider(Actions actions) : ISearchProvider, IAliasTargets
 {
     public static readonly LauncherCommand[] Commands =
     [
@@ -299,6 +347,7 @@ internal sealed class CommandSearchProvider(Actions actions, AliasBook aliases) 
         new("Sync workspaces to monitors", "Launcher · Ctrl+Alt+R", "",
             null, "sync"),
         new("Launcher settings", "Launcher · Ctrl+,", "", null, "settings"),
+        new("Aliases", "Launcher settings · every alias and its target", "\uE8EC", null, "aliases"),
         new("Re-index apps", "Launcher", "", null, "reindex"),
         new("Quit launcher", "Launcher", "", null, "quit"),
     ];
@@ -306,6 +355,8 @@ internal sealed class CommandSearchProvider(Actions actions, AliasBook aliases) 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.Command;
     public string SettingKey => ProviderSwitches.CommandsKey;
+
+    public string? DescribeAlias(string key) => Commands.FirstOrDefault(command => command.UsageKey == key)?.Title;
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -324,8 +375,8 @@ internal sealed class CommandSearchProvider(Actions actions, AliasBook aliases) 
                 Glyph = command.Glyph,
                 UsageKey = command.UsageKey,
                 MatchedAlias = alias,
-                Actions = ActionKits.WithAliases(aliases, command.UsageKey, command.Title,
-                    ActionKits.Single("Run", command.Glyph, () => actions.RunCommand(command))),
+                AliasKey = command.UsageKey,
+                Actions = ActionKits.Single("Run", command.Glyph, () => actions.RunCommand(command)),
             }, match);
         }
     }

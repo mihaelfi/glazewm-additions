@@ -10,7 +10,7 @@ internal sealed class KeySearchProvider(
     SettingsStore? settings,
     Func<string, Task> runCommand,
     Func<string?>? launcherHotkey = null,
-    KeyCatalogCache? cache = null) : IRefreshableSearchProvider
+    KeyCatalogCache? cache = null) : IRefreshableSearchProvider, IAliasTargets
 {
     public const string Glyph = "\uE765"; // keyboard
     private const string CopyGlyph = "\uE8C8";
@@ -79,6 +79,8 @@ internal sealed class KeySearchProvider(
             int? subtitleStart = null;
             int[]? fixedTitle = null;
             var match = default(TextMatch);
+            var usageKey = $"key:{source}|{entry.KeysText}|{entry.CommandsText}";
+            string? alias = null;
             if (!context.IsHome)
             {
                 match = Fuzzy.Match(terms, entry.Title);
@@ -96,12 +98,13 @@ internal sealed class KeySearchProvider(
                     subtitleStart = source.Length + 3;
                 }
                 if (from.CompareTo(match) > 0) { match = from; fixedTitle = null; subtitle = plain; subtitleStart = 0; }
+                match = context.WithAlias(usageKey, match, out alias);
+                if (alias is not null) { fixedTitle = null; subtitle = plain; subtitleStart = null; }
                 if (!match.Found) continue;
                 // Loose matches only inside "!" (or with *), as for the other providers in All.
                 if (context.Hides(match, subtitleStart is not null)) continue;
             }
 
-            var usageKey = $"key:{source}|{entry.KeysText}|{entry.CommandsText}";
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"key:{i}:{usageKey}",
@@ -112,11 +115,30 @@ internal sealed class KeySearchProvider(
                 Glyph = Glyph,
                 Keys = entry.KeycapText,
                 UsageKey = usageKey,
+                MatchedAlias = alias,
+                AliasKey = usageKey,
                 Actions = _ => ActionsFor(entry),
             }, match,
             // The list order (a rank) when "!" is empty, instead of recency and A–Z.
             HomeSection: context.IsHome ? "Keys" : null, HomeRank: entries.Count - i);
         }
+    }
+
+    // ---- aliases (key:<source>|<keys>|<commands>: editing the binding in config.yaml leaves the alias without a target) ----
+
+    public string? DescribeAlias(string key)
+    {
+        if (!key.StartsWith(AliasKinds.Key, StringComparison.Ordinal)) return null;
+        foreach (var entry in Entries())
+            if (key == $"key:{entry.Source}|{entry.KeysText}|{entry.CommandsText}") return $"{entry.Title} ({entry.KeysText})";
+        return null;
+    }
+
+    /// <summary>The rows the query's aliases found, also in All where the cheat sheet is kept out by default.</summary>
+    public IEnumerable<ProviderResult> AliasResults(SearchContext context)
+    {
+        if (!context.AliasHits.Keys.Any(k => k.StartsWith(AliasKinds.Key, StringComparison.Ordinal))) return [];
+        return Search(context with { Scope = SearchScope.Keys }).Where(r => r.Item.MatchedAlias is not null).ToList();
     }
 
     private static TextMatch Lower(TextMatch match, double by) => match with { Score = match.Score - by };

@@ -30,8 +30,13 @@ internal sealed class LauncherSettings
     /// (<see cref="KeyboardLayoutSwitcher"/>).</summary>
     public bool SwitchToEnglish { get; set; } = true;
 
-    /// <summary>Extra name → a result's stable ID (its usage key: <c>app:…</c>, <c>folder:…</c> or <c>cmd:…</c>). See <see cref="AliasBook"/>.</summary>
+    /// <summary>Extra name → a result's stable ID (its alias key, <see cref="AliasKinds"/>). See <see cref="AliasBook"/>.</summary>
     public Dictionary<string, string> Aliases { get; set; } = [];
+
+    /// <summary>Aliases for every kind of result: files and folders, pages (browser tabs), windows, clipboard entries and
+    /// keys too. Off: only apps, folders, favorites, shortcuts, commands, Settings pages and plugin items take aliases;
+    /// saved aliases of the other kinds stay in the file but don't match.</summary>
+    public bool AliasesEverywhere { get; set; } = true;
 
     /// <summary>Shortcut folders: everything in them becomes a result (<see cref="ShortcutFolderIndex"/>). Empty by default.</summary>
     public List<IndexedFolder> IndexedFolders { get; set; } = [];

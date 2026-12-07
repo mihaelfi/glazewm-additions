@@ -368,6 +368,25 @@ public sealed class KeyCatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task An_alias_finds_a_key_in_All_where_keys_are_kept_out()
+    {
+        var settings = TestData.Settings(_dir);
+        var provider = Provider(settings);
+        await provider.RefreshAsync(TestData.Snapshot());
+        var engine = Engine(settings, provider);
+        var key = engine.Search(Query.Parse("open or close the launcher"), TestData.Snapshot(), SearchScope.Keys)[0];
+        Assert.Empty(engine.Search(Query.Parse("tfx"), TestData.Snapshot()));
+
+        settings.Update(s => s.Aliases["tfx"] = key.AliasKey!);
+        var rows = engine.Search(Query.Parse("tfx"), TestData.Snapshot());
+
+        var found = Assert.Single(rows, r => !r.IsHeader);
+        Assert.Equal(key.Title, found.Title);
+        Assert.Equal("tfx", found.MatchedAlias);
+        Assert.Equal(key.UsageKey, key.AliasKey);
+    }
+
+    [Fact]
     public async Task At_N_finds_no_keys()
     {
         var settings = TestData.Settings(_dir);

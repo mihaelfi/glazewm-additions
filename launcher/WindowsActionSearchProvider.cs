@@ -16,8 +16,8 @@ internal sealed record WindowsAction(SessionAction Action, string Id, string Tit
 /// need a second Enter (<see cref="ActionFlags.Confirm"/>, see <see cref="ResultConfirmation"/>). In All only real word
 /// matches count, so a loose subsequence never makes one of them the top hit.
 /// </summary>
-internal sealed class WindowsActionSearchProvider(IWindowsSession session, AliasBook aliases, Action? beforeSessionEnd = null)
-    : IRefreshableSearchProvider
+internal sealed class WindowsActionSearchProvider(IWindowsSession session, Action? beforeSessionEnd = null)
+    : IRefreshableSearchProvider, IAliasTargets
 {
     private const string Source = "Windows";
 
@@ -45,7 +45,7 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Alias
     public string SettingKey => ProviderSwitches.WindowsActionsKey;
 
     /// <summary>A Windows action's title by its usage key (an alias's target), or null.</summary>
-    public static string? Describe(string usageKey) => All.FirstOrDefault(a => a.UsageKey == usageKey)?.Title;
+    public string? DescribeAlias(string key) => All.FirstOrDefault(a => a.UsageKey == key)?.Title;
 
     /// <summary>On each open, in the background: whether sleep and hibernate are on, and what's in the Recycle Bin.</summary>
     public Task RefreshAsync(WmSnapshot snapshot) => Task.Run(() =>
@@ -94,7 +94,8 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Alias
                 Glyph = action.Glyph,
                 UsageKey = action.UsageKey,
                 MatchedAlias = alias,
-                Actions = ActionKits.WithAliases(aliases, action.UsageKey, action.Title, _ => [ActionFor(action)]),
+                AliasKey = action.UsageKey,
+                Actions = _ => [ActionFor(action)],
             }, match);
         }
     }

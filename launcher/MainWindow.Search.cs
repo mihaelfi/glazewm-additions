@@ -140,7 +140,7 @@ public partial class MainWindow
     {
         item = Results.SelectedItem as ResultItem;
         if (item is null) return [];
-        try { return item.Actions(CurrentContext()); }
+        try { return _search.ActionsFor(item, CurrentContext()); }
         catch (Exception e)
         {
             Log.Error($"actions for {item.UsageKey}", e);

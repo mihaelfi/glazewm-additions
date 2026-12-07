@@ -459,7 +459,7 @@ internal static class ActionKits
         if (!book.CanSave) return [Inert("settings.json has a JSON error; fix it to save aliases")];
 
         var owner = book.TargetOf(alias);
-        if (owner == target) return [Inert($"“{alias}” is already an alias of {title}")];
+        if (owner is not null && AliasTargetComparer.Instance.Equals(owner, target)) return [Inert($"“{alias}” is already an alias of {title}")];
         return
         [
             new ResultAction(owner is null ? $"Add alias “{alias}”" : $"Move alias “{alias}” here", AliasGlyph,

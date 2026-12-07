@@ -317,6 +317,7 @@ public partial class App : Application
             // Every plugin's state, written to launcher.log.
             case "plugins": _plugins?.LogStatus(); break;
             case "settings": OpenSettings(null); break;
+            case "aliases": OpenSettings("aliases"); break;
             // Present mode on or off (also present:on / present:off, pipe only, for scripts and tests).
             case "present": _present?.Toggle(); break;
             case "present:on" or "present:off": _present?.SetOn(command.EndsWith("on")); break;
@@ -381,20 +382,6 @@ public partial class App : Application
     }
 
     private Task ReindexAsync() => _shellIndex?.Refresh() ?? Task.CompletedTask;
-
-    /// <summary>The title of the result an alias points at (app, folder, favorite, shortcut or command), for "Move alias … from X".</summary>
-    private static string? DescribeTarget(ShellIndex index, FavoriteSearchProvider? favorites, ShortcutSearchProvider? shortcuts, string target)
-    {
-        if (target.StartsWith("fav:", StringComparison.Ordinal)) return favorites?.Describe(target);
-        if (target.StartsWith(Shortcut.KeyPrefix, StringComparison.Ordinal)) return shortcuts?.Describe(target);
-        if (target.StartsWith("app:", StringComparison.Ordinal))
-            return index.Apps.FirstOrDefault(app => app.UsageKey == target)?.Name;
-        if (target.StartsWith("folder:", StringComparison.Ordinal))
-            return index.Folders.FirstOrDefault(folder => $"folder:{folder.Id:D}" == target)?.Name;
-        return CommandSearchProvider.Commands.FirstOrDefault(command => command.UsageKey == target)?.Title
-            ?? WindowsActionSearchProvider.Describe(target)
-            ?? ClipboardCommandProvider.Describe(target);
-    }
 
     private void Quit()
     {

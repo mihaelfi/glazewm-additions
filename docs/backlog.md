@@ -48,6 +48,11 @@ items below track additional desktop verification.
 
 - **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
   Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.
+- **Aliases for every kind (2026-12-07)** · `verify`. With the real keyboard: Ctrl+K › Add alias… on an indexed file, a
+  folder while browsing, an Explorer tab, the active tab of a browser window, a window, a clipboard entry (it becomes
+  Pinned) and a key in `!`; each alias then finds its target in All (the clip and the key too), the closed page's row
+  opens it, a deleted file's alias doesn't show and Settings › Aliases says "not found"; the Filter box, Remove not found,
+  the `>` Aliases command and the "Aliases for every kind of result" switch.
 - **Workspace actions (2026-12-05)** · `verify`. On the existing ChatGPT App and Window results, try Bring to this
   workspace and Move to workspace from Ctrl+K. The picker includes both monitor groups. The same flows passed with a
   disposable Notepad window on the two-monitor setup, including Shift+Move staying on the source workspace.
@@ -154,10 +159,9 @@ and actions around it.
   exe elevated (optionally after closing it). Needs the exe path, which window results already have.
 - **Action list: closer filter matching** · `idea` · S. The action filter uses the result matcher, so loose subsequence
   matches show too (`end` also lists "Close window"). Consider prefix and word-start matches only for the short action list.
-- **Aliases for files and folders** · `idea` · S. Index results use `path:` usage keys, which `AliasBook` and its
-  "Add alias…" rows don't know yet.
-- **Aliases: a list of all aliases** · `idea` · S. Today the full list is `settings.json`; a command or prefix that lists
-  every alias with its target (and remove) would help once there are many.
+- **Aliases for plugin searches kept out of All** · `idea` · S. A plugin search with `sectionSize` 0 isn't searched in
+  All, so its items' aliases need its prefix; `PluginSearchProvider` could implement `IAliasTargets.AliasResults` for
+  `list` searches (the launcher has their items).
 - **`.sln` / `.slnx` → Open with Rider, Visual Studio or VS Code** · `idea` · S–M. Detect which IDEs are installed
   (an Open with rule already covers one IDE per extension).
 - **Text entry for other actions** · `idea`. The text-entry action level built for aliases (`ResultAction.Input`) could

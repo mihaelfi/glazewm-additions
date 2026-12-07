@@ -453,11 +453,31 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   the monitor you were on when you opened the launcher (`@3` → `13` on the primary monitor, `23` on the next one), the same
   rule as Alt+N; two digits (`@23`) are taken literally. The launcher also opens on that monitor. By default your view follows the window; hold **Shift** to stay where you are
   (Hyprland's "silent"). The chip at the right of the search box shows the target (`→ ws 13`).
-- **Aliases:** extra names for apps, folders, browser favorites, shortcuts and commands, so `codex` finds ChatGPT. Add one with Ctrl+K › **Add alias…**
+- **Aliases:** extra names for any result, so `codex` finds ChatGPT. Add one with Ctrl+K › **Add alias…**
   (see Result actions). An alias matches exactly or by prefix only (`codex`, `cod`; not `dex`), ranks like a name match of
   the same tier, and works with `@N` (`codex @3`). A name match of the same quality wins over the alias. When the alias is
   what found the result, it shows as a small tag after the title (`ChatGPT [codex]`) with the typed part highlighted.
-  Windows and browser tabs can't have aliases (they come and go; an app alias covers its windows).
+  One alias has one target ("Move alias here" takes it from another). In All an alias also finds kinds that All leaves
+  out (Keys, Clipboard), but never one whose provider is switched off; in a scope only that scope's results.
+  What each kind's alias is saved under (its alias key):
+  - Apps, known folders, favorites, shortcuts, commands, Windows actions, Settings pages and plugin items: their usage key,
+    as before (`app:…`, `folder:…`, `fav:…`, `shortcut:…`, `cmd:…`, `set:…`, `plugin:…`). Always on.
+  - The other kinds below only while "Aliases for every kind of result" is on (`aliasesEverywhere`, default on):
+  - **Files and folders** (index hits, recent files, folder browsing): `path:<full path>`, compared ignoring case and a
+    trailing `\`. The alias finds it whatever its name, while it exists: existence is checked in the background (a network
+    path never blocks), so a file not checked yet shows a moment later; a deleted one doesn't show.
+  - **Explorer tabs** share their folder's `path:` alias: it finds the open tab and the folder.
+  - **Browser tabs:** the alias names the page (`url:<address>`), which needs the active tab's address (read when
+    `matchUrls` or site icons are on, or when a page alias exists). It finds the tab while that page is the active tab of a
+    window, and otherwise a row "Page · not open" that opens the address in the default browser. Inactive tabs have no URL,
+    so no alias.
+  - **Windows:** the alias goes on the window's app (`app:…`, so it finds the app and its windows), or on
+    `win:<process>` for a window of no known app.
+  - **Clipboard entries:** `clip:<id>`. Adding an alias pins the entry; Delete entry removes its aliases. An unpinned
+    entry the limits removed leaves its alias "not found".
+  - **Keys** (`!`): `key:<source>|<keys>|<commands>`; editing the binding in GlazeWM's config leaves the alias without a
+    target.
+  - No aliases: the calculator, Go to workspace, headers and "Show all" / "Try *…" rows.
 - **Launcher settings:** Ctrl+, in the launcher, the "Launcher settings" command, or `GlazeLauncher.exe --settings` opens
   a normal window (the popup closes on blur, so settings can't live there). See Settings window.
 - **Store suggestions never show.** Only apps installed for this user are results; Windows Search's Store ads for apps you
@@ -489,7 +509,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
-| App, folder, favorite, shortcut, command | Also: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it) |
+| Every result that can have aliases (see Aliases) | Also, last: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it). Added by `SearchEngine.ActionsFor` from the result's `AliasKey` |
 | Browser tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › |
 | Explorer tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
 | Browser favorite | Open (↵: the tab where it's open, else a new tab; Shift+↵ Open in new window) · Open in new tab (Ctrl+↵, even when open) · Open in new window · Copy URL |
@@ -576,6 +596,7 @@ is the launcher's behaviour from before the key existed.
   "glazeSignalMode": "glazelauncher-open",
   "switchToEnglish": true,
   "aliases": { "codex": "app:<AppsFolder ID>" },
+  "aliasesEverywhere": true,
   "indexedFolders": [ { "path": "C:/launcher shortcuts", "badge": "Shortcut" } ],
   "openWith": [
     { "name": "VS Code", "exe": "C:\\…\\Code.exe", "arguments": "\"{path}\"", "extensions": [".md", ".txt"], "enter": true }
@@ -715,8 +736,12 @@ is the launcher's behaviour from before the key existed.
   left to right) or `"leftToRight"` (every monitor by position, the primary too), for a GlazeWM config that binds
   `11`–`19` to the leftmost monitor. A change re-syncs the workspaces at once. See Workspace manager.
 
-- Alias targets are a result's usage key (`app:…`, `folder:…`, `fav:…`, `shortcut:<the .lnk/.url/file>`, `cmd:<title>`), the same IDs `usage.json` uses. Hand
-  edits may use any case; `AliasBook` normalizes. An alias whose target is gone (an uninstalled app) is ignored.
+- Alias targets are a result's alias key (`AliasKinds`): its usage key for apps, folders, favorites, shortcuts, commands,
+  Settings pages and plugin items (the same IDs `usage.json` uses), and `path:`, `url:`, `win:`, `clip:` and `key:` for the
+  kinds behind `aliasesEverywhere` (see Using it, Aliases). Hand edits of the alias may use any case; `AliasBook`
+  normalizes. An alias whose target is gone (an uninstalled app, a deleted file) is kept and ignored.
+- `aliasesEverywhere` (default `true`): aliases for files and folders, Explorer tabs, pages, windows, clipboard entries
+  and keys. Off: those kinds offer no Add alias… and their saved aliases don't match, but stay in the file.
 - Written with defaults when missing. Reading allows comments and trailing commas. Keys this build doesn't know are kept
   on save (`[JsonExtensionData]`).
 - Edits by hand are picked up by a file watcher (300 ms debounce; the launcher's own writes are ignored). A file with a
@@ -772,8 +797,13 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
-- **Aliases:** every alias with what it points to (`→ ChatGPT`, kind tag), rename (↵ or Rename; refused when another
-  result has that alias) and remove, through `AliasBook`.
+- **Aliases:** "Aliases for every kind of result" (`aliasesEverywhere`), a Filter box (alias, target or kind), every
+  alias with what it points to (`→ ChatGPT`, a file's full path; "(not found)" when its provider doesn't know it, "(off: …)"
+  for a kind switched off) and its kind as a tag, rename (↵ or Rename; refused when another result has that alias), remove,
+  and **Remove not found** for the kinds where not found means gone (files known to be missing, clipboard entries,
+  commands and Settings pages; not apps, favorites, shortcuts, keys or plugin items, which may only be unavailable for
+  now). The page looks again 2 s after it's shown, once the background file checks are in. The `>` command **Aliases**
+  opens this page.
 - **File index:** GlazeIndex's settings through its pipe (`IndexClient.Settings.cs`: `status`, `settings`,
   `settings.set`, `drive`, `exclude`): drives as check boxes with file system, free space, state and entries (unsupported
   ones greyed with the reason), excluded folders (Add folder… / Remove), demoted names anywhere and at the drive root
@@ -842,8 +872,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `focus_changed` also raises `FocusChanged` with the focused window's handle straight from the event (0 for a workspace), for the focus border. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged and whether it can run as administrator (`CanElevate`). |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
-| `Search.cs` | Query parsing (`@N`, the loose `*`), `SearchTerms` (the query's words, split once per keystroke), fuzzy match tiers and character positions (`Fuzzy`: words in order, words in any order, words across title and subtitle), merged ranking (provider switches, section sizes, home limits and ranking option from the settings; each section's best few kept, title before subtitle), the available scope chips, shared result model (`MatchedAlias` for the tag; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
-| `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match |
+| `Search.cs` | Query parsing (`@N`, the loose `*`), `SearchTerms` (the query's words, split once per keystroke), fuzzy match tiers and character positions (`Fuzzy`: words in order, words in any order, words across title and subtitle), merged ranking (provider switches, section sizes, home limits and ranking option from the settings; each section's best few kept, title before subtitle), the available scope chips, shared result model (`MatchedAlias` for the tag, `AliasKey` / `AliasTitle` for the alias actions, which `SearchEngine.ActionsFor` adds; alias rows from `IAliasTargets.AliasResults`, also for a kind kept out of All; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
+| `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match. The window provider keys a window's aliases to its app (`app:`) or `win:<process>` |
 | `ResultActions.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`), and `ActionKits`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags) |
 | `SettingsPages.cs` | The Windows Settings pages and classic tools table (`SettingsPage`: titles by build, category, target, keywords, min/max build, System32 file, canonical name, admin, Start menu), category names and glyphs |
@@ -870,7 +900,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ExplorerFolders.cs` | `folders.openIn = tab`: `Decide` (pure: an Explorer tab showing the folder, preferring this workspace, then a shown one; else a window for a new tab in that order; else a new window), `OpenAsync` (reads the tabs live, then `Actions.FocusWindow` and `ExplorerTabs.SelectAsync` / `OpenInNewTabAsync`, falling back to the result's own new-window open). `ExplorerFolders.Shared` is what `ActionKits.OpenFolder` reads; in `window` mode the folder actions are the same objects as before |
 | `SettingsWindow.xaml(.cs)` | The settings window (see Settings window); one partial file per page (`SettingsWindow.General.cs`, `.Search.cs`, `.Clipboard.cs`, `.OpenWith.cs`, `.Aliases.cs`, `.Index.cs`); check boxes save through `SaveToggle` |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
-| `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query, add, move and remove through `SettingsStore.Update` |
+| `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query (kinds switched off by `aliasesEverywhere` left out), add (raises `Added`), move, remove and `RemoveTarget` through `SettingsStore.Update`. `IAliasTargets`: what a provider tells about its alias targets (`DescribeAlias`; `AliasResults`, rows for alias hits its search wouldn't return; `AliasAdded`). `AliasKinds`: the key prefixes, their names and which are extended. `AliasTargetComparer`: `path:` keys ignore case and a trailing `\` |
 | `BrowserTabSearchProvider.cs` | Browser tab rows from the shared `BrowserTabReader` cache (refreshed when the launcher opens; asks for the address bar when `matchUrls` or `siteIcons` needs it). Titles go through `BrowserProfile.CleanTitle`. Enter selects the tab by its runtime ID within the original browser window. A tab row's icon is the tab glyph and its `SourceIconPath` is the browser's exe (the badge). |
 | `BrowserTabReader.cs` | The Chrome and Edge tab cache, shared by tab results and favorites, read on a background thread using only the browsers' accessibility chrome: one bounded walk per window finds the tab strip (the profile's class names) and, when a caller or a registered demand (`WantAddress`) asks, the address bar (`ValuePattern`), whose URL belongs to the tab whose cached `IsSelected` is true. A request for the snapshot being read or last read joins that read (each launcher open has a new snapshot), so an open walks each window once. `Select` picks a tab by runtime ID within its window; `TabsOf` and `ReadAddress` read one window now (`IBrowserTabControl`, for the favorites' live check). |
 | `BrowserProfile.cs` | The browser table (from the older launcher): name, process, tab-strip class names, Chromium status-suffix regex, address-bar class, `User Data` folder, exe (`ResolveExecutable`: Windows' App Paths, the user's then the machine's, else the bare name; cached). `All` = Edge, Chrome; `For(process)`. **Another Chromium browser** (Brave, Vivaldi): add an entry to `All` with its process name, `User Data` folder and exe; the Chromium tab-strip classes and suffix regex usually fit (check its tab strip's class with an accessibility inspector); its tabs, site icons and favorites then work. Firefox needs a different reader. |
@@ -1039,7 +1069,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
 | `SiteIconTests.cs` | Site icons on small generated `Favicons`/`History` databases (synthetic pages) in the temp data folder, ported from the older launcher: a title finds the most recent page's 32 px icon, exact URL beats title, same-site fallback, unknown pages, missing profile or folder, corrupt image data; new: scheme-less address-bar URLs (`UrlCandidates`), every `Local State` profile, an unreadable `Local State`, copies in `cache\` and refreshed only after a minute, `DeleteAll`/`Delete`, background `Request` / `Cached`, `Clear`; the provider sets `PreferredIcon` only with `siteIcons` on (and with `matchUrls` off the row is otherwise as before); the setting. The provider gets its own browser table, so no test reads real browser data |
 | `ShortcutFolderTests.cs` | Shortcut folders on synthetic temp folders (`.lnk` files made with `IShellLink`, or for network targets written byte by byte from a simple ID list, because making them through the shell looks the server up; `.url` files written as text; generic `\\server\share` names). Ported from the older launcher's `PlacesTests`: a scan (folder, file and web links, plain files, `desktop.ini` and hidden files skipped, subfolder groups), missing and network roots skipped, `IsFolderTarget`, a link to a share is a network folder, changed links re-read. New: a recording `IPathProbe` proves no UNC or mapped-network-drive path is ever checked (and the network read stays under 2 s; a server lookup took about 5 s), mapped drives count as network, network icon files, badges, the watcher, a setting change and a folder created later; the provider (subtitles, badge, icon and browsing only when local, name / target / group matching and highlights, home / `@N` / `?`, loose matches only in `?`, `Offers`); actions per kind (local and network folders, `folders.openIn = tab`, program and network file shortcuts, web links, plain files, shell items); the engine (section after Apps, `?` only, switch and size, an alias, **no indexed folders = results and chips as before**); index hits inside the folders; settings (defaults, cleanup, unknown keys) |
-| `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag |
+| `AliasTests.cs` | Exact/prefix matching, normalization, Validate, add/move/remove through `settings.json`, an alias as a result's tag; every kind: `path:` keys ignoring case and a trailing `\`, `aliasesEverywhere` off (no match, kept), `RemoveTarget`, `ActionsFor` adding the alias actions by `AliasKey` and setting, a kind kept out of All found by its alias (and `AliasAdded`), one row when Search and the alias rows both return it, file aliases while the file exists (background check), an Explorer tab sharing its folder's alias, a window by its process, a page alias finding its open tab or a row that opens it. Also `ClipboardHistoryTests` (an alias pins its entry, finds it in All, goes with it) and `KeyCatalogTests` (a key found in All by its alias) |
 | `WorkspaceGroupsTests.cs` | `Assign` (primaryFirst, leftToRight, columns, 6 groups), `GroupOf`, `TryParse` with slot 0, `ResolveWorkspace`, labels |
 | `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
@@ -1071,6 +1101,16 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
+- **Aliases for every kind (2026-12-07):** checked live on the work PC through the pipe with test aliases (all removed
+  after; `settings.json` put back from its copy): Ctrl+K › Add alias… on an indexed file (`?`), then the alias and a
+  prefix of it found it in All as the top hit with the tag; on a key in `!` (found in All, where keys are kept out); on a
+  browser window (the alias went on its app: the window and the app both found); on the active Edge tab (`url:` with the
+  full address; found the tab); on an Explorer tab (its folder's `path:`; found the tab and the folder). Hand-added a
+  missing file (not shown in search; "(not found)" on Settings › Aliases with Remove not found enabled) and a page that
+  isn't open (the "Page · not open" row). Settings › Aliases showed the switch, the kinds and targets; the `>` Aliases
+  command opened the page. Not checked live: clipboard entries (unit-tested; avoids pinning the user's entries), the
+  switch turned off, the Filter box, Rename and Remove not found clicked, folder browsing rows. A page alias is the exact
+  address, so a page whose address changes as you use it (a mail inbox) is found only at that address.
 - **Calculator (2026-12-07):** checked live on the work PC through the pipe (`show`, `query:`, `actions`, `enter`,
   `snapshot`): `=12*7` (chip, row, `12 × 7 · 0x54 · 0b101_0100`, footer), `200 + 15%` typed in All (pinned row, 230, no
   `* any order` hint), `note` in All (no calculator row), `=1/0` (the inert error row), `=1.5gb in mb` (1,536 MB with the
@@ -1280,6 +1320,8 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-aliases-20261207-191045` before aliases for every kind of result; the
+  launcher settings were copied to `settings.json.before-aliases-20261207-191028` before the live check and put back after.
 - On the work PC (2026-12-07), `<install>.before-calculator-20261207-184050` before the calculator (`=`).
 - On the work PC (2026-12-07), `<install>.before-settings-pages-20261207-180555` before the Windows Settings pages (`$`).
 - On the work PC (2026-12-07), `<install>.before-plugin-query-case-20261207-165705` before query-mode plugins got the typed text.
@@ -1330,6 +1372,26 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Aliases for every kind of result** (user request; the third launcher feature done one at a time). Every provider can
+  take and show aliases through one mechanism: a result sets `ResultItem.AliasKey` (and `AliasTitle`), and
+  `SearchEngine.ActionsFor` adds Add alias… / Aliases › (`MainWindow` builds action lists through it); a provider
+  implements `IAliasTargets` (`Aliases.cs`) to describe its targets, add rows for alias hits its search wouldn't return,
+  and hear of new aliases. The engine also asks a kind kept out of All (Keys, Clipboard) for its alias rows and drops an
+  alias row whose id Search already returned. `App.DescribeTarget` and the Aliases page's `KindOf` are gone (the providers
+  and `AliasKinds` say it). New kinds, behind `aliasesEverywhere` (on): files and folders (`FileSearchProvider`, `path:`,
+  existence through `PathExistence`), Explorer tabs (their folder's `path:`), pages (`BrowserTabSearchProvider`, `url:`; a
+  "Page · not open" row opens it; addresses read while a page alias exists), windows (`WindowSearchProvider`: the app's
+  key or `win:<process>`), clipboard entries (`clip:<id>`: pinned on add, removed with the entry) and keys
+  (`KeySearchProvider`, `key:…`). Storage unchanged (alias → one target in `settings.json`), so existing aliases kept
+  their keys with no migration. Settings › Aliases: the switch, a Filter box, kinds for every prefix, not found / off
+  marks, Remove not found (only kinds where that means gone), a recheck 2 s after showing; new `>` command **Aliases**
+  (`aliases` internal command, opens the page). `PluginServices` lost its unused `AliasBook`; the Windows Settings
+  provider lets an alias find a Start-menu tool in All. User decisions: every recommendation (keys per kind as above;
+  aliases find hidden kinds in All but not switched-off providers; one target per alias; stale aliases kept and marked;
+  the list in Settings plus a command), and the new kinds behind a setting. Tests: new cases in `AliasTests.cs`,
+  `ClipboardHistoryTests.cs`, `KeyCatalogTests.cs`; provider tests no longer expect "Add alias…" in a provider's own
+  actions (the engine adds it); the command list gained "Aliases" (1039 in all). Deployed and checked live with test
+  aliases (Known issues lists what's left).
 - **Calculator (`=`)** (user request; the second of the launcher features done one at a time). New `Calculator.cs` (a
   recursive-descent evaluator over a span: no `eval`, scripting engine, `DataTable.Compute` or package; `decimal` with a
   `double` fallback on overflow, for tiny results and for functions; formatting to 15 significant digits, grouping, hex,

@@ -620,8 +620,18 @@
         <StackPanel x:Name="AliasPage" Visibility="Collapsed">
           <TextBlock Style="{StaticResource PageTitle}" Text="Aliases"/>
           <TextBlock Style="{StaticResource Muted}"
-                     Text="Extra names for apps, folders and commands: “codex” finds ChatGPT. An alias matches exactly or as a prefix. Add one in the launcher with Ctrl+K › Add alias… on a result."/>
+                     Text="Extra names for results: “codex” finds ChatGPT. An alias matches exactly or as a prefix. Add one in the launcher with Ctrl+K › Add alias… on a result."/>
+          <CheckBox x:Name="AliasesEverywhere" Click="AliasesEverywhere_Click" Margin="0,10,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Aliases for every kind of result: files and folders, Explorer tabs, pages (browser tabs), windows, clipboard entries and keys. Apps, folders, favorites, shortcuts, commands, Settings pages and plugin items always have them."/>
+          </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="ALL ALIASES"/>
+          <DockPanel Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" x:Name="RemoveMissingAliases" Content="Remove not found" Margin="8,0,0,0"
+                    Click="RemoveMissingAliases_Click"/>
+            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Muted}" Text="Filter" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="AliasFilter" TextChanged="AliasFilter_TextChanged" ToolTip="Filter by alias, target or kind"/>
+          </DockPanel>
           <ListBox x:Name="AliasList" ItemTemplate="{StaticResource RowTemplate}" MaxHeight="320"
                    SelectionChanged="AliasList_SelectionChanged"/>
           <TextBlock x:Name="AliasEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4" Text="No aliases yet."/>

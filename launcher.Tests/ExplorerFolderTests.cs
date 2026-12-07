@@ -114,7 +114,7 @@ public sealed class ExplorerFolderTests : IDisposable
     {
         var id = Guid.NewGuid();
         var shell = new ShellIndex(new StaWorker("test")) { Folders = [new KnownFolder(id, "Downloads", @"C:\Users\someone\Downloads")] };
-        var provider = new FolderSearchProvider(shell, TestData.Aliases(TestData.Settings(_dir)));
+        var provider = new FolderSearchProvider(shell);
         var ctx = new ActionContext(TestData.Snapshot(), null);
         SearchContext Search() => new(Query.Parse("down"), TestData.Snapshot(), new Dictionary<string, double>(), AliasBook.NoHits);
 

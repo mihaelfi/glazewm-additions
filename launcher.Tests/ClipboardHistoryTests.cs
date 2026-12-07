@@ -83,6 +83,31 @@ public sealed class ClipboardHistoryTests : IDisposable
         return (new ClipboardSearchProvider(history, paster, () => input.Target, () => _now), log, input);
     }
 
+    [Fact]
+    public async Task An_alias_pins_its_entry_finds_it_in_All_and_goes_when_the_entry_is_deleted()
+    {
+        var history = History();
+        Add(history, "alpha text", "beta text");
+        var paster = new ClipboardPaster(new FakeClipboard(), new FakeInput([]), NoWait);
+        var provider = new ClipboardSearchProvider(history, paster, () => IntPtr.Zero, () => _now) { Aliases = _aliases };
+        var engine = new SearchEngine([provider], new UsageStore(_dir.File("usage.json")), _aliases, _settings);
+        var entry = history.Entries.Single(e => e.Text == "alpha text");
+
+        Assert.True(_aliases.Add("sig", "clip:" + entry.Id));
+        history.Flush();
+        Assert.True(history.Entries.Single(e => e.Id == entry.Id).Pinned);
+
+        var row = Assert.Single(engine.Search(Query.Parse("sig"), TestData.Snapshot()), r => !r.IsHeader);
+        Assert.Equal("alpha text", row.Title);
+        Assert.Equal("sig", row.MatchedAlias);
+        Assert.Equal("alpha text", provider.DescribeAlias("clip:" + entry.Id));
+
+        await provider.ActionsFor(entry).Single(a => a.Title == "Delete entry").Run!();
+        history.Flush();
+        Assert.Null(_aliases.TargetOf("sig"));
+        Assert.Null(provider.DescribeAlias("clip:" + entry.Id));
+    }
+
     /// <summary>A synthetic PNG: a gradient with a seed-dependent pattern (each seed a different picture).</summary>
     internal static byte[] Png(int width, int height, int seed = 0) => ClipboardImages.Encode(Bitmap(width, height, seed));
 
@@ -475,7 +500,7 @@ public sealed class ClipboardHistoryTests : IDisposable
     private SearchEngine Engine(ClipboardHistory history)
     {
         var (provider, _, _) = Provider(history);
-        return new SearchEngine([provider, new ClipboardCommandProvider(history, _aliases)],
+        return new SearchEngine([provider, new ClipboardCommandProvider(history)],
             new UsageStore(_dir.File("usage.json")), _aliases, _settings);
     }
 
@@ -622,7 +647,7 @@ public sealed class ClipboardHistoryTests : IDisposable
     public async Task Clearing_needs_a_second_Enter_and_does_nothing_when_empty()
     {
         var history = History();
-        var command = new ClipboardCommandProvider(history, _aliases);
+        var command = new ClipboardCommandProvider(history);
         var rows = command.Search(Context("clear clipboard", SearchScope.Commands)).Select(r => r.Item).ToList();
         Assert.Equal(["Clear clipboard history: last hour", "Clear clipboard history: last day", "Clear clipboard history"],
             rows.Select(r => r.Title));
@@ -653,8 +678,8 @@ public sealed class ClipboardHistoryTests : IDisposable
         history.Flush();
         Assert.Empty(history.Entries);
 
-        Assert.Equal("Clear clipboard history", ClipboardCommandProvider.Describe(ClipboardCommandProvider.UsageKey));
-        Assert.Equal("Clear clipboard history: last day", ClipboardCommandProvider.Describe("cmd:clipboard:clear-day"));
+        Assert.Equal("Clear clipboard history", command.DescribeAlias(ClipboardCommandProvider.UsageKey));
+        Assert.Equal("Clear clipboard history: last day", command.DescribeAlias("cmd:clipboard:clear-day"));
         Assert.Empty(command.Search(Context("clh", SearchScope.All)));    // in All, a loose match doesn't count…
         Assert.NotEmpty(command.Search(Context("clh", SearchScope.Commands)));
     }

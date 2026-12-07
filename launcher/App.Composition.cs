@@ -25,14 +25,11 @@ public partial class App
         _settings.Watch();
         WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
         _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
-        FavoriteSearchProvider? favorites = null;
-        ShortcutSearchProvider? shortcuts = null;
-        SettingsPageSearchProvider? settingsPages = null;
-        var aliases = _aliases = new AliasBook(_settings, target => DescribeTarget(shellIndex, favorites, shortcuts, target)
-            ?? settingsPages?.Describe(target)
-            ?? _plugins?.Describe(target));
+        // An alias's target is described by the provider that has it (IAliasTargets), or by its plugin.
+        SearchEngine? search = null;
+        var aliases = _aliases = new AliasBook(_settings, target => search?.DescribeAlias(target) ?? _plugins?.Describe(target));
         // Reads the build, the Settings app's pages and the policies in the background, ready before the first $.
-        var settingsProvider = settingsPages = new SettingsPageSearchProvider(new WindowsSettingsSystem(), new ShellSettingsOpener(), aliases);
+        var settingsProvider = new SettingsPageSearchProvider(new WindowsSettingsSystem(), new ShellSettingsOpener());
         var siteIcons = new SiteIcons();
         bool siteIconsOn = _settings.Current.BrowserTabs.SiteIcons;
         _settings.Changed += s =>
@@ -66,10 +63,10 @@ public partial class App
             if (detectOpen && !on) _ = Task.Run(favoriteHistory.Clear);
             detectOpen = on;
         };
-        favorites = new FavoriteSearchProvider(_glaze, actions, aliases, _settings, browserTabs, siteIcons, favoriteHistory);
+        var favorites = new FavoriteSearchProvider(_glaze, actions, _settings, browserTabs, siteIcons, favoriteHistory);
         // Shortcut folders: scanned on the shell worker (.lnk files are COM) and watched for changes, never polled.
         var shortcutIndex = new ShortcutFolderIndex(_settings, sta);
-        shortcuts = new ShortcutSearchProvider(shortcutIndex, aliases);
+        var shortcuts = new ShortcutSearchProvider(shortcutIndex);
         // Clipboard history: clipboard.db and clipboard-images\ in the data folder, written on its own thread; the
         // listener starts below.
         var clipboard = _clipboard = new ClipboardHistory(() => settingsStore.Current.Clipboard, Paths.DataDir);
@@ -77,21 +74,21 @@ public partial class App
         var paster = new ClipboardPaster(new WpfClipboardWriter(), new Win32PasteInput());
         // Plugins (docs/plugins.md): live ones connect to their pipe, stdio ones are described in the plugins folder.
         var plugins = _plugins = new PluginHost(_settings,
-            new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity, aliases),
+            new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity),
             manifestDir: Paths.File("plugins"));
-        var search = new SearchEngine(
+        search = new SearchEngine(
             [
-                new AppSearchProvider(shellIndex, identity, actions, aliases),
-                new WindowSearchProvider(identity, actions),
+                new AppSearchProvider(shellIndex, identity, actions),
+                new WindowSearchProvider(identity, actions, shellIndex, aliases),
                 new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs),
                 favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
-                new FolderSearchProvider(shellIndex, aliases),
+                new FolderSearchProvider(shellIndex),
                 shortcuts,
-                new CommandSearchProvider(actions, aliases),
+                new CommandSearchProvider(actions),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
-                new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), aliases, _usage.Save),
-                new ClipboardCommandProvider(clipboard, aliases),
+                new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), _usage.Save),
+                new ClipboardCommandProvider(clipboard),
                 // Windows Settings pages and classic tools ($): the table narrowed to this build and its policies.
                 settingsProvider,
                 new WorkspaceSearchProvider(actions),
@@ -99,7 +96,7 @@ public partial class App
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
                 new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
-                new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
+                new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero) { Aliases = aliases },
                 // The calculator (=, and math typed in All): its own parser, no eval; Enter copies the result.
                 new CalculatorSearchProvider(paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
             ],

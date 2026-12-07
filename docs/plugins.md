@@ -676,7 +676,11 @@ This part is the launcher's behaviour, not the protocol, and may evolve without 
 
   A missing entry means the plugin's own defaults. A plugin seen for the first time is **on**. `"prefix": ""` means no
   prefix. While a plugin is off, its lists are dropped and it's told (`setEnabled`); when it's back on it pushes them again.
-- **Frecency and aliases** work for plugin items through their usage key (`plugin:vscode:tabs:<item id>`).
+- **Frecency and aliases** work for plugin items through their usage key (`plugin:vscode:tabs:<item id>`). The launcher
+  owns the aliases (in its `settings.json`); the protocol needs nothing for them, which is why the item `id` must stay
+  stable. An alias finds an item only when the plugin offers it: always for a `list` search (the launcher has the items),
+  for a `query` search only when the plugin returns the item for that text. A plugin search kept out of All (`sectionSize`
+  0) isn't searched in All, so its aliases work only after its prefix.
 - **Checking it:** `GlazeLauncher.exe` takes the pipe command `plugins` (sent to `\\.\pipe\GlazeLauncher`, as the other debug
   commands are), which writes every plugin's state, searches and item counts to `launcher.log`.
 

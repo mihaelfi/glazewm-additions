@@ -233,13 +233,10 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             SourceIconPath = pluginIcon?.Path,
             UsageKey = key,
             MatchedAlias = alias,
+            AliasKey = key,
             FixedTitleMatches = fixedMatches,
             BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
-            Actions = ctx =>
-            {
-                IReadOnlyList<ResultAction> list = PluginActions.Build(_host, row, search, ctx, context.Query.Text, services);
-                return services.Aliases is { } book ? [.. list, .. ActionKits.Aliases(book, key, item.Title)] : list;
-            },
+            Actions = ctx => PluginActions.Build(_host, row, search, ctx, context.Query.Text, services),
         };
     }
 }

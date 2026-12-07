@@ -26,7 +26,7 @@ public sealed class ProviderTests : IDisposable
     {
         Assert.Equal([
             "Toggle tiling direction", "Toggle floating", "Toggle fullscreen", "Redraw windows", "Reload GlazeWM config",
-            "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Re-index apps", "Quit launcher",
+            "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Aliases", "Re-index apps", "Quit launcher",
         ], CommandSearchProvider.Commands.Select(c => c.Title));
         Assert.Equal("cmd:Launcher settings", CommandSearchProvider.Commands[7].UsageKey);
     }
@@ -34,12 +34,12 @@ public sealed class ProviderTests : IDisposable
     [Fact]
     public void Commands_match_by_name_list_all_in_their_scope_and_hide_with_a_workspace()
     {
-        var provider = new CommandSearchProvider(_actions, _aliases);
+        var provider = new CommandSearchProvider(_actions);
 
         Assert.Equal(["Reload GlazeWM config"], provider.Search(Context("reload")).Select(r => r.Item.Title));
         Assert.Empty(provider.Search(Context("reload @3")));
         Assert.Empty(provider.Search(Context("")));                                 // home: only recent ones
-        Assert.Equal(10, provider.Search(Context("", scope: SearchScope.Commands)).Count());
+        Assert.Equal(11, provider.Search(Context("", scope: SearchScope.Commands)).Count());
         var recents = new Dictionary<string, double> { ["cmd:Quit launcher"] = 1 };
         Assert.Equal(["Quit launcher"], provider.Search(Context("", recents: recents)).Select(r => r.Item.Title));
     }
@@ -75,7 +75,7 @@ public sealed class ProviderTests : IDisposable
             ],
         };
         var wm = TestData.TwoMonitors(TestData.Window("a", "chrome", "21"), TestData.Window("b", "chrome", "12"));
-        var provider = new AppSearchProvider(shell, new WindowIdentity(), _actions, _aliases);
+        var provider = new AppSearchProvider(shell, new WindowIdentity(), _actions);
 
         var results = provider.Search(Context("chrome", wm)).OrderByDescending(r => r.Match).ToList();
 
@@ -115,7 +115,7 @@ public sealed class ProviderTests : IDisposable
     {
         var id = Guid.NewGuid();
         var shell = new ShellIndex(new StaWorker("test")) { Folders = [new KnownFolder(id, "Downloads", @"C:\Users\someone\Downloads")] };
-        var provider = new FolderSearchProvider(shell, _aliases);
+        var provider = new FolderSearchProvider(shell);
 
         var result = Assert.Single(provider.Search(Context("down")));
         Assert.Equal($"folder:{id:D}", result.Item.Id);

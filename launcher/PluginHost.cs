@@ -35,10 +35,9 @@ internal sealed record PluginStatus(string Id, string Name, string? Version, boo
 internal sealed record PluginSearchStatus(string Id, string Title, string Mode, char? DeclaredPrefix, char? Prefix, int SectionSize);
 
 /// <summary>The services built-in actions need (null in tests that don't run actions).</summary>
-internal sealed record PluginServices(Actions? Actions, ClipboardPaster? Paster, Func<IntPtr> PreviousWindow, WindowIdentity? Identity,
-    AliasBook? Aliases)
+internal sealed record PluginServices(Actions? Actions, ClipboardPaster? Paster, Func<IntPtr> PreviousWindow, WindowIdentity? Identity)
 {
-    public static readonly PluginServices None = new(null, null, () => IntPtr.Zero, null, null);
+    public static readonly PluginServices None = new(null, null, () => IntPtr.Zero, null);
 }
 
 /// <summary>

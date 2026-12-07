@@ -315,7 +315,7 @@ public sealed class ShortcutFolderTests : IDisposable
     {
         var settings = TestData.Settings(_dir);
         var index = new ShortcutFolderIndex(settings, null) { Items = items };
-        return (new ShortcutSearchProvider(index, TestData.Aliases(settings)), index, settings);
+        return (new ShortcutSearchProvider(index), index, settings);
     }
 
     private static SearchContext Context(string text, SearchScope scope = SearchScope.All, IReadOnlyDictionary<string, double>? recents = null) =>
@@ -407,7 +407,7 @@ public sealed class ShortcutFolderTests : IDisposable
         Assert.False(provider.Offers);
         index.Items = [Item("Wiki", ShortcutKind.WebLink, "https://wiki.example.com")];
         Assert.True(provider.Offers);
-        Assert.Equal("Wiki", provider.Describe(index.Items[0].Key));
+        Assert.Equal("Wiki", provider.DescribeAlias(index.Items[0].Key));
     }
 
     // ---- actions ---------------------------------------------------------------------------------
@@ -425,7 +425,7 @@ public sealed class ShortcutFolderTests : IDisposable
 
         var actions = ActionsOf(provider, "my projects");
 
-        Assert.Equal(["Open", "Open shell here", "Open file location", "Copy path", "Open shortcut location", "Add alias…"], ActionTitles(actions));
+        Assert.Equal(["Open", "Open shell here", "Open file location", "Copy path", "Open shortcut location"], ActionTitles(actions));
         Assert.Null(actions[0].Shifted);
         Assert.Equal(projects, actions.Single(a => a.Title == "Copy path").Detail);
         Assert.NotNull(ResultAction.Find(actions, KeyChord.CtrlEnter, allowConfirm: false));
@@ -448,7 +448,7 @@ public sealed class ShortcutFolderTests : IDisposable
     {
         var (provider, _, _) = Provider(Item("Public share", ShortcutKind.Folder, @"\\server\share\public", network: true));
 
-        Assert.Equal(["Open", "Open file location", "Copy path", "Open shortcut location", "Add alias…"], ActionTitles(ActionsOf(provider, "public")));
+        Assert.Equal(["Open", "Open file location", "Copy path", "Open shortcut location"], ActionTitles(ActionsOf(provider, "public")));
     }
 
     [Fact]
@@ -467,7 +467,7 @@ public sealed class ShortcutFolderTests : IDisposable
         Assert.Contains("Open shortcut location", ActionTitles(tool));
         Assert.Equal(_root, tool.Single(a => a.Title == "Open shortcut location").Detail);
 
-        Assert.Equal(["Open", "Open file location", "Copy path", "Open shortcut location", "Add alias…"], ActionTitles(ActionsOf(provider, "report")));
+        Assert.Equal(["Open", "Open file location", "Copy path", "Open shortcut location"], ActionTitles(ActionsOf(provider, "report")));
     }
 
     [Fact]
@@ -478,11 +478,11 @@ public sealed class ShortcutFolderTests : IDisposable
             Item("readme.txt", ShortcutKind.File, ""),
             Item("Control panel", ShortcutKind.ShellItem, ""));
 
-        Assert.Equal(["Open", "Copy URL", "Open file location", "Add alias…"], ActionTitles(ActionsOf(provider, "wiki")));
+        Assert.Equal(["Open", "Copy URL", "Open file location"], ActionTitles(ActionsOf(provider, "wiki")));
         var file = ActionsOf(provider, "readme");
         Assert.Equal("Open", file[0].Title);
         Assert.Equal(Path.Combine(_root, "readme.txt"), file.Single(a => a.Title == "Copy path").Detail);
-        Assert.Equal(["Open", "Open file location", "Copy path", "Add alias…"], ActionTitles(ActionsOf(provider, "control")));
+        Assert.Equal(["Open", "Open file location", "Copy path"], ActionTitles(ActionsOf(provider, "control")));
     }
 
     // ---- in the engine ---------------------------------------------------------------------------
@@ -541,7 +541,7 @@ public sealed class ShortcutFolderTests : IDisposable
         ];
         using var index = new ShortcutFolderIndex(settings, null);
         await index.StartAsync();
-        var shortcuts = new ShortcutSearchProvider(index, TestData.Aliases(settings));
+        var shortcuts = new ShortcutSearchProvider(index);
         var withShortcuts = Engine(settings, [.. today, shortcuts]);
         await withShortcuts.RefreshAsync(TestData.Snapshot());
         var before = Engine(settings, today);
@@ -564,7 +564,7 @@ public sealed class ShortcutFolderTests : IDisposable
         var wiki = Item("Wiki", ShortcutKind.WebLink, "https://wiki.example.com");
         var settings = TestData.Settings(_dir, $$"""{ "aliases": { "kb": {{System.Text.Json.JsonSerializer.Serialize(wiki.Key)}} } }""");
         var index = new ShortcutFolderIndex(settings, null) { Items = [wiki] };
-        var engine = Engine(settings, new ShortcutSearchProvider(index, TestData.Aliases(settings)));
+        var engine = Engine(settings, new ShortcutSearchProvider(index));
 
         var row = engine.Search(Query.Parse("kb"), TestData.Snapshot()).Single(r => !r.IsHeader);
 

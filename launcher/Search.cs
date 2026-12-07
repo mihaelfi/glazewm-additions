@@ -156,6 +156,11 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public int? SubtitleMatchStart { get; init; }
     /// <summary>The user's alias that found this result; shown as a tag after the title, which isn't highlighted then.</summary>
     public string? MatchedAlias { get; init; }
+    /// <summary>The key the result's aliases are saved under (<see cref="AliasKinds"/>); null when it can't have aliases.
+    /// <see cref="SearchEngine.ActionsFor"/> adds "Add alias…" and "Aliases ›" for it.</summary>
+    public string? AliasKey { get; init; }
+    /// <summary>The name "Add alias…" uses for the target, when it isn't <see cref="Title"/> (a window's app).</summary>
+    public string? AliasTitle { get; init; }
     /// <summary>Title positions the provider already knows (GlazeIndex matches words anywhere in a path, which the
     /// local matcher can't reproduce); used instead of matching the query again.</summary>
     public int[]? FixedTitleMatches { get; init; }
@@ -623,6 +628,49 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     private LauncherSettings Options => settings?.Current ?? Defaults;
 
+    // An alias added to a result tells its provider (a clipboard entry pins itself).
+    private readonly bool _subscribed = Subscribe(aliases, providers, dynamicProviders);
+
+    private static bool Subscribe(AliasBook aliases, IReadOnlyList<ISearchProvider> providers, Func<IReadOnlyList<ISearchProvider>>? dynamicProviders)
+    {
+        aliases.Added += key =>
+        {
+            foreach (var provider in providers.Concat(dynamicProviders?.Invoke() ?? []).OfType<IAliasTargets>())
+            {
+                try { provider.AliasAdded(key); }
+                catch (Exception e) { Log.Error($"alias added ({provider.GetType().Name})", e); }
+            }
+        };
+        return true;
+    }
+
+    /// <summary>The title of an alias target, from the provider that has it; null when none does (gone, or its provider
+    /// isn't there).</summary>
+    public string? DescribeAlias(string key)
+    {
+        foreach (var provider in Providers.OfType<IAliasTargets>())
+        {
+            try
+            {
+                if (provider.DescribeAlias(key) is { } title) return title;
+            }
+            catch (Exception e) { Log.Error($"alias target ({provider.GetType().Name})", e); }
+        }
+        return null;
+    }
+
+    /// <summary>A result's actions: its own, then "Add alias…" and "Aliases ›" when it can have aliases
+    /// (<see cref="ResultItem.AliasKey"/>, and its kind allowed by <see cref="AliasBook.Allows"/>).</summary>
+    public IReadOnlyList<ResultAction> ActionsFor(ResultItem item, ActionContext context)
+    {
+        var own = item.Actions(context);
+        if (item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)) return own;
+        return [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title)];
+    }
+
+    /// <summary>The rows a provider gives for the query's alias hits (<see cref="IAliasTargets.AliasResults"/>).</summary>
+    private static IEnumerable<ProviderResult> AliasRows(ISearchProvider provider, SearchContext context, bool aliasHits) =>
+        aliasHits && provider is IAliasTargets targets ? targets.AliasResults(context) : [];
     /// <summary>The compiled-in providers, then the ones that come and go (plugin searches, <paramref name="dynamicProviders"/>).</summary>
     private IReadOnlyList<ISearchProvider> Providers =>
         dynamicProviders?.Invoke() is { Count: > 0 } extra ? [.. providers, .. extra] : providers;
@@ -731,33 +779,61 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var pinned = new List<ResultItem>();
         var all = Providers;
         bool searched = false;
+        bool aliasHits = context.AliasHits.Count > 0;
+        // Kinds kept out of All (section size 0) that an alias still finds, and how many rows it found.
+        Dictionary<ResultKind, int>? aliasOnly = null;
         foreach (var provider in all)
         {
             if (!Scopes.Includes(scope, provider.Kind) || !switches.IsOn(provider.SettingKey)) continue;
-            // Section size 0: that kind shows only through its own scope, never in All (not even the home screen).
-            if (scope == SearchScope.All && SectionSize(provider, sizes) == 0) continue;
-            searched = true;
-            IEnumerable<ProviderResult> found;
+            // Section size 0: that kind shows only through its own scope, never in All (not even the home screen); only
+            // the user's alias for one of its results finds it there.
+            bool hidden = scope == SearchScope.All && SectionSize(provider, sizes) == 0;
+            if (hidden && !(aliasHits && provider is IAliasTargets)) continue;
+            if (!hidden) searched = true;
+            IEnumerable<ProviderResult> found, extra;
             // A plugin's provider must never break the search (its data comes from another program).
             if (provider is IScopedProvider)
             {
-                try { found = provider.Search(context).ToList(); }
+                try
+                {
+                    found = hidden ? [] : provider.Search(context).ToList();
+                    extra = AliasRows(provider, context, aliasHits).ToList();
+                }
                 catch (Exception e)
                 {
                     Log.Error($"search provider {provider.GetType().Name} ({provider.Kind})", e);
                     continue;
                 }
             }
-            else found = provider.Search(context);
+            else
+            {
+                found = hidden ? [] : provider.Search(context);
+                extra = AliasRows(provider, context, aliasHits);
+            }
+            HashSet<string>? ids = aliasHits && provider is IAliasTargets ? new(StringComparer.OrdinalIgnoreCase) : null;
             foreach (var result in found)
             {
-                if (result.Pinned) pinned.Add(result.Item);
-                else if (home || result.Match.Found)
+                ids?.Add(result.Item.Id);
+                Add(provider, result, hidden);
+            }
+            // An alias row for a result Search already returned (the alias matched there too) is left out.
+            foreach (var result in extra)
+                if (ids is null || ids.Add(result.Item.Id)) Add(provider, result, hidden);
+        }
+
+        void Add(ISearchProvider provider, ProviderResult result, bool hidden)
+        {
+            if (result.Pinned) pinned.Add(result.Item);
+            else if (home || result.Match.Found)
+            {
+                double score = home
+                    ? (result.HomeSection is null ? recents.GetValueOrDefault(result.Item.UsageKey) : result.HomeRank)
+                    : result.Match.Score + provider.Priority + UsageBoost(result.Item.UsageKey, currentWs);
+                results.Add((result, score, provider.Kind));
+                if (hidden)
                 {
-                    double score = home
-                        ? (result.HomeSection is null ? recents.GetValueOrDefault(result.Item.UsageKey) : result.HomeRank)
-                        : result.Match.Score + provider.Priority + UsageBoost(result.Item.UsageKey, currentWs);
-                    results.Add((result, score, provider.Kind));
+                    aliasOnly ??= [];
+                    aliasOnly[provider.Kind] = aliasOnly.GetValueOrDefault(provider.Kind) + 1;
                 }
             }
         }
@@ -823,6 +899,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             var caps = new Dictionary<ResultKind, int>();
             foreach (var (kind, _, _) in Sections) caps[kind] = Rows(sizes.For(kind), query.Loose);
             foreach (var provider in all.OfType<IScopedProvider>()) caps[provider.Kind] = Rows(provider.SectionSize, query.Loose);
+            // A kind kept out of All still shows the rows its aliases found.
+            if (aliasOnly is not null)
+                foreach (var (kind, count) in aliasOnly) caps[kind] = Math.Max(caps.GetValueOrDefault(kind), count);
             var best = new Dictionary<ResultKind, (List<Ranked> Top, int Count)>();
             foreach (var entry in keyed)
             {

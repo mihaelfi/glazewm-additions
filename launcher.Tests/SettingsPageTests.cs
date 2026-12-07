@@ -51,7 +51,7 @@ public sealed class SettingsPageTests : IDisposable
 
     private SettingsPageSearchProvider Provider(int build = Win11, SettingsPolicy? policy = null, FakeOpener? opener = null,
         SettingsEnvironment? env = null) =>
-        new(new FakeSystem(env ?? Env(build)) { Policy = policy ?? SettingsPolicy.None }, opener ?? new FakeOpener(), _aliases,
+        new(new FakeSystem(env ?? Env(build)) { Policy = policy ?? SettingsPolicy.None }, opener ?? new FakeOpener(),
             loadNow: true);
 
     private static SearchContext Context(string query, SearchScope scope = SearchScope.Settings,
@@ -231,7 +231,7 @@ public sealed class SettingsPageTests : IDisposable
     public async Task Policies_are_read_again_on_each_open_and_the_environment_once()
     {
         var system = new FakeSystem(Env(Win11));
-        var provider = new SettingsPageSearchProvider(system, new FakeOpener(), _aliases, loadNow: true);
+        var provider = new SettingsPageSearchProvider(system, new FakeOpener(), loadNow: true);
         Assert.Contains("Display", Titles(provider));
 
         system.Policy = new SettingsPolicy(PageVisibility: "hide:display");
@@ -388,8 +388,8 @@ public sealed class SettingsPageTests : IDisposable
     public void An_alias_names_its_page()
     {
         var provider = Provider(Win11);
-        Assert.Equal("Installed apps", provider.Describe("set:appsfeatures"));
-        Assert.Equal("Tablet mode", provider.Describe("set:tabletmode")); // not on this build: its table name
-        Assert.Null(provider.Describe("set:nope"));
+        Assert.Equal("Installed apps", provider.DescribeAlias("set:appsfeatures"));
+        Assert.Equal("Tablet mode", provider.DescribeAlias("set:tabletmode")); // not on this build: its table name
+        Assert.Null(provider.DescribeAlias("set:nope"));
     }
 }

@@ -52,7 +52,7 @@ public partial class MainWindow
         _actionItem = item;
         _savedQuery = QueryBox.Text;
         _levels.Clear();
-        _levels.Add(new ActionLevel(item.Title, () => item.Actions(context)).Load());
+        _levels.Add(new ActionLevel(item.Title, () => _search.ActionsFor(item, context)).Load());
 
         Results.Visibility = Visibility.Collapsed;
         ActionList.Visibility = Visibility.Visible;

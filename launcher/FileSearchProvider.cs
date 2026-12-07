@@ -5,8 +5,10 @@ namespace GlazeLauncher;
 /// results arrive a few ms later and <see cref="Changed"/> asks the window to re-run the search, which then finds them
 /// in the cache. Until then the previous query's results that still match are shown, so the list doesn't flicker.
 /// Only the newest query is ever in flight. On the home screen, recently opened files and folders are listed.
+/// An alias on a file or folder (<c>path:…</c>, any file result, also Explorer tabs and folder browsing) finds it
+/// whatever its name, while it exists (<see cref="Existence"/>, checked in the background).
 /// </summary>
-internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, SettingsStore? settings = null) : ISearchProvider
+internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, SettingsStore? settings = null) : ISearchProvider, IAliasTargets
 {
     public const string KeyPrefix = "path:";
     private const int MinLimit = 12;
@@ -54,8 +56,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
         var known = shell.Folders.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shortcutRoots = ShortcutRoots(settings?.Current);
-        var words = context.Terms;
-        return hits.Where(h => !known.Contains(h.Path) && !IsInside(h.Path, shortcutRoots)).Select(h => ToResult(h, words)).ToList();
+        return hits.Where(h => !known.Contains(h.Path) && !IsInside(h.Path, shortcutRoots)).Select(h => ToResult(h, context)).ToList();
     }
 
     /// <summary>The shortcut folders (<c>indexedFolders</c>), each ending in a backslash, while the shortcuts provider is
@@ -109,8 +110,9 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
     }
 
-    private static ProviderResult ToResult(IndexHit hit, SearchTerms terms)
+    private static ProviderResult ToResult(IndexHit hit, SearchContext context)
     {
+        var terms = context.Terms;
         // Below every app that matches by name or word start; above loose (subsequence) matches. The service matches words
         // in any order; when they aren't in the typed order along the path, it ranks like the launcher's own any-order
         // matches, so a weak file doesn't become the top hit of a loose query ("*base tfs" → …\Tfs.Tools\…\pre-rebase.sample).
@@ -118,7 +120,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         var match = new TextMatch(tier, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0);
         // The service marks one word; with several, each one found in the name is marked here.
         var matches = terms.MultiWord ? Fuzzy.WordPositions(terms, hit.Name) : null;
-        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, matches: matches), match);
+        match = context.WithAlias(KeyPrefix + hit.Path, match, out var alias);
+        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, matches: matches, alias: alias), match);
     }
 
     /// <summary>The query's words appear in <paramref name="path"/> in the typed order. Filters (<c>*.zip</c>, <c>ext:</c>,
@@ -138,7 +141,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
 
     /// <summary>A file or folder result (also used by folder browsing, which passes its own subtitle and title matches).</summary>
     internal static ResultItem Item(string path, string name, bool folder, long? size, (int Start, int Length)? highlight,
-        string? subtitle = null, int[]? matches = null, bool excluded = false)
+        string? subtitle = null, int[]? matches = null, bool excluded = false, string? alias = null)
     {
         var parent = Path.GetDirectoryName(path) ?? path;
         var sizeText = size is { } bytes ? Format.Size(bytes) + " · " : "";
@@ -150,6 +153,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             Glyph = folder ? "" : "",
             IconPath = path,
             UsageKey = KeyPrefix + path,
+            AliasKey = KeyPrefix + path,
+            MatchedAlias = alias,
             BrowsePath = folder ? path : null,
             FixedTitleMatches = matches ?? (highlight is { Length: > 0 } h && h.Start + h.Length <= name.Length
                 ? Enumerable.Range(h.Start, h.Length).ToArray() : null),
@@ -162,12 +167,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     /// gone would freeze the launcher for the network timeout.</summary>
     private IEnumerable<ProviderResult> Recents(SearchContext context)
     {
-        if (!_hooked)
-        {
-            _hooked = true;
-            Opened.Changed += () => Changed?.Invoke();
-            Existence.Changed += () => Changed?.Invoke();
-        }
+        Hook();
         var list = new List<ProviderResult>();
         foreach (var (key, _) in context.Recents.Where(r => r.Key.StartsWith(KeyPrefix, StringComparison.Ordinal))
                      .OrderByDescending(r => r.Value).Take(MaxRecents))
@@ -197,6 +197,43 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
                 HomeSection: "Recently opened", HomeRank: 1000 - i));
         }
         return list;
+    }
+
+    private void Hook()
+    {
+        if (_hooked) return;
+        _hooked = true;
+        Opened.Changed += () => Changed?.Invoke();
+        Existence.Changed += () => Changed?.Invoke();
+    }
+
+    // ---- aliases ----
+
+    /// <summary>The file or folder's name; null when it's known to be gone (unknown yet counts as there: the check runs in
+    /// the background).</summary>
+    public string? DescribeAlias(string key)
+    {
+        if (!key.StartsWith(KeyPrefix, StringComparison.Ordinal)) return null;
+        var path = key[KeyPrefix.Length..];
+        if (Existence.Get(path) == PathState.Missing) return null;
+        return Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } name ? name : path;
+    }
+
+    /// <summary>A row for each file or folder alias the query matched, while it exists; one not checked yet shows once
+    /// the background check finds it (<see cref="Changed"/>).</summary>
+    public IEnumerable<ProviderResult> AliasResults(SearchContext context)
+    {
+        if (context.Query.WorkspaceToken is not null) yield break;
+        Hook();
+        foreach (var (target, hit) in context.AliasHits)
+        {
+            if (!target.StartsWith(KeyPrefix, StringComparison.Ordinal)) continue;
+            var path = target[KeyPrefix.Length..];
+            var state = Existence.Get(path);
+            if (state is not (PathState.File or PathState.Folder)) continue;
+            var name = Path.GetFileName(path.TrimEnd('\\'));
+            yield return new ProviderResult(Item(path, name, state == PathState.Folder, null, null, alias: hit.Alias), hit.Match);
+        }
     }
 
     /// <summary>Windows' Recent items (tests use their own folder).</summary>

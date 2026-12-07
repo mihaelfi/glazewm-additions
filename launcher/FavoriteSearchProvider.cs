@@ -12,7 +12,7 @@ namespace GlazeLauncher;
 /// shared tab cache and History titles), and Enter checks live (<see cref="FavoriteLocator.Find"/>) and goes to that tab;
 /// otherwise Enter opens the page in a new tab of a window of that browser, and Shift+Enter in a new window.
 /// </summary>
-internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
+internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAliasTargets
 {
     private const string StarGlyph = "\uE734";
     private const string TabGlyph = "\uE8A7";
@@ -22,7 +22,6 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
 
     private readonly GlazeClient _glaze;
     private readonly Actions _actions;
-    private readonly AliasBook _aliases;
     private readonly SettingsStore? _settings;
     private readonly BrowserTabReader _tabs;
     private readonly IBrowserTabControl _control;
@@ -36,13 +35,12 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
     private Expectations? _expected;
     private int _generation;
 
-    public FavoriteSearchProvider(GlazeClient glaze, Actions actions, AliasBook aliases, SettingsStore? settings, BrowserTabReader tabs,
+    public FavoriteSearchProvider(GlazeClient glaze, Actions actions, SettingsStore? settings, BrowserTabReader tabs,
         SiteIcons? siteIcons = null, FavoriteHistory? history = null, IBrowserTabControl? control = null,
         IReadOnlyList<BrowserProfile>? browsers = null)
     {
         _glaze = glaze;
         _actions = actions;
-        _aliases = aliases;
         _settings = settings;
         _tabs = tabs;
         _control = control ?? tabs;
@@ -86,7 +84,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
     internal Task TitlesLoaded { get; private set; } = Task.CompletedTask;
 
     /// <summary>A favorite's name by its <see cref="Favorite.Key"/> (for aliases), or null when it isn't a current favorite.</summary>
-    public string? Describe(string key) => _favorites.FirstOrDefault(f => f.Key == key)?.Name;
+    public string? DescribeAlias(string key) => _favorites.FirstOrDefault(f => f.Key == key)?.Name;
 
     public async Task RefreshAsync(WmSnapshot snapshot)
     {
@@ -211,6 +209,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
                 BadgeHere = host?.WorkspaceName is { } ws && ws == context.Wm.FocusedWorkspace?.Name,
                 UsageKey = favorite.Key,
                 MatchedAlias = alias,
+                AliasKey = favorite.Key,
                 Glyph = StarGlyph,
                 // The browser is the badge on the icon's corner; the site's own icon replaces the star once found.
                 SourceIconPath = exe is not null && Path.IsPathFullyQualified(exe) ? exe : null,
@@ -218,8 +217,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider
                     ? new ResultIcon(() => icons.Cached(favorite.Browser, favorite.Url, null),
                         loaded => icons.Request(favorite.Browser, favorite.Url, null, loaded))
                     : null,
-                Actions = ActionKits.WithAliases(_aliases, favorite.Key, favorite.Name,
-                    ctx => FavoriteActions(favorite, certain ? host : null, ctx)),
+                Actions = ctx => FavoriteActions(favorite, certain ? host : null, ctx),
             }, match);
         }
     }
