@@ -29,8 +29,10 @@ internal sealed record PluginAction(string Id, string Title, string Glyph, KeyCh
 internal sealed record PluginType(string Id, PluginBase Extends, IReadOnlyList<PluginAction> Actions, IReadOnlyList<string>? Builtins,
     string? Default);
 
+/// <param name="Scope">A built-in scope the search joins (<see cref="PluginParser.JoinableScopes"/>): its rows show in that
+/// scope and its section in All, and it has no chip of its own. Null: its own chip and section.</param>
 internal sealed record PluginSearch(string Id, string Title, string Chip, char? Prefix, string Placeholder, PluginSearchMode Mode,
-    IReadOnlyList<string>? Types, int SectionSize, int MinQueryLength, bool RefreshOnOpen, bool Shared);
+    IReadOnlyList<string>? Types, int SectionSize, int MinQueryLength, bool RefreshOnOpen, bool Shared, string? Scope = null);
 
 /// <param name="Supersedes">Built-in providers this plugin replaces for its own process (<see cref="PluginParser.Supersedable"/>),
 /// when it also gave <c>plugin.pid</c>: the browser extension replaces the built-in tab rows of its browser.</param>
@@ -160,6 +162,13 @@ internal static class PluginParser
     /// <summary>Built-in providers a plugin may replace for its own process (<c>supersedes</c>).</summary>
     public static readonly IReadOnlyList<string> Supersedable = [BrowserTabsBuiltin];
     public const string BrowserTabsBuiltin = "browserTabs";
+
+    /// <summary>The built-in scopes a push search may join (<c>scope</c>), with the kind its rows take there: the same as the
+    /// built-in rows of that scope, so they share its section in All, its switch and its ranking.</summary>
+    public static readonly IReadOnlyDictionary<string, ResultKind> JoinableScopes = new Dictionary<string, ResultKind>(StringComparer.Ordinal)
+    {
+        ["tabs"] = ResultKind.Tab,
+    };
 
     /// <summary>The largest picture a <c>preview</c> reply may carry (decoded bytes) and its largest side in pixels.</summary>
     public const int MaxPreviewBytes = 1024 * 1024, MaxPreviewSide = PreviewPicture.MaxSide;
@@ -334,10 +343,25 @@ internal static class PluginParser
                         if (!known) problems.Warnings.Add($"{where}.types: unknown type '{t}' ignored");
                         return known;
                     }).ToList();
+            // Joining a built-in scope: the search's rows go into that scope and its section in All, with no chip of its own.
+            string? joined = null;
+            if (Str(s, "scope") is { } scopeName)
+            {
+                if (!JoinableScopes.ContainsKey(scopeName))
+                    problems.Warnings.Add($"{where}.scope: '{scopeName}' isn't a built-in scope a search can join ({string.Join(", ", JoinableScopes.Keys)}); it keeps its own chip");
+                else if (mode != PluginSearchMode.Push)
+                    problems.Warnings.Add($"{where}.scope: only a push search can join a built-in scope; it keeps its own chip");
+                else
+                {
+                    joined = scopeName;
+                    if (prefix is not null) problems.Warnings.Add($"{where}.prefix: ignored, the search joins '{scopeName}' and uses its prefix");
+                    prefix = null;
+                }
+            }
             list.Add(new PluginSearch(id!, title, Cut(Str(s, "chip"), 16)?.Trim() is { Length: > 0 } chip ? chip : Cut(title, 16)!,
                 prefix, Cut(Str(s, "placeholder"), 80) ?? $"Search {title}…", mode.Value, searchTypes,
                 Math.Clamp(Int(s, "sectionSize") ?? 3, 0, SectionSizes.Max), Math.Clamp(Int(s, "minQueryLength") ?? 2, 0, 100),
-                Bool(s, "refreshOnOpen", false), Bool(s, "shared", false)));
+                Bool(s, "refreshOnOpen", false), Bool(s, "shared", false), joined));
         }
         return list;
     }

@@ -301,6 +301,7 @@ public partial class SettingsWindow
         foreach (var status in _plugins?.Statuses() ?? [])
             foreach (var s in status.Searches)
             {
+                if (s.Scope is not null) continue; // in the section of the scope it joins
                 var note = !status.Enabled ? "plugin off" : RowsNote(s.SectionSize);
                 plugins.TryAdd(SectionOrder.ForPlugin($"{status.Id}:{s.Id}"),
                     new Row(s.Title, $"{status.Name} · {note}", s.Prefix?.ToString(), SectionOrder.ForPlugin($"{status.Id}:{s.Id}")));

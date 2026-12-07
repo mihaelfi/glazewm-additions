@@ -32,7 +32,9 @@ internal sealed record PluginRow(PluginItem Item, PluginInstance Instance, Plugi
 internal sealed record PluginStatus(string Id, string Name, string? Version, bool Enabled, string State,
     IReadOnlyList<PluginSearchStatus> Searches, IReadOnlyList<string> Problems);
 
-internal sealed record PluginSearchStatus(string Id, string Title, string Mode, char? DeclaredPrefix, char? Prefix, int SectionSize);
+/// <param name="Scope">The built-in scope the search joins (it has no prefix or section of its own), or null.</param>
+internal sealed record PluginSearchStatus(string Id, string Title, string Mode, char? DeclaredPrefix, char? Prefix, int SectionSize,
+    string? Scope = null);
 
 /// <summary>The services built-in actions need (null in tests that don't run actions).</summary>
 internal sealed record PluginServices(Actions? Actions, ClipboardPaster? Paster, Func<IntPtr> PreviousWindow, WindowIdentity? Identity)
@@ -83,6 +85,7 @@ internal sealed class PluginHost : IDisposable
     private readonly Dictionary<string, string> _brokenManifests = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (string Text, PluginManifest Manifest)> _manifestFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PluginSearchProvider> _providerCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PluginScopeMember> _memberCache = new(StringComparer.Ordinal);
     private readonly Dictionary<(string, string), IReadOnlyList<PluginRow>> _rows = [];
     private readonly CancellationTokenSource _stop = new();
     private IReadOnlyList<ISearchProvider> _providers = [];
@@ -602,11 +605,15 @@ internal sealed class PluginHost : IDisposable
     public string? Describe(string usageKey)
     {
         if (!usageKey.StartsWith(PluginSearchProvider.KeyPrefix, StringComparison.Ordinal)) return null;
-        foreach (var provider in Providers.OfType<PluginSearchProvider>())
+        foreach (var provider in SearchProviders())
             foreach (var row in Rows(provider.PluginId, provider.Search.Id))
                 if (provider.UsageKey(row.Item) == usageKey) return row.Item.Title;
         return null;
     }
+
+    /// <summary>Every plugin search's provider, joined to a built-in scope or not.</summary>
+    private IEnumerable<PluginSearchProvider> SearchProviders() =>
+        Providers.Select(p => p as PluginSearchProvider ?? (p as PluginScopeMember)?.Inner).OfType<PluginSearchProvider>();
 
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint processId);
 
@@ -667,6 +674,18 @@ internal sealed class PluginHost : IDisposable
                 foreach (var search in declaration.Searches)
                 {
                     var own = overrides?.Searches.GetValueOrDefault(search.Id);
+                    var key = $"{entry.Id}:{search.Id}";
+                    if (!_providerCache.TryGetValue(key, out var provider))
+                        _providerCache[key] = provider = new PluginSearchProvider(this, entry.Id, key);
+                    // A search that joins a built-in scope has no prefix or section of its own.
+                    if (search.Scope is { } joined && PluginParser.JoinableScopes.TryGetValue(joined, out var kind))
+                    {
+                        provider.Configure(declaration, search, null, 0);
+                        if (!_memberCache.TryGetValue(key, out var member) || member.Kind != kind)
+                            _memberCache[key] = member = new PluginScopeMember(provider, kind);
+                        list.Add(member);
+                        continue;
+                    }
                     char? prefix = search.Prefix;
                     if (own?.Prefix is { } text) prefix = text.Length == 1 && PluginParser.IsAllowedPrefix(text[0]) ? text[0] : null;
                     if (prefix is { } p)
@@ -678,9 +697,6 @@ internal sealed class PluginHost : IDisposable
                         }
                         else used[p] = $"{entry.Id}:{search.Id}";
                     }
-                    var key = $"{entry.Id}:{search.Id}";
-                    if (!_providerCache.TryGetValue(key, out var provider))
-                        _providerCache[key] = provider = new PluginSearchProvider(this, entry.Id, key);
                     provider.Configure(declaration, search, prefix, Math.Clamp(own?.SectionSize ?? search.SectionSize, 0, SectionSizes.Max));
                     list.Add(provider);
                 }
@@ -718,7 +734,7 @@ internal sealed class PluginHost : IDisposable
                     var own = overrides?.Searches.GetValueOrDefault(s.Id);
                     return new PluginSearchStatus(s.Id, s.Title, s.Mode == PluginSearchMode.Push ? "push" : "query", s.Prefix,
                         prefixes.TryGetValue($"{id}:{s.Id}", out var p) ? p : own?.Prefix is { Length: 1 } t ? t[0] : s.Prefix,
-                        own?.SectionSize ?? s.SectionSize);
+                        own?.SectionSize ?? s.SectionSize, s.Scope);
                 }).ToList() ?? [];
                 var problems = new List<string>();
                 if (entry?.ManifestError is { } me) problems.Add(me);

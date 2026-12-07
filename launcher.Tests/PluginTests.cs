@@ -484,6 +484,75 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public void A_push_search_may_join_the_tabs_scope_and_then_has_no_prefix_of_its_own()
+    {
+        var problems = new PluginProblems();
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse("""
+            {"protocolVersion":1,"plugin":{"id":"browser","name":"Browser"},
+             "searches":[{"id":"tabs","title":"Open tabs","mode":"push","scope":"tabs","prefix":"~"},
+                         {"id":"odd","title":"Odd","mode":"push","scope":"files"},
+                         {"id":"asked","title":"Asked","mode":"query","scope":"tabs"}]}
+            """).RootElement, problems)!;
+
+        Assert.Equal("tabs", d.Searches[0].Scope);
+        Assert.Null(d.Searches[0].Prefix);
+        Assert.Null(d.Searches[1].Scope);                 // only built-in scopes a search can join
+        Assert.Null(d.Searches[2].Scope);                 // only push searches
+        Assert.Contains(problems.Warnings, w => w.Contains("searches[1].scope"));
+        Assert.Contains(problems.Warnings, w => w.Contains("searches[2].scope"));
+    }
+
+    private const string JoinedBrowser = """
+        {"protocolVersion":1,"plugin":{"id":"browser","name":"Browser extension","instance":"Edge","pid":4242},
+         "supersedes":["browserTabs"],
+         "searches":[{"id":"tabs","title":"Open tabs","chip":"Open tabs","mode":"push","scope":"tabs","types":["tab"]}],
+         "types":[{"id":"tab","extends":"url","actions":[{"id":"switch","title":"Switch to tab"}]}]}
+        """;
+
+    [Fact]
+    public async Task A_joined_search_shows_in_the_tabs_scope_and_the_browser_tabs_section_without_a_chip()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(JoinedBrowser);
+        await plugin.PushAsync("tabs", """[{"id":"1","type":"tab","title":"Release plan","url":"https://plan.example/"}]""");
+        await Until(() => _host.Rows("browser", "tabs").Count == 1);
+        var engine = Engine();
+
+        var member = Assert.IsType<PluginScopeMember>(Assert.Single(_host.Providers));
+        Assert.Equal(ResultKind.Tab, member.Kind);
+        Assert.Empty(engine.PluginScopes());              // no chip of its own
+        var all = engine.Search(Query.Parse("release"), TestData.Snapshot());
+        Assert.Equal("Release plan", Assert.Single(all, r => !r.IsHeader).Title);
+        Assert.Contains("Release plan", Titles(engine.Search(Query.Parse("release"), TestData.Snapshot(), SearchScope.Tabs)));
+        Assert.Contains("Release plan", Titles(engine.Search(Query.Parse(""), TestData.Snapshot(), SearchScope.Tabs)));
+        Assert.Equal("tabs", Assert.Single(Assert.Single(_host.Statuses()).Searches).Scope);
+
+        // It follows the Browser tabs switch, like the built-in rows.
+        Assert.True(_settings.Update(s => s.Search.Providers.Tabs = false));
+        Assert.DoesNotContain("Release plan", Titles(engine.Search(Query.Parse("release"), TestData.Snapshot())));
+    }
+
+    [Fact]
+    public async Task A_joined_search_shares_the_browser_tabs_section_in_all()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(JoinedBrowser);
+        await plugin.PushAsync("tabs", """
+            [{"id":"1","type":"tab","title":"Release plan","url":"https://plan.example/"},
+             {"id":"2","type":"tab","title":"Release notes","url":"https://notes.example/"}]
+            """);
+        await Until(() => _host.Rows("browser", "tabs").Count == 2);
+
+        var rows = Engine().Search(Query.Parse("release"), TestData.Snapshot());
+
+        // The top hit, then the Browser tabs section with the other one; no "Open tabs" section.
+        int header = rows.FindIndex(r => r.IsHeader && r.Title == "Browser tabs");
+        Assert.True(header > 0);
+        Assert.StartsWith("Release", rows[header + 1].Title);
+        Assert.DoesNotContain(rows, r => r.IsHeader && r.Title == "Open tabs");
+    }
+
+    [Fact]
     public async Task A_keyword_already_in_the_subtitle_is_highlighted_there_not_repeated()
     {
         await using var plugin = await FakePlugin.ConnectAsync(_pipe);

@@ -263,6 +263,32 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
     }
 }
 
+/// <summary>
+/// A plugin push search that joins a built-in scope (<c>scope</c> in its declaration; the browser extension's tabs join
+/// <c>^</c>): its rows take that scope's kind, so they show in its chip and its section in All, follow its switch and rank
+/// like its own rows; there's no chip, prefix or section of its own. The search itself is the plugin's
+/// <see cref="PluginSearchProvider"/>, which never breaks the search: a failure is logged and gives no rows.
+/// </summary>
+internal sealed class PluginScopeMember(PluginSearchProvider inner, ResultKind kind) : IRefreshableSearchProvider
+{
+    public PluginSearchProvider Inner => inner;
+    public ResultKind Kind => kind;
+    /// <summary>As the built-in provider of that kind (<see cref="BrowserTabSearchProvider"/> for tabs).</summary>
+    public int Priority => kind == ResultKind.Tab ? 72 : inner.Priority;
+    public string? SettingKey => kind == ResultKind.Tab ? ProviderSwitches.TabsKey : null;
+
+    public Task RefreshAsync(WmSnapshot snapshot) => inner.RefreshAsync(snapshot);
+
+    public IEnumerable<ProviderResult> Search(SearchContext context)
+    {
+        try { return ((ISearchProvider)inner).Search(context).ToList(); }
+        catch (Exception e)
+        {
+            Log.Error($"plugin {inner.Key}: search", e);
+            return [];
+        }
+    }
+}
 /// <summary>The actions of a plugin item: the plugin's own (sent back as <c>invoke</c>) and its base type's built-ins.</summary>
 internal static class PluginActions
 {

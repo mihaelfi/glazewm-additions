@@ -38,14 +38,18 @@ public partial class SettingsWindow
             foreach (var search in status.Searches)
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                // A search that joins a built-in scope follows that scope's section and prefix (Settings › Search).
+                bool joined = search.Scope is not null;
                 var label = new TextBlock
                 {
-                    Text = $"{search.Title}  ({search.Mode})", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 0, 3),
+                    Text = joined ? $"{search.Title}  ({search.Mode}, in {search.Scope})" : $"{search.Title}  ({search.Mode})",
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 0, 3),
                 };
                 var size = new TextBox
                 {
-                    Width = 60, Text = search.SectionSize.ToString(), Tag = (status.Id, search.Id, search.SectionSize.ToString()), Margin = new Thickness(16, 2, 0, 2),
-                    ToolTip = "Rows in All (0 = only through its chip or prefix)", IsEnabled = status.Enabled,
+                    Width = 60, Text = joined ? "" : search.SectionSize.ToString(), Tag = (status.Id, search.Id, search.SectionSize.ToString()), Margin = new Thickness(16, 2, 0, 2),
+                    ToolTip = joined ? "Shows in the section of the scope it joins" : "Rows in All (0 = only through its chip or prefix)",
+                    IsEnabled = status.Enabled && !joined,
                 };
                 size.LostKeyboardFocus += PluginSize_LostFocus;
                 size.KeyDown += Field_KeyDown;
@@ -53,8 +57,9 @@ public partial class SettingsWindow
                 {
                     Width = 40, Text = search.Prefix?.ToString() ?? "", Tag = (status.Id, search.Id, search.Prefix?.ToString() ?? ""), MaxLength = 1,
                     Margin = new Thickness(16, 2, 8, 2), FontFamily = (System.Windows.Media.FontFamily)FindResource("MonoFont"),
-                    ToolTip = search.DeclaredPrefix is { } own ? $"The plugin's own prefix is {own}" : "The plugin has no prefix of its own",
-                    IsEnabled = status.Enabled,
+                    ToolTip = joined ? "Uses the prefix of the scope it joins"
+                        : search.DeclaredPrefix is { } own ? $"The plugin's own prefix is {own}" : "The plugin has no prefix of its own",
+                    IsEnabled = status.Enabled && !joined,
                 };
                 prefix.LostKeyboardFocus += PluginPrefix_LostFocus;
                 prefix.KeyDown += Field_KeyDown;

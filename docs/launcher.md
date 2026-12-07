@@ -192,7 +192,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   and "captured 3 min ago"; the tab in front keeps the live window. Pictures are kept in memory while the launcher is
   open (at most 24) and dropped when it closes.
 - **Browser extension** (Edge and Chrome, in the plugins repository's `browser/`): a plugin that lists **every** open tab
-  with its URL ("Open tabs" section and chip), switches to (Enter) or closes (Ctrl+W) a tab exactly, and gives the
+  with its URL (in `^` and the Browser tabs section, like the launcher's own tab rows: its search joins the Tabs scope,
+  `scope` in [`plugins.md`](plugins.md#searches)), switches to (Enter) or closes (Ctrl+W) a tab exactly, and gives the
   preview pictures of background tabs. The browser starts `GlazeLauncher.exe` as its native messaging host, which only
   relays to the plugin pipe (`BrowserBridge.cs`). While the extension of a browser is connected, the built-in Browser
   tabs rows of that browser's process are left out (`supersedes`); other browsers keep them.
@@ -1339,8 +1340,9 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
   launcher restart (within half a second), one row per tab (the built-in row superseded), the URL highlighted in place,
   a background test tab's picture from the cache ("captured just now"), and hover capture of a never-viewed test tab
   (switched back to the tab in front). Not checked: Chrome, two profiles, a GlazeWM workspace switch on Enter from
-  another workspace, pictures of real pages over time. With the extension connected, a browser's tabs are in their own
-  "Open tabs" section and chip, not in `^` (Tabs) with Explorer tabs; page aliases (`url:…`) and favorites' open status
+  another workspace, pictures of real pages over time, the extension's rows in `^` and the Browser tabs section live
+  (`scope`, added after the live check; covered by tests). With the extension connected, page aliases (`url:…`) and
+  favorites' open status
   still come from the built-in reader. Superseding is per browser process, so a second profile of the same browser
   without the extension loses its built-in rows too. Hover capture visibly switches tabs for about 200 ms and changes the
   browser's last-used order. Edge shows its "Turn off developer mode extensions?" prompt at each start for an unpacked
@@ -1700,6 +1702,12 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Plugin searches can join a built-in scope** (the coordinator's decision on the user's behalf: the extension's tabs
+  belong with the other tabs). A push search that declares `scope: "tabs"` shows in `^` and the Browser tabs section in
+  All, follows that section's size, order and switch, ranks like the built-in tab rows, and has no chip, prefix or
+  section of its own (`PluginScopeMember` in `PluginSearchProvider.cs`, built by `PluginHost.RebuildProviders`; the parser
+  accepts only `tabs`, and only for push searches). Settings › Plugins marks such a search "in tabs" with no size or prefix
+  of its own, and Settings › Search leaves it out of the section order. Tests in `PluginTests.cs`.
 - **Browser extension support: tab pictures in the preview, the relay, superseding** (user request: "will it be possible
   for us to do browser tab preview as well", then "switch to the tab, take the screenshot… show a static image"; the
   extension is in the plugins repository's `browser/`). Checked first in an isolated Edge profile: an unpacked

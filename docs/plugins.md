@@ -209,6 +209,7 @@ Each search becomes a provider in the launcher: a scope chip, an optional prefix
 | `minQueryLength` | no | Query mode: no `search` is sent for shorter text (in All only; its own scope always asks). Default 2. |
 | `refreshOnOpen` | no | Push mode: the host sends `refresh` for it when the launcher opens (see [Other messages](#other-messages)). For plugins that can't cheaply watch for changes. Default `false`. |
 | `shared` | no | Every instance holds the same list (see [Instances](#instances)). Default `false`. |
+| `scope` | no | Join a built-in scope instead of having a chip of its own: `"tabs"` (the `^` Tabs scope). The search's rows then show in that scope and its section in All (Browser tabs), follow that section's size, order and on/off switch, and rank like the launcher's own rows there; `chip`, `prefix` and `sectionSize` are ignored. Push searches only; another value, or a query search, keeps its own chip (with a warning). Combined with `supersedes: ["browserTabs"]` a browser's tab rows come from the plugin alone. Added 2026-12-07; a launcher without it shows the search under its own chip. |
 
 At most 8 searches per plugin.
 
@@ -619,8 +620,8 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
   `initialize` replies with the lower of the two versions, and only a plugin older than the launcher's oldest gets `-32003`.
 - The plugin's own `version` is free-form and only shown.
 - **Additions to version 1:** 2026-12-04, `titleSegment` and `titleSeparator` in [window references](#window-references).
-  2026-12-07: the item's `preview` hint and the [`preview` request](#previews), `supersedes` in `initialize`, and the
-  [browser extension relay](#browser-extension-relay).
+  2026-12-07: the item's `preview` hint and the [`preview` request](#previews), `supersedes` in `initialize`, a search's
+  `scope`, and the [browser extension relay](#browser-extension-relay).
 
 ## Security and privacy
 
