@@ -6,6 +6,9 @@ namespace GlazeLauncher;
 internal interface IClipboardWriter
 {
     void SetText(string text);
+    /// <summary>Text with its formatted versions (raw <c>HTML Format</c> and <c>Rich Text Format</c> data), all at once,
+    /// so the program pasting picks the richest it understands. A writer without formats puts the text alone.</summary>
+    void SetRich(string text, byte[]? html, byte[]? rtf) => SetText(text);
     /// <summary>A PNG as a bitmap (CF_BITMAP, so Windows also offers CF_DIB) and as the <c>PNG</c> format.</summary>
     void SetImage(byte[] png);
     /// <summary>Copied files, as Explorer's Ctrl+C puts them (CF_HDROP, a copy, not a move).</summary>
@@ -71,6 +74,17 @@ internal sealed class ClipboardPaster(IClipboardWriter clipboard, IPasteInput in
 internal sealed class WpfClipboardWriter : IClipboardWriter
 {
     public void SetText(string text) => Actions.CopyText(text);
+
+    public void SetRich(string text, byte[]? html, byte[]? rtf)
+    {
+        if (html is null && rtf is null) { SetText(text); return; }
+        var data = new System.Windows.DataObject();
+        data.SetData(System.Windows.DataFormats.UnicodeText, text);
+        // As streams, WPF writes the bytes as they are: CF_HTML's header offsets stay right, RTF keeps its encoding.
+        if (html is not null) data.SetData(System.Windows.DataFormats.Html, new MemoryStream(html));
+        if (rtf is not null) data.SetData(System.Windows.DataFormats.Rtf, new MemoryStream(rtf));
+        Set(data);
+    }
 
     public void SetImage(byte[] png)
     {

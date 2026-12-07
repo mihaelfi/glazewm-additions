@@ -10,20 +10,24 @@ namespace GlazeLauncher;
 /// The clipboard history on disk: <c>clipboard.db</c> (SQLite, WAL, incremental auto-vacuum) and PNG files in
 /// <c>clipboard-images\</c>, named by content hash. One row per distinct content (a SHA-256 hash); copying it again gives
 /// the row a new, higher id, so the id order is the recency order. Text is indexed by a contentless FTS5 trigram index
-/// (substring search; the text isn't stored twice), with the id as its rowid.
+/// (substring search; the text isn't stored twice), with the id as its rowid. A text copy's HTML and RTF are in
+/// <c>entry_formats</c> (Brotli-compressed, counted in the row's <c>bytes</c>); search never looks at them.
 /// <para>Writes come from one thread only (<see cref="ClipboardHistory"/>'s writer). Searches and full-text reads use a
 /// separate read-only connection (<see cref="Read"/>), which WAL lets run alongside a write.</para>
 /// </summary>
 internal sealed class ClipboardStore : IDisposable
 {
-    public const int SchemaVersion = 1;
+    /// <summary>1: entries and the full-text index. 2: <c>entry_formats</c> (a text copy's HTML and RTF).</summary>
+    public const int SchemaVersion = 2;
     /// <summary>Text kept in memory per entry (the cache and search hits); the rest is read when needed.</summary>
     public const int HeadLength = 8192;
     /// <summary>Rows deleted per statement batch when evicting.</summary>
     private const int EvictBatch = 200;
 
+    /// <summary>The last one is the entry's <see cref="RichFormat"/> flags, from the formats table's index.</summary>
     internal const string Columns =
-        "e.id, e.kind, substr(e.body, 1, 8192), e.chars, e.lines, e.bytes, e.copied, e.source, e.pinned, e.image_file, e.width, e.height, e.thumb";
+        "e.id, e.kind, substr(e.body, 1, 8192), e.chars, e.lines, e.bytes, e.copied, e.source, e.pinned, e.image_file, e.width, e.height, e.thumb, " +
+        "(SELECT coalesce(sum(f.format), 0) FROM entry_formats f WHERE f.entry_id = e.id)";
 
     private SqliteConnection? _db;
     private SqliteConnection? _reader;
@@ -88,7 +92,25 @@ internal sealed class ClipboardStore : IDisposable
                 CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(body, content='', contentless_delete=1,
                   tokenize='trigram');
                 """);
+            Exec("PRAGMA user_version = 1");
+        }
+        if (Scalar("PRAGMA user_version") < 2)
+        {
+            // A table of its own (not columns after the text): rows keep their layout, and the formats' blobs never sit
+            // in the entries' pages. Existing rows stay as they are (plain text).
+            using var tx = Db.BeginTransaction();
+            Exec("""
+                CREATE TABLE IF NOT EXISTS entry_formats(
+                  id INTEGER PRIMARY KEY,
+                  entry_id INTEGER NOT NULL,
+                  format INTEGER NOT NULL,
+                  compressed INTEGER NOT NULL,
+                  raw_size INTEGER NOT NULL,
+                  data BLOB NOT NULL,
+                  UNIQUE(entry_id, format));
+                """);
             Exec($"PRAGMA user_version = {SchemaVersion}");
+            tx.Commit();
         }
         if (!Directory.Exists(ImageFolder))
         {
@@ -161,8 +183,10 @@ internal sealed class ClipboardStore : IDisposable
         return sha.GetHashAndReset();
     }
 
-    public Stored AddText(string text, string? source, DateTime copied) =>
-        Upsert(ClipboardKind.Text, HashOf(ClipboardKind.Text, text), text, text, source, copied);
+    /// <summary>A text copy, with its HTML and RTF (<paramref name="formats"/>) when it had them. Copying the same text
+    /// again replaces the row's formats with the new copy's (none: it's plain now), so Paste gives what was copied last.</summary>
+    public Stored AddText(string text, string? source, DateTime copied, RichFormats? formats = null) =>
+        Upsert(ClipboardKind.Text, HashOf(ClipboardKind.Text, text), text, text, source, copied, formats: formats);
 
     public Stored AddFiles(IReadOnlyList<string> paths, string? source, DateTime copied)
     {
@@ -196,7 +220,7 @@ internal sealed class ClipboardStore : IDisposable
     }
 
     private Stored Upsert(ClipboardKind kind, byte[] hash, string? body, string ftsBody, string? source, DateTime copied,
-        long? bytes = null, string? imageFile = null, int width = 0, int height = 0, byte[]? thumb = null)
+        long? bytes = null, string? imageFile = null, int width = 0, int height = 0, byte[]? thumb = null, RichFormats? formats = null)
     {
         long id = ++_maxId;
         long ms = ToMs(copied);
@@ -211,6 +235,7 @@ internal sealed class ClipboardStore : IDisposable
                 up.Parameters.AddWithValue("$old", old.Id);
                 up.ExecuteNonQuery();
             }
+            if (kind == ClipboardKind.Text) ReplaceFormats(old.Id, id, body!, formats);
             // An image's or a file list's search text has the date (and maybe a new source): index it again.
             if (kind != ClipboardKind.Text) ftsBody = kind == ClipboardKind.Image
                 ? ClipboardEntry.ImageSearchText(width, height, source ?? old.Source, copied)
@@ -222,7 +247,7 @@ internal sealed class ClipboardStore : IDisposable
 
         int chars = body?.Length ?? 0;
         int lines = body is null ? 0 : ClipboardEntry.CountLines(body);
-        long size = bytes ?? (body is null ? 0 : Encoding.UTF8.GetByteCount(body));
+        long size = (bytes ?? (body is null ? 0 : Encoding.UTF8.GetByteCount(body))) + (formats?.Bytes ?? 0);
         using (var ins = Command("""
             INSERT INTO entries(id, kind, hash, body, chars, lines, bytes, copied, first_copied, source, image_file, width, height, thumb)
             VALUES($id, $k, $h, $b, $c, $l, $n, $t, $t, $s, $f, $w, $hh, $th)
@@ -244,6 +269,7 @@ internal sealed class ClipboardStore : IDisposable
             ins.ExecuteNonQuery();
         }
         FtsInsert(id, ftsBody);
+        if (formats is not null) InsertFormats(id, formats);
         Count++;
         if (kind == ClipboardKind.Image) { Images++; ImageBytes += size; }
         else TextBytes += size;
@@ -251,8 +277,57 @@ internal sealed class ClipboardStore : IDisposable
         return new Stored(new ClipboardEntry(id, head, FromMs(ms), source)
         {
             Kind = kind, Length = chars, Lines = lines, Bytes = size, ImageFile = imageFile, Width = width, Height = height,
-            Thumbnail = thumb,
+            Thumbnail = thumb, Rich = formats?.Flags ?? RichFormat.None,
         }, null);
+    }
+
+    private void InsertFormats(long id, RichFormats formats)
+    {
+        using var cmd = Command("INSERT INTO entry_formats(entry_id, format, compressed, raw_size, data) VALUES($e, $f, $c, $r, $d)");
+        var e = cmd.Parameters.Add("$e", SqliteType.Integer);
+        var f = cmd.Parameters.Add("$f", SqliteType.Integer);
+        var c = cmd.Parameters.Add("$c", SqliteType.Integer);
+        var r = cmd.Parameters.Add("$r", SqliteType.Integer);
+        var d = cmd.Parameters.Add("$d", SqliteType.Blob);
+        foreach (var format in formats.Stored)
+        {
+            (e.Value, f.Value, c.Value, r.Value, d.Value) = (id, (int)format.Format, format.Compressed ? 1 : 0, format.RawSize, format.Data);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>A bumped text row: the old formats go, the new copy's (if any) are stored under the new id, and the
+    /// row's size follows.</summary>
+    private void ReplaceFormats(long oldId, long newId, string body, RichFormats? formats)
+    {
+        using (var del = Command("DELETE FROM entry_formats WHERE entry_id = $id"))
+        {
+            del.Parameters.AddWithValue("$id", oldId);
+            del.ExecuteNonQuery();
+        }
+        if (formats is not null) InsertFormats(newId, formats);
+        long size = Encoding.UTF8.GetByteCount(body) + (formats?.Bytes ?? 0);
+        using var read = Command("SELECT bytes FROM entries WHERE id = $id");
+        read.Parameters.AddWithValue("$id", newId);
+        long before = Convert.ToInt64(read.ExecuteScalar() ?? 0L);
+        if (before == size) return;
+        using var up = Command("UPDATE entries SET bytes = $n WHERE id = $id");
+        up.Parameters.AddWithValue("$n", size);
+        up.Parameters.AddWithValue("$id", newId);
+        up.ExecuteNonQuery();
+        TextBytes += size - before;
+    }
+
+    /// <summary>A text entry's stored formats, read back (compressed as stored); null when it has none.</summary>
+    public static RichFormats? Formats(SqliteConnection db, long id)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT format, compressed, raw_size, data FROM entry_formats WHERE entry_id = $id ORDER BY format";
+        cmd.Parameters.AddWithValue("$id", id);
+        var list = new List<StoredFormat>(2);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(new StoredFormat((RichFormat)r.GetInt32(0), r.GetInt64(1) != 0, r.GetInt32(2), (byte[])r[3]));
+        return list.Count == 0 ? null : new RichFormats(list);
     }
 
     private void FtsInsert(long id, string body)
@@ -290,6 +365,7 @@ internal sealed class ClipboardStore : IDisposable
             // Everything: cheaper than row by row, and the index is empty at once (no tombstones).
             var ids = Ids("SELECT id FROM entries");
             Exec("DELETE FROM entries");
+            Exec("DELETE FROM entry_formats");
             Exec("INSERT INTO entries_fts(entries_fts) VALUES('delete-all')");
             try { if (Directory.Exists(ImageFolder)) foreach (var f in Directory.EnumerateFiles(ImageFolder)) File.Delete(f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info($"clipboard: image not deleted ({e.Message})"); }
@@ -367,14 +443,21 @@ internal sealed class ClipboardStore : IDisposable
         if (rows.Count == 0) return [];
         using var fts = Command("DELETE FROM entries_fts WHERE rowid = $id");
         using var del = Command("DELETE FROM entries WHERE id = $id");
+        using var formats = Command("DELETE FROM entry_formats WHERE entry_id = $id");
         var ftsId = fts.Parameters.Add("$id", SqliteType.Integer);
         var delId = del.Parameters.Add("$id", SqliteType.Integer);
+        var formatsId = formats.Parameters.Add("$id", SqliteType.Integer);
         foreach (var row in rows)
         {
             ftsId.Value = row.Id;
             fts.ExecuteNonQuery();
             delId.Value = row.Id;
             del.ExecuteNonQuery();
+            if (row.Kind == (int)ClipboardKind.Text)
+            {
+                formatsId.Value = row.Id;
+                formats.ExecuteNonQuery();
+            }
             Count--;
             if (row.Pinned) Pinned--;
             if (row.Kind == (int)ClipboardKind.Image)
@@ -495,6 +578,7 @@ internal sealed class ClipboardStore : IDisposable
                 Width = r.GetInt32(10),
                 Height = r.GetInt32(11),
                 Thumbnail = r.IsDBNull(12) ? null : (byte[])r[12],
+                Rich = (RichFormat)r.GetInt32(13),
             });
         }
         return list;

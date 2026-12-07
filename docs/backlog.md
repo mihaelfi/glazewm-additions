@@ -22,6 +22,9 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Clipboard rich text (2026-12-07)** · `verify`. Copy formatted text from Word, Outlook, Edge and VS Code (Rich badge),
+  paste it from `"` into Word and Outlook (the formatting stays); a large Excel range (the launcher stays responsive while
+  Excel renders); copies still recorded after the move to a reader thread; Settings › Clipboard's formatting check box.
 - **Paths and environment variables (2026-12-07)** · `verify`. Deployed; checked live through the pipe (see launcher.md). With the real
   keyboard: `%user`, `%appd`, `%temp`, `%prog`, `%appdata%` then Enter (opens) and → (browses), Ctrl+K on a path variable
   (Terminal here), a text variable (Enter copies), a secret (masked; the second Enter; not in the clipboard history nor
@@ -267,9 +270,7 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     browsers. A browser extension plus a native messaging host would add every tab's URL, Firefox, and possibly history,
     at the cost of installing something in each browser. Decide whether that trade is worth it before building.
 - **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
-  2026-12-07; see `launcher.md`):
-  - **Rich text and HTML** · `idea` · S–M. Keep `CF_HTML` / RTF next to the plain text (Paste keeps formatting,
-    Ctrl+Shift+Enter pastes plain); they cost space and need their own size accounting.
+  2026-12-07, and rich text the same day; see `launcher.md`):
   - **Preview pane** · `idea` · M. A larger view of the selected entry (the whole text, the full image) beside the list,
     loaded lazily from the database.
   - **Paste as plain text / with another key** · `idea` · S. Some terminals paste with Ctrl+Shift+V; a per-app paste key

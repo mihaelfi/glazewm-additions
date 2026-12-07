@@ -154,6 +154,10 @@ internal sealed class ClipboardSettings
     /// <summary>Keep copied files (Explorer's Ctrl+C): their paths, not their contents.</summary>
     public bool Files { get; set; } = true;
 
+    /// <summary>Keep a text copy's formatting (its <c>HTML Format</c> and <c>Rich Text Format</c>, up to
+    /// <see cref="GlazeLauncher.RichText.MaxFormatBytes"/> each), so Paste keeps it in Word or Outlook. Off: text only.</summary>
+    public bool RichText { get; set; } = true;
+
     /// <summary>Programs whose copies are never kept, by process name without .exe (case doesn't matter).</summary>
     public List<string> ExcludedApps { get; set; } = [.. DefaultExcludedApps];
 

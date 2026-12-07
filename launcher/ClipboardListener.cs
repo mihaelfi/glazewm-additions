@@ -8,8 +8,11 @@ namespace GlazeLauncher;
 /// each change to <see cref="ClipboardHistory.Add"/>. First checks the formats programs use to keep something out of
 /// clipboard history (<c>ExcludeClipboardContentFromMonitorProcessing</c>, <c>CanIncludeInClipboardHistory</c> = 0 and
 /// <c>Clipboard Viewer Ignore</c>) and <c>clipboard.excludedApps</c>; then reads copied files (<c>CF_HDROP</c>), else
-/// Unicode text, else an image (the <c>PNG</c> format, else <c>CF_DIB</c>) as raw bytes. Only copying happens here (the
-/// clipboard must be read on this thread); decoding and hashing happen on the history's writer thread.
+/// Unicode text (with its <c>HTML Format</c> and <c>Rich Text Format</c> when <c>clipboard.richText</c> is on), else an
+/// image (the <c>PNG</c> format, else <c>CF_DIB</c>) as raw bytes.
+/// <para>The reading happens on a reader thread of its own (<c>OpenClipboard(NULL)</c>): Office renders HTML and RTF
+/// only when they're asked for, which can take a while for a big selection, and the UI thread must never wait for it.
+/// The UI thread only notes the change. Decoding, compressing and hashing happen on the history's writer thread.</para>
 /// </summary>
 internal sealed class ClipboardListener : IDisposable
 {
@@ -23,12 +26,16 @@ internal sealed class ClipboardListener : IDisposable
     private static readonly uint HistoryFormat = RegisterClipboardFormat("CanIncludeInClipboardHistory");
     private static readonly uint ViewerIgnoreFormat = RegisterClipboardFormat("Clipboard Viewer Ignore");
     private static readonly uint PngFormat = RegisterClipboardFormat("PNG");
+    private static readonly uint HtmlFormat = RegisterClipboardFormat("HTML Format");
+    private static readonly uint RtfFormat = RegisterClipboardFormat("Rich Text Format");
 
     private readonly IntPtr _hwnd;
     private readonly Action<ClipboardCapture> _captured;
     private readonly HwndSource _source;
     private readonly Func<ClipboardSettings> _options;
-    private bool _listening;
+    private readonly Thread _reader;
+    private readonly AutoResetEvent _changed = new(false);
+    private volatile bool _listening, _disposed;
     private uint _lastSequence;
 
     public ClipboardListener(IntPtr hwnd, Action<ClipboardCapture> captured, Func<ClipboardSettings>? options = null)
@@ -38,6 +45,8 @@ internal sealed class ClipboardListener : IDisposable
         _options = options ?? (() => new ClipboardSettings());
         _source = HwndSource.FromHwnd(hwnd)!;
         _source.AddHook(Hook);
+        _reader = new Thread(ReaderLoop) { IsBackground = true, Name = "clipboard reader" };
+        _reader.Start();
     }
 
     /// <summary>Starts or stops listening (the provider's switch). UI thread.</summary>
@@ -52,18 +61,29 @@ internal sealed class ClipboardListener : IDisposable
 
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_CLIPBOARDUPDATE && _listening) _ = ReadAsync(GetClipboardSequenceNumber());
+        if (msg == WM_CLIPBOARDUPDATE && _listening) _changed.Set();
         return IntPtr.Zero;
     }
 
+    private void ReaderLoop()
+    {
+        while (true)
+        {
+            _changed.WaitOne();
+            if (_disposed) return;
+            try { Read(GetClipboardSequenceNumber()); }
+            catch (Exception e) { Log.Error("clipboard: reading a change", e); }
+        }
+    }
+
     /// <summary>Reads the clipboard, retrying briefly while another program has it open.</summary>
-    private async Task ReadAsync(uint sequence)
+    private void Read(uint sequence)
     {
         if (sequence == _lastSequence) return;
         for (int attempt = 1; attempt <= ReadAttempts; attempt++)
         {
-            // A newer change came in meanwhile: its own message reads it.
-            if (!_listening || GetClipboardSequenceNumber() != sequence) return;
+            // A newer change came in meanwhile: its own signal reads it.
+            if (!_listening || _disposed || GetClipboardSequenceNumber() != sequence) return;
             if (TryRead(out var capture))
             {
                 _lastSequence = sequence;
@@ -71,7 +91,7 @@ internal sealed class ClipboardListener : IDisposable
                 catch (Exception e) { Log.Error("clipboard: recording a change", e); }
                 return;
             }
-            await Task.Delay(25 * attempt);
+            Thread.Sleep(25 * attempt);
         }
         Log.Info("clipboard: couldn't open the clipboard to read a change");
     }
@@ -79,7 +99,8 @@ internal sealed class ClipboardListener : IDisposable
     private bool TryRead(out ClipboardCapture capture)
     {
         capture = default;
-        if (!OpenClipboard(_hwnd)) return false;
+        // NULL: opened for this thread, not a window (reading needs no owner).
+        if (!OpenClipboard(IntPtr.Zero)) return false;
         try
         {
             if (IsClipboardFormatAvailable(ExcludeFormat) || IsClipboardFormatAvailable(ViewerIgnoreFormat) || !AllowedInHistory())
@@ -109,10 +130,25 @@ internal sealed class ClipboardListener : IDisposable
                     return true;
                 }
             }
-            capture = new ClipboardCapture(text, Source: owner);
+            byte[]? html = null, rtf = null;
+            if (text is not null && options.RichText)
+            {
+                html = ReadRich(HtmlFormat, "HTML");
+                rtf = ReadRich(RtfFormat, "RTF");
+            }
+            capture = new ClipboardCapture(text, Source: owner) { Html = html, Rtf = rtf };
             return true;
         }
         finally { CloseClipboard(); }
+    }
+
+    /// <summary>A rich format's data, or null (absent, or over <see cref="RichText.MaxFormatBytes"/>: the text is kept alone).</summary>
+    private static byte[]? ReadRich(uint format, string name)
+    {
+        if (!IsClipboardFormatAvailable(format)) return null;
+        var data = ReadBytes(format, RichText.MaxFormatBytes, out long size);
+        if (data is null && size > RichText.MaxFormatBytes) Log.Info($"clipboard: {name} of {size / 1048576} MB not kept (text only)");
+        return data;
     }
 
     /// <summary><c>CanIncludeInClipboardHistory</c> holds a DWORD; 0 means "not in history".</summary>
@@ -166,12 +202,15 @@ internal sealed class ClipboardListener : IDisposable
     }
 
     /// <summary>A format's data copied out (at most <paramref name="max"/> bytes), or null.</summary>
-    private static byte[]? ReadBytes(uint format, long max)
+    private static byte[]? ReadBytes(uint format, long max) => ReadBytes(format, max, out _);
+
+    private static byte[]? ReadBytes(uint format, long max, out long size)
     {
+        size = 0;
         if (!IsClipboardFormatAvailable(format)) return null;
         var handle = GetClipboardData(format);
         if (handle == IntPtr.Zero) return null;
-        long size = (long)GlobalSize(handle);
+        size = (long)GlobalSize(handle);
         if (size <= 0 || size > max) return null;
         var data = GlobalLock(handle);
         if (data == IntPtr.Zero) return null;
@@ -199,6 +238,8 @@ internal sealed class ClipboardListener : IDisposable
     {
         SetListening(false);
         _source.RemoveHook(Hook);
+        _disposed = true;
+        _changed.Set();
     }
 
     [DllImport("user32.dll", SetLastError = true)] private static extern bool AddClipboardFormatListener(IntPtr hwnd);

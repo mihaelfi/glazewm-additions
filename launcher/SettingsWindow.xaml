@@ -530,6 +530,9 @@
           <CheckBox x:Name="ClipboardFilesOn" Click="ClipboardFilesOn_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap" Text="Keep copied files (Ctrl+C in Explorer): their paths only. Enter pastes the files again."/>
           </CheckBox>
+          <CheckBox x:Name="ClipboardRichOn" Click="ClipboardRichOn_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Keep the formatting of copied text (HTML and RTF, up to 8 MB each, compressed), so pasting into Word or Outlook keeps it. Such entries show a Rich badge."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="SPACE"/>
           <StackPanel Orientation="Horizontal">

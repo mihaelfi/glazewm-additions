@@ -19,6 +19,8 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
 {
     public const string Source = "Clipboard";
     public const string PinnedBadge = "Pinned";
+    /// <summary>Text kept with its formatting (HTML or RTF).</summary>
+    public const string RichBadge = "Rich";
     internal const string PasteGlyph = "\uE77F", CopyGlyph = "\uE8C8", DeleteGlyph = "\uE74D", ClearGlyph = "\uE894",
         PinGlyph = "\uE718", UnpinGlyph = "\uE77A", ImageGlyph = "\uEB9F", FilesGlyph = "\uE8B7";
     /// <summary>The one-line title shows at most this much of the text.</summary>
@@ -223,12 +225,21 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         return days == 1 ? "yesterday" : $"{days} days ago";
     }
 
+    /// <summary>"Pinned", "Rich", both ("Pinned · Rich"), or none.</summary>
+    internal static string Badge(ClipboardEntry entry) => (entry.Pinned, entry.IsRich) switch
+    {
+        (true, true) => PinnedBadge + " · " + RichBadge,
+        (true, false) => PinnedBadge,
+        (false, true) => RichBadge,
+        _ => "",
+    };
+
     private ResultItem Item(ClipboardEntry entry, string title, DateTime now, string? alias = null) => new()
     {
         Id = "clip:" + entry.Id,
         Title = title.Length > 0 ? title : "(blank)",
         Subtitle = Describe(entry, now),
-        Badge = entry.Pinned ? PinnedBadge : "",
+        Badge = Badge(entry),
         Glyph = entry.Kind switch { ClipboardKind.Image => ImageGlyph, ClipboardKind.Files => FilesGlyph, _ => PasteGlyph },
         PreferredIcon = entry.Thumbnail is null ? null : new ResultIcon(() => Thumbnail(entry), show =>
         {
@@ -275,7 +286,9 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
                 clipboard.SetFiles(entry.Files);
                 break;
             default:
-                clipboard.SetText(history.FullText(entry));
+                var text = history.FullText(entry);
+                if (history.Formats(entry) is { } formats) clipboard.SetRich(text, formats.Html, formats.Rtf);
+                else clipboard.SetText(text);
                 break;
         }
     }

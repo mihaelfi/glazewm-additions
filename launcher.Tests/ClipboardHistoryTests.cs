@@ -30,6 +30,8 @@ public sealed class ClipboardHistoryTests : IDisposable
     {
         public List<string> Log { get; init; } = [];
         public void SetText(string text) => Log.Add("set:" + text);
+        public void SetRich(string text, byte[]? html, byte[]? rtf) =>
+            Log.Add($"rich:{text}|html:{(html is null ? "-" : System.Text.Encoding.UTF8.GetString(html))}|rtf:{(rtf is null ? "-" : System.Text.Encoding.ASCII.GetString(rtf))}");
         public void SetImage(byte[] png) => Log.Add($"image:{png.Length}");
         public void SetFiles(IReadOnlyList<string> paths) => Log.Add("files:" + string.Join("|", paths));
     }
@@ -682,5 +684,186 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.Equal("Clear clipboard history: last day", command.DescribeAlias("cmd:clipboard:clear-day"));
         Assert.Empty(command.Search(Context("clh", SearchScope.All)));    // in All, a loose match doesn't count…
         Assert.NotEmpty(command.Search(Context("clh", SearchScope.Commands)));
+    }
+
+    // ------------------------------------------------------------ rich text (HTML and RTF)
+
+    /// <summary>A CF_HTML buffer as browsers and Office write it: the header's byte offsets point at the document and
+    /// the fragment.</summary>
+    internal static byte[] CfHtml(string fragment, string head = "")
+    {
+        const string Header = "Version:0.9\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n";
+        var utf8 = System.Text.Encoding.UTF8;
+        var pre = $"<html><head>{head}</head><body><!--StartFragment-->";
+        const string Post = "<!--EndFragment--></body></html>";
+        int startHtml = string.Format(Header, 0, 0, 0, 0).Length;
+        int startFragment = startHtml + utf8.GetByteCount(pre);
+        int endFragment = startFragment + utf8.GetByteCount(fragment);
+        int endHtml = endFragment + utf8.GetByteCount(Post);
+        return utf8.GetBytes(string.Format(Header, startHtml, endHtml, startFragment, endFragment) + pre + fragment + Post);
+    }
+
+    private static readonly byte[] SampleRtf = System.Text.Encoding.ASCII.GetBytes(@"{\rtf1\ansi{\b bold} words}");
+
+    private static ClipboardCapture RichCopy(string text, byte[]? html, byte[]? rtf = null, string? source = null) =>
+        new(text, Source: source) { Html = html, Rtf = rtf };
+
+    private long FormatRows(string where = "1")
+    {
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Db};Mode=ReadOnly;Pooling=False");
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = $"SELECT count(*) FROM entry_formats WHERE {where}";
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    [Fact]
+    public async Task A_rich_copy_keeps_its_HTML_and_RTF_compressed_and_pastes_them_with_the_text()
+    {
+        var history = History();
+        // Long, repetitive HTML (a table copied from a page) compresses well.
+        var rows = string.Concat(Enumerable.Range(0, 400).Select(i => $"<tr><td style=\"color:red\">cell {i}</td></tr>"));
+        var html = CfHtml($"<table>{rows}</table>");
+        var text = string.Join("\n", Enumerable.Range(0, 400).Select(i => $"cell {i}"));
+        Assert.True(history.Add(RichCopy(text, html, [.. SampleRtf, 0, 0], "msedge")));   // NUL padding is trimmed
+        history.Flush();
+
+        var entry = Assert.Single(history.Entries);
+        Assert.True(entry.IsRich);
+        Assert.Equal(RichFormat.Html | RichFormat.Rtf, entry.Rich);
+        long textBytes = System.Text.Encoding.UTF8.GetByteCount(text);
+        Assert.InRange(entry.Bytes, textBytes + 1, textBytes + html.Length / 4);   // counted, and compressed
+        Assert.Equal(2, FormatRows());
+
+        var (provider, log, _) = Provider(history);
+        var item = Assert.Single(provider.Search(Context("cell 399"))).Item;
+        Assert.Equal(ClipboardSearchProvider.RichBadge, item.Badge);
+        await provider.ActionsFor(entry)[0].Run!();
+        var utf8 = System.Text.Encoding.UTF8;
+        Assert.Equal([$"rich:{text}|html:{utf8.GetString(html)}|rtf:{System.Text.Encoding.ASCII.GetString(SampleRtf)}", "ctrl+v"], log);
+
+        // The same text copied again without formatting: the newest copy wins, the formats go.
+        _now = _now.AddMinutes(1);
+        Add(history, text);
+        entry = Assert.Single(history.Entries);
+        Assert.False(entry.IsRich);
+        Assert.Equal(textBytes, entry.Bytes);
+        Assert.Equal(0, FormatRows());
+        Assert.Equal("", provider.Search(Context("cell 399")).Single().Item.Badge);
+
+        // …and with formatting again: under the new id, still one row per format.
+        history.Add(RichCopy(text, null, SampleRtf));
+        history.Flush();
+        entry = Assert.Single(history.Entries);
+        Assert.Equal(RichFormat.Rtf, entry.Rich);
+        Assert.Equal(1, FormatRows($"entry_id = {entry.Id}"));
+        Assert.Equal(1, FormatRows());
+        history.SetPinned(entry.Id, true);
+        history.Flush();
+        Assert.Equal("Pinned · Rich", provider.Search(Context("cell 399")).Single().Item.Badge);
+    }
+
+    [Fact]
+    public void Wrapper_HTML_oversize_formats_private_copies_and_the_switch_keep_text_only()
+    {
+        var history = History();
+        Assert.True(history.Add(RichCopy("just words", CfHtml("<p><span>just words</span></p>"))));
+        Assert.True(history.Add(RichCopy("huge rtf", null, Enumerable.Repeat((byte)'x', RichText.MaxFormatBytes + 1).ToArray())));
+        Assert.False(history.Add(RichCopy("vault", CfHtml("<b>vault</b>"), source: "KeePass")));
+        history.Flush();
+        Assert.All(history.Entries, e => Assert.False(e.IsRich));
+        Assert.Equal(["huge rtf", "just words"], history.Entries.Select(e => e.Text));
+
+        Assert.True(_settings.Update(s => s.Clipboard.RichText = false));
+        Assert.True(history.Add(RichCopy("bold off", CfHtml("<b>bold off</b>"), SampleRtf)));
+        history.Flush();
+        Assert.False(history.Entries[0].IsRich);
+        Assert.Equal(0, FormatRows());
+        Assert.True(new ClipboardSettings().RichText);
+    }
+
+    [Fact]
+    public void Deleting_and_clearing_remove_the_formats_too()
+    {
+        var history = History();
+        history.Add(RichCopy("one", CfHtml("<i>one</i>")));
+        history.Add(RichCopy("two", CfHtml("<i>two</i>"), SampleRtf));
+        history.Flush();
+        Assert.Equal(3, FormatRows());
+        history.Delete(history.Entries.Single(e => e.Text == "one").Id);
+        history.Flush();
+        Assert.Equal(2, FormatRows());
+        history.Clear();
+        history.Flush();
+        Assert.Equal(0, FormatRows());
+    }
+
+    [Fact]
+    public void A_version_1_database_is_upgraded_and_keeps_its_entries()
+    {
+        // The first schema, as the previous launcher wrote it, with one entry.
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Db};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE entries(id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, chars INTEGER NOT NULL DEFAULT 0,
+                  lines INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, copied INTEGER NOT NULL,
+                  first_copied INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, width INTEGER NOT NULL DEFAULT 0,
+                  height INTEGER NOT NULL DEFAULT 0, source TEXT, image_file TEXT, hash BLOB NOT NULL UNIQUE, thumb BLOB, body TEXT);
+                CREATE INDEX entries_pinned ON entries(pinned, id);
+                CREATE INDEX entries_kind ON entries(kind, bytes);
+                CREATE VIRTUAL TABLE entries_fts USING fts5(body, content='', contentless_delete=1, tokenize='trigram');
+                INSERT INTO entries(id, kind, chars, lines, bytes, copied, first_copied, pinned, hash, body)
+                  VALUES(7, 0, 9, 1, 9, 1764676800000, 1764676800000, 1, x'01', 'old entry');
+                INSERT INTO entries_fts(rowid, body) VALUES(7, 'old entry');
+                PRAGMA user_version = 1;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        var history = History();
+        var old = Assert.Single(history.Entries);
+        Assert.Equal(("old entry", true, false), (old.Text, old.Pinned, old.IsRich));
+        Assert.Equal(ClipboardStore.SchemaVersion, history.Store.Read(db =>
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version";
+            return (long)cmd.ExecuteScalar()!;
+        }));
+        history.Add(RichCopy("new entry", CfHtml("<b>new</b> entry")));
+        history.Flush();
+        Assert.True(history.Entries[0].IsRich);
+        Assert.Equal(2, history.Usage.Entries);
+    }
+
+    [Theory]
+    [InlineData("<p>plain <span>words</span><br></p>", "", true)]
+    [InlineData("<div>a</div><div>b</div>", "", true)]
+    [InlineData("<b>bold</b>", "", false)]
+    [InlineData("see <a href=\"https://example.invalid\">this</a>", "", false)]
+    [InlineData("<ul><li>one</li></ul>", "", false)]
+    [InlineData("<span style=\"color:#569cd6;\">const</span> x", "", false)]          // code from an editor
+    [InlineData("<p class=MsoNormal>Office text</p>", "<style>p.MsoNormal{margin:0}</style>", false)]
+    [InlineData("<p class=plain>unstyled class</p>", "", true)]
+    public void HTML_that_only_wraps_the_text_is_recognised(string fragment, string head, bool wrapperOnly) =>
+        Assert.Equal(wrapperOnly, RichText.IsWrapperOnly(CfHtml(fragment, head)));
+
+    [Fact]
+    public void CF_HTML_fragments_and_compression_round_trip()
+    {
+        var html = CfHtml("<b>héllo</b>");
+        Assert.Equal("<b>héllo</b>", RichText.Fragment(html));
+        // Broken offsets: the part from the first tag.
+        Assert.StartsWith("<html>", RichText.Fragment(System.Text.Encoding.UTF8.GetBytes("Version:0.9\r\nStartFragment:999999\r\n<html><b>x</b></html>")));
+
+        var big = System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("<b>repeat</b> ", 500)));
+        var packed = RichText.Pack(RichFormat.Html, big);
+        Assert.True(packed.Compressed && packed.Data.Length < big.Length / 10);
+        Assert.Equal(big, RichText.Decompress(packed));
+        var small = RichText.Pack(RichFormat.Rtf, SampleRtf);
+        Assert.False(small.Compressed);
+        Assert.Null(RichText.Prepare(null, null));
+        Assert.Null(RichText.Prepare(new byte[3], null));   // only padding
     }
 }

@@ -20,6 +20,7 @@ public partial class SettingsWindow
         ClipboardKeep.IsChecked = options.KeepAfterRestart;
         ClipboardImagesOn.IsChecked = options.Images;
         ClipboardFilesOn.IsChecked = options.Files;
+        ClipboardRichOn.IsChecked = options.RichText;
         bool gb = options.MaxSizeMB % 1024 == 0;
         ClipboardSizeBox.Text = (gb ? options.MaxSizeMB / 1024 : options.MaxSizeMB).ToString();
         ClipboardSizeUnit.Content = gb ? "GB" : "MB";
@@ -61,6 +62,9 @@ public partial class SettingsWindow
 
     private void ClipboardFilesOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(ClipboardFilesOn, (s, on) => s.Clipboard.Files = on, ClipboardStatus, clearOnSave: true);
+
+    private void ClipboardRichOn_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ClipboardRichOn, (s, on) => s.Clipboard.RichText = on, ClipboardStatus, clearOnSave: true);
 
     private void ClipboardSize_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveClipboardSize();
 

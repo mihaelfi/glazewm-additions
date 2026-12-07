@@ -25,7 +25,10 @@ internal sealed record ClipboardEntry(long Id, string Text, DateTime Copied, str
     public int Height { get; init; }
     /// <summary>A small PNG for the row (images only).</summary>
     public byte[]? Thumbnail { get; init; }
+    /// <summary>The formatted versions stored with a text copy (HTML, RTF); read with <see cref="ClipboardHistory.Formats"/>.</summary>
+    public RichFormat Rich { get; init; }
 
+    public bool IsRich => Kind == ClipboardKind.Text && Rich != RichFormat.None;
     public int FullLength => Length < 0 ? Text.Length : Length;
     public bool IsPartial => Kind != ClipboardKind.Image && FullLength > Text.Length;
     public int LineCount => Lines > 0 ? Lines : CountLines(Text);
@@ -57,6 +60,9 @@ internal readonly record struct ClipboardCapture(string? Text, bool Excluded = f
     /// <summary>Image bytes: the clipboard's <c>PNG</c> format, or <c>CF_DIB</c> (<see cref="ImageIsPng"/> false).</summary>
     public byte[]? Image { get; init; }
     public bool ImageIsPng { get; init; }
+    /// <summary>The text's <c>HTML Format</c> (CF_HTML) and <c>Rich Text Format</c> data, raw, when the copy had them.</summary>
+    public byte[]? Html { get; init; }
+    public byte[]? Rtf { get; init; }
 }
 
 /// <summary>A search hit from the database (not the in-memory cache): the entry, how it matched, and the title to show.</summary>
@@ -242,7 +248,8 @@ internal sealed class ClipboardHistory : IDisposable
         if (capture.Text is { } text)
         {
             if (text.Length > MaxTextLength || string.IsNullOrWhiteSpace(text)) return false;
-            return Enqueue(new Op(() => Stored(_store.AddText(text, source, copied))));
+            var (html, rtf) = options.RichText ? (capture.Html, capture.Rtf) : (null, null);
+            return Enqueue(new Op(() => Stored(_store.AddText(text, source, copied, RichText.Prepare(html, rtf)))));
         }
         if (capture.Image is { Length: > 0 } image && options.Images)
         {
@@ -515,6 +522,18 @@ internal sealed class ClipboardHistory : IDisposable
 
     public string? ImagePath(ClipboardEntry entry) =>
         entry.ImageFile is { } file ? Path.Combine(_store.ImageFolder, file) : null;
+
+    /// <summary>A rich entry's HTML and RTF (null for a plain one, or when they can't be read: it pastes as plain text then).</summary>
+    public RichFormats? Formats(ClipboardEntry entry)
+    {
+        if (!entry.IsRich) return null;
+        try { return _store.Read(db => ClipboardStore.Formats(db, entry.Id)); }
+        catch (Microsoft.Data.Sqlite.SqliteException e)
+        {
+            Log.Info($"clipboard: formats not read ({e.Message})");
+            return null;
+        }
+    }
 
     /// <summary>
     /// Database hits for a search, beyond the cache: entries older than the cache, and cached entries whose text is longer
