@@ -9,7 +9,6 @@ import { requestMetrics, type GpuAdapter } from './collector';
 import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, DRIVE_ACTIVITY_MODES, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, toggledDrives, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';
-import './clock.css';
 import './settings.css';
 
 const barLabels: Record<BarLayoutItem, string> = {
@@ -193,8 +192,8 @@ function SettingsPanel() {
 
       <div class="settings-scroll">
       <Show when={loaded()} fallback={<p class="process-status" role="status">Loading settings…</p>}>
-        <Show when={error()}><p class="settings-note clock-error" role="alert">{error()}</p></Show>
-        <Show when={notice()}>{text => <p class="settings-note clock-error" role="status">{text()}</p>}</Show>
+        <Show when={error()}><p class="settings-note popup-error" role="alert">{error()}</p></Show>
+        <Show when={notice()}>{text => <p class="settings-note popup-error" role="status">{text()}</p>}</Show>
         <fieldset class="settings-fields" disabled={saving()} aria-label="Widget settings">
         <ScreenProfileSection />
         <ClockSettings format={settings().clockFormat} onSave={clockFormat => update({ clockFormat })}

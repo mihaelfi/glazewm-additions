@@ -220,6 +220,36 @@
 }
 .panel-section-body[hidden] { display: none; }
 
+/* Controls shared by the popups' forms: Clock's timer and Settings. */
+.popup-button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 3px;
+  background: var(--control-face);
+  color: var(--text);
+  font-size: 13px;
+}
+.popup-button:hover:not(:disabled):not([aria-disabled='true']) { border-color: var(--control-hover-line); background: var(--control-hover); }
+.popup-button:disabled, .popup-button[aria-disabled='true'] { opacity: .55; cursor: default; }
+.popup-button-primary { border-color: var(--accent); background: var(--selected-face); color: var(--selected-text); }
+.popup-field-row { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; }
+.popup-field { display: grid; min-width: 0; gap: 4px; color: var(--text-dim); font-size: 12px; }
+.popup-field input, .popup-field select {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 3px;
+  background: var(--input-face);
+  color: var(--text);
+  font: inherit;
+}
+.popup-field-row .popup-button-primary { min-height: 32px; }
+.popup-muted { color: var(--muted); font-size: 12px; }
+/* Settings' notes and section text are muted; an error there still reads as one. */
+.popup-error, .settings-panel .popup-error { color: #ffb9ab; font-size: 12px; }
+
 @media (max-width: 440px) {
   .panel-section-heading button { gap: 5px; }
 }

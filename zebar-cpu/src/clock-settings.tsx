@@ -27,7 +27,7 @@ export function ClockSettings(props: {
       <div class="clock-setting-heading">
         <h2 id="clock-setting">Clock</h2>
         <div class="clock-help">
-          <button class="clock-control clock-help-button" type="button" aria-label="Date and time format syntax"
+          <button class="popup-button clock-help-button" type="button" aria-label="Date and time format syntax"
             aria-describedby="clock-format-help">?</button>
           <div class="clock-help-tip" id="clock-format-help" role="tooltip">
             <strong>Date and time tokens are case-sensitive.</strong>
@@ -38,26 +38,26 @@ export function ClockSettings(props: {
           </div>
         </div>
       </div>
-      <label class="clock-format-field">Bar date and time format
+      <label class="popup-field">Bar date and time format
         <select value={choice()} onChange={event => void select(event.currentTarget.value)}>
           <For each={CLOCK_FORMATS}>{item => <option value={item.format}>{item.label}</option>}</For>
           <option value="custom">Custom</option>
         </select>
       </label>
       <Show when={choice() === 'custom'}>
-        <form class="clock-format-custom" onSubmit={event => {
+        <form class="clock-format-custom popup-field-row" onSubmit={event => {
           event.preventDefault();
           if (valid() && format() !== props.format) void props.onSave(format());
         }}>
-          <label class="clock-format-field">Custom format
+          <label class="popup-field">Custom format
             <input value={draft()} maxlength={MAX_CLOCK_FORMAT} spellcheck={false} aria-invalid={!valid()}
               onInput={event => setDraft(event.currentTarget.value)} />
           </label>
-          <button class="clock-control clock-primary" type="submit" disabled={!valid() || format() === props.format}>
+          <button class="popup-button popup-button-primary" type="submit" disabled={!valid() || format() === props.format}>
             Apply
           </button>
         </form>
-        <Show when={!valid()}><p class="clock-error">Enter a format with matching single quotes.</p></Show>
+        <Show when={!valid()}><p class="popup-error">Enter a format with matching single quotes.</p></Show>
       </Show>
       <div class="clock-preview"><span>Preview</span><output>{preview()}</output></div>
       <label class="check-row">

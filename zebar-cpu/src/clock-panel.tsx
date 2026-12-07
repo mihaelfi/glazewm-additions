@@ -51,10 +51,10 @@ function Calendar(props: { now: Accessor<number> }) {
       <div class="calendar-head">
         <h2 id="calendar-month" aria-live="polite">{monthFormat.format(month())}</h2>
         <div class="calendar-controls">
-          <button class="clock-control" aria-disabled={month() === currentMonth()}
+          <button class="popup-button" aria-disabled={month() === currentMonth()}
             onClick={() => setBrowsedMonth(undefined)}>Today</button>
-          <button class="clock-control calendar-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}>‹</button>
-          <button class="clock-control calendar-arrow" aria-label="Next month" onClick={() => moveMonth(1)}>›</button>
+          <button class="popup-button calendar-arrow" aria-label="Previous month" onClick={() => moveMonth(-1)}>‹</button>
+          <button class="popup-button calendar-arrow" aria-label="Next month" onClick={() => moveMonth(1)}>›</button>
         </div>
       </div>
       <table class="calendar-grid" aria-labelledby="calendar-month">
@@ -126,8 +126,8 @@ function TimerPanel(props: { now: Accessor<number> }) {
   return (
     <div class="timer-card popup-frame activity-card">
       <Show when={timer() !== undefined} fallback={
-        <Show when={!error()} fallback={<button class="clock-control" onClick={() => { setError(''); void refresh(); }}>Retry</button>}>
-          <p class="clock-muted" role="status">Loading timer…</p>
+        <Show when={!error()} fallback={<button class="popup-button" onClick={() => { setError(''); void refresh(); }}>Retry</button>}>
+          <p class="popup-muted" role="status">Loading timer…</p>
         </Show>
       }>
         <Show when={timer()} fallback={
@@ -135,7 +135,7 @@ function TimerPanel(props: { now: Accessor<number> }) {
             <h2>Quick Timers</h2>
             <div class="timer-presets">
               <For each={[5, 10, 15]}>{minutes => (
-                <button class="clock-control" disabled={busy()} onClick={() => void update(() => startTimer(minutes * 60))}>
+                <button class="popup-button" disabled={busy()} onClick={() => void update(() => startTimer(minutes * 60))}>
                   {minutes} min
                 </button>
               )}</For>
@@ -145,12 +145,12 @@ function TimerPanel(props: { now: Accessor<number> }) {
               if (customSeconds() > 0) void update(() => startTimer(customSeconds()));
             }}>
               <h2>Custom Duration</h2>
-              <div class="timer-fields">
-                <label>Hours<input type="number" min="0" max="999" placeholder="0" value={hours()}
+              <div class="timer-fields popup-field-row">
+                <label class="popup-field">Hours<input type="number" min="0" max="999" placeholder="0" value={hours()}
                   onInput={event => setHours(event.currentTarget.value)} /></label>
-                <label>Minutes<input type="number" min="0" max="59" placeholder="0" value={minutes()}
+                <label class="popup-field">Minutes<input type="number" min="0" max="59" placeholder="0" value={minutes()}
                   onInput={event => setMinutes(event.currentTarget.value)} /></label>
-                <button class="clock-control clock-primary" type="submit" disabled={busy() || customSeconds() < 60}>Start timer</button>
+                <button class="popup-button popup-button-primary" type="submit" disabled={busy() || customSeconds() < 60}>Start timer</button>
               </div>
             </form>
           </>
@@ -161,15 +161,15 @@ function TimerPanel(props: { now: Accessor<number> }) {
               <h2 role="status">{overdue() ? 'Timer Finished' : 'Time Remaining'}</h2>
               <strong>{timerLabel(active(), props.now())}</strong>
               <progress value={elapsedPercent(active(), props.now())} max="100" aria-label="Timer progress" />
-              <p class="clock-muted">{overdue() ? 'Ended at' : 'Ends at'} {timeFormat.format(active().deadlineMs)} · {dateFormat.format(active().deadlineMs)}</p>
-              <button class="clock-control" disabled={busy()} onClick={() => void update(() => clearTimer(active()))}>
+              <p class="popup-muted">{overdue() ? 'Ended at' : 'Ends at'} {timeFormat.format(active().deadlineMs)} · {dateFormat.format(active().deadlineMs)}</p>
+              <button class="popup-button" disabled={busy()} onClick={() => void update(() => clearTimer(active()))}>
                 {overdue() ? 'Dismiss timer' : 'Cancel timer'}
               </button>
             </div>
           );
         }}</Show>
       </Show>
-      <Show when={error()}><p class="clock-error" role="alert">{error()}</p></Show>
+      <Show when={error()}><p class="popup-error" role="alert">{error()}</p></Show>
     </div>
   );
 }

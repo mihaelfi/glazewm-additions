@@ -106,3 +106,28 @@
 @media (max-width: 480px) {
   .settings-drive small, .settings-profile small { display: none; }
 }
+
+/* The Clock section (`clock-settings.tsx`). */
+.settings-fields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.clock-setting-heading { display: flex; align-items: center; gap: 6px; }
+.clock-help { position: relative; }
+.clock-help-button { width: 22px; min-height: 22px; padding: 0; border-radius: 50%; color: var(--glow); }
+.clock-help-tip {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: -34px;
+  display: none;
+  width: min(305px, calc(100vw - 64px));
+  padding: 10px;
+  border: 1px solid var(--edge-strong);
+  border-radius: 3px;
+  background: var(--face-raised);
+  box-shadow: 0 4px 16px #050a10b0;
+  font-size: 12px;
+}
+.clock-help:hover .clock-help-tip, .clock-help:focus-within .clock-help-tip { display: grid; gap: 4px; }
+.clock-help-tip code { color: var(--glow); }
+.clock-format-custom .popup-field { flex: 1 1 165px; }
+.clock-preview { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 12px; }
+.clock-preview output { overflow-wrap: anywhere; color: var(--text); font-size: 13px; }
