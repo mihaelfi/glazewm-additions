@@ -73,7 +73,8 @@ internal static class PluginParser
     {
         [PluginBase.Path] = ["path.open", "path.openLocation", "path.openWith", "path.runAsAdmin", "path.terminal", "path.copyPath"],
         [PluginBase.Url] = ["url.open", "url.copy"],
-        [PluginBase.Window] = ["window.focus", "window.bringHere", "window.moveTo", "window.openLocation", "window.close", "window.endTask"],
+        [PluginBase.Window] = ["window.focus", "window.bringHere", "window.moveTo", "window.openLocation", "window.runAsAdmin",
+            "window.restartAsAdmin", "window.close", "window.endTask"],
         [PluginBase.Text] = ["text.paste", "text.copy"],
         [PluginBase.None] = [],
     };

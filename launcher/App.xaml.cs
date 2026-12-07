@@ -50,6 +50,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // The elevated helper of "Restart as administrator" (WindowElevation.cs): no window, no instance checks.
+        if (e.Args.Length == 2 && e.Args[0] == RestartHelper.Switch)
+        {
+            Shutdown(RestartHelper.Run(e.Args[1], new Win32Elevation()));
+            return;
+        }
         var command = ParseCommand(e.Args);
         // A replacement for a crashed instance: wait for the old one to go instead of talking to it.
         bool restart = e.Args.Contains("--restart");

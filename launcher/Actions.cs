@@ -24,6 +24,9 @@ internal sealed class Actions
 
     public event Action<string>? InternalCommand;
 
+    /// <summary>Open another / Restart as administrator on window results; null (tests) leaves those rows out.</summary>
+    public WindowElevation? Elevation { get; set; }
+
     /// <summary>Runs one of a result's actions and records it for frecency.</summary>
     public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm)
     {

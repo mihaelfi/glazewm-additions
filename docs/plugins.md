@@ -307,6 +307,8 @@ Default action: `url.open`.
 | `window.bringHere` | Bring to this workspace (Ctrl+Enter, when it's elsewhere) |
 | `window.moveTo` | Move to workspace › (Ctrl+1–9, Ctrl+0) |
 | `window.openLocation` | Open file location (its exe) |
+| `window.runAsAdmin` | Open another as administrator (its exe and arguments; not for elevated, UWP or shell windows) |
+| `window.restartAsAdmin` | Restart as administrator (Enter twice; UAC first, then the app closes and starts again elevated) |
 | `window.close` | Close window (Ctrl+W) |
 | `window.endTask` | End task (Enter twice) |
 

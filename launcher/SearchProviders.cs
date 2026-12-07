@@ -240,7 +240,8 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
             {
                 Id = "window:" + window.Id,
                 Title = title,
-                Subtitle = SubtitlePrefix + window.ProcessName,
+                Subtitle = SubtitlePrefix + window.ProcessName
+                    + (actions.Elevation?.IsElevated(window) == true ? " · administrator" : ""),
                 SubtitleMatchStart = matchedProcess ? SubtitlePrefix.Length : null,
                 Badge = "ws " + context.Wm.LabelFor(window.WorkspaceName),
                 BadgeHere = window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,

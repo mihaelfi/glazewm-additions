@@ -310,6 +310,21 @@
                        Text="Open folders in an Explorer tab. Enter on a folder switches to a tab already showing it (on any workspace), or opens it in a new tab of an Explorer window, one on this workspace first; Shift+Enter opens a new window. Off: every folder opens in a new window."/>
           </CheckBox>
 
+          <ContentControl Style="{StaticResource Section}" Content="WINDOW RESULTS"/>
+          <CheckBox x:Name="WindowRunAsAdmin" Click="WindowRunAsAdmin_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Ctrl+K on a window offers Open another as administrator and Restart as administrator, and a window running as administrator says so. Restart asks Windows for administrator rights first, then closes the app (it may ask to save) and starts it again elevated with the same arguments; nothing is ended by force."/>
+          </CheckBox>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="RestartTimeoutBox" Width="80" Tag="windowActions.restartTimeoutSeconds" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="Seconds Restart waits for the app to close; if it's still open then, it isn't restarted (5–600; 60 by default)"/>
+          </Grid>
+
           <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>

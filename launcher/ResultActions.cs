@@ -270,6 +270,19 @@ internal static class ActionKits
             list.Add(new ResultAction("Open file location", "\uE838", () => { Actions.ShowInExplorer(exePath); return Task.CompletedTask; },
                 Detail: exePath, Flags: ActionFlags.NoUsage));
 
+        if (actions.Elevation is { } elevation && elevation.Offer(window) is { } admin)
+        {
+            list.Add(new ResultAction("Open another as administrator", AdminGlyph, () => elevation.OpenAnother(admin),
+                Detail: admin.Name));
+            if (admin.CanRestart)
+            {
+                var windows = admin.WindowCount == 1 ? "closes its window" : $"closes all {admin.WindowCount} windows";
+                list.Add(new ResultAction("Restart as administrator", AdminGlyph, () => elevation.Restart(admin),
+                    Detail: admin.Name,
+                    ConfirmTitle: $"Press ↵ again to restart {admin.Name} as administrator ({windows}; unsaved work may be lost)",
+                    Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.NoUsage));
+            }
+        }
         list.Add(new ResultAction("Close window", "\uE8BB", () => actions.CloseWindow(window),
             Shortcut: new KeyChord(Key.W, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus));
         list.Add(new ResultAction("End task", "\uE71A", () => { actions.EndTask(window); return Task.CompletedTask; },

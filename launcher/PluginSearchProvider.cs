@@ -370,6 +370,8 @@ internal static class PluginActions
         "Bring to this workspace" => "window.bringHere",
         "Move to workspace" => "window.moveTo",
         "Open file location" => "window.openLocation",
+        "Open another as administrator" => "window.runAsAdmin",
+        "Restart as administrator" => "window.restartAsAdmin",
         "Close window" => "window.close",
         "End task" => "window.endTask",
         _ => null,

@@ -43,6 +43,11 @@ public partial class App
         var glaze = _glaze;
         var identity = new WindowIdentity();
         var actions = new Actions(_glaze, _usage, identity);
+        // Open another / Restart as administrator on window results; a restart that didn't happen is said in the tray.
+        var settingsForElevation = _settings;
+        var elevation = actions.Elevation = new WindowElevation(new Win32Elevation(), () => settingsForElevation.Current.WindowActions,
+            () => shellIndex.Apps);
+        elevation.Notify += (title, text) => Dispatcher.BeginInvoke(() => _tray?.Notify(title, text));
         var index = new IndexClient();
         var settingsStore = _settings;
         IndexStarter.Configure(() => settingsStore.Current.FileIndex);

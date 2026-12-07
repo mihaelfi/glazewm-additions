@@ -56,6 +56,17 @@ internal sealed class TrayIcon : IDisposable
         Shell_NotifyIcon(NIM_MODIFY, ref data);
     }
 
+    /// <summary>A notification from the tray icon (a restart that didn't happen); Windows shows it as a toast or balloon.</summary>
+    public void Notify(string title, string text)
+    {
+        if (!_added) return;
+        var data = NewData(NIF_INFO);
+        data.szInfoTitle = title.Length > 63 ? title[..63] : title;
+        data.szInfo = text.Length > 255 ? text[..255] : text;
+        data.dwInfoFlags = NIIF_WARNING;
+        Shell_NotifyIcon(NIM_MODIFY, ref data);
+    }
+
     private string Tip()
     {
         var key = _hotkeyText();
@@ -245,7 +256,7 @@ internal sealed class TrayIcon : IDisposable
     // ---- Win32 ------------------------------------------------------------------
 
     private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
-    private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_SHOWTIP = 0x80;
+    private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10, NIF_SHOWTIP = 0x80, NIIF_WARNING = 0x2;
     private const uint NOTIFYICON_VERSION_4 = 4;
     private const int NIN_SELECT = 0x400, NIN_KEYSELECT = 0x401, WM_CONTEXTMENU = 0x7B;
     private const int WM_DISPLAYCHANGE = 0x7E, WM_DPICHANGED = 0x2E0;

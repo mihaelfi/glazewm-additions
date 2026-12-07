@@ -23,6 +23,8 @@ public partial class SettingsWindow
         IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
+        WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
+        RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
         WidthBox.Text = s.WindowWidth.ToString();
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
@@ -183,6 +185,8 @@ public partial class SettingsWindow
         ["clipboard.keepDays"] = (0, ClipboardSettings.KeepDaysLimit, s => s.Clipboard.KeepDays, (s, v) => s.Clipboard.KeepDays = v),
         ["present.idleSeconds"] = (PresentModeSettings.MinIdleSeconds, PresentModeSettings.MaxIdleSeconds, s => s.PresentMode.IdleSeconds, (s, v) => s.PresentMode.IdleSeconds = v),
         ["present.maxLines"] = (PresentModeSettings.MinLines, PresentModeSettings.MaxLinesLimit, s => s.PresentMode.MaxLines, (s, v) => s.PresentMode.MaxLines = v),
+        ["windowActions.restartTimeoutSeconds"] = (WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds,
+            s => s.WindowActions.RestartTimeoutSeconds, (s, v) => s.WindowActions.RestartTimeoutSeconds = v),
     };
 
     /// <summary>Saves a number field when it loses focus (or on Enter): clamped to its range, refused if not a number.</summary>
@@ -234,6 +238,9 @@ public partial class SettingsWindow
 
     private void EmacsKeys_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on, GeneralStatus);
+
+    private void WindowRunAsAdmin_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(WindowRunAsAdmin, (s, on) => s.WindowActions.RunAsAdmin = on, GeneralStatus);
 
     private void OpenFoldersInTab_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(OpenFoldersInTab, (s, on) => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window, GeneralStatus);

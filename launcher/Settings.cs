@@ -84,6 +84,9 @@ internal sealed class LauncherSettings
     /// <summary>How present mode's key overlay looks (<see cref="GlazeLauncher.PresentMode"/>). Turning it on and off isn't saved.</summary>
     public PresentModeSettings PresentMode { get; set; } = new();
 
+    /// <summary>Actions on window results (<see cref="WindowElevation"/>).</summary>
+    public WindowActionSettings WindowActions { get; set; } = new();
+
     /// <summary>Plugins by id (docs/plugins.md): on or off, and each search's rows in All and prefix. A plugin without an
     /// entry is on, with its own defaults.</summary>
     public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
@@ -290,6 +293,21 @@ internal sealed class FileIndexSettings
 
     /// <summary>GlazeIndex.exe to start. Empty: next to the launcher, then <c>%LOCALAPPDATA%\Programs\GlazeIndex</c>.</summary>
     public string? ExePath { get; set; }
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Actions on window results.</summary>
+internal sealed class WindowActionSettings
+{
+    public const int MinTimeoutSeconds = 5, MaxTimeoutSeconds = 600;
+
+    /// <summary>Ctrl+K on a window offers "Open another as administrator" and "Restart as administrator".</summary>
+    public bool RunAsAdmin { get; set; } = true;
+
+    /// <summary>How long Restart as administrator waits for the app to close (it may ask to save) before giving up
+    /// without relaunching it.</summary>
+    public int RestartTimeoutSeconds { get; set; } = 60;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
@@ -788,6 +806,9 @@ internal sealed class SettingsStore : IDisposable
         var favorites = s.Favorites ??= new();
         favorites.Folders = FavoriteSettings.CleanFolders(favorites.Folders);
         s.Navigation ??= new();
+        var windowActions = s.WindowActions ??= new();
+        windowActions.RestartTimeoutSeconds = Math.Clamp(windowActions.RestartTimeoutSeconds,
+            WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds);
         var border = s.FocusBorder ??= new();
         border.Color = border.Color?.Trim() ?? "";
         border.Width = Math.Clamp(border.Width, FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth);

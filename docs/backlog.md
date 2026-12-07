@@ -22,6 +22,11 @@ items below track additional desktop verification.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Open another / Restart as administrator on windows (2026-12-07)** · `verify`. Check by hand at home (needs admin):
+  the second Enter on Restart (UAC first, then the app closes and comes back elevated with its arguments; Notepad with the
+  hosts file), a declined prompt (nothing closed), Cancel on "Save changes?" (no relaunch, tray notification after 60 s),
+  a browser, VS Code or Terminal with several windows, Open another on a normal and a packaged app (Terminal), and whether
+  an elevated window shows `· administrator` and no rows from the unelevated launcher.
 - **Calculator `=` (2026-12-07)** · `verify`. With the real keyboard: typing math in All (`12*7`, `200 + 15%`,
   `0xff in bin`) and whether the pinned row ever gets in the way of an ordinary search (a file or app name with digits
   and an operator); Enter pasting nowhere but the clipboard, Ctrl+Enter into Notepad, a terminal and a browser field; the
@@ -155,10 +160,11 @@ and actions around it.
 
 ### Actions on results
 
-- **Window → Run as administrator / restart elevated** · `idea` · S. Same helper on a window result: start the window's
-  exe elevated (optionally after closing it). Needs the exe path, which window results already have.
 - **Action list: closer filter matching** · `idea` · S. The action filter uses the result matcher, so loose subsequence
   matches show too (`end` also lists "Close window"). Consider prefix and word-start matches only for the short action list.
+- **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
+  folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
+  single-instance app with an unrelated process of the same exe still running may take the elevated start itself.
 - **Aliases for plugin searches kept out of All** · `idea` · S. A plugin search with `sectionSize` 0 isn't searched in
   All, so its items' aliases need its prefix; `PluginSearchProvider` could implement `IAliasTargets.AliasResults` for
   `list` searches (the launcher has their items).

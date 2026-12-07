@@ -503,7 +503,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Result | Actions (shortcut) |
 |---|---|
 | App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
-| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Close window (Ctrl+W) · End task |
+| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
 | Folder, command | Their default action (Open in File Explorer / Run); a folder with `folders.openIn = tab` also has Shift+↵ Open in new window |
 | Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
@@ -538,6 +538,29 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   process; elevated processes fail (logged).
 - **Open file location** runs `explorer /select,` on the app's target exe or the window's exe. It isn't offered for
   packaged apps (their files are in `WindowsApps`, which Explorer can't open).
+- **Open another as administrator / Restart as administrator** (windows; `WindowElevation.cs`, decisions agreed with the
+  user 2026-12-07; `windowActions.runAsAdmin` turns both off). No shortcut: Ctrl+Shift+↵ on a window still falls back to
+  Bring to this workspace. Both start what the window runs: its exe with its command line's arguments (read with
+  `NtQueryInformationProcess` class 60 and limited query rights; the program part cut off as `CommandLineToArgvW` does; exe
+  only when unreadable), in the exe's folder; arguments go on unchanged but are never logged (only how many). Packaged
+  desktop apps (Windows Terminal) go through their AppsFolder item, as app results do, so without arguments. Not offered for:
+  the launcher itself, `explorer.exe` (Windows restarts the shell unelevated), `ApplicationFrameHost.exe` and UWP apps (no
+  elevation, same rule as app results), processes the launcher can't open, and windows already elevated: their subtitle
+  says `Window · notepad · administrator` (`TokenElevation`, cached per window). When the token can't be read (elevation
+  unknown) only Open another is offered.
+  - **Open another** runs ShellExecute `runas`; the window stays. A declined prompt (1223) is logged, not an error.
+  - **Restart** has the red second-Enter confirm, "Press ↵ again to restart notepad.exe as administrator (closes its
+    window; unsaved work may be lost)", "closes all 3 windows" when the process has more (a browser, Terminal). The UAC
+    prompt comes **first**: the launcher starts its own exe elevated as a helper (`GlazeLauncher.exe --restart-elevated
+    <request>`, the request base64url JSON: file, arguments, folder, timeout, and the process plus its same-exe child
+    processes, each with its start time so a reused process ID isn't mistaken). Declined: nothing was closed. Approved: the
+    helper posts `WM_CLOSE` to the process's visible top-level windows (the app may ask to save), waits up to
+    `windowActions.restartTimeoutSeconds` (60) for it and its children to end, then starts it elevated (no second prompt).
+    Still running then (Cancel on "Save changes?"): no relaunch, and a tray notification says so; one also comes when the
+    relaunch fails. Nothing is ended by force. The UAC prompt names GlazeLauncher, not the app. Order chosen because closing
+    first loses the app when the prompt is declined, and starting the elevated copy first fails for single-instance apps
+    (Chrome, VS Code, Terminal hand the start to the running copy). A single-instance app with another process of the same
+    exe left running elsewhere (not a child) may still hand the elevated start to it.
 - **Run as administrator** (Ctrl+Shift+↵, the Start menu's key) starts a new elevated instance, also when the app is
   already open. It is offered exactly where the Start menu offers it: Win32 entries whose target is an `.exe`, `.bat`,
   `.cmd` or `.msc` (not `.url`, `.pdf`, Steam links), and packaged apps with `System.AppUserModel.HostEnvironment` = 2
@@ -613,6 +636,7 @@ is the launcher's behaviour from before the key existed.
   "browserTabs": { "matchUrls": true, "siteIcons": true },
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true },
+  "windowActions": { "runAsAdmin": true, "restartTimeoutSeconds": 60 },
   "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
   "presentMode": { "display": "focus", "displayName": "", "position": "bottom", "size": "medium", "idleSeconds": 3, "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true }
 }
@@ -646,6 +670,10 @@ is the launcher's behaviour from before the key existed.
   it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
   like `hotkey`; an unusable value registers nothing (logged, and shown on the General page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
+- `windowActions.runAsAdmin` (default `true`): Ctrl+K on a window offers Open another as administrator and Restart as
+  administrator, and an elevated window's subtitle says `administrator` (see Result actions). `false`: window results
+  are exactly as before. `windowActions.restartTimeoutSeconds` (5–600, default 60): how long Restart waits for the app
+  to close before giving up without relaunching it. Both are read when a window's actions are built.
 - `fileIndex.autoStart` (default `true`): when GlazeIndex can't be reached (at launcher start, or a search or browse
   request), start `GlazeIndex.exe --user` (no admin), at most once a minute (`IndexStarter.cs`). Where an older GlazeIndex
   service still serves the pipe, GlazeIndex refuses to start and logs why (see indexer.md, "Moving from the service").
@@ -763,7 +791,9 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   key capture, "None" when unset, Change… and Clear, with its own status line. Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
   saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
   launcher is open" (`switchToEnglish`) and "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up"
-  (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`).
+  (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Window results:
+  the Run as administrator switch (`windowActions.runAsAdmin`) and Restart's wait in seconds
+  (`windowActions.restartTimeoutSeconds`).
   Window width. Focus border: "Draw a border around the focused window" (`focusBorder.enabled`), its thickness and
   corner radius, and its colour: a field with a swatch showing the colour in use (`#rrggbb` or `#rrggbbaa`; saved on
   leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps following GlazeWM) and "Use GlazeWM's
@@ -916,6 +946,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ShortcutFolders.cs` | `Shortcut` (name, file, `ShortcutKind`, target, `IsNetwork`, icon path, group, badge; `Key` = `shortcut:<file>`), `IPathProbe` (the only file-system questions about a target; tests record them), `ShortcutFolders` (the older launcher's reader: `Scan`, `Read`, `IsFolderTarget`, `ReadUrl`, `IsNetwork`: UNC or a `GetDriveType` network drive; per-file cache by write time) and `ShortcutFolderIndex` (scans on the shell STA worker, at start, when `indexedFolders` changes and 500 ms after a `FileSystemWatcher` event; `CheckRootsAsync` on each open for folders that appeared; `Changed` → `MainWindow.RefreshResults`) |
 | `ShortcutSearchProvider.cs` | Shortcut results (see Using it): match, subtitle, badge, icon (none for network), `BrowsePath` for local folders; `ShortcutActions.For` per kind, reusing `ActionKits.OpenFolder`, `ShellMenu`, `FileExtras` (the file kit after its Enter actions), `ShowInFolder` and `CopyPath`; `Open` (ShellExecute on a pool thread), `OpenInExplorer` (network folders) |
 | `Actions.cs` | What actions do: `Run` (records frecency, logs failures), launch, `LaunchOn`, `RunAsAdmin`, `FocusOrCycle`, `MoveWindow`, `CloseWindow`, `EndTask`, `ShowInExplorer`, commands. Open app and window results share a focus path that runs `focus --workspace N` for hidden workspaces, restores a minimized window (Win32 `SW_RESTORE`, then waits up to 600 ms for GlazeWM to stop reporting it as minimized, because focusing it earlier leaves GlazeWM's focus on the previous window), then runs `focus --container-id`. After an `@N` launch, the next matching `window_managed` window (within 15 s) gets `move --workspace N` and uses the same focus path if following. |
+| `WindowElevation.cs` | Open another / Restart as administrator on windows (`Actions.Elevation`): `Decide` (which windows get the rows), `OpenAnother`, `Restart` (starts the helper, reports its exit code through `Notify`, shown by `TrayIcon.Notify`), `RestartRequest` (the helper's base64url JSON argument), `RestartHelper.Run` (the elevated side: close, wait, relaunch; `App.OnStartup` runs it for `--restart-elevated` before any instance check), `CommandLine`, and `Win32Elevation` (process queries with limited rights, `TokenElevation`, the command line through `NtQueryInformationProcess`, same-exe children through a Toolhelp snapshot, `WM_CLOSE`, ShellExecute `runas`) behind the `IElevationSystem` / `IRestartSystem` seams |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. Keeps the 1500 most recently used; a path without an icon is tried again after a minute; network paths (UNC, mapped drives: `NetworkPath.Is`) get no shell icon, so the row shows its glyph. |
 | `UsageStore.cs` | Frecency (half-life 10 days), global and per workspace, saved to `usage.json`; scores that faded below 0.01 are left out when saving |
 | `MainWindow.xaml(.cs)`, `MainWindow.*.cs` | UI, in partial files: showing, hiding and placement (`MainWindow.xaml.cs`), `.Search` (results, footer, icons), `.Browse`, `.Actions` (and `ActionRow`), `.Input` (keys, moving the selection, `NavigationKeys`), `.Motion`, `.Scopes`, `.Debug` (the pipe's helpers). (the "Refined Steel" palette in `App.xaml`: `#0a111b` surfaces, `#69bbe9` accent; a chamfered window clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`), keys, placement, the selection motion and the selected row's Enter hint, and the action list (levels, filter, confirm, shortcut lookup). `ActionRow` is one row of the list |
@@ -1075,6 +1106,7 @@ data: no GlazeWM, GlazeIndex or shell. A module initializer points the launcher'
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
+| `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
 | `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
 | `PresentModeTests.cs` | Present mode on a fake GlazeWM catalog with the launcher's real keys: a GlazeWM key with its other keys and expected change, GlazeWM and workspace keys only while connected, a binding mode's keys replacing GlazeWM's normal ones (an unknown mode too), inside keys only while the launcher is open, the Windows list switch, digit ranges, label ↔ VK; privacy: typing, Shift+letters, unknown chords and the editing keys show nothing, a mode's letters only while it's on, and the source has no key logging; `KeyTracker` (modifiers, auto-repeat, a missed key-up, synthetic keys, a stale modifier, the tick count wrapping); `LineQueue` (×N, another key of the same entry, the roll, idle and clear, notices); `OutcomeTracker` (workspace, focus (app name, never the title), move, late and older lines ignored, launcher runs); `SafeName`; the launcher's 400 ms grace (none before it ever showed); `ActiveMode`; `OutcomeOf`; displays (follow focus, primary, by device path, a missing one and an unplugged twin fall back to focus, labels and positions, ripples only on the chosen display); the idle options (`keepUntilNextKey`, a lone notice still fades, kept lines still roll out); settings cleanup (`idleSeconds` up to 60, `display`) and no saved on/off |
@@ -1101,6 +1133,19 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues and unverified
 
+- **Open another / Restart as administrator (2026-12-07):** checked live on the work PC through the pipe (`show`,
+  `query:`, `actions`, `enter`, `snapshot`): on a throwaway PowerShell WinForms window, Ctrl+K listed Open another as
+  administrator and Restart as administrator (`pwsh.exe`) between Open file location and Close window; filtering
+  `restart` and one Enter armed the red "Press ↵ again to restart pwsh.exe as administrator (closes its window; unsaved
+  work may be lost)", and Esc cancelled it (the window stayed open). An Explorer window had neither row. The real Win32
+  reads were checked on the running windows (elevation `No`, arguments read, msedge's same-exe children found). **Not
+  checked here, because this PC has no administrator rights (a UAC prompt asks for an administrator's password): check by
+  hand at home** the second Enter (UAC first, then the app closes and comes back elevated with its arguments, e.g. Notepad
+  with the hosts file), a declined prompt (nothing closed, nothing shown), Cancel on "Save changes?" (no relaunch after
+  `restartTimeoutSeconds`, tray notification), a browser or Terminal with several windows, Open another on a packaged app,
+  whether an elevated window's token can be read from the unelevated launcher (the `administrator` subtitle and no rows;
+  if not, only Open another shows there), and what the relaunch does when the helper runs as a different administrator
+  account (over-the-shoulder UAC: the app then runs as that account, as with any `runas`).
 - **Aliases for every kind (2026-12-07):** checked live on the work PC through the pipe with test aliases (all removed
   after; `settings.json` put back from its copy): Ctrl+K › Add alias… on an indexed file (`?`), then the alias and a
   prefix of it found it in All as the top hit with the tag; on a key in `!` (found in All, where keys are kept out); on a
@@ -1320,6 +1365,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-run-elevated-20261207-194025` before Open another / Restart as administrator.
 - On the work PC (2026-12-07), `<install>.before-aliases-20261207-191045` before aliases for every kind of result; the
   launcher settings were copied to `settings.json.before-aliases-20261207-191028` before the live check and put back after.
 - On the work PC (2026-12-07), `<install>.before-calculator-20261207-184050` before the calculator (`=`).
@@ -1372,6 +1418,17 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Open another as administrator / Restart as administrator on window results** (user request; the next launcher
+  feature done one at a time). New `WindowElevation.cs` (decision rules, Open another, Restart, the restart request, the
+  elevated `RestartHelper`, `CommandLine`, and `Win32Elevation` behind two seams); `Actions.Elevation`;
+  `ActionKits.Window` adds the two rows; `WindowSearchProvider` adds `· administrator` to elevated windows' subtitles;
+  `App.OnStartup` runs the helper for `--restart-elevated` before any instance check; `TrayIcon.Notify` (a warning
+  notification) for a restart that didn't happen; `windowActions.runAsAdmin` / `restartTimeoutSeconds` in `Settings.cs`
+  and on Settings › General › Window results; plugin `window` built-ins `window.runAsAdmin` and `window.restartAsAdmin`
+  (`plugins.md`). User decisions: UAC first through an elevated helper (a declined prompt closes nothing), multi-window
+  processes allowed with the window count in the confirm, arguments kept for both and never logged, on by default with a
+  switch, a tray notification for a restart that didn't happen. App results already had Run as administrator (unchanged).
+  Tests: `WindowElevationTests.cs` (33). Not checked by hand (needs administrator rights): see Known issues.
 - **Aliases for every kind of result** (user request; the third launcher feature done one at a time). Every provider can
   take and show aliases through one mechanism: a result sets `ResultItem.AliasKey` (and `AliasTitle`), and
   `SearchEngine.ActionsFor` adds Add alias… / Aliases › (`MainWindow` builds action lists through it); a provider
