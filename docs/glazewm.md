@@ -145,6 +145,13 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
   still need hands-on checks.
 - Borderlands 2 had trouble under GlazeWM. The process exception is active, and a fresh launch still needs verification.
 - The workspace keys depend on GlazeLauncher running (see its doc).
+- **Keys that clash with common shortcuts** (accessibility and usability review, 2026-12-08; nothing changed, it would
+  change the defaults): Alt+←/→/↑ (focus) take Back, Forward and Up from browsers and Explorer; Alt+Enter (`cmd`) takes
+  Properties in Explorer and fullscreen in terminals and players; Alt+D, Alt+F and Alt+V take the address bar and menus;
+  launcher's Ctrl+Alt+R is AltGr+R on European layouts; a fast Alt+Shift+letter can trip the Alt+Shift input-language
+  switch; Alt+Shift+Q (close) and Alt+Shift+E (exit GlazeWM) don't confirm. No duplicates; resize mode exits on Esc or
+  Enter. Listed in the backlog for a decision. The launcher's Keys cheat sheet (Alt+Space, then F1 or `!`) lists them all,
+  and the installer's template now says so in a header comment.
 - **GlazeWM 3.10.1 leaves windows hidden when it dies.** Hidden workspaces are shell-cloaked; its watcher re-shows the
   windows after a crash or kill but doesn't uncloak them, and a new GlazeWM skips cloaked windows. GlazeLauncher now
   uncloaks them (`docs/launcher.md`, "Rescuing windows after GlazeWM dies"). Without the launcher, close and reopen the app.
@@ -168,6 +175,11 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-08
+- **The installer's template starts with a pointer to the keys:** Alt+Space opens the launcher, F1 or `!` lists every
+  binding (`installer\glazewm.yaml`, comment only; the live config is unchanged). Key clashes found in the review are under
+  Known issues.
 
 ### 2026-12-07
 - **The installer can turn the bar on and off in an existing config** (`Install.cmd -Reconfigure`,

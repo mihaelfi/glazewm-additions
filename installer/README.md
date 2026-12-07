@@ -445,6 +445,11 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ## Change log
 
+### 2026-12-08 (wording)
+- The wizard says Enter keeps the answer in [brackets] and lists the choices after a wrong answer; setup's last line names
+  the first keys (Alt+Space, then F1); the GlazeWM template starts with the same pointer. A plain-language pass over the
+  other messages is in the backlog. `Test-Setup.ps1` passes.
+
 ### 2026-12-07 (platform polish)
 - **One bundle carries everything.** `-Include Full` now adds the browser extension and the VS Code extension
   (`vscode` component, `glazelauncher.vsix`). `New-Bundle.ps1` packs the built extension folder itself (`New-VsCodeVsix`;

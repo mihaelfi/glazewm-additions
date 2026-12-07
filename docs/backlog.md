@@ -22,6 +22,11 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Accessibility (2026-12-08)** · `verify`. Names and the announcer's text checked over UI Automation. With Narrator
+  (Ctrl+Win+Enter) or NVDA: open the launcher, type, ↑ ↓ (hear the count and each row), Ctrl+K, a confirm row; Settings:
+  Tab through General (field names, headings with H in scan mode, a refused hotkey read aloud), Tab to "Edit settings.json"
+  and Enter. Without a screen reader: F1 and F1 again, General › Reduce motion on and off, nothing else changed on screen.
+
 - **Browser host from its own copy (2026-12-07)** · `verify`. Checked live on the work PC in Edge (the launcher's copy, the
   manifest moved, the extension reconnecting through the new host; see launcher.md). Still to check: Chrome; a launcher update while a browser holds the old copy (renamed aside, the next
   connection runs the new one, the old one deleted at a later start); the installer's registration on a clean PC and an
@@ -158,6 +163,9 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 - **Workspace manager** with three or more monitors, and a merge onto a slot that already has windows.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
+
+- **Accessibility (2026-12-08)** · `verify`. After a Zebar restart: Tab into Settings and the clock's format field shows
+  the same glow ring as the buttons; hovering Paused (Alt+Shift+P) and the resize-mode button (Alt+R) shows its tooltip.
 
 - **2026-12-07 polish** · `verify` · 2026-12-07. Deployed 2026-12-08 (`dist\` and the collector). After a Zebar restart: a
   Storage or Network tab switch resizes the popup; CPU, RAM and GPU follow a History change made while open; Settings
@@ -371,6 +379,24 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
+- **Accessibility follow-ups** (2026-12-08 review; each `idea`, they change the look or a default):
+  - **Contrast** · S. `FaintBrush` / `--text-faint` #6b7f95 is 4.3:1 on the faces (the launcher placeholder, Zebar graph
+    scales) and 2.9:1 on the selected row (an action's detail); about #7d91a7 passes AA in both. Control borders
+    (#3a5672, Zebar `--control-line`) are under 3:1; `DangerBrush` is 4.3:1 on the selected row (armed confirm).
+  - **Windows contrast themes** · M. Both apps hard-code the palette; follow `SystemParameters.HighContrast` /
+    `forced-colors` with system colours.
+  - **Text size** · S–M. WPF ignores Windows' "Make text bigger"; a launcher "Text size" setting (a scale on the content)
+    and slightly larger 10.5 px keycaps and section labels.
+  - **Present mode and reduced motion** · S. Its slides, pulse and ripple ignore Windows' animation setting and
+    `accessibility.reduceMotion`; its fade callbacks need care.
+  - **First-run tip** · S. A one-time home-screen row ("F1 lists every key, Ctrl+K acts on a result"), and a default
+    `cheatSheetHotkey`.
+  - **GlazeWM key clashes** · S. Decide on Alt+←/→/↑, Alt+Enter, Alt+D/F/V, AltGr+R (Ctrl+Alt+R) and confirmations for
+    Alt+Shift+Q / E (`glazewm.md`, Known issues).
+  - **Installer wording** · S. A plain-language pass over the remaining errors (exit codes, `-ReplaceGlazeConfig`,
+    registry names, "local bundle"), each saying what to do next.
+  - **Zebar** · S each: a text summary for the popup graphs (avg and peak), Storage's header callout (`role="status"`)
+    re-reads its busy % each second, a tooltip on the bar's metric strip when it overflows (wheel scrolls it).
 - **Shells in background Terminal tabs** · `idea` · M. A Terminal window counts only for the shell in its active tab, and
   only when the title names it. The other tabs (UI Automation on the tab strip) or a prompt that sets its own title
   (the folder) aren't seen; neither are other terminals (WezTerm, Alacritty).

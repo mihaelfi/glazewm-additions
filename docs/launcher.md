@@ -108,7 +108,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **The selected row** has a steel fill and a 3 px accent bar at its left. When ↑ ↓ (or Tab, Page Up/Down) moves the
   selection, the bar springs up from its centre (180 ms with a small overshoot) while the fill fades in (90 ms); the
   previous row's fill fades out (120 ms) and its bar collapses (80 ms). Typing re-selects without motion. The motion
-  respects Windows' animation setting. At its right the row says what Enter does there (`↵ Open on ws 21`,
+  respects Windows' animation setting, and `accessibility.reduceMotion` turns it (and the open slide) off on its own. At its right the row says what Enter does there (`↵ Open on ws 21`,
   `↵ Switch to ws 31`, `↵ Focus`, `↵ Move to ws 13` with `@3`); the space for it is reserved on every row, so selecting
   a row doesn't re-trim its title.
 - **↑ ↓ and Tab / Shift+Tab wrap around** in the results and the action list: ↑ on the top row goes to the last, ↓ on
@@ -116,6 +116,14 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **Ctrl+J and Ctrl+N move down, Ctrl+P up** (from the older launcher; `navigation.emacsKeys`, on by default), wrapping
   like ↓ ↑, in the results, folder browsing and the Ctrl+K list (its submenus and text-entry levels too). Ctrl alone:
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
+- **F1** shows the Keys cheat sheet (`!`) from anywhere in the launcher (the action list and folder browsing close
+  first); F1 again goes back to All.
+- **Screen readers** (Narrator, NVDA): the search box is "Search" (the placeholder is its help text); every row reads its
+  title, subtitle, workspace badge in words ("open on workspace 3", "this workspace") and a cheat-sheet row its keys; a
+  section header reads "Top hit section"; the footer and the Enter hints read their keys as words ("Enter Open, Ctrl+K
+  actions"). Focus stays in the search box, so a hidden polite live region reads a new list's count and selected row
+  ("16 results. Notepad, Application") and each row ↑ ↓ moves to, 250 ms after the last change
+  (`accessibility.announceResults`; raised only while a screen reader listens). `Accessibility.cs`.
 - An **empty query** lists recent items for the current workspace ("Recent"; browser favorites too with `home.favorites`), then up to four files and folders you
   opened anywhere ("Recently opened": Windows' own Recent items, `%APPDATA%\Microsoft\Windows\Recent`, with when you opened
   them), then every open window (other workspaces first, "Open windows") as a window switcher. The Files scope (`?`) with
@@ -775,6 +783,7 @@ is the launcher's behaviour from before the key existed.
   "browserTabs": { "matchUrls": true, "siteIcons": true, "inferUrls": true },
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true },
+  "accessibility": { "announceResults": true, "reduceMotion": false },
   "fileIndex": { "autoStart": true, "exePath": null },
   "clipboard": { "keepAfterRestart": true, "maxSizeMB": 1024, "keepEntries": 0, "keepDays": 0, "images": true, "files": true,
     "richText": true, "pastePlainByDefault": false, "excludedApps": ["KeePass", "KeePassXC", "1Password", "Bitwarden"] },
@@ -820,6 +829,9 @@ described below.
   it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
   like `hotkey`; an unusable value registers nothing (logged, and shown on the General page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
+- `accessibility.announceResults` (default `true`): a screen reader hears the selected row and a new list's count (see
+  Using it); nothing changes on screen. `accessibility.reduceMotion` (default `false`): no open slide and no selection
+  spring even while Windows' "Show animations" is on (off: they follow Windows). Both apply at once.
 - `windowActions.runAsAdmin` (default `true`): Ctrl+K on a window offers Open another as administrator and Restart as
   administrator, and an elevated window's subtitle says `administrator` (see Result actions). `false`: window results
   are exactly as before. `windowActions.restartTimeoutSeconds` (5–600, default 60): how long Restart waits for the app
@@ -961,8 +973,11 @@ described below.
 
 `SettingsWindow.xaml(.cs)`: a normal, resizable window in the launcher's palette with a dark title bar
 (`Native.DarkTitleBar`). One at a time (`App.OpenSettings`); opening it hides the launcher; Esc closes it unless a text
-field has focus. GlazeWM tiles it like any window. Every change is saved at once; "Edit settings.json ›" at the bottom left
-opens the file. A change to `settings.json` from elsewhere (a hand edit, Ctrl+K › Add alias) reloads the pages unless a
+field has focus. GlazeWM tiles it like any window. Every change is saved at once; "Edit settings.json ›" at the bottom left (Tab to it, then
+Enter) opens the file. For screen readers, `AccessibleNames.Apply` names every field and check box from the text beside or
+above it (a check box by its first sentence, the rest as help text; rows built in code by their first line), status lines
+(`…Status`, `…Message`, `…Usage`) are polite live regions, page titles and section labels are headings, and list rows read
+their title; a control with its own `AutomationProperties.Name` keeps it. A change to `settings.json` from elsewhere (a hand edit, Ctrl+K › Add alias) reloads the pages unless a
 field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces comes later, see the backlog). General opens first:
 
 - **General:** the launcher hotkey: the current one, Change… (or Enter on the field) waits for "the new keys" (the current
@@ -972,7 +987,8 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   key capture, "None" when unset, Change… and Clear, with its own status line. Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
   saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
   launcher is open" (`switchToEnglish`) and "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up"
-  (`navigation.emacsKeys`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Window results:
+  (`navigation.emacsKeys`). Accessibility: "Read results aloud with a screen reader" (`accessibility.announceResults`),
+  "Reduce motion" (`accessibility.reduceMotion`) and a note that F1 or `!` lists every key. Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Window results:
   the Run as administrator switch (`windowActions.runAsAdmin`) and Restart's wait in seconds
   (`windowActions.restartTimeoutSeconds`). The window in front: "Act on the window that was in front…"
   (`frontWindow.enabled`) and "Show it as a This window row…" (`frontWindow.homeRow`). Window preview: "Show a live
@@ -1323,6 +1339,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
 | `WindowPreviewTests.cs` | The window preview: which window each result previews (a window; a browser tab in front or in the background with its note; a running app's window Enter focuses with "1 of 2", a single-window app, an app not running; plugin items resolved or by `hwnd`, a plugin item with a picture (its window meanwhile, the live window alone when in front, only the picture without a window), pictures equal until a new `capturedAt`, the caption's age; folders and commands none); placement (right at the set width, top-aligned; narrower on a 150 % screen; left; below, centred; nothing fits; a forced side never moves; a tall window keeping its shape on a short screen; unknown size; a second monitor); the follow delays (first, swap, hide, same window); `preview` settings defaults and cleaning |
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide |
+| `AccessibilityTests.cs` | What screen readers get: key hints, badges, rows and action rows in words; announcements (a new list's count, then moves only, silent on a refresh); settings fields and check boxes named from their text (beside, tooltip, above but not an empty note; panel rows by their first line), status lines live; `KeyHints` and `TrackedText` as text |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys |
 | `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
@@ -1406,6 +1423,11 @@ change was checked with is in the git history of this file. The limits and behav
   GlazeWM doesn't manage (the launcher, a tray menu) leaves the ring on GlazeWM's focused window, as GlazeWM's border does.
 - **Windows actions** (Lock, Sleep, Shut down, …) have never been run by an agent, on purpose.
 - **The cheat sheet's** in-launcher key list (`InLauncher`) is kept in step with `HandleKey` by hand.
+- **Accessibility:** the names, roles and the announcer's text were checked over UI Automation (every Settings page and the
+  popup), but no one has listened with Narrator or NVDA yet. The colours are fixed: Windows contrast themes aren't followed,
+  and the faint text (`FaintBrush`) is below WCAG AA on the search box face (4.3:1, the placeholder) and on the selected
+  row (2.9:1, an action's detail). WPF doesn't follow Windows' "Make text bigger". Present mode's overlay animates even with
+  animations off. See the backlog.
 
 **Testing tip:** a throwaway WinForms window (`[System.Windows.Forms.Application]::Run($form)` from a background PowerShell)
 is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out of the real `%LOCALAPPDATA%`
@@ -1419,6 +1441,7 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-08), `<install>.before-a11y-20261208-004807` before the accessibility changes (see the change log).
 - On the work PC (2026-12-07), `<install>.before-launcher-polish-20261207-235812` before the polish series and the
   browser host (see the change log); the relay's `*.old-20261207-230830` files were deleted once Edge ran the new host.
 - On the work PC (2026-12-07), `<install>.before-console-apps-20261207-230824` before console apps showed their open windows.
@@ -1428,6 +1451,15 @@ change has run for a while; the git history of this file lists each one.
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
+### 2026-12-08
+- **Accessibility** (from an accessibility and usability review): UI Automation names for the search box, lists, rows and
+  action rows (`Spoken` in the new `Accessibility.cs`, `ResultItem.AccessibleName`, `ActionRow.AccessibleName`); automation
+  peers for the drawn `KeyHints` and `TrackedText`; a hidden polite live region that reads the count and selected row
+  (`MainWindow.Accessibility.cs`, `SelectionAnnouncer`); new settings `accessibility.announceResults` (on) and
+  `accessibility.reduceMotion` (off) with a General › Accessibility section; F1 opens Keys (listed in `InLauncher`); the
+  Settings window names its fields from their labels (`AccessibleNames`), reads status lines, marks headings and makes
+  "Edit settings.json ›" keyboard-reachable. Checked live over UI Automation; deployed. Left: a listen with Narrator or
+  NVDA, the contrast and text-size items in the backlog.
 ### 2026-12-07
 - **Polish series** (from a code review of the launcher): Win32 declarations in one place
   (`Native.cs` with `Native.Dwm`, `.Gdi`, `.Process`, `.Shell`; shared `TryExtendedFrame`, `Cloaked`, `MonitorDpi`,

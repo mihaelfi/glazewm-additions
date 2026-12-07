@@ -108,6 +108,11 @@ The bar and every popup share one steel palette and one graph language (chosen f
     the axis. `compact` drops the dots for the bar.
   - `SegmentMeter` and `CapacityRing` (`meters.tsx`): heat-coloured segmented meters and the bar's fullness ring.
 - There are no animations besides the existing clock alarm pulse, which `prefers-reduced-motion` turns off.
+- **Keyboard focus** shows the `--glow` ring (2 px, inset) on buttons, text fields and lists (`widget.css`); tabs, tiles
+  and scroll regions use `--activity-accent`; check boxes keep the browser's own. Every popup closes on Esc.
+- **Contrast** (WCAG 2.x, 2026-12-08): text, `--text-dim` and the accent pass AA everywhere; `--text-faint` is 4.3:1 on
+  `--face` and 3.8–3.9:1 on raised faces (fails AA for small text: graph scales, other-month days, adapter times);
+  control borders are 1.8–2.3:1 (under 3:1). A lighter faint (about `#7d91a7`) is in the backlog, since it changes the look.
 
 ## Bar layout (`src/bar.tsx`)
 
@@ -477,6 +482,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `.glzr\zebar\cpu-activity\dist.before-a11y-20261208-005228`, `zebar-cpu-collector.exe.before-a11y-20261208-005228`
+  and `settings.before-a11y-20261208-005228.json`: installed pack, collector (unchanged) and settings before the
+  accessibility fixes.
 - `.glzr\zebar\cpu-activity\dist.before-zebar-polish-20261208-002253`,
   `zebar-cpu-collector.exe.before-zebar-polish-20261208-002253` and `settings.before-zebar-polish-20261208-002253.json`:
   installed pack, collector and settings before the 2026-12-07 polish.
@@ -503,6 +511,13 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-08 (accessibility)
+- From an accessibility and usability review (the pack already had labels, roles, tab lists with arrow keys and Esc on
+  every popup): text fields and lists get the same keyboard focus ring as buttons (`widget.css`), and the bar's Paused and
+  binding-mode buttons say what a click does (`bar.tsx`, `title`). `npm run build` and `npm test` pass; `dist\` deployed
+  (collector unchanged); the focus ring and tooltips need a look after a Zebar restart. Contrast findings are under
+  Visual language and in the backlog.
 
 ### 2026-12-07 (polish review)
 - **Review and fixes** (user request: "make sure our code is not scrambled and maintainable and presentable"). No

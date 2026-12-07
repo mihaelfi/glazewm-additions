@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## Goal
 
@@ -102,6 +102,11 @@ The repository is public, so keep personal paths and data out of new commits.
 ## Cross-cutting change log
 
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
+
+### 2026-12-08
+- **Accessibility and usability pass** across the launcher, the bar and setup: screen reader names and announcements in
+  the launcher and its settings (`accessibility.*` settings), F1 for the Keys cheat sheet, focus rings and tooltips in the
+  bar, first keys named at the end of setup. Contrast, text size and key-clash decisions are in the backlog.
 
 ### 2026-12-07
 - **The offline installer carries and removes everything** (installer/README.md). A full bundle now includes the
