@@ -256,11 +256,13 @@ function Bar() {
           }
         }}>
           <Show when={wm()?.isPaused}>
-            <button class="bar-control" onClick={() => void wm()?.runCommand('wm-toggle-pause')}>Paused</button>
+            <button class="bar-control" title="GlazeWM is paused. Click to resume"
+              onClick={() => void wm()?.runCommand('wm-toggle-pause')}>Paused</button>
           </Show>
           <For each={wm()?.bindingModes}>
             {mode => (
-              <button class="bar-control" onClick={() => void wm()?.runCommand(`wm-disable-binding-mode --name ${mode.name}`)}>
+              <button class="bar-control" title={`${mode.displayName ?? mode.name} mode is on. Click to leave it`}
+                onClick={() => void wm()?.runCommand(`wm-disable-binding-mode --name ${mode.name}`)}>
                 {mode.displayName ?? mode.name}
               </button>
             )}
