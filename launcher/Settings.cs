@@ -44,6 +44,10 @@ internal sealed class LauncherSettings
     /// <summary>The user's own "Open with" apps for file results, in order. See <see cref="OpenWith"/>.</summary>
     public List<OpenWithRule> OpenWith { get; set; } = [];
 
+    /// <summary>Open with › on <c>.sln</c> and <c>.slnx</c> files also lists the installed Visual Studio, Rider and VS Code
+    /// (<see cref="GlazeLauncher.OpenWith.SolutionIdes"/>), after the user's own apps. Off: only your apps and Windows' list.</summary>
+    public bool OpenWithSolutionIdes { get; set; } = true;
+
     /// <summary>How monitors get their workspace groups (11–19, 21–29, …): <c>primaryFirst</c> (group 1 is the
     /// Windows primary monitor, the others follow left to right) or <c>leftToRight</c> (by position only, for a
     /// GlazeWM config that binds 11–19 to the leftmost monitor). See <see cref="WorkspaceGroups"/>.</summary>

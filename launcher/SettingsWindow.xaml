@@ -727,6 +727,11 @@
             <CheckBox x:Name="RuleEnter" Margin="0,12,0,0" Click="RuleEnter_Click"
                       Content="Use for Enter on these files (the first app with this on wins)"/>
           </StackPanel>
+          <ContentControl Style="{StaticResource Section}" Content="SOLUTIONS"/>
+          <CheckBox x:Name="SolutionIdes" Click="SolutionIdes_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Offer the installed IDEs for .sln and .slnx files: Visual Studio and Rider open the solution, VS Code its folder. They show under your apps in Open with, without adding a rule. Off: only your apps and the apps Windows offers."/>
+          </CheckBox>
           <TextBlock x:Name="RuleStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 

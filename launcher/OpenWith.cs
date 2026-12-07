@@ -105,9 +105,21 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
             rows.Add(new ResultAction(rule.Name, Glyph, () => { Launch(r.Exe, r.Arguments, path); return Task.CompletedTask; },
                 Detail: rule.Enter && ReferenceEquals(EnterRule(path), rule) ? "your app · ↵ default" : "your app"));
         }
+        if (settings.Current.OpenWithSolutionIdes)
+        {
+            var apps = shell.Apps.Where(a => !a.HasArguments).Select(a => (a.Name, Exe: ExeOf(a))).Where(a => a.Exe is not null)
+                .Select(a => (a.Name, a.Exe!));
+            foreach (var ide in SolutionIdes(ext, apps))
+            {
+                if (!ruleExes.Add(ide.Exe)) continue;
+                var i = ide;
+                rows.Add(new ResultAction(ide.Name, AppGlyph, () => { Launch(i.Exe, i.Arguments, path); return Task.CompletedTask; },
+                    Detail: ide.Detail));
+            }
+        }
         foreach (var handler in HandlersFor(ext))
         {
-            // Windows' entry for an app the user already has a rule for would only repeat it.
+            // Windows' entry for an app the user already has a rule for (or an IDE row) would only repeat it.
             if (ruleExes.Contains(handler.Name)) continue;
             var h = handler;
             rows.Add(new ResultAction(handler.UiName, AppGlyph, () => InvokeAsync(h.Name, h.UiName, path), Detail: "Windows"));
@@ -187,6 +199,41 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         });
         Log.Info(saved ? $"open with: {name} ({exe}) for {ext}{(enter ? ", Enter" : "")}" : $"open with: rule for {ext} not saved");
         return saved;
+    }
+
+    // ---- IDEs for solutions --------------------------------------------------------------------------
+
+    /// <summary>The extensions <see cref="SolutionIdes"/> knows: Visual Studio solutions, old and new format.</summary>
+    internal static readonly string[] SolutionExtensions = [".sln", ".slnx"];
+
+    /// <summary>The IDEs for a solution, by their program's file name: Visual Studio and Rider open the solution, VS Code
+    /// its folder (its C# extension finds the solution there).</summary>
+    private static readonly (string Stem, string Arguments, string Detail)[] Ides =
+    [
+        ("devenv", OpenWithRule.DefaultArguments, "installed IDE"),
+        ("rider64", OpenWithRule.DefaultArguments, "installed IDE"),
+        ("rider", OpenWithRule.DefaultArguments, "installed IDE"),
+        ("code", "\"{folder}\"", "installed IDE · opens the folder"),
+        ("code - insiders", "\"{folder}\"", "installed IDE · opens the folder"),
+    ];
+
+    internal sealed record SolutionIde(string Name, string Exe, string Arguments, string Detail);
+
+    /// <summary>Open with's rows for a <c>.sln</c> or <c>.slnx</c> (<c>openWithSolutionIdes</c>): every installed Visual
+    /// Studio, Rider and VS Code among <paramref name="apps"/> (Start menu apps and the program each starts), in that order,
+    /// one row per program. Nothing for other extensions.</summary>
+    internal static IReadOnlyList<SolutionIde> SolutionIdes(string ext, IEnumerable<(string Name, string Exe)> apps)
+    {
+        if (!SolutionExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)) return [];
+        var found = new List<(int Order, SolutionIde Ide)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, exe) in apps)
+        {
+            int order = Array.FindIndex(Ides, ide => ide.Stem.Equals(Path.GetFileNameWithoutExtension(exe), StringComparison.OrdinalIgnoreCase));
+            if (order < 0 || !seen.Add(exe)) continue;
+            found.Add((order, new SolutionIde(name, exe, Ides[order].Arguments, Ides[order].Detail)));
+        }
+        return found.OrderBy(f => f.Order).ThenBy(f => f.Ide.Name, StringComparer.OrdinalIgnoreCase).Select(f => f.Ide).ToList();
     }
 
     // ---- choosing an app -----------------------------------------------------------------------------

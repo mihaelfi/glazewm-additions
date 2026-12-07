@@ -28,9 +28,13 @@ public partial class SettingsWindow
         RuleList.Visibility = _rules.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         RuleEmpty.Visibility = _rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         RuleList.SelectedIndex = _rules.Count == 0 ? -1 : Math.Clamp(wanted, 0, _rules.Count - 1);
+        SolutionIdes.IsChecked = _settings.Current.OpenWithSolutionIdes;
         _loading = false;
         ShowRule();
     }
+
+    private void SolutionIdes_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(SolutionIdes, (s, on) => s.OpenWithSolutionIdes = on, RuleStatus);
 
     private OpenWithRule? SelectedRule => RuleList.SelectedIndex is >= 0 and var i && i < _rules.Count ? _rules[i] : null;
 

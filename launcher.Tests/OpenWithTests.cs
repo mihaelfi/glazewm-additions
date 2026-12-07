@@ -54,4 +54,29 @@ public sealed class OpenWithTests
         Assert.Equal([@"D:\wine\drive_c\windows\notepad.exe"], list[0].Copies);         // the app's own exe isn't repeated
         Assert.Equal(@"C:\Windows\System32\notepad.exe · 1 more copy", OpenWith.CandidateDetail(list[0]));
     }
+
+    private static readonly (string Name, string Exe)[] Apps =
+    [
+        ("Visual Studio Code", @"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe"),
+        ("Notepad", @"C:\Windows\System32\notepad.exe"),
+        ("Visual Studio 2022", @"C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe"),
+        ("Rider 2025.3", @"C:\Users\me\AppData\Local\Programs\Rider\bin\rider64.exe"),
+        ("Visual Studio 2019", @"C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\Common7\IDE\devenv.exe"),
+        ("Visual Studio 2022 (copy)", @"C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe"),
+    ];
+
+    [Fact]
+    public void A_solution_lists_Visual_Studio_Rider_and_VS_Code_when_installed()
+    {
+        Assert.True(new LauncherSettings().OpenWithSolutionIdes);
+        var ides = OpenWith.SolutionIdes(".sln", Apps);
+        Assert.Equal(["Visual Studio 2019", "Visual Studio 2022", "Rider 2025.3", "Visual Studio Code"], ides.Select(i => i.Name));
+        Assert.Equal(OpenWithRule.DefaultArguments, ides[1].Arguments);                 // the solution itself
+        Assert.Equal("\"{folder}\"", ides[3].Arguments);                                 // VS Code: its folder
+        Assert.Equal(@"D:\src\app", OpenWith.Expand(ides[3].Arguments, @"D:\src\app\App.sln").Trim('"'));
+
+        Assert.Equal(4, OpenWith.SolutionIdes(".SLNX", Apps).Count);
+        Assert.Empty(OpenWith.SolutionIdes(".csproj", Apps));
+        Assert.Empty(OpenWith.SolutionIdes(".sln", [("Notepad", @"C:\Windows\System32\notepad.exe")]));   // none installed
+    }
 }
