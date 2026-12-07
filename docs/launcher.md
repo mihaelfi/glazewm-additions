@@ -366,7 +366,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     a text copy's `HTML Format` (CF_HTML) and `Rich Text Format`, up to 8 MB each before compression (a larger one is
     dropped and the text kept), Brotli-compressed and counted in the size limit; HTML that only wraps the text (no
     formatting tags, no `style`, no classes a `<style>` block styles) isn't kept. Search looks at the plain text only.
-    Copying the same text again replaces its formatting with the new copy's (none: it's plain now). The same content again moves to the top
+    Copying the same text again replaces its formatting with the new copy's (none: it's plain now), except a copy the
+    launcher makes itself (Paste as plain text), which keeps the entry's formatting. The same content again moves to the top
     instead of repeating (the same picture as PNG or as a bitmap counts as the same). **Never kept:** anything a program
     marks as private, as password managers do (`ExcludeClipboardContentFromMonitorProcessing`,
     `CanIncludeInClipboardHistory` = 0, `Clipboard Viewer Ignore`); copies from the programs in `clipboard.excludedApps`
@@ -1600,6 +1601,11 @@ agent's shell only sees its redirected copy.
 Newest first.
 
 ### 2026-12-07
+- **Clipboard: Paste as plain text no longer strips the entry's formatting** (found in the live check). The plain text
+  the launcher puts on the clipboard came back through its own listener as a new plain copy of the same text, and "the
+  newest copy wins" dropped the entry's HTML and RTF, so the next Enter pasted plain. `ClipboardListener.cs` marks the
+  launcher's own copies (`ClipboardCapture.FromLauncher`); `ClipboardStore.AddText(keepFormats)` moves the formats to
+  the bumped row instead. Test added to `ClipboardHistoryTests.cs`.
 - **Tests: each test run gets its own data folder; clipboard image files a delete couldn't remove are retried.**
   `Over_the_size_cap_the_oldest_unpinned_entries_go` failed now and then with `DirectoryNotFoundException` on its
   `clipboard-images` folder. Cause: every test run used `%TEMP%\GlazeLauncher.Tests` and emptied it at start and exit, so

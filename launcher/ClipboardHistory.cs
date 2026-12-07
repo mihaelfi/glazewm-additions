@@ -63,6 +63,8 @@ internal readonly record struct ClipboardCapture(string? Text, bool Excluded = f
     /// <summary>The text's <c>HTML Format</c> (CF_HTML) and <c>Rich Text Format</c> data, raw, when the copy had them.</summary>
     public byte[]? Html { get; init; }
     public byte[]? Rtf { get; init; }
+    /// <summary>The launcher itself put it there (a paste or copy from the history, the calculator …).</summary>
+    public bool FromLauncher { get; init; }
 }
 
 /// <summary>A search hit from the database (not the in-memory cache): the entry, how it matched, and the title to show.</summary>
@@ -252,7 +254,9 @@ internal sealed class ClipboardHistory : IDisposable
         {
             if (text.Length > MaxTextLength || string.IsNullOrWhiteSpace(text)) return false;
             var (html, rtf) = options.RichText ? (capture.Html, capture.Rtf) : (null, null);
-            return Enqueue(new Op(() => Stored(_store.AddText(text, source, copied, RichText.Prepare(html, rtf)))));
+            // The launcher's own plain copy of an entry (Paste as plain text) must not strip the entry's formatting.
+            bool keepFormats = capture.FromLauncher && html is null && rtf is null;
+            return Enqueue(new Op(() => Stored(_store.AddText(text, source, copied, RichText.Prepare(html, rtf), keepFormats))));
         }
         if (capture.Image is { Length: > 0 } image && options.Images)
         {

@@ -1033,6 +1033,16 @@ public sealed class ClipboardHistoryTests : IDisposable
         await actions[0].Run!();
         Assert.Equal([richLog, "ctrl+v"], log);
 
+        // The listener then records the launcher's own plain copy: the entry keeps its formatting (under its new id)…
+        Assert.True(history.Add(new ClipboardCapture("bold words") { FromLauncher = true }));
+        history.Flush();
+        rich = history.Entries.Single(e => e.Text == "bold words");
+        Assert.Equal(RichFormat.Html | RichFormat.Rtf, rich.Rich);
+        Assert.Equal(2, FormatRows($"entry_id = {rich.Id}"));
+        log.Clear();
+        await provider.ActionsFor(rich)[0].Run!();
+        Assert.Equal([richLog, "ctrl+v"], log);
+
         // A plain entry has nothing to strip: no extra actions.
         var plainEntry = history.Entries.Single(e => !e.IsRich);
         Assert.DoesNotContain(provider.ActionsFor(plainEntry), a => a.Title.Contains("plain text"));

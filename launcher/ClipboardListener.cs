@@ -108,7 +108,7 @@ internal sealed class ClipboardListener : IDisposable
                 capture = new ClipboardCapture(null, Excluded: true);
                 return true;
             }
-            var owner = OwnerName();
+            var (owner, own) = Owner();
             var options = _options();
             if (options.IsExcluded(owner))
             {
@@ -136,7 +136,7 @@ internal sealed class ClipboardListener : IDisposable
                 html = ReadRich(HtmlFormat, "HTML");
                 rtf = ReadRich(RtfFormat, "RTF");
             }
-            capture = new ClipboardCapture(text, Source: owner) { Html = html, Rtf = rtf };
+            capture = new ClipboardCapture(text, Source: owner) { Html = html, Rtf = rtf, FromLauncher = own };
             return true;
         }
         finally { CloseClipboard(); }
@@ -224,14 +224,17 @@ internal sealed class ClipboardListener : IDisposable
     }
 
     /// <summary>The program that put the text there (its file name without .exe); null for the launcher itself.</summary>
-    private static string? OwnerName()
+    /// <summary>The program that put the data there (its file name without .exe; null for the launcher itself or when
+    /// unknown), and whether it was the launcher.</summary>
+    private static (string? Name, bool Own) Owner()
     {
         var owner = GetClipboardOwner();
-        if (owner == IntPtr.Zero) return null;
+        if (owner == IntPtr.Zero) return (null, false);
         Native.GetWindowThreadProcessId(owner, out uint pid);
-        if (pid == 0 || pid == Environment.ProcessId) return null;
+        if (pid == Environment.ProcessId) return (null, true);
+        if (pid == 0) return (null, false);
         var (exe, _) = Native.GetProcessIdentity(owner);
-        return exe is null ? null : Path.GetFileNameWithoutExtension(exe);
+        return (exe is null ? null : Path.GetFileNameWithoutExtension(exe), false);
     }
 
     public void Dispose()

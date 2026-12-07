@@ -185,9 +185,10 @@ internal sealed class ClipboardStore : IDisposable
     }
 
     /// <summary>A text copy, with its HTML and RTF (<paramref name="formats"/>) when it had them. Copying the same text
-    /// again replaces the row's formats with the new copy's (none: it's plain now), so Paste gives what was copied last.</summary>
-    public Stored AddText(string text, string? source, DateTime copied, RichFormats? formats = null) =>
-        Upsert(ClipboardKind.Text, HashOf(ClipboardKind.Text, text), text, text, source, copied, formats: formats);
+    /// again replaces the row's formats with the new copy's (none: it's plain now), so Paste gives what was copied last;
+    /// with <paramref name="keepFormats"/> (the launcher's own plain copy of the entry) the row keeps them.</summary>
+    public Stored AddText(string text, string? source, DateTime copied, RichFormats? formats = null, bool keepFormats = false) =>
+        Upsert(ClipboardKind.Text, HashOf(ClipboardKind.Text, text), text, text, source, copied, formats: formats, keepFormats: keepFormats);
 
     public Stored AddFiles(IReadOnlyList<string> paths, string? source, DateTime copied)
     {
@@ -221,7 +222,8 @@ internal sealed class ClipboardStore : IDisposable
     }
 
     private Stored Upsert(ClipboardKind kind, byte[] hash, string? body, string ftsBody, string? source, DateTime copied,
-        long? bytes = null, string? imageFile = null, int width = 0, int height = 0, byte[]? thumb = null, RichFormats? formats = null)
+        long? bytes = null, string? imageFile = null, int width = 0, int height = 0, byte[]? thumb = null, RichFormats? formats = null,
+        bool keepFormats = false)
     {
         long id = ++_maxId;
         long ms = ToMs(copied);
@@ -236,7 +238,11 @@ internal sealed class ClipboardStore : IDisposable
                 up.Parameters.AddWithValue("$old", old.Id);
                 up.ExecuteNonQuery();
             }
-            if (kind == ClipboardKind.Text) ReplaceFormats(old.Id, id, body!, formats);
+            if (kind == ClipboardKind.Text)
+            {
+                if (keepFormats) MoveFormats(old.Id, id);
+                else ReplaceFormats(old.Id, id, body!, formats);
+            }
             // An image's or a file list's search text has the date (and maybe a new source): index it again.
             if (kind != ClipboardKind.Text) ftsBody = kind == ClipboardKind.Image
                 ? ClipboardEntry.ImageSearchText(width, height, source ?? old.Source, copied)
@@ -295,6 +301,15 @@ internal sealed class ClipboardStore : IDisposable
             (e.Value, f.Value, c.Value, r.Value, d.Value) = (id, (int)format.Format, format.Compressed ? 1 : 0, format.RawSize, format.Data);
             cmd.ExecuteNonQuery();
         }
+    }
+
+    /// <summary>A bumped text row that keeps its formats: they follow it to the new id.</summary>
+    private void MoveFormats(long oldId, long newId)
+    {
+        using var cmd = Command("UPDATE entry_formats SET entry_id = $new WHERE entry_id = $old");
+        cmd.Parameters.AddWithValue("$new", newId);
+        cmd.Parameters.AddWithValue("$old", oldId);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>A bumped text row: the old formats go, the new copy's (if any) are stored under the new id, and the
