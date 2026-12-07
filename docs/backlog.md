@@ -22,8 +22,8 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 ### Launcher (`launcher.md`, Known issues)
 
-- **Browser host from its own copy (2026-12-07)** · `verify`. Checked live on the work PC in Edge after the deploy (see
-  launcher.md). Still to check: Chrome; a launcher update while a browser holds the old copy (renamed aside, the next
+- **Browser host from its own copy (2026-12-07)** · `verify`. Checked live on the work PC in Edge (the launcher's copy, the
+  manifest moved, the extension reconnecting through the new host; see launcher.md). Still to check: Chrome; a launcher update while a browser holds the old copy (renamed aside, the next
   connection runs the new one, the old one deleted at a later start); the installer's registration on a clean PC and an
   update over an install whose manifest named `GlazeLauncher.exe`; `Register-Host.ps1 -Unregister` while Edge runs.
 - **Apps hidden to the tray (2026-12-07)** · `verify`. Deployed; checked live through the pipe with throwaway windows

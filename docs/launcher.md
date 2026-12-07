@@ -1419,8 +1419,8 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
-- On the work PC (2026-12-07), `<install>.before-launcher-polish-<timestamp>` before the polish series and the browser
-  host (see the change log); the relay's `*.old-20261207-230830` files were deleted then.
+- On the work PC (2026-12-07), `<install>.before-launcher-polish-20261207-235812` before the polish series and the
+  browser host (see the change log); the relay's `*.old-20261207-230830` files were deleted once Edge ran the new host.
 - On the work PC (2026-12-07), `<install>.before-console-apps-20261207-230824` before console apps showed their open windows.
 
 ## Change log
@@ -1449,7 +1449,11 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
   the launcher through such a manifest gets the same and the launcher exits (the extension reconnects). Removed
   `BrowserBridge.cs` and its tests (`BrowserHostTests.cs` is new). Installer: the launcher component carries the host,
   setup copies it the same way and the manifest names the copy (`Setup.psm1` `Copy-BrowserHost`); the plugins
-  repository's `Register-Host.ps1` does the same (`-HostExe`, `-LauncherExe` still accepted).
+  repository's `Register-Host.ps1` does the same (`-HostExe`, `-LauncherExe` still accepted). Deployed on the work PC
+  and checked live: the launcher's start copied the host and moved the manifest (`browser host: updated; manifest moved
+  from the launcher to the host`), `Register-Host.ps1` re-registered it, reloading the extension in Edge ended the old
+  relay and started `GlazeBrowserHost.exe` from `browser-host\` (the plugin reconnected within seconds, 4 tabs pushed, the
+  `^` scope showing the extension's rows), and the installed folder then had nothing locked.
 - Also: console apps show their open windows; plugin searches can join a built-in scope (tabs); browser extension support
   (tab pictures in the preview, the relay, superseding); power throttling off at start; tray-hidden apps listed again;
   screenshots of background tabs; favorites in Recent; background tab URLs from History; browser profiles per window and
