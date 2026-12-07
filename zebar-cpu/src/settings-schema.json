@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared by the collector (native/settings.rs tests) and the widgets (src/settings.ts). Change both sides with it.",
+  "$comment": "Shared by the collector (native/settings.rs tests) and the widgets (src/settings.ts, src/clock.ts, src/metrics-feed.ts). Change both sides with it; tests on each side check their copy.",
   "defaults": {
     "historyMinutes": 1,
     "barHeight": 38,
@@ -26,6 +26,14 @@
   },
   "historyChoices": [1, 5, 10, 15],
   "barHeight": { "min": 34, "max": 52 },
+  "clockFormat": {
+    "$comment": "Trimmed, 1 to maxLength UTF-16 units, no control characters, an even number of single quotes. Both validators must agree on the examples.",
+    "maxLength": 80,
+    "valid": ["yyyy-MM-dd HH:mm", "HH:mm 'local'", "ccc d LLL · HH:mm", "  h:mm a  "],
+    "invalid": ["", "   ", "HH 'at", "HH\tmm", "HH\u0007mm"]
+  },
+  "$commentGpuEngines": "GPU engine groups in the order of each GPU sample's `engines` (native/gpu.rs ENGINE_GROUPS).",
+  "gpuEngines": ["3D", "Copy", "Video Decode", "Video Encode", "Compute"],
   "modes": {
     "languageDisplay": ["code", "codeAndFlag", "flag"],
     "batteryDisplay": ["both", "number", "icon"],

@@ -25,6 +25,8 @@ pub const MAX_HISTORY_SECONDS: usize = 15 * 60;
 const FILE_NAME: &str = "settings.json";
 const MAX_ADAPTER_NAME: usize = 128;
 const DEFAULT_CLOCK_FORMAT: &str = "yyyy-MM-dd HH:mm";
+/// Longest custom clock format, in UTF-16 units (the widgets measure JavaScript string length).
+const MAX_CLOCK_FORMAT: usize = 80;
 const DEFAULT_BAR_HEIGHT: u32 = 38;
 const MIN_BAR_HEIGHT: u32 = 34;
 const MAX_BAR_HEIGHT: u32 = 52;
@@ -229,7 +231,7 @@ impl Settings {
             .map(|name| name.trim().chars().take(MAX_ADAPTER_NAME).collect::<String>())
             .filter(|name| !name.is_empty());
         self.clock_format = self.clock_format.trim().to_owned();
-        if self.clock_format.is_empty() || self.clock_format.encode_utf16().count() > 80
+        if self.clock_format.is_empty() || self.clock_format.encode_utf16().count() > MAX_CLOCK_FORMAT
             || self.clock_format.chars().any(char::is_control)
             || !self.clock_format.matches('\'').count().is_multiple_of(2)
         {
@@ -722,6 +724,24 @@ mod tests {
         assert_eq!(round_trips::<BatteryDisplay>(&schema["modes"]["batteryDisplay"]), 3);
         assert_eq!(round_trips::<MetricDisplay>(&schema["modes"]["metricDisplay"]), 2);
         assert_eq!(round_trips::<DriveActivity>(&schema["modes"]["driveActivity"]), 3);
+        assert_eq!(schema["gpuEngines"], serde_json::json!(crate::gpu::ENGINE_GROUPS), "the order of GPU sample engines");
+    }
+
+    /// The widgets check a custom clock format before saving with the same examples (`settings.test.ts`).
+    #[test]
+    fn clock_formats_follow_the_shared_rules() {
+        let schema: Value = serde_json::from_str(include_str!("../src/settings-schema.json")).unwrap();
+        let rules = &schema["clockFormat"];
+        assert_eq!(rules["maxLength"], MAX_CLOCK_FORMAT);
+        let sanitized = |format: &str| Settings { clock_format: format.into(), ..Settings::default() }.sanitized().clock_format;
+        let examples = |name: &str| rules[name].as_array().unwrap().iter().map(|format| format.as_str().unwrap().to_owned());
+        let longest = "H".repeat(MAX_CLOCK_FORMAT);
+        for format in examples("valid").chain([longest.clone()]) {
+            assert_eq!(sanitized(&format), format.trim(), "{format:?} is kept");
+        }
+        for format in examples("invalid").chain([longest + "H"]) {
+            assert_eq!(sanitized(&format), DEFAULT_CLOCK_FORMAT, "{format:?} is replaced");
+        }
     }
 
     /// Removes a test file and any `.bad-…` copies of it.

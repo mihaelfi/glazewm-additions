@@ -3,7 +3,8 @@ import { DEFAULT_CLOCK_FORMAT, validClockFormat } from './clock';
 import { requestMetrics } from './metrics-feed';
 import schema from './settings-schema.json';
 
-export type DriveActivityMode = 'none' | 'marks' | 'rates';
+export const DRIVE_ACTIVITY_MODES = ['none', 'marks', 'rates'] as const;
+export type DriveActivityMode = typeof DRIVE_ACTIVITY_MODES[number];
 
 export const DEFAULT_BAR_ORDER = ['battery', 'storage', 'ram', 'cpu', 'gpu', 'tilingDirection', 'weather', 'language', 'network'] as const;
 export type BarLayoutItem = typeof DEFAULT_BAR_ORDER[number];

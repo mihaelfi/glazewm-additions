@@ -5,7 +5,7 @@ import { ClockSettings } from './clock-settings';
 import { PanelHeader } from './panel-header';
 import { formatDriveSize, useDrives } from './drives';
 import { requestMetrics, type GpuAdapter } from './metrics-feed';
-import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, toggledDrives, useSettings } from './settings';
+import { BATTERY_DISPLAY_MODES, type BarItem, type BarLayoutItem, type BatteryDisplay, DRIVE_ACTIVITY_MODES, driveActivityMode, type DriveActivityMode, HISTORY_CHOICES, isCompact, LANGUAGE_DISPLAY_MODES, type LanguageDisplay, MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, type MetricDisplay, type MetricItem, MIN_BAR_HEIGHT, PANEL_BAR_ITEMS, ScreensChangedError, type Settings, toggledDrives, useSettings } from './settings';
 import './widget.css';
 import './activity-popup.css';
 import './clock.css';
@@ -37,6 +37,12 @@ const batteryDisplayLabels: Record<BatteryDisplay, string> = {
 const metricDisplayLabels: Record<MetricDisplay, string> = {
   graph: 'Graph',
   compact: 'Compact',
+};
+
+const driveActivityLabels: Record<DriveActivityMode, string> = {
+  none: 'None',
+  marks: 'Activity marks',
+  rates: 'Live rates',
 };
 
 const isMetricItem = (item: BarLayoutItem): item is MetricItem => PANEL_BAR_ITEMS.some(metric => metric === item);
@@ -293,16 +299,11 @@ function SettingsPanel() {
                         <span class="settings-drive-name" title={drive.label}>{drive.label}</span>
                         <small>{formatDriveSize(drive.total)}</small>
                       </label>
-                      <select
-                        aria-label={`${drive.letter}: activity on the bar`}
-                        value={driveActivityMode(settings(), drive.letter)}
+                      <DisplaySelect label={`${drive.letter}: activity on the bar`}
+                        value={driveActivityMode(settings(), drive.letter)} modes={DRIVE_ACTIVITY_MODES}
+                        labels={driveActivityLabels}
                         disabled={!driveShown(drive.letter) || isCompact(settings(), 'storage')}
-                        onChange={event => changeDriveActivity(drive.letter, event.currentTarget.value as DriveActivityMode)}
-                      >
-                        <option value="none">None</option>
-                        <option value="marks">Activity marks</option>
-                        <option value="rates">Live rates</option>
-                      </select>
+                        onChange={mode => changeDriveActivity(drive.letter, mode)} />
                     </div>
                   );
                 }}

@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   networkPanelHeight, PANEL_TABS, panelHeights, PROCESS_TAB_HEIGHT, storagePanelHeight,
 } from '../src/activity-panel';
-import { validClockFormat } from '../src/clock';
 import { driveCeiling, driveRateParts, driveSizeParts, formatDriveSize, mostStressed, type Drive } from '../src/drives';
 import { HEAT_RAMP, heatColor, withAlpha } from '../src/heat';
 import { shareText } from '../src/meters';
@@ -93,14 +92,6 @@ test('timer labels count down, then up once overdue', () => {
   assert.equal(elapsedPercent(timer, 50_000), 50);
   assert.ok(!isOverdue(timer, 99_999) && isOverdue(timer, 100_000));
   assert.ok(isOverdue({ ...timer, alarmAtMs: 1 }, 0), 'an alarm counts even with a clock that is behind');
-});
-
-test('clock formats need an even number of quotes, no control characters and at most 80 characters', () => {
-  assert.ok(validClockFormat("yyyy-MM-dd 'at' HH:mm"));
-  assert.ok(!validClockFormat("HH 'at"));
-  assert.ok(!validClockFormat('HH\tmm'));
-  assert.ok(!validClockFormat('   '));
-  assert.ok(!validClockFormat('H'.repeat(81)));
 });
 
 test('Storage and Network popups fit their tiles or their Processes tab', () => {

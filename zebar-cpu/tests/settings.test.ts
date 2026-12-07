@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_CLOCK_FORMAT } from '../src/clock';
+import { DEFAULT_CLOCK_FORMAT, MAX_CLOCK_FORMAT, validClockFormat } from '../src/clock';
 import {
-  BATTERY_DISPLAY_MODES, DEFAULT_BAR_ORDER, DEFAULT_SETTINGS, HISTORY_CHOICES, LANGUAGE_DISPLAY_MODES, MAX_BAR_HEIGHT,
-  METRIC_DISPLAY_MODES, MIN_BAR_HEIGHT, normalizeSettings, PANEL_BAR_ITEMS, SETTINGS_SCHEMA, showsDrive, toggledDrives,
-  type Settings,
+  BATTERY_DISPLAY_MODES, DEFAULT_BAR_ORDER, DEFAULT_SETTINGS, DRIVE_ACTIVITY_MODES, HISTORY_CHOICES, LANGUAGE_DISPLAY_MODES,
+  MAX_BAR_HEIGHT, METRIC_DISPLAY_MODES, MIN_BAR_HEIGHT, normalizeSettings, PANEL_BAR_ITEMS, SETTINGS_SCHEMA, showsDrive,
+  toggledDrives, type Settings,
 } from '../src/settings';
 
 const ALL = Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index));
@@ -15,10 +15,18 @@ test('the lists the widgets type against match the shared schema', () => {
   assert.deepEqual([...LANGUAGE_DISPLAY_MODES], SETTINGS_SCHEMA.modes.languageDisplay);
   assert.deepEqual([...BATTERY_DISPLAY_MODES], SETTINGS_SCHEMA.modes.batteryDisplay);
   assert.deepEqual([...METRIC_DISPLAY_MODES], SETTINGS_SCHEMA.modes.metricDisplay);
+  assert.deepEqual([...DRIVE_ACTIVITY_MODES], SETTINGS_SCHEMA.modes.driveActivity);
   assert.deepEqual([...PANEL_BAR_ITEMS], Object.keys(SETTINGS_SCHEMA.defaults.metricDisplay));
   assert.equal(DEFAULT_CLOCK_FORMAT, SETTINGS_SCHEMA.defaults.clockFormat);
   assert.deepEqual(HISTORY_CHOICES, [1, 5, 10, 15]);
   assert.deepEqual([MIN_BAR_HEIGHT, MAX_BAR_HEIGHT], [34, 52]);
+});
+
+test('clock formats are checked by the same rules as the collector', () => {
+  const { maxLength, valid, invalid } = SETTINGS_SCHEMA.clockFormat;
+  assert.equal(MAX_CLOCK_FORMAT, maxLength);
+  for (const format of [...valid, 'H'.repeat(maxLength)]) assert.ok(validClockFormat(format), JSON.stringify(format));
+  for (const format of [...invalid, 'H'.repeat(maxLength + 1)]) assert.ok(!validClockFormat(format), JSON.stringify(format));
 });
 
 test('hiding a drive keeps every other letter, connected or not', () => {

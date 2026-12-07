@@ -1,9 +1,10 @@
 import { DateTime } from 'luxon';
 import { createSignal, onCleanup } from 'solid-js';
 import { createProvider } from 'zebar';
+import schema from './settings-schema.json';
 
-export const DEFAULT_CLOCK_FORMAT = 'yyyy-MM-dd HH:mm';
-export const MAX_CLOCK_FORMAT = 80;
+export const DEFAULT_CLOCK_FORMAT = schema.defaults.clockFormat;
+export const MAX_CLOCK_FORMAT = schema.clockFormat.maxLength;
 export const CLOCK_FORMATS = [
   { label: 'Year-month-day · 24-hour', format: DEFAULT_CLOCK_FORMAT },
   { label: 'Weekday and month · 24-hour', format: 'ccc d LLL · HH:mm' },

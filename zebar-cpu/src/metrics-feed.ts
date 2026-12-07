@@ -1,5 +1,6 @@
 import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } from 'solid-js';
 import { currentWidget, shellSpawn } from 'zebar';
+import schema from './settings-schema.json';
 import type { Timer } from './timer';
 
 /** Seconds of history used when no setting is available. */
@@ -11,8 +12,8 @@ export interface MemorySample {
   total: number;
 }
 
-/** Engine groups, in the order the collector reports `GpuSample.engines`. */
-export const GPU_ENGINES = ['3D', 'Copy', 'Video Decode', 'Video Encode', 'Compute'] as const;
+/** Engine groups, in the order the collector reports `GpuSample.engines` (shared with `native/gpu.rs`). */
+export const GPU_ENGINES: readonly string[] = schema.gpuEngines;
 
 export interface GpuAdapter {
   name: string;
