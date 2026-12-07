@@ -115,7 +115,7 @@ function Invoke-ElevatedInstaller([string] $Exe, [string] $Arguments, [string] $
     if ($exitCode -ne 0) { throw "$Name installer returned exit code $exitCode." }
 }
 
-function Install-VendorPackage($Component) {
+function Test-VendorCurrent($Component) {
     $id = $Component.id
     $installed = @(Get-VendorVersion $id | Sort-Object -Descending | Select-Object -First 1)
     $appPresent = switch ($id) {
@@ -123,7 +123,12 @@ function Install-VendorPackage($Component) {
         'zebar' { Test-Path -LiteralPath $zebarExe -PathType Leaf }
         default { $true }
     }
-    if ($installed.Count -and $installed[0] -ge [version] $Component.version -and $appPresent) { return }
+    return [bool] ($installed.Count -and $installed[0] -ge [version] $Component.version -and $appPresent)
+}
+
+function Install-VendorPackage($Component) {
+    $id = $Component.id
+    if (Test-VendorCurrent $Component) { return }
     $payload = Join-Path $bundleRoot "payload\$id"
     if ($id -in @('glazewm', 'zebar')) {
         $exe = Join-Path $env:SystemRoot 'System32\msiexec.exe'
@@ -635,6 +640,16 @@ if ($release.Manifest.PSObject.Properties['source'] -and $release.Manifest.sourc
 }
 Write-Host ('Components: ' + $(if ($activeIds.Count) { $activeIds -join ', ' } else { 'none' }))
 foreach ($skip in $skipped) { Write-Host "  Leaves out $($skip.Id): $($skip.Reason)." }
+foreach ($id in @('vcredist', 'webview2', 'glazewm', 'zebar')) {
+    if ($id -notin $activeIds) { continue }
+    $component = $release.Components[$id]
+    if (Test-VendorCurrent $component) { Write-Host "  $id $($component.version): already installed." }
+    else { Write-Host "  $id $($component.version): would install from the bundle (Windows asks for administrator approval)." }
+}
+if (($first -or $ReplaceGlazeConfig) -and (Test-Path -LiteralPath $glazeConfig)) {
+    if ($ReplaceGlazeConfig) { Write-Host "GlazeWM config: would replace $glazeConfig (saved as config.yaml.before-install-<id>-<time>)." }
+    else { Write-Warning "A GlazeWM config already exists at $glazeConfig. Setup stops there; pass -ReplaceGlazeConfig to install the generated config with a backup." }
+}
 if (!$first -and !$Reconfigure -and !$options.vscodeExtension -and $vsCode -and $release.Components.ContainsKey('vscode')) {
     Write-Host '  To add the VS Code extension, run Install.cmd -VsCodeExtension Yes (or -Reconfigure).'
 }
