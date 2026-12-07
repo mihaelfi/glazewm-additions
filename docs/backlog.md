@@ -80,10 +80,10 @@ items below track additional desktop verification.
   (0–2 weak results) is right.
 
 - **Full speed whoever starts it (2026-12-07)** · `verify`. GlazeIndex and the launcher turn Windows' power throttling
-  off at start (indexer.md, Quality of service; A/B-checked on the work PC with the index started by `glazewm
-  shell-exec`). After deploying both: `quality of service: power throttling off` in `index.log` and `launcher.log`;
-  `GlazeIndex --search tooltips` about as fast after a `shell-exec` start as after a launcher start; a first walk (new
-  drive or `--rescan`) still light on the CPU. At home too (a CPU without efficient cores should show no change).
+  off at start (indexer.md, Quality of service). Deployed and checked on the work PC: both logs say `quality of service:
+  power throttling off`, and the index started by `glazewm shell-exec` searches as fast as after a launcher start. Still
+  to check: a first walk (new drive or `--rescan`) stays light on the CPU, and the home PC (a CPU without efficient
+  cores should show no change).
 - **Tab workspace actions (2026-12-05)** · `verify`. Bring and Move passed across monitors in Chrome, Edge, and File
   Explorer, including selection of a previously inactive tab. Check browser tab moves on the Windows 10 1809 guest.
 - **Aliases for every kind (2026-12-07)** · `verify`. With the real keyboard: Ctrl+K › Add alias… on an indexed file, a

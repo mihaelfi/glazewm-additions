@@ -325,6 +325,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-index-qos-20261207-224937`: the work PC's exe before power
+  throttling was turned off at start (2026-12-07).
 - `%LOCALAPPDATA%\GlazeIndex\settings.json.before-qos-ab-20261207-222605`: the work PC's settings before the
   quality-of-service A/B, which stopped and restarted the index several times (2026-12-07).
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-fuzzy-20261207-102724`: the work PC's exe before the typed-order
@@ -350,8 +352,10 @@ Newest first.
   `glazewm command shell-exec`, alternating, 6 pairs on a busy machine: the new one was faster in every pair, e.g.
   `tooltips` 12.6 → 6.6, 15.6 → 7.2, 14.2 → 9.3, and `program files microsoft` 45.6 → 24.6, 52.1 → 26.1, 66.7 → 36.5. Tests:
   `full_speed_turns_power_throttling_off_for_the_process`, `background_threads_opt_back_into_ecoqos_and_out_again`,
-  `only_an_idle_or_below_normal_class_is_raised`; all 37 pass. The launcher got the same opt-out (docs/launcher.md). Not
-  yet deployed.
+  `only_an_idle_or_below_normal_class_is_raised`; all 37 pass. The launcher got the same opt-out (docs/launcher.md).
+  Deployed on the work PC and started through `glazewm shell-exec` (the log says `quality of service: power throttling
+  off`); deployed against the old exe, both started that way, 3 rounds: `tooltips` 7.2 / 7.5 / 6.3 against 12.4 / 12.8 /
+  11.2, `program files microsoft` 24.5 / 23.6 / 22.1 against 47.0 / 46.1 / 50.2, as fast as a launcher start.
 - **The typed order ranks higher** (`search.rs`, part of the launcher's fuzzy search work, user request). `Request` keeps
   the words in the typed order next to the longest-first list; `order_bonus` adds 60 when the words come in that order
   (folders from the top, then the name) and 40 more when they're next to each other in the name; computed only for

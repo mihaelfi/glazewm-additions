@@ -1618,6 +1618,7 @@ agent's shell only sees its redirected copy.
 
 ## Backups
 
+- On the work PC (2026-12-07), `<install>.before-index-qos-20261207-224957` before power throttling was turned off at start.
 - On the work PC (2026-12-07), `<install>.before-paths-env-20261207-211743` before typed paths and environment variables (`%`),
   and `<install>.before-paths-fix-20261207-212130` before the two typed-path fixes from the live check.
 - On the work PC (2026-12-07), `<install>.before-front-window-20261207-200403` before the window in front (`#`).
@@ -1681,7 +1682,8 @@ Newest first.
   `ProcessQos.cs`: `FullSpeed` turns power throttling off (`SetProcessInformation(ProcessPowerThrottling)`) and raises an
   inherited idle or below-normal priority class; `App.OnStartup` calls it once in the resident instance and logs
   `quality of service: …`. Test: `ProcessQosTests` (reads the state back); all 1252 pass. The Zebar collector keeps the
-  default on purpose: a once-a-second sampler is what EcoQoS is for. Not yet deployed.
+  default on purpose: a once-a-second sampler is what EcoQoS is for. Deployed on the work PC (`--quit`, copy, started
+  through GlazeWM); `launcher.log` says `quality of service: power throttling off`.
 - **Fixed: apps that minimize to the tray were missing from results** (backlog bug "Minimized apps sometimes missing").
   Reproduced with a throwaway window: GlazeWM keeps **minimized** windows in its tree (state `minimized`, under their
   workspace), so those were listed already; a window its app **hides** (`SW_HIDE`, what Signal, Discord, Teams and other
