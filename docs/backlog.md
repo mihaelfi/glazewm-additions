@@ -155,6 +155,12 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   (the home screen opens at once without it), Enter on an Explorer tab right after start, a docking change while GlazeWM
   is slow to reload.
 - **Supervisor:** a launcher that `--ensure` started during a restart wait is replaced (exit code 3).
+- **Supervisor hardening (2026-12-08)** · `verify`. Unit-tested (crash timing, path matching); the pipe's server check was
+  tried live against a running launcher. To check: with the supervisor running from `.glzr\launcher`, start a launcher
+  from another folder (a dev build): the supervisor logs that it leaves it alone and waits, and starts its own once that
+  one quits. A launcher that crashes right after every start (e.g. a broken settings file) gets one "GlazeLauncher
+  stopped" notice after about 7 minutes and the supervisor exits; Alt+Space still starts it. Not yet in `launcher.md`'s
+  Supervisor section (that doc was being edited elsewhere); see the supervisor's own header comment.
 - **Windows:** Enter restores a minimized floating window; the window rescue when a new GlazeWM starts within 3 s of the
   old one dying.
 - **Focus border (2026-12-05):** by eye on the Windows 10 1809 guest and here: a focus
@@ -433,8 +439,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **Change logs out of the area docs** · `idea` · M (2026-12-07 review). `launcher.md` (about 220 KB after the 2026-12-07
   trim), `zebar.md` and `plugins.md` are still mostly change log; moving the logs to `docs/history/` by month would leave
   the current state easy to find.
-- **Supervisor follow-ups** (each `idea` · S): match launchers by full path instead of by name when replacing them (a dev
-  build elsewhere is ended too), and stop with one notice after many quick crashes instead of retrying every 60 s.
 - **Left from the 2026-12-07 polish review** (each `ready`; the rest of it is done, see launcher.md's change log):
   - **Remove the `clipboard.dat` import** · S. `ClipboardLegacyImport.cs` (DPAPI) reads the text-only history once and
     deletes it. Remove it, its `Dpapi` P/Invoke and its test once home and work PCs have run a build with the SQLite

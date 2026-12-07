@@ -6,13 +6,16 @@
 //! - exit code 3: the launcher found another launcher running that the supervisor didn't start (GlazeWM's `--ensure`
 //!   during a restart wait); it's asked to quit (ended after 5 s) and a supervised one is started;
 //! - any other exit (a crash, or killed): it starts the launcher again at once, with a growing delay
-//!   if crashes repeat (2 s, 10 s, then 60 s within two minutes);
+//!   if crashes repeat (2 s, 10 s, then 60 s within two minutes); after 10 crashes within 10 minutes it stops
+//!   restarting, shows one notice and exits (Alt+Space still starts the launcher, unsupervised);
 //! - every 2 s it asks Windows whether the launcher's windows are hung (`IsHungAppWindow`, which means
 //!   no message processing for 5 s); three hung checks in a row end the process and it restarts.
 //!
 //! The hotkeys stay in the launcher, so key presses never pass through this process. A launcher that is
 //! already running when the supervisor starts (started by hand, or the supervisor itself was restarted)
-//! is asked to quit and replaced by a supervised one.
+//! is asked to quit and replaced by a supervised one. Only launchers started from the supervisor's own
+//! folder are replaced (matched by full path); one from elsewhere (a dev build) is left alone, and the
+//! supervisor waits for it to exit before starting its own.
 //! The log is `%LOCALAPPDATA%\GlazeLauncher\supervisor.log`.
 
 use std::{
@@ -25,17 +28,21 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WAIT_OBJECT_0},
         System::{
             Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            Pipes::GetNamedPipeServerProcessId,
             SystemInformation::GetLocalTime,
             Threading::{
-                CREATE_NO_WINDOW, CreateMutexW, CreateProcessW, DETACHED_PROCESS, GetExitCodeProcess, OpenProcess,
-                PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-                STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+                CREATE_NO_WINDOW, CreateMutexW, CreateProcessW, DETACHED_PROCESS, GetExitCodeProcess, INFINITE, OpenProcess,
+                PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
             },
         },
-        UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsHungAppWindow},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, IsHungAppWindow, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+            MessageBoxW,
+        },
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
 };
@@ -73,7 +80,7 @@ fn main() {
     trim_log();
     log(&format!("starting (pid {}), watching {}", std::process::id(), launcher.display()));
 
-    replace_unsupervised();
+    replace_unsupervised(&launcher);
 
     let mut crashes: Vec<Instant> = Vec::new();
     let mut replaced_in_a_row = 0u32;
@@ -101,7 +108,11 @@ fn main() {
             // Not a crash: take over from the unsupervised launcher, then start a supervised one.
             replaced_in_a_row += 1;
             log("another launcher is running (started outside the supervisor); replacing it");
-            replace_unsupervised();
+            if replace_unsupervised(&launcher) == Replaced::OnlyOthers {
+                replaced_in_a_row = 0;
+                wait_for_others(&launcher);
+                continue;
+            }
             if replaced_in_a_row >= 3 {
                 log("it keeps coming back; trying again in 60 s");
                 sleep(Duration::from_secs(60));
@@ -110,20 +121,65 @@ fn main() {
         }
         replaced_in_a_row = 0;
 
-        let now = Instant::now();
-        crashes.retain(|at| now.duration_since(*at) < Duration::from_secs(120));
-        crashes.push(now);
-        let delay = match crashes.len() {
-            1 => 0,
-            2 => 2,
-            3 => 10,
-            _ => 60,
-        };
-        log(&format!(
-            "launcher ended with code 0x{code:X} ({} in the last 2 min); restarting in {delay} s",
-            crashes.len()
-        ));
-        sleep(Duration::from_secs(delay));
+        match after_crash(&mut crashes, Instant::now()) {
+            Next::Restart(delay) => {
+                log(&format!(
+                    "launcher ended with code 0x{code:X} ({} in the last 10 min); restarting in {} s",
+                    crashes.len(),
+                    delay.as_secs()
+                ));
+                sleep(delay);
+            }
+            Next::GiveUp => {
+                log(&format!(
+                    "launcher ended with code 0x{code:X}, its {GIVE_UP_AFTER}th crash in {} min; not restarting it again",
+                    GIVE_UP_WINDOW.as_secs() / 60
+                ));
+                give_up_notice();
+                return;
+            }
+        }
+    }
+}
+
+/// Crashes this close together mean restarting won't help (a broken build or settings): stop and say so once.
+const GIVE_UP_AFTER: usize = 10;
+const GIVE_UP_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    Restart(Duration),
+    GiveUp,
+}
+
+/// Records a crash at `now` and decides what follows: a restart after a delay that grows with the crashes of the last
+/// two minutes (none, 2 s, 10 s, then 60 s), or giving up after `GIVE_UP_AFTER` within `GIVE_UP_WINDOW`. With the
+/// delays, a launcher that crashes right after every start reaches that in about 7 minutes; occasional crashes never do.
+fn after_crash(crashes: &mut Vec<Instant>, now: Instant) -> Next {
+    crashes.retain(|at| now.duration_since(*at) < GIVE_UP_WINDOW);
+    crashes.push(now);
+    if crashes.len() >= GIVE_UP_AFTER {
+        return Next::GiveUp;
+    }
+    let recent = crashes.iter().filter(|at| now.duration_since(**at) < Duration::from_secs(120)).count();
+    Next::Restart(Duration::from_secs(match recent {
+        1 => 0,
+        2 => 2,
+        3 => 10,
+        _ => 60,
+    }))
+}
+
+/// The one notice when the supervisor gives up. It blocks until dismissed; the supervisor exits after it.
+fn give_up_notice() {
+    let text = HSTRING::from(format!(
+        "GlazeLauncher crashed {GIVE_UP_AFTER} times in {} minutes, so GlazeSupervisor stopped restarting it.\n\n\
+         Alt+Space starts it again (without the supervisor until GlazeWM restarts).\n\n\
+         Details: launcher.log and supervisor.log in %LOCALAPPDATA%\\GlazeLauncher.",
+        GIVE_UP_WINDOW.as_secs() / 60
+    ));
+    unsafe {
+        MessageBoxW(None, &text, w!("GlazeLauncher stopped"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
     }
 }
 
@@ -175,18 +231,37 @@ fn has_hung_window(pid: u32) -> bool {
     search.hung
 }
 
-/// Asks any launcher already running to quit (over its pipe), and ends it if it hasn't after 5 s.
-fn replace_unsupervised() {
-    let running = find_processes(LAUNCHER_EXE);
-    if running.is_empty() {
-        return;
+/// What `replace_unsupervised` found.
+#[derive(Debug, PartialEq)]
+enum Replaced {
+    /// No launcher at all (or none it could identify).
+    Nothing,
+    /// At least one launcher from the supervisor's folder, now gone.
+    Ours,
+    /// Only launchers from elsewhere (a dev build), left running.
+    OnlyOthers,
+}
+
+/// Asks any launcher already running from `launcher`'s path to quit (over its pipe), and ends it if it hasn't after
+/// 5 s. Launchers from other folders are left alone.
+fn replace_unsupervised(launcher: &Path) -> Replaced {
+    let (ours, others) = running_launchers(launcher);
+    for (pid, path) in &others {
+        log(&format!("a launcher from {} (pid {pid}) is running; leaving it alone", path.display()));
     }
-    log(&format!("replacing {} running launcher(s) with a supervised one", running.len()));
+    if ours.is_empty() {
+        return if others.is_empty() { Replaced::Nothing } else { Replaced::OnlyOthers };
+    }
+    log(&format!("replacing {} running launcher(s) with a supervised one", ours.len()));
 
     if let Ok(mut pipe) = OpenOptions::new().write(true).open(LAUNCHER_PIPE) {
-        let _ = pipe.write_all(b"quit\n");
+        // Only our launcher gets "quit": the pipe's server may be one from another folder.
+        let server = pipe_server_pid(&pipe);
+        if server.is_some_and(|pid| ours.contains(&pid)) || (server.is_none() && others.is_empty()) {
+            let _ = pipe.write_all(b"quit\n");
+        }
     }
-    for pid in running {
+    for pid in ours {
         let access = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
         let Ok(handle) = (unsafe { OpenProcess(access, false, pid) }) else { continue };
         if unsafe { WaitForSingleObject(handle, 5000) } != WAIT_OBJECT_0 {
@@ -196,6 +271,70 @@ fn replace_unsupervised() {
         }
         let _ = unsafe { CloseHandle(handle) };
     }
+    Replaced::Ours
+}
+
+/// Waits until no launcher from another folder runs, so the supervised one can start without ending a dev build.
+fn wait_for_others(launcher: &Path) {
+    loop {
+        let (_, others) = running_launchers(launcher);
+        let Some((pid, _)) = others.first() else { return };
+        let Ok(handle) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, *pid) }) else {
+            sleep(Duration::from_secs(5));
+            continue;
+        };
+        log(&format!("waiting for launcher {pid} to exit before starting a supervised one"));
+        unsafe {
+            WaitForSingleObject(handle, INFINITE);
+            let _ = CloseHandle(handle);
+        }
+    }
+}
+
+/// The running `GlazeLauncher.exe` processes: those started from `launcher`'s path (pids), and the others (pid and
+/// path). A process whose path can't be read counts as ours, as matching by name did before.
+fn running_launchers(launcher: &Path) -> (Vec<u32>, Vec<(u32, PathBuf)>) {
+    let (mut ours, mut others) = (Vec::new(), Vec::new());
+    for pid in find_processes(LAUNCHER_EXE) {
+        match process_path(pid) {
+            Some(path) if !same_file(&path, launcher) => others.push((pid, path)),
+            _ => ours.push(pid),
+        }
+    }
+    (ours, others)
+}
+
+/// The full path of a process's exe.
+fn process_path(pid: u32) -> Option<PathBuf> {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buffer = [0u16; 1024];
+    let mut len = buffer.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut len) };
+    let _ = unsafe { CloseHandle(handle) };
+    ok.ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer[..len as usize])))
+}
+
+/// The process serving the named pipe this client handle is connected to.
+fn pipe_server_pid(pipe: &std::fs::File) -> Option<u32> {
+    use std::os::windows::io::AsRawHandle;
+    let mut pid = 0u32;
+    unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut pid) }.ok()?;
+    Some(pid)
+}
+
+/// Whether two paths name the same file: resolved when both exist, otherwise compared as text (Windows paths ignore
+/// case, `/` is `\`, and a `\\?\` prefix doesn't matter).
+fn same_file(a: &Path, b: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return normalized(&a) == normalized(&b);
+    }
+    normalized(a) == normalized(b)
+}
+
+fn normalized(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    text.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(text)
 }
 
 fn find_processes(exe_name: &str) -> Vec<u32> {
@@ -272,4 +411,59 @@ fn log(message: &str) {
 fn local_time() -> String {
     let t = unsafe { GetLocalTime() };
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn occasional_crashes_restart_with_a_growing_delay() {
+        let t0 = Instant::now();
+        let mut crashes = Vec::new();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        assert_eq!(after_crash(&mut crashes, at(0)), Next::Restart(Duration::ZERO));
+        assert_eq!(after_crash(&mut crashes, at(5)), Next::Restart(Duration::from_secs(2)));
+        assert_eq!(after_crash(&mut crashes, at(12)), Next::Restart(Duration::from_secs(10)));
+        assert_eq!(after_crash(&mut crashes, at(27)), Next::Restart(Duration::from_secs(60)));
+        // Calm again: one crash an hour later restarts at once.
+        assert_eq!(after_crash(&mut crashes, at(3600)), Next::Restart(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_crash_loop_gives_up_once_ten_fall_within_ten_minutes() {
+        let t0 = Instant::now();
+        let mut crashes = Vec::new();
+        // Crashing 5 s after every start, with the supervisor's delays in between.
+        let mut now = t0;
+        let mut restarts = 0;
+        while let Next::Restart(delay) = after_crash(&mut crashes, now) {
+            restarts += 1;
+            now += delay + Duration::from_secs(5);
+        }
+        assert_eq!(restarts, GIVE_UP_AFTER - 1);
+        assert!(now.duration_since(t0) < GIVE_UP_WINDOW, "gave up after {:?}", now.duration_since(t0));
+
+        // One crash every two minutes never gets there.
+        let mut crashes = Vec::new();
+        for k in 0..60 {
+            assert!(matches!(after_crash(&mut crashes, t0 + Duration::from_secs(120 * k)), Next::Restart(_)), "crash {k}");
+        }
+    }
+
+    #[test]
+    fn launcher_paths_match_whole_paths_in_any_case() {
+        let ours = Path::new(r"C:\Users\Someone\.glzr\launcher\GlazeLauncher.exe");
+        assert!(same_file(ours, Path::new(r"c:\users\someone\.GLZR\launcher\glazelauncher.EXE")));
+        assert!(same_file(ours, Path::new(r"\\?\C:\Users\Someone\.glzr\launcher\GlazeLauncher.exe")));
+        assert!(same_file(ours, Path::new("C:/Users/Someone/.glzr/launcher/GlazeLauncher.exe")));
+        assert!(!same_file(ours, Path::new(r"C:\src\launcher\bin\Release\GlazeLauncher.exe")), "a dev build elsewhere");
+    }
+
+    #[test]
+    fn an_existing_file_matches_itself_through_another_spelling() {
+        let exe = std::env::current_exe().unwrap();
+        let upper = PathBuf::from(exe.to_string_lossy().to_uppercase());
+        assert!(same_file(&exe, &upper));
+    }
 }
