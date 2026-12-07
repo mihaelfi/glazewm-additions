@@ -55,6 +55,8 @@ internal sealed class PluginHost : IDisposable
     public static readonly TimeSpan ApplyInterval = TimeSpan.FromMilliseconds(100);
     public static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(3);
     public static readonly TimeSpan InvokeWait = TimeSpan.FromMilliseconds(1500);
+    /// <summary>A <c>preview</c> reply may take this long (a plugin may take the picture first).</summary>
+    public static readonly TimeSpan PreviewTimeout = TimeSpan.FromSeconds(3);
     private const int LogLinesPerMinute = 20;
 
     private sealed class PluginEntry(string id)
@@ -538,6 +540,50 @@ internal sealed class PluginHost : IDisposable
         }
         catch (OperationCanceledException) { throw new ActionFailedException($"{name} disconnected"); }
         catch (TimeoutException) { return null; }
+    }
+
+    /// <summary>Asks the instance that sent <paramref name="row"/> for a picture of it (<c>preview</c>). Null when it has none,
+    /// doesn't answer within <see cref="PreviewTimeout"/>, or sends something that isn't a valid picture; cancelling
+    /// (the selection moved) sends <c>$/cancelRequest</c>.</summary>
+    /// <param name="windowVisible">The item's window is on screen now, so the plugin may take a new picture of it.</param>
+    public async Task<PreviewImage?> PreviewAsync(PluginRow row, string searchId, int maxWidth, bool windowVisible,
+        CancellationToken cancel)
+    {
+        var instance = row.Instance;
+        if (instance.Rpc.IsClosed || !IsEnabled(instance.Declaration.Id)) return null;
+        var itemNode = new JsonObject { ["id"] = row.Item.Id, ["type"] = row.Item.Type };
+        if (row.Item.Data is { } data) itemNode["data"] = JsonNode.Parse(data.GetRawText());
+        try
+        {
+            var reply = await instance.Rpc.RequestAsync("preview", new JsonObject
+            {
+                ["search"] = searchId,
+                ["item"] = itemNode,
+                ["maxWidth"] = maxWidth,
+                ["windowVisible"] = windowVisible,
+            }, PreviewTimeout, cancel);
+            var image = PluginParser.ParsePreviewReply(reply, out var problem);
+            if (problem is not null) Log.Info($"plugin {instance.Rpc.Name}: preview ignored: {problem}");
+            return image;
+        }
+        catch (PluginRpcException e) when (e.Code is PluginRpcException.Cancelled or PluginRpcException.ItemGone) { return null; }
+        catch (PluginRpcException e) { Log.Info($"plugin {instance.Rpc.Name}: preview failed: {e.Message}"); return null; }
+        catch (TimeoutException) { return null; }
+        catch (OperationCanceledException) { return null; }
+    }
+
+    /// <summary>The processes whose built-in <paramref name="builtin"/> rows a connected, switched-on plugin replaces
+    /// (<c>supersedes</c> with <c>plugin.pid</c>).</summary>
+    public IReadOnlySet<int> SupersededProcesses(string builtin)
+    {
+        var pids = new HashSet<int>();
+        lock (_gate)
+            foreach (var entry in _entries.Values)
+                if (IsEnabled(entry.Id))
+                    foreach (var instance in entry.Instances)
+                        if (!instance.Rpc.IsClosed && instance.Declaration.Pid is { } pid && instance.Declaration.Supersedes?.Contains(builtin) == true)
+                            pids.Add(pid);
+        return pids;
     }
 
     /// <summary>Hides an item the plugin says is gone, until its next list.</summary>

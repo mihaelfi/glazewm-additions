@@ -103,6 +103,21 @@ public sealed class WindowPreviewTests : IDisposable
         new(key, "Release plan", "Edge", windowVisible: false, _ => Task.FromResult<PreviewImage?>(null));
 
     [Fact]
+    public void A_plugin_item_with_a_picture_asks_for_it_unless_it_is_in_front()
+    {
+        var edge = TestData.Window("Edge", "msedge", "12");
+        var picture = Picture("edge#1:tabs:7@100");
+
+        // A background tab: its window meanwhile, with the note; the picture replaces it when it comes.
+        Assert.Equal(new PreviewTarget(edge.Handle, PreviewTargets.BackgroundTabNote, picture),
+            PreviewTargets.ForPlugin(edge, null, picture));
+        // The tab in front: the live window is exact.
+        Assert.Equal(new PreviewTarget(edge.Handle), PreviewTargets.ForPlugin(edge, null, picture, front: true));
+        // No window found: only the picture.
+        Assert.Equal(new PreviewTarget(0, null, picture), PreviewTargets.ForPlugin(null, new WindowRef(null, 5, "msedge", null), picture));
+    }
+
+    [Fact]
     public void Pictures_are_the_same_target_until_the_plugin_takes_a_new_one()
     {
         Assert.Equal(new PreviewTarget(1, null, Picture("a@100")), new PreviewTarget(1, null, Picture("a@100")));

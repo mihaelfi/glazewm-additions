@@ -59,6 +59,24 @@ public sealed class BrowserTabTests : IDisposable
     }
 
     [Fact]
+    public void A_browser_whose_extension_is_connected_lists_its_own_tabs()
+    {
+        IReadOnlySet<int> replaced = new HashSet<int> { 2 };
+        var provider = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(), _actions, superseded: () => replaced)
+        {
+            Tabs =
+            [
+                new(_chrome, 1, "1.1", "Release notes", IsActive: true),
+                new(_edge, 2, "2.1", "Release inbox", IsActive: true),
+            ],
+        };
+
+        Assert.Equal(["Release notes"], provider.Search(Context("release")).Select(r => r.Item.Title));
+        replaced = new HashSet<int>();
+        Assert.Equal(2, provider.Search(Context("release")).Count());
+    }
+
+    [Fact]
     public void Browsers_are_found_by_process_name_in_any_case()
     {
         Assert.Same(BrowserProfile.Edge, BrowserProfile.For("msedge"));

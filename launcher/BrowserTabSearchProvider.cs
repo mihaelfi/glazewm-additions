@@ -9,7 +9,7 @@ namespace GlazeLauncher;
 /// </summary>
 internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null,
     SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null, TabUrls? tabUrls = null,
-    TabCaptures? captures = null)
+    TabCaptures? captures = null, Func<IReadOnlySet<int>>? superseded = null)
     : IRefreshableSearchProvider, IAliasTargets
 {
     private const string PageGlyph = "\uE774";
@@ -99,8 +99,11 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         var pageAliases = PageAliasHits(context);
         var saved = SavedPages;
         var inferred = Options.InferUrls ? _inferred : NoGuesses;
+        // Browsers whose extension is connected (a plugin that supersedes these rows) list their own tabs.
+        var replaced = superseded?.Invoke();
         foreach (var tab in tabs)
         {
+            if (replaced is { Count: > 0 } && replaced.Contains((int)tab.ProcessId)) continue;
             // The tab's page: the address bar's (exact) or, for a background tab, History's guess.
             var guess = tab.Url is null && inferred.Count > 0 ? inferred.GetValueOrDefault(TabUrls.Key(tab)) : null;
             var page = tab.IsActive && tab.Url is { Length: > 0 } exact ? exact : guess?.Url;

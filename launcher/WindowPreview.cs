@@ -74,9 +74,14 @@ internal static class PreviewTargets
         return new PreviewTarget(window.Handle, running.Count > 1 ? $"1 of {running.Count} windows: the one Enter focuses" : null);
     }
 
-    /// <summary>A plugin item: the managed window its <c>window</c> reference resolved to, else the handle it named.</summary>
-    public static PreviewTarget? ForPlugin(WmWindow? resolved, WindowRef? reference) =>
-        ForWindow(resolved) ?? (reference?.Hwnd is { } hwnd ? ForWindow(hwnd) : null);
+    /// <summary>A plugin item: the managed window its <c>window</c> reference resolved to, else the handle it named. An item
+    /// that isn't in front in its window but has a <paramref name="picture"/> asks for it, showing its window meanwhile.</summary>
+    public static PreviewTarget? ForPlugin(WmWindow? resolved, WindowRef? reference, PreviewPicture? picture = null, bool front = false)
+    {
+        var window = ForWindow(resolved) ?? (reference?.Hwnd is { } hwnd ? ForWindow(hwnd) : null);
+        if (picture is null || front) return window;
+        return new PreviewTarget(window?.Handle ?? 0, window is null ? null : BackgroundTabNote, picture);
+    }
 }
 
 /// <summary>Where the preview goes relative to the launcher.</summary>

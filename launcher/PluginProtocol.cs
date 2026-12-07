@@ -32,18 +32,28 @@ internal sealed record PluginType(string Id, PluginBase Extends, IReadOnlyList<P
 internal sealed record PluginSearch(string Id, string Title, string Chip, char? Prefix, string Placeholder, PluginSearchMode Mode,
     IReadOnlyList<string>? Types, int SectionSize, int MinQueryLength, bool RefreshOnOpen, bool Shared);
 
+/// <param name="Supersedes">Built-in providers this plugin replaces for its own process (<see cref="PluginParser.Supersedable"/>),
+/// when it also gave <c>plugin.pid</c>: the browser extension replaces the built-in tab rows of its browser.</param>
 internal sealed record PluginDeclaration(int ProtocolVersion, string Id, string Name, string? Version, PluginIcon? Icon, string? Instance,
-    int? Pid, IReadOnlyList<PluginSearch> Searches, IReadOnlyList<PluginType> Types, IReadOnlyList<string> UrlSchemes)
+    int? Pid, IReadOnlyList<PluginSearch> Searches, IReadOnlyList<PluginType> Types, IReadOnlyList<string> UrlSchemes,
+    IReadOnlyList<string>? Supersedes = null)
 {
     /// <summary>A local type by id, or a base type used directly ("path").</summary>
     public PluginType? TypeFor(string id) =>
         Types.FirstOrDefault(t => t.Id == id) ?? (PluginParser.BaseByName(id) is { } b and not PluginBase.None ? new PluginType(id, b, [], null, null) : null);
 }
 
-/// <param name="Raw">The item as sent (for <c>invoke</c>'s base fields).</param>
+/// <param name="Preview">The plugin can send a picture of the item (<c>preview</c> request).</param>
 internal sealed record PluginItem(string Id, string Type, string Title, string Subtitle, IReadOnlyList<string> Keywords, PluginIcon? Icon,
     string Badge, int[]? Highlight, WindowRef? Window, IReadOnlyList<string>? Actions, JsonElement? Data,
-    string? Path, bool? IsFolder, string? Url, string? Text);
+    string? Path, bool? IsFolder, string? Url, string? Text, PluginPreview? Preview = null);
+
+/// <summary>An item's <c>preview</c> hint.</summary>
+/// <param name="CapturedAt">When the plugin's picture was taken (Unix ms); null when it has none yet but may take one on request.
+/// A new value means a new picture.</param>
+/// <param name="Front">The item is what its window shows now (the tab in front), so the live window preview is exact.</param>
+internal sealed record PluginPreview(long? CapturedAt, bool Front);
+
 
 /// <summary>A stdio plugin's manifest (<c>plugins\*.json</c> or <c>plugins\*\plugin.json</c>).</summary>
 internal sealed record PluginManifest(string File, PluginDeclaration Declaration, string Command, IReadOnlyList<string> Args,
@@ -132,8 +142,48 @@ internal static class PluginParser
         if (requireSearches && searches.Count == 0 && !root.TryGetProperty("searches", out _)) problems.Errors.Add("searches: missing");
         else if (requireSearches && searches.Count == 0) problems.Errors.Add("searches: none is valid");
 
+        var supersedes = new List<string>();
+        if (root.TryGetProperty("supersedes", out var sup) && sup.ValueKind == JsonValueKind.Array)
+            foreach (var s in sup.EnumerateArray())
+            {
+                var name2 = s.ValueKind == JsonValueKind.String ? s.GetString()! : s.ToString();
+                if (!Supersedable.Contains(name2)) problems.Warnings.Add($"supersedes: '{name2}' isn't a built-in that can be replaced; ignored");
+                else if (pid is null) problems.Warnings.Add($"supersedes: '{name2}' needs plugin.pid; ignored");
+                else if (!supersedes.Contains(name2)) supersedes.Add(name2);
+            }
+
         if (problems.Errors.Count > 0) return null;
-        return new PluginDeclaration(version, id!, name!.Trim(), Cut(Str(plugin, "version"), 40), icon, instance, pid, searches, types, schemes);
+        return new PluginDeclaration(version, id!, name!.Trim(), Cut(Str(plugin, "version"), 40), icon, instance, pid, searches, types, schemes,
+            supersedes.Count > 0 ? supersedes : null);
+    }
+
+    /// <summary>Built-in providers a plugin may replace for its own process (<c>supersedes</c>).</summary>
+    public static readonly IReadOnlyList<string> Supersedable = [BrowserTabsBuiltin];
+    public const string BrowserTabsBuiltin = "browserTabs";
+
+    /// <summary>The largest picture a <c>preview</c> reply may carry (decoded bytes) and its largest side in pixels.</summary>
+    public const int MaxPreviewBytes = 1024 * 1024, MaxPreviewSide = PreviewPicture.MaxSide;
+
+    /// <summary>Reads a <c>preview</c> reply: <c>{"image": "data:image/jpeg;base64,…", "capturedAt": ms}</c>. Null when there is
+    /// no picture, or it isn't a PNG or JPEG data URL within <see cref="MaxPreviewBytes"/>.</summary>
+    public static PreviewImage? ParsePreviewReply(JsonElement reply, out string? problem)
+    {
+        problem = null;
+        if (reply.ValueKind != JsonValueKind.Object || Str(reply, "image") is not { } image) return null;
+        const string Base64 = ";base64,";
+        int comma = image.IndexOf(Base64, StringComparison.Ordinal);
+        var mime = comma > 5 && image.StartsWith("data:", StringComparison.Ordinal) ? image[5..comma].ToLowerInvariant() : null;
+        if (mime is not ("image/png" or "image/jpeg")) { problem = "image: not a PNG or JPEG data URL"; return null; }
+        var data = image.AsSpan(comma + Base64.Length);
+        if (data.Length > (MaxPreviewBytes + 2) / 3 * 4) { problem = $"image: larger than {MaxPreviewBytes / 1024} KB"; return null; }
+        var bytes = new byte[data.Length * 3 / 4 + 3];
+        if (!Convert.TryFromBase64Chars(data, bytes, out int length)) { problem = "image: not valid base64"; return null; }
+        bytes = bytes[..length];
+        bool png = length > 8 && bytes[0] == 0x89 && bytes[1] == (byte)'P' && bytes[2] == (byte)'N' && bytes[3] == (byte)'G';
+        bool jpeg = length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+        if (!png && !jpeg) { problem = "image: the data isn't a PNG or JPEG"; return null; }
+        long at = reply.TryGetProperty("capturedAt", out var c) && c.ValueKind == JsonValueKind.Number && c.TryGetInt64(out long v) && v > 0 ? v : 0;
+        return new PreviewImage(bytes, at);
     }
 
     private static List<PluginType> ParseTypes(JsonElement root, PluginProblems problems)
@@ -406,9 +456,15 @@ internal static class PluginParser
         if (!AllowedUrl(url, declaration.UrlSchemes)) url = null;
         var text = Cut(Str(e, "text"), MaxText);
 
+        PluginPreview? preview = null;
+        if (e.TryGetProperty("preview", out var pv) && pv.ValueKind == JsonValueKind.Object)
+            preview = new PluginPreview(
+                pv.TryGetProperty("capturedAt", out var ca) && ca.ValueKind == JsonValueKind.Number && ca.TryGetInt64(out long at) && at > 0 ? at : null,
+                Bool(pv, "front", false));
+
         return new PluginItem(Cut(id, 256)!, type.Id, Cut(OneLine(title), 300)!.Trim(), Cut(OneLine(Str(e, "subtitle") ?? ""), 300)!.Trim(),
             keywords, ParseIcon(e, "icon"), Cut(OneLine(Str(e, "badge") ?? ""), 12)!, highlight, ParseWindow(e, "window"), actions, data,
-            path, isFolder, url, text);
+            path, isFolder, url, text, preview);
     }
 
     // ---- manifests ----

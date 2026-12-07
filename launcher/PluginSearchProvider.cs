@@ -236,9 +236,22 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             AliasKey = key,
             FixedTitleMatches = fixedMatches,
             BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
-            Preview = PreviewTargets.ForPlugin(window, item.Window),
+            Preview = PreviewTargets.ForPlugin(window, item.Window, Picture(row, search, window), item.Preview?.Front == true),
             Actions = ctx => PluginActions.Build(_host, row, search, ctx, context.Query.Text, services),
         };
+    }
+
+    /// <summary>The widest picture the launcher asks a plugin for, in pixels (the preview is at most 640 DIPs wide).</summary>
+    internal const int PictureWidth = 640;
+
+    /// <summary>An item's picture, when the plugin says it can send one.</summary>
+    private PreviewPicture? Picture(PluginRow row, string search, WmWindow? window)
+    {
+        if (row.Item.Preview is not { } hint) return null;
+        var key = $"{PluginId}#{row.Instance.Order}:{search}:{row.Item.Id}@{hint.CapturedAt?.ToString() ?? "-"}";
+        bool visible = window is { Shown: true } && window.State != "minimized";
+        return new PreviewPicture(key, row.Item.Title, row.Instance.Declaration.Name, visible,
+            cancel => _host.PreviewAsync(row, search, PictureWidth, visible, cancel));
     }
 }
 

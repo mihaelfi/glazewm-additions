@@ -57,6 +57,12 @@ public partial class App : Application
             Shutdown(RestartHelper.Run(e.Args[1], new Win32Elevation()));
             return;
         }
+        // Started by Chrome or Edge as the browser extension's native messaging host: relay only (BrowserBridge.cs).
+        if (BrowserBridge.IsBrowserLaunch(e.Args))
+        {
+            Shutdown(BrowserBridge.Run(e.Args));
+            return;
+        }
         var command = ParseCommand(e.Args);
         // A replacement for a crashed instance: wait for the old one to go instead of talking to it.
         bool restart = e.Args.Contains("--restart");

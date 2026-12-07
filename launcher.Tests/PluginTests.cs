@@ -106,7 +106,7 @@ internal sealed class FakePlugin : IAsyncDisposable
         while (!Closed)
         {
             JsonElement request;
-            try { request = await ExpectAsync(m => m.TryGetProperty("method", out var x) && m.TryGetProperty("id", out _) && x.GetString() is "invoke" or "search", 60_000); }
+            try { request = await ExpectAsync(m => m.TryGetProperty("method", out var x) && m.TryGetProperty("id", out _) && x.GetString() is "invoke" or "search" or "preview", 60_000); }
             catch (Exception) { return; }
             var reply = OnRequest?.Invoke(request);
             var id = JsonNode.Parse(request.GetProperty("id").GetRawText());
@@ -216,6 +216,128 @@ public sealed class PluginTests : IDisposable
         var problems = new PluginProblems();
         Assert.Null(PluginParser.ParseDeclaration(JsonDocument.Parse(json).RootElement, problems));
         Assert.NotEmpty(problems.Errors);
+    }
+
+    private const string Browser = """
+        {"protocolVersion":1,"plugin":{"id":"browser","name":"Edge","instance":"Work","pid":4242},
+         "supersedes":["browserTabs","files"],
+         "searches":[{"id":"tabs","title":"Edge tabs","mode":"push"}],
+         "types":[{"id":"tab","extends":"url","actions":[{"id":"switch","title":"Switch to tab"}]}]}
+        """;
+
+    [Fact]
+    public void A_plugin_may_supersede_the_built_in_browser_tabs_for_its_own_process()
+    {
+        var problems = new PluginProblems();
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse(Browser).RootElement, problems)!;
+        Assert.Equal(["browserTabs"], d.Supersedes);
+        Assert.Contains(problems.Warnings, w => w.Contains("'files'"));
+
+        // Without plugin.pid there is no process to replace.
+        problems = new PluginProblems();
+        d = PluginParser.ParseDeclaration(JsonDocument.Parse(Browser.Replace(""","pid":4242""", "")).RootElement, problems)!;
+        Assert.Null(d.Supersedes);
+        Assert.Contains(problems.Warnings, w => w.Contains("needs plugin.pid"));
+    }
+
+    [Fact]
+    public void Items_carry_their_preview_hint()
+    {
+        var problems = new PluginProblems();
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse(Browser).RootElement, problems)!;
+        var items = PluginParser.ParseItems(JsonDocument.Parse("""
+            [{"id":"1","type":"tab","title":"a","url":"https://a.example/","preview":{"capturedAt":1700000000000,"front":true}},
+             {"id":"2","type":"tab","title":"b","url":"https://b.example/","preview":{}},
+             {"id":"3","type":"tab","title":"c","url":"https://c.example/","preview":{"capturedAt":"soon"}},
+             {"id":"4","type":"tab","title":"d","url":"https://d.example/"}]
+            """).RootElement, d, d.Searches[0], 100, out _, []);
+
+        Assert.Equal(new PluginPreview(1700000000000, true), items[0].Preview);
+        Assert.Equal(new PluginPreview(null, false), items[1].Preview);
+        Assert.Equal(new PluginPreview(null, false), items[2].Preview);
+        Assert.Null(items[3].Preview);
+    }
+
+    private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4];
+    private static readonly byte[] Png = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0];
+
+    private static JsonElement Reply(string json) => JsonDocument.Parse(json).RootElement;
+
+    [Fact]
+    public void A_preview_reply_must_be_a_small_png_or_jpeg_data_url()
+    {
+        var jpeg = PluginParser.ParsePreviewReply(Reply($$"""{"image":"data:image/jpeg;base64,{{Convert.ToBase64String(Jpeg)}}","capturedAt":123}"""), out var problem);
+        Assert.Null(problem);
+        Assert.Equal(Jpeg, jpeg!.Bytes);
+        Assert.Equal(123, jpeg.CapturedAt);
+        Assert.Equal(Png, PluginParser.ParsePreviewReply(Reply($$"""{"image":"data:image/png;base64,{{Convert.ToBase64String(Png)}}"}"""), out _)!.Bytes);
+
+        Assert.Null(PluginParser.ParsePreviewReply(Reply("""{"image":null}"""), out problem));
+        Assert.Null(problem);
+        Assert.Null(PluginParser.ParsePreviewReply(Reply($$"""{"image":"data:image/svg+xml;base64,{{Convert.ToBase64String(Png)}}"}"""), out problem));
+        Assert.Contains("PNG or JPEG data URL", problem);
+        Assert.Null(PluginParser.ParsePreviewReply(Reply("""{"image":"data:image/png;base64,***"}"""), out problem));
+        Assert.Contains("base64", problem);
+        // The bytes must be what the type says.
+        Assert.Null(PluginParser.ParsePreviewReply(Reply($$"""{"image":"data:image/png;base64,{{Convert.ToBase64String("<svg/>"u8.ToArray())}}"}"""), out problem));
+        Assert.Contains("isn't a PNG or JPEG", problem);
+        var big = new byte[PluginParser.MaxPreviewBytes + 10];
+        Jpeg.CopyTo(big, 0);
+        Assert.Null(PluginParser.ParsePreviewReply(Reply($$"""{"image":"data:image/jpeg;base64,{{Convert.ToBase64String(big)}}"}"""), out problem));
+        Assert.Contains("larger than", problem);
+    }
+
+    [Fact]
+    public async Task Preview_asks_the_instance_that_sent_the_item_and_superseding_lasts_while_it_is_connected()
+    {
+        var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(Browser);
+        await plugin.PushAsync("tabs", """[{"id":"7","type":"tab","title":"Plan","url":"https://plan.example/","data":{"tab":7},"preview":{"capturedAt":5}}]""");
+        await Until(() => _host.Rows("browser", "tabs").Count == 1);
+        Assert.Equal([4242], _host.SupersededProcesses(PluginParser.BrowserTabsBuiltin));
+
+        JsonElement? asked = null;
+        plugin.OnRequest = request =>
+        {
+            asked = request;
+            return new JsonObject { ["image"] = "data:image/jpeg;base64," + Convert.ToBase64String(Jpeg), ["capturedAt"] = 5 };
+        };
+        plugin.AnswerRequests();
+        var image = await _host.PreviewAsync(_host.Rows("browser", "tabs")[0], "tabs", 640, windowVisible: true, CancellationToken.None);
+
+        Assert.Equal(Jpeg, image!.Bytes);
+        var p = asked!.Value.GetProperty("params");
+        Assert.Equal("preview", asked.Value.GetProperty("method").GetString());
+        Assert.Equal("7", p.GetProperty("item").GetProperty("id").GetString());
+        Assert.Equal(7, p.GetProperty("item").GetProperty("data").GetProperty("tab").GetInt32());
+        Assert.Equal(640, p.GetProperty("maxWidth").GetInt32());
+        Assert.True(p.GetProperty("windowVisible").GetBoolean());
+
+        // Switched off, or gone: the built-in rows come back.
+        Assert.True(_settings.Update(s => s.Plugins["browser"] = new PluginSettings { Enabled = false }));
+        Assert.Empty(_host.SupersededProcesses(PluginParser.BrowserTabsBuiltin));
+        Assert.True(_settings.Update(s => s.Plugins["browser"].Enabled = true));
+        Assert.Equal([4242], _host.SupersededProcesses(PluginParser.BrowserTabsBuiltin));
+        await plugin.DisposeAsync();
+        await Until(() => _host.SupersededProcesses(PluginParser.BrowserTabsBuiltin).Count == 0);
+    }
+
+    [Fact]
+    public async Task A_preview_the_launcher_stops_waiting_for_is_cancelled()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(Browser);
+        await plugin.PushAsync("tabs", """[{"id":"7","type":"tab","title":"Plan","url":"https://plan.example/","preview":{}}]""");
+        await Until(() => _host.Rows("browser", "tabs").Count == 1);
+        using var cancel = new CancellationTokenSource();
+
+        var preview = _host.PreviewAsync(_host.Rows("browser", "tabs")[0], "tabs", 640, false, cancel.Token);
+        var request = await FakePlugin.Method(plugin, "preview");
+        cancel.Cancel();
+
+        Assert.Null(await preview);
+        var cancelled = await FakePlugin.Method(plugin, "$/cancelRequest");
+        Assert.Equal(request.GetProperty("id").GetInt64(), cancelled.GetProperty("params").GetProperty("id").GetInt64());
     }
 
     [Fact]

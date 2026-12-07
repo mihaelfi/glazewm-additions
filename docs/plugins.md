@@ -19,7 +19,8 @@ Contents: [Overview](#overview) · [Transport](#transport) · [Discovery](#disco
 [Items](#items) · [Push mode](#push-mode) · [Query mode](#query-mode) · [Invoke](#invoke) · [Other messages](#other-messages) ·
 [Errors](#errors) · [Limits and timeouts](#limits-and-timeouts) · [Versioning](#versioning) · [Security and privacy](#security-and-privacy) ·
 [Manifest folder (stdio plugins)](#manifest-folder-stdio-plugins) · [How results appear](#how-results-appear-in-the-launcher) ·
-[Worked example: VS Code](#worked-example-vs-code) · [Minimal plugin](#minimal-plugin) · [Reserved for later](#reserved-for-later)
+[Worked example: VS Code](#worked-example-vs-code) · [Minimal plugin](#minimal-plugin) · [Previews](#previews) ·
+[Browser extension relay](#browser-extension-relay) · [Reserved for later](#reserved-for-later)
 
 ## Overview
 
@@ -137,6 +138,7 @@ closes the connection. A stdio plugin sends it as soon as it starts (it has 5 s 
 | `searches` | yes* | What it can search: [Searches](#searches). At least one. *A stdio plugin may leave it out to use its manifest's. |
 | `types` | no* | Its result types and their actions: [Result types](#result-types-and-actions). *Same rule as `searches`. |
 | `urlSchemes` | no | Extra URL schemes the `url` base may open for this plugin's items (`vscode`, `obsidian`). `http`, `https` and `mailto` are always allowed. |
+| `supersedes` | no | Built-in providers this plugin replaces for its own process, `plugin.pid` (needed). Only `"browserTabs"` so far: while this plugin is connected and switched on, the launcher's own Browser tabs rows for windows of that process are left out (the browser extension lists them itself, with every tab's URL). Anything else is ignored with a warning. Added 2026-12-07. |
 
 ### The reply
 
@@ -395,6 +397,7 @@ What a search returns: a list of items.
 | `window` | no | A [window reference](#window-references) for the app the item lives in. It gives the row its workspace chip, ranks it with open windows, and is what `focusWindow` focuses. On a `window`-type item it's the window itself. |
 | `actions` | no | Limits this item to some of its type's actions (plugin and built-in ids), keeping the type's order: a read-only tab without `close`. Can't add actions. |
 | `data` | no | Any JSON (at most 4 KB serialized). The launcher doesn't read it; it's sent back in `invoke`. |
+| `preview` | no | `{"capturedAt": <Unix ms> \| null, "front": bool}`: the plugin can send a picture of the item for the launcher's preview (see [Previews](#previews)). `capturedAt`: when its picture was taken, `null` when it has none yet but may take one when asked; a new value means a new picture. `front`: the item is what its `window` shows now (a browser's tab in front), so the live window preview is exact and no picture is asked for. Added 2026-12-07. |
 | *base fields* | per type | `path` / `isFolder`, `url`, `window`, `text`, as the type's base needs. An item missing its base's required field loses the built-ins (an untitled editor has no `path`), but keeps the plugin's actions. |
 
 Strings are shown as plain text, never as markup. Invalid items (no `id`, no `title`, unknown `type`, a duplicate `id`) are
@@ -519,6 +522,44 @@ The reply may name a window to focus, which overrides the item's:
 
 Usage for frecency is recorded on success, unless the action has `countsAsUse: false`.
 
+## Previews
+
+With the window preview on (Settings › General), a selected row that stands for a window shows a live picture of that window
+beside the launcher. A plugin item previews its `window`. When the item has a `preview` hint and isn't `front`, the launcher
+asks the plugin for a picture of the item itself: a browser's background tab, which its window doesn't show.
+
+### `preview` (launcher → plugin, request)
+
+```json
+{"jsonrpc":"2.0","id":51,"method":"preview","params":{
+  "search": "tabs",
+  "item": { "id": "1342", "type": "tab", "data": { "tab": 1342, "window": 7 } },
+  "maxWidth": 640,
+  "windowVisible": false
+}}
+```
+
+- Sent when the row has been selected for the preview's usual delay (150 ms, 60 ms when another preview is up), for the
+  instance that sent the item. Meanwhile the preview shows the item's window (with the note "Background tab: shows the tab
+  in front"), or nothing when it has none.
+- `maxWidth`: the widest picture the launcher will show, in pixels; a wider one is scaled down.
+- `windowVisible`: the item's window is on screen now (its GlazeWM workspace is displayed and it isn't minimized). A plugin
+  that takes pictures on demand should only do so then (a browser returns stale or no frames for hidden windows).
+- When the selection moves on, the launcher sends `$/cancelRequest` and ignores the answer. It waits at most **3 s**.
+
+The reply:
+
+```json
+{"jsonrpc":"2.0","id":51,"result":{"image":"data:image/jpeg;base64,/9j/4AAQ...","capturedAt":1765130000000}}
+```
+
+- `image`: a `data:image/jpeg;base64,` or `data:image/png;base64,` URL, at most 1 MB decoded and 4096 pixels on a side;
+  anything else is ignored (and logged without its content). `null` (or `{}`) when there's no picture: the window preview
+  stays.
+- `capturedAt`: when it was taken (Unix ms); the preview's caption says "captured 3 min ago".
+- The launcher keeps the pictures it showed in memory while it's open, at most 24, and drops them when it closes. Nothing
+  is written to disk or the log.
+
 ## Other messages
 
 | Method | Direction | Kind | Meaning |
@@ -578,6 +619,8 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
   `initialize` replies with the lower of the two versions, and only a plugin older than the launcher's oldest gets `-32003`.
 - The plugin's own `version` is free-form and only shown.
 - **Additions to version 1:** 2026-12-04, `titleSegment` and `titleSeparator` in [window references](#window-references).
+  2026-12-07: the item's `preview` hint and the [`preview` request](#previews), `supersedes` in `initialize`, and the
+  [browser extension relay](#browser-extension-relay).
 
 ## Security and privacy
 
@@ -843,6 +886,25 @@ function connect(onMessage, delay = 1000) {
   socket.on('close', () => setTimeout(() => connect(onMessage, Math.min(delay * 2, 30000)), delay));
 }
 ```
+
+## Browser extension relay
+
+A browser extension can't open a named pipe; it can only talk to a **native messaging host**, a program the browser starts
+and talks to over stdin and stdout (each message a 4-byte little-endian length and UTF-8 JSON). `GlazeLauncher.exe` is that
+host: started with the extension's origin as its first argument (`chrome-extension://<id>/`), it skips everything else
+(no window, no single-instance check) and relays between the browser and the plugin pipe. The extension is the plugin and
+speaks this protocol unchanged, with two notifications from the relay itself:
+
+| Method | Meaning |
+|---|---|
+| `$/bridge/connected` | `{"browserPid": 5120, "browserExe": "C:\\...\\msedge.exe"}`: the relay reached the launcher's pipe. Send `initialize` now (as on any new connection). `browserPid` is the browser's main process (the relay's parent, past `cmd.exe`), for `plugin.pid` and window references. |
+| `$/bridge/disconnected` | The launcher went away. The relay retries (1 s, doubling to 30 s) and sends `$/bridge/connected` again. |
+
+The relay lives as long as the browser keeps the port open. Messages the extension sends while disconnected are dropped, and
+a launcher message larger than the browser's 1 MB limit is dropped (so keep previews small). The host is registered per user
+(`HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.glazelauncher.browser` and the same under `Google\Chrome`), with a
+manifest whose `path` is `GlazeLauncher.exe` and whose `allowed_origins` lists the extension's pinned id. The extension
+itself is in the plugins repository (`browser/`).
 
 ## Reserved for later
 
