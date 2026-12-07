@@ -25,15 +25,41 @@ export function linkUse(adapter: NetworkAdapter, rates: NetworkThroughput | unde
 }
 
 /** Shared scale for network graphs in bytes per second: at least 1 kb/s, rounded up to 1, 2 or 5 bits. */
+export const networkScale = (peakBytes: number) => throughputCeiling(Math.max(125, peakBytes) * 8) / 8;
+
+/** The scale for per-adapter graphs: the busiest second of any one adapter in either direction. */
 export function networkCeiling(samples: readonly { rates?: NetworkRates }[], ids: readonly string[]) {
-  let peak = 125;
+  let peak = 0;
   for (const sample of samples) {
     for (const id of ids) {
       const rates = sample.rates?.[id];
       peak = Math.max(peak, rates?.download ?? 0, rates?.upload ?? 0);
     }
   }
-  return throughputCeiling(peak * 8) / 8;
+  return networkScale(peak);
+}
+
+/** Download and upload summed over the adapters in `ids` (all of them when left out); a direction no adapter
+ * reported is undefined. */
+export function networkTotals(rates: NetworkRates | undefined, ids?: readonly string[]): NetworkThroughput {
+  let download: number | null = null;
+  let upload: number | null = null;
+  for (const id of ids ?? Object.keys(rates ?? {})) {
+    const rate = rates?.[id];
+    if (rate?.download != null) download = (download ?? 0) + rate.download;
+    if (rate?.upload != null) upload = (upload ?? 0) + rate.upload;
+  }
+  return { download, upload };
+}
+
+/** The busiest second in the window, download or upload, of the adapters in `ids` together; undefined with no data. */
+export function networkPeak(samples: readonly { rates?: NetworkRates }[], ids: readonly string[]) {
+  let peak: number | undefined;
+  for (const sample of samples) {
+    const { download, upload } = networkTotals(sample.rates, ids);
+    if (download != null || upload != null) peak = Math.max(peak ?? 0, download ?? 0, upload ?? 0);
+  }
+  return peak;
 }
 export const networkKindLabel = (kind: NetworkKind) => kind === 'wifi' ? 'Wi-Fi' : 'Ethernet';
 

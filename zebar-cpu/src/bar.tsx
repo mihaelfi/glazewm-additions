@@ -9,28 +9,18 @@ import { useBarWindowHeight } from './bar-window';
 import { formatClock, useClockTime } from './clock';
 import { describeDrive, describeDriveActivity, DriveBars, DriveUsage, useDrives } from './drives';
 import { ThermalHeatmap } from './heatmap';
+import { formatPercent } from './meters';
 import { HistoryGraph } from './history-graph';
 import { memoryPercent, type BarSample } from './collector';
 import { useBarFeed } from './metrics-feed';
-import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRates, NetworkIcon, networkKindLabel, useNetworkDetails } from './network';
+import { adapterSsid, formatNetworkRate, mainNetworkAdapter, NetworkBarRates, NetworkIcon, networkKindLabel, networkScale, networkTotals, useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
-import { throughputCeiling } from './throughput';
 import { MirrorGraph } from './throughput-graph';
 import { clearTimer, elapsedPercent, isOverdue, timerChanged, timerLabel } from './timer';
 import { appsInWorkspace, watchWorkspaceApps, type WorkspaceApp } from './workspace-apps';
 import './widget.css';
 import './bar.css';
 import './workspace-icons.css';
-
-/** Sum of one direction over every adapter in a sample; undefined when none reported it. */
-function networkTotal(sample: BarSample, direction: 'download' | 'upload') {
-  let total: number | undefined;
-  for (const rates of Object.values(sample.networkRates ?? {})) {
-    const value = rates?.[direction];
-    if (value != null) total = (total ?? 0) + value;
-  }
-  return total;
-}
 
 function LiveWeather() {
   const weather = createProvider({ type: 'weather' });
@@ -55,18 +45,15 @@ function Bar() {
   const [panelError, setPanelError] = createSignal<PanelName>();
   const [timerError, setTimerError] = createSignal(false);
   const [acknowledging, setAcknowledging] = createSignal(false);
-  const { settings, ready: settingsReady, loaded: settingsLoaded, sync } = useSettings();
+  const { settings, historySeconds, ready: settingsReady, loaded: settingsLoaded, sync } = useSettings();
   useBarWindowHeight(() => settings().barHeight);
-  const historySeconds = () => settings().historyMinutes * 60;
   const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useBarFeed(historySeconds);
   const liveSamples = createMemo(() => status() === 'live' ? samples() : []);
-  const networkCeiling = createMemo(() => {
-    let peak = 125;
-    for (const sample of liveSamples()) {
-      peak = Math.max(peak, networkTotal(sample, 'download') ?? 0, networkTotal(sample, 'upload') ?? 0);
-    }
-    return throughputCeiling(peak * 8) / 8;
-  });
+  // One scale for the card's graph: the busiest second of all adapters together.
+  const networkCeiling = createMemo(() => networkScale(Math.max(0, ...liveSamples().map(sample => {
+    const totals = networkTotals(sample.networkRates);
+    return Math.max(totals.download ?? 0, totals.upload ?? 0);
+  }))));
   createEffect(() => sync(settingsVersion()));
   const panels = usePanelToggle();
   const allDrives = useDrives();
@@ -91,15 +78,12 @@ function Bar() {
   battery.onOutput(setCharge);
 
   const latest = () => samples().at(-1);
-  const cpuLabel = () => status() === 'live' ? `${latest()?.total}%` : '—';
+  const cpuLabel = () => formatPercent(status() === 'live' ? latest()?.total : undefined);
   const ramValues = createMemo(() =>
     status() === 'live' ? samples().map(sample => memoryPercent(sample.memory)) : [],
   );
   const ramUsage = () => ramValues().at(-1);
-  const ramLabel = () => {
-    const usage = ramUsage();
-    return usage === undefined ? '—' : `${Math.round(usage)}%`;
-  };
+  const ramLabel = () => formatPercent(ramUsage());
 
   // The GPU chosen in settings, or by default the one with the most video memory.
   const gpu = createMemo(() => gpuIndex(settings(), gpus()));
@@ -107,10 +91,7 @@ function Bar() {
     status() === 'live' ? samples().map(sample => sample.gpu?.[gpu()]?.usage) : [],
   );
   const gpuUsage = () => gpuValues().at(-1);
-  const gpuLabel = () => {
-    const usage = gpuUsage();
-    return usage === undefined ? '—' : `${usage}%`;
-  };
+  const gpuLabel = () => formatPercent(gpuUsage());
   const gpuTitle = () => {
     const temperature = samples().at(-1)?.gpu?.[gpu()]?.temperature;
     const name = gpus()[gpu()]?.name ?? 'GPU';
@@ -262,7 +243,7 @@ function Bar() {
           <NetworkIcon kind={networkAdapter()?.kind} />
           <Show when={!compact('network')}>
             <MirrorGraph class="network-bar-graph" compact samples={liveSamples()} length={historySeconds()} ceiling={networkCeiling()}
-              up={sample => networkTotal(sample, 'download')} down={sample => networkTotal(sample, 'upload')} />
+              up={sample => networkTotals(sample.networkRates).download} down={sample => networkTotals(sample.networkRates).upload} />
           </Show>
           <NetworkBarRates throughput={network()?.total} />
         </button>

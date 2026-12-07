@@ -7,6 +7,7 @@ import { PanelSection } from './panel-section';
 import { formatWindow, useSettings } from './settings';
 import { CPU_HEATMAP_ROW_HEIGHT, ThermalHeatmap } from './heatmap';
 import { HistoryGraph } from './history-graph';
+import { formatPercent, peakOf } from './meters';
 import { useMetricsFeed } from './metrics-feed';
 import { formatShare, ProcessHistoryTable, useProcessHistory } from './process-history';
 import './widget.css';
@@ -20,12 +21,10 @@ const titles = {
   average: 'Average CPU over the history window',
   peak: 'Highest one-second CPU in the history window',
 };
-const usageLabel = (value: number | undefined) => value === undefined ? '—' : `${value}%`;
 
 function Panel() {
   const close = useCloseActivityPanel();
-  const { settings, sync } = useSettings();
-  const historySeconds = () => settings().historyMinutes * 60;
+  const { historySeconds, sync } = useSettings();
   const { samples, status, settingsVersion } = useMetricsFeed(historySeconds);
   createEffect(() => sync(settingsVersion()));
   const latest = () => samples().at(-1);
@@ -51,11 +50,11 @@ function Panel() {
       <div class="popup-frame activity-card cpu-overview-frame">
         <PanelSection scope="cpu" id="overall" label="Overall CPU" class="cpu-overall" detail={
           <>
-            <strong class="cpu-overall-load">{status() === 'live' ? usageLabel(latest()?.total) : '—'}</strong>
+            <strong class="cpu-overall-load">{status() === 'live' ? formatPercent(latest()?.total) : '—'}</strong>
             <Show when={busiest()}>
               {cpu => (
                 <span class="panel-section-detail">
-                  Busiest · {processorLabel(cpu().index)} · {usageLabel(cpu().load)}
+                  Busiest · {processorLabel(cpu().index)} · {formatPercent(cpu().load)}
                 </span>
               )}
             </Show>
@@ -103,13 +102,13 @@ function Panel() {
             <Index each={usage()}>
               {(load, index) => {
                 const history = createMemo(() => visibleSamples().map(sample => sample.usage[index]));
-                const peak = () => history().reduce<number>((max, value) => Math.max(max, value ?? 0), 0);
+                const peak = () => peakOf(history()) ?? 0;
                 return (
                   <li class="popup-frame activity-tile cpu-processor-tile" classList={{ busiest: busiest()?.index === index }}
                     title={history().length ? `Peak ${peak()}% in the last ${formatWindow(historySeconds())}` : undefined}>
                     <div class="cpu-processor-label">
                       <span>{processorLabel(index)}</span>
-                      <strong>{status() === 'live' ? usageLabel(load()) : '—'}</strong>
+                      <strong>{status() === 'live' ? formatPercent(load()) : '—'}</strong>
                     </div>
                     <HistoryGraph compact values={history()} length={historySeconds()} />
                   </li>

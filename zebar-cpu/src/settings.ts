@@ -91,6 +91,10 @@ export class ScreensChangedError extends Error {
 export const formatWindow = (seconds: number) =>
   seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
 
+/** A span on a graph's time axis, which can be half a window: `30 s`, `1 min`, `2.5 min`. */
+export const formatSpan = (seconds: number) =>
+  seconds >= 60 ? `${Number((seconds / 60).toFixed(1))} min` : `${Math.round(seconds)} s`;
+
 export const showsDrive = (settings: Settings, letter: string) =>
   settings.drives === null || settings.drives.includes(letter);
 
@@ -190,6 +194,8 @@ export function useSettings() {
   const [profiles, setProfiles] = createSignal<ScreenProfile[]>([]);
   const [notice, setNotice] = createSignal<string>();
   const [loaded, setLoaded] = createSignal(false);
+  /** Seconds of history every graph, heatmap and process list covers. */
+  const historySeconds = () => settings().historyMinutes * 60;
   let version = 0;
   let fetching = false;
 
@@ -259,5 +265,5 @@ export function useSettings() {
     onCleanup(() => clearTimeout(timer));
   });
 
-  return { settings, ready, profile, profiles, notice, loaded, sync, save, deleteProfile, refresh };
+  return { settings, historySeconds, ready, profile, profiles, notice, loaded, sync, save, deleteProfile, refresh };
 }

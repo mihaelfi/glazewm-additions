@@ -48,3 +48,15 @@ export function shareText(value: number) {
   if (value < 10) return value.toFixed(1);
   return String(Math.round(Math.min(value, 100)));
 }
+
+/** A whole percentage, `37%`, or a dash when there is no value. */
+export const formatPercent = (value: number | undefined) => value === undefined ? '—' : `${Math.round(value)}%`;
+
+/** The highest value in a history, ignoring gaps; undefined when it has no values. */
+export function peakOf(values: readonly (number | undefined)[]) {
+  let peak: number | undefined;
+  for (const value of values) {
+    if (value !== undefined) peak = Math.max(peak ?? value, value);
+  }
+  return peak;
+}

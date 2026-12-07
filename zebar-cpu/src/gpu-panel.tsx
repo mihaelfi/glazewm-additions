@@ -6,7 +6,7 @@ import { PanelHeader } from './panel-header';
 import { PanelSection } from './panel-section';
 import { formatWindow, gpuIndex, useSettings } from './settings';
 import { HistoryGraph } from './history-graph';
-import { SegmentMeter } from './meters';
+import { formatPercent, peakOf, SegmentMeter } from './meters';
 import { formatMemory } from './memory-format';
 import { GPU_ENGINES, type GpuSample } from './collector';
 import { useMetricsFeed } from './metrics-feed';
@@ -33,16 +33,13 @@ const dedicatedColumn = {
   format: formatMemory,
 };
 
-const formatUsage = (value: number | undefined) => value === undefined ? '—' : `${value}%`;
-
 /** A missing engine index means overall adapter load. */
 const loadOf = (sample: GpuSample | undefined, index: number | undefined) =>
   index === undefined ? sample?.usage : sample?.engines[index];
 
 function GpuPanel() {
   const close = useCloseActivityPanel();
-  const { settings, loaded, sync } = useSettings();
-  const historySeconds = () => settings().historyMinutes * 60;
+  const { settings, historySeconds, loaded, sync } = useSettings();
   const { samples, status, gpus, settingsVersion } = useMetricsFeed(historySeconds);
   createEffect(() => sync(settingsVersion()));
   const [adapter, setAdapter] = createSignal(0);
@@ -64,10 +61,7 @@ function GpuPanel() {
     status() === 'live' ? samples().map(sample => sample.gpu?.[adapter()]) : [],
   );
   const history = createMemo(() => adapterHistory().map(sample => loadOf(sample, engine())));
-  const peak = createMemo(() => history().reduce<number | undefined>(
-    (highest, value) => value === undefined ? highest : Math.max(highest ?? 0, value),
-    undefined,
-  ));
+  const peak = createMemo(() => peakOf(history()));
   const selectedLoad = () => loadOf(current(), engine());
   const historyTitle = () => {
     const selected = engine();
@@ -112,9 +106,9 @@ function GpuPanel() {
 
       <PanelSection scope="gpu" id="usage" label={historyTitle()} class="popup-frame activity-card gpu-usage-card" detail={
         <>
-          <strong class="gpu-usage">{formatUsage(selectedLoad())}</strong>
+          <strong class="gpu-usage">{formatPercent(selectedLoad())}</strong>
           <Show when={peak() !== undefined}>
-            <span class="panel-section-detail">Peak {formatUsage(peak())}</span>
+            <span class="panel-section-detail">Peak {formatPercent(peak())}</span>
           </Show>
         </>
       }>
@@ -148,7 +142,7 @@ function GpuPanel() {
             {(name, index) => {
               const selected = () => engine() === index();
               const values = createMemo(() => adapterHistory().map(sample => loadOf(sample, index())));
-              const load = () => formatUsage(loadOf(current(), index()));
+              const load = () => formatPercent(loadOf(current(), index()));
               return (
                 <button
                   type="button"

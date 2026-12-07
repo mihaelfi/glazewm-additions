@@ -6,7 +6,7 @@ import { PanelHeader } from './panel-header';
 import { PanelSection } from './panel-section';
 import { formatWindow, useSettings } from './settings';
 import { HistoryGraph } from './history-graph';
-import { SegmentMeter } from './meters';
+import { formatPercent, peakOf, SegmentMeter } from './meters';
 import { formatMemory } from './memory-format';
 import { memoryPercent } from './collector';
 import { useMetricsFeed } from './metrics-feed';
@@ -21,12 +21,9 @@ const processTitles = {
   peak: 'Largest working set in the history window',
 };
 
-const formatUsage = (value: number | undefined) => value === undefined ? '—' : `${Math.round(value)}%`;
-
 function RamPanel() {
   const close = useCloseActivityPanel();
-  const { settings, sync } = useSettings();
-  const historySeconds = () => settings().historyMinutes * 60;
+  const { settings, historySeconds, sync } = useSettings();
   const { samples, status, settingsVersion } = useMetricsFeed(historySeconds);
   createEffect(() => sync(settingsVersion()));
   const { processes, window: processWindow, status: processStatus } = useProcessHistory('/memory/processes', historySeconds);
@@ -36,19 +33,16 @@ function RamPanel() {
   const history = createMemo(() =>
     status() === 'live' ? samples().map(sample => memoryPercent(sample.memory)) : [],
   );
-  const peak = createMemo(() => history().reduce<number | undefined>(
-    (highest, value) => value === undefined ? highest : Math.max(highest ?? 0, value),
-    undefined,
-  ));
+  const peak = createMemo(() => peakOf(history()));
   return (
     <main class="panel popup-frame activity-popup ram-panel tone-ram" aria-labelledby="ram-title">
       <PanelHeader id="ram-title" title="RAM Activity" onClose={close} icon={<BarIcon name="ram" />} />
 
       <PanelSection scope="ram" id="memory" label="Memory Usage" class="popup-frame activity-card ram-memory" detail={
         <>
-          <strong class="ram-usage">{formatUsage(usage())}</strong>
+          <strong class="ram-usage">{formatPercent(usage())}</strong>
           <Show when={peak() !== undefined}>
-            <span class="panel-section-detail">Peak {formatUsage(peak())}</span>
+            <span class="panel-section-detail">Peak {formatPercent(peak())}</span>
           </Show>
         </>
       }>

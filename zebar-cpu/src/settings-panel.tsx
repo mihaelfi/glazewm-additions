@@ -84,20 +84,25 @@ function SettingsPanel() {
       .catch(() => setGpus([]));
   });
 
-  async function update(change: Partial<Settings>) {
+  /** Runs one change at a time, with the fieldset disabled meanwhile; a failure shows `failed` (or why the screens
+   * changed). True when it worked. */
+  async function whileSaving(change: () => Promise<unknown>, failed: string) {
     if (saving()) return false;
     setSaving(true);
     setError('');
     try {
-      await save({ ...settings(), ...change });
+      await change();
       return true;
     } catch (failure) {
-      setError(failure instanceof ScreensChangedError ? screensChanged : "Couldn't save your changes. Try again.");
+      setError(failure instanceof ScreensChangedError ? screensChanged : failed);
       return false;
     } finally {
       setSaving(false);
     }
   }
+
+  const update = (change: Partial<Settings>) =>
+    whileSaving(() => save({ ...settings(), ...change }), "Couldn't save your changes. Try again.");
 
   const panelCount = () => PANEL_BAR_ITEMS.filter(item => settings().bar[item]).length;
   const driveShown = (letter: string) => settings().drives?.includes(letter) ?? true;
@@ -144,18 +149,8 @@ function SettingsPanel() {
     }
   }
 
-  async function forgetProfile(key: string) {
-    if (saving()) return;
-    setSaving(true);
-    setError('');
-    try {
-      await deleteProfile(key);
-    } catch (failure) {
-      setError(failure instanceof ScreensChangedError ? screensChanged : "Couldn't delete that screen setup. Try again.");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const forgetProfile = (key: string) =>
+    whileSaving(() => deleteProfile(key), "Couldn't delete that screen setup. Try again.");
 
   const otherProfiles = () => profiles().filter(other => other.key !== profile()?.key);
 
