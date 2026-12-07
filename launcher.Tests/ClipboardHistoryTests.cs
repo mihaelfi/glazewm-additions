@@ -975,4 +975,50 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.Equal(PreviewFit.MinAspect, one);
         Assert.InRange(many, 1.5, PreviewFit.MaxAspect);
     }
+
+    // ------------------------------------------------------------ paste as plain text
+
+    [Fact]
+    public async Task Ctrl_Shift_Enter_pastes_a_rich_entry_as_plain_text_and_the_setting_swaps_it_with_Enter()
+    {
+        var history = History();
+        var html = CfHtml("<b>bold</b> words");
+        history.Add(RichCopy("bold words", html, SampleRtf));
+        Add(history, "plain words");
+        var (provider, log, _) = Provider(history);
+        var rich = history.Entries.Single(e => e.IsRich);
+        var richLog = $"rich:bold words|html:{System.Text.Encoding.UTF8.GetString(html)}|rtf:{System.Text.Encoding.ASCII.GetString(SampleRtf)}";
+
+        var actions = provider.ActionsFor(rich);
+        Assert.Equal(["Paste", "Copy only", "Paste as plain text", "Copy as plain text"], actions.Take(4).Select(a => a.Title));
+        var plain = ResultAction.Find(actions, KeyChord.CtrlShiftEnter, allowConfirm: false)!;
+        Assert.Equal("Paste as plain text", plain.Title);
+        Assert.True(plain.Flags.HasFlag(ActionFlags.NoUsage));
+        await plain.Run!();
+        Assert.Equal(["set:bold words", "ctrl+v"], log);
+        log.Clear();
+        await plain.Shifted!.Run!();   // Shift+Enter on it in Ctrl+K: copy as plain text
+        Assert.Equal(["set:bold words"], log);
+        log.Clear();
+        await actions[0].Run!();
+        Assert.Equal([richLog, "ctrl+v"], log);
+
+        // A plain entry has nothing to strip: no extra actions.
+        var plainEntry = history.Entries.Single(e => !e.IsRich);
+        Assert.DoesNotContain(provider.ActionsFor(plainEntry), a => a.Title.Contains("plain text"));
+
+        // Plain text by default: Enter and its copy use the text, Ctrl+Shift+Enter keeps the formatting.
+        Assert.True(_settings.Update(s => s.Clipboard.PastePlainByDefault = true));
+        actions = provider.ActionsFor(rich);
+        Assert.Equal(["Paste as plain text", "Copy as plain text", "Paste with formatting", "Copy with formatting"],
+            actions.Take(4).Select(a => a.Title));
+        log.Clear();
+        await actions[0].Run!();
+        await actions[0].Shifted!.Run!();
+        Assert.Equal(["set:bold words", "ctrl+v", "set:bold words"], log);
+        log.Clear();
+        await ResultAction.Find(actions, KeyChord.CtrlShiftEnter, allowConfirm: false)!.Run!();
+        Assert.Equal([richLog, "ctrl+v"], log);
+        Assert.Equal(["Paste", "Copy only"], provider.ActionsFor(plainEntry).Take(2).Select(a => a.Title));
+    }
 }

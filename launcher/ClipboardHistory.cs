@@ -133,6 +133,9 @@ internal sealed class ClipboardHistory : IDisposable
 
     public ClipboardStore Store => _store;
 
+    /// <summary>The current <c>clipboard</c> settings.</summary>
+    public ClipboardSettings Options => _options();
+
     /// <summary>The history changed (an entry added, removed or pinned, or older search hits arrived). On a background thread.</summary>
     public event Action? Changed;
 

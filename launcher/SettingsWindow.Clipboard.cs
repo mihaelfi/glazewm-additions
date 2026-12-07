@@ -21,6 +21,7 @@ public partial class SettingsWindow
         ClipboardImagesOn.IsChecked = options.Images;
         ClipboardFilesOn.IsChecked = options.Files;
         ClipboardRichOn.IsChecked = options.RichText;
+        ClipboardPlainFirst.IsChecked = options.PastePlainByDefault;
         bool gb = options.MaxSizeMB % 1024 == 0;
         ClipboardSizeBox.Text = (gb ? options.MaxSizeMB / 1024 : options.MaxSizeMB).ToString();
         ClipboardSizeUnit.Content = gb ? "GB" : "MB";
@@ -65,6 +66,9 @@ public partial class SettingsWindow
 
     private void ClipboardRichOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(ClipboardRichOn, (s, on) => s.Clipboard.RichText = on, ClipboardStatus, clearOnSave: true);
+
+    private void ClipboardPlainFirst_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ClipboardPlainFirst, (s, on) => s.Clipboard.PastePlainByDefault = on, ClipboardStatus, clearOnSave: true);
 
     private void ClipboardSize_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => SaveClipboardSize();
 

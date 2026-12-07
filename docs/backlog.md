@@ -24,7 +24,8 @@ items below track additional desktop verification.
 
 - **Clipboard rich text (2026-12-07)** · `verify`. Copy formatted text from Word, Outlook, Edge and VS Code (Rich badge),
   paste it from `"` into Word and Outlook (the formatting stays); a large Excel range (the launcher stays responsive while
-  Excel renders); copies still recorded after the move to a reader thread; Settings › Clipboard's formatting check box.
+  Excel renders); copies still recorded after the move to a reader thread; Settings › Clipboard's formatting check box;
+  Ctrl+Shift+Enter on a Rich entry pasting plain text, and "Paste plain text by default" swapping it with Enter.
 - **Clipboard preview (2026-12-07)** · `verify`. Arrowing through `"`: text, long text with its footer, code in a
   monospace font, an image, copied files, a Word copy as a white page, a browser copy with the HTML note; the shape
   following the content; swapping with a window row; Settings › General's "Also preview the selected clipboard entry".
@@ -279,7 +280,7 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     colours) to a WPF `FlowDocument` would show it formatted without a browser engine; never scripts or remote images.
   - **Scrolling the clipboard preview** · `idea` · S. The preview is click-through and shows only the start of long
     text; keys to scroll it (Ctrl+↓ / Ctrl+↑ while a clipboard row is selected) would show the rest.
-  - **Paste as plain text / with another key** · `idea` · S. Some terminals paste with Ctrl+Shift+V; a per-app paste key
+  - **Paste with another key** · `idea` · S. (Paste as plain text was built on 2026-12-07.) Some terminals paste with Ctrl+Shift+V; a per-app paste key
     (by process name) or a "Type it" action (`SendInput` with Unicode characters) would cover them. An elevated window
     can't be typed into by a normal program at all; the text stays on the clipboard for a manual paste there.
 - **Windows actions: Open Recycle Bin, UEFI firmware settings, Lock and turn off screen together** · `idea` · S.
@@ -295,6 +296,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
+- **Possibly flaky test: `Over_the_size_cap_the_oldest_unpinned_entries_go`** · `bug` · S. Failed once in about 21 runs
+  on 2026-12-07 (the evicted image's PNG was still in the folder). Likely a file briefly held by another process; if it
+  recurs, retry the image delete once (or delete it at the next `Reclaim`) and make the test wait for it.
 - **Minimized apps sometimes missing from results** · `bug` · S–M, needs a repro. First check which apps: apps that
   "minimize" to the tray (Signal, Discord and others can) hide their window instead, and GlazeWM drops hidden windows from
   its tree, so the launcher never sees them. If that's the cause, the fix is in the app result (Enter on the app usually

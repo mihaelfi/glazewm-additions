@@ -267,9 +267,9 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         }
     }
 
-    /// <summary>Puts the entry on the clipboard: the whole text (read now if only its start is in memory), the image file,
-    /// or the file list. A missing image file forgets the entry.</summary>
-    internal void SetClipboard(IClipboardWriter clipboard, ClipboardEntry entry)
+    /// <summary>Puts the entry on the clipboard: the whole text (read now if only its start is in memory) with its HTML and
+    /// RTF unless <paramref name="plain"/>, the image file, or the file list. A missing image file forgets the entry.</summary>
+    internal void SetClipboard(IClipboardWriter clipboard, ClipboardEntry entry, bool plain = false)
     {
         switch (entry.Kind)
         {
@@ -288,7 +288,7 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
                 break;
             default:
                 var text = history.FullText(entry);
-                if (history.Formats(entry) is { } formats) clipboard.SetRich(text, formats.Html, formats.Rtf);
+                if (!plain && history.Formats(entry) is { } formats) clipboard.SetRich(text, formats.Html, formats.Rtf);
                 else clipboard.SetText(text);
                 break;
         }
@@ -296,13 +296,37 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
 
     internal IReadOnlyList<ResultAction> ActionsFor(ClipboardEntry entry)
     {
-        var copy = new ResultAction("Copy only", CopyGlyph, () => { paster.Copy(c => SetClipboard(c, entry)); return Task.CompletedTask; },
-            Hint: "Shift+↵", Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus);
+        const ActionFlags Flags = ActionFlags.NoUsage | ActionFlags.RestoreFocus;
+        ResultAction Copy(string title, bool plain, string? hint) => new(title, CopyGlyph,
+            () => { paster.Copy(c => SetClipboard(c, entry, plain)); return Task.CompletedTask; }, Hint: hint, Flags: Flags);
+        ResultAction Paste(string title, bool plain, ResultAction copy, KeyChord? shortcut, string? glance) => new(title, PasteGlyph,
+            () => paster.PasteAsync(c => SetClipboard(c, entry, plain), previousWindow()), Shortcut: shortcut, Shifted: copy,
+            Flags: Flags, Glance: glance);
+
+        List<ResultAction> pastes;
+        if (!entry.IsRich)
+        {
+            var copy = Copy("Copy only", plain: false, "Shift+↵");
+            pastes = [Paste("Paste", plain: false, copy, null, "Paste"), copy];
+        }
+        else
+        {
+            // A rich entry: Enter pastes with the formatting and Ctrl+Shift+Enter as plain text, or the other way round
+            // with clipboard.pastePlainByDefault. Copy (Shift) follows the paste it goes with.
+            bool plainFirst = history.Options.PastePlainByDefault;
+            var copyFirst = Copy(plainFirst ? "Copy as plain text" : "Copy only", plainFirst, "Shift+↵");
+            var copyOther = Copy(plainFirst ? "Copy with formatting" : "Copy as plain text", !plainFirst, null);
+            pastes =
+            [
+                Paste(plainFirst ? "Paste as plain text" : "Paste", plainFirst, copyFirst, null, plainFirst ? "Paste plain" : "Paste"),
+                copyFirst,
+                Paste(plainFirst ? "Paste with formatting" : "Paste as plain text", !plainFirst, copyOther, KeyChord.CtrlShiftEnter, null),
+                copyOther,
+            ];
+        }
         return
         [
-            new ResultAction("Paste", PasteGlyph, () => paster.PasteAsync(c => SetClipboard(c, entry), previousWindow()),
-                Shifted: copy, Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus, Glance: "Paste"),
-            copy,
+            .. pastes,
             entry.Pinned
                 ? new ResultAction("Unpin", UnpinGlyph, () => { history.SetPinned(entry.Id, false); return Task.CompletedTask; },
                     Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen)

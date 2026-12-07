@@ -158,6 +158,10 @@ internal sealed class ClipboardSettings
     /// <see cref="GlazeLauncher.RichText.MaxFormatBytes"/> each), so Paste keeps it in Word or Outlook. Off: text only.</summary>
     public bool RichText { get; set; } = true;
 
+    /// <summary>For an entry kept with its formatting: Enter (and Shift+Enter's copy) uses the plain text, and
+    /// Ctrl+Shift+Enter pastes with the formatting. Off (the default): the other way round.</summary>
+    public bool PastePlainByDefault { get; set; }
+
     /// <summary>Programs whose copies are never kept, by process name without .exe (case doesn't matter).</summary>
     public List<string> ExcludedApps { get; set; } = [.. DefaultExcludedApps];
 

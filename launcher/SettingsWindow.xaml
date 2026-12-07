@@ -537,6 +537,9 @@
           <CheckBox x:Name="ClipboardRichOn" Click="ClipboardRichOn_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap" Text="Keep the formatting of copied text (HTML and RTF, up to 8 MB each, compressed), so pasting into Word or Outlook keeps it. Such entries show a Rich badge."/>
           </CheckBox>
+          <CheckBox x:Name="ClipboardPlainFirst" Click="ClipboardPlainFirst_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Paste plain text by default: for a Rich entry, Enter pastes only its text and Ctrl+Shift+Enter pastes it with the formatting. Off: Enter keeps the formatting and Ctrl+Shift+Enter pastes plain text."/>
+          </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="SPACE"/>
           <StackPanel Orientation="Horizontal">
