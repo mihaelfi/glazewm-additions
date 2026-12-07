@@ -23,6 +23,17 @@ internal sealed class AppEntry
     /// (AUMID, exe name without extension, display name without spaces).</summary>
     public required HashSet<string> MatchIds { get; init; }
 
+    /// <summary>A shortcut that passes arguments to its program ("Developer PowerShell for VS"), so it's not the plain
+    /// program when several apps start the same exe (<see cref="AppMatcher"/>).</summary>
+    public bool HasArguments { get; init; }
+
+    /// <summary>The program it starts, when that's an exe: the shortcut target, or the ID when that's an exe path.</summary>
+    public string? ExePath => ShellIndex.ExeOf(Id, TargetPath);
+
+    /// <summary>Lower-case file name of <see cref="ExePath"/> without the extension (not Squirrel's <c>Update.exe</c>).</summary>
+    public string? ExeStem => ExePath is { } exe && Path.GetFileNameWithoutExtension(exe).ToLowerInvariant() is var stem
+        && stem != "update" ? stem : null;
+
     public string IconPath => @"shell:AppsFolder\" + Id;
     public string UsageKey => "app:" + Id;
 }
@@ -40,6 +51,7 @@ internal sealed class ShellIndex(StaWorker worker)
         ["Microsoft.WindowsTerminal"] = "windowsterminal",
         ["Microsoft.WindowsCalculator"] = "calculatorapp",
         ["Microsoft.Paint"] = "mspaint",
+        ["Microsoft.PowerShell"] = "pwsh",
     };
 
     private DateTime _loadedAt = DateTime.MinValue;
@@ -132,7 +144,21 @@ internal sealed class ShellIndex(StaWorker worker)
         {
             Name = name, Id = id, TargetPath = target, MatchIds = BuildMatchIds(name, id, target),
             IsPackaged = packaged.Success, CanRunAsAdmin = CanElevate((object)item, id, target, packaged.Success),
+            HasArguments = !packaged.Success && ExeOf(id, target) is not null && HasLinkArguments((object)item),
         };
+    }
+
+    private static bool HasLinkArguments(object shellItem)
+    {
+        try { return ((dynamic)shellItem).ExtendedProperty("System.Link.Arguments") is string args && !string.IsNullOrWhiteSpace(args); }
+        catch { return false; }
+    }
+
+    /// <summary>The exe an AppsFolder entry starts: its shortcut target, or its ID when that's an exe path.</summary>
+    internal static string? ExeOf(string id, string? target)
+    {
+        string? exe = target ?? (id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? id : null);
+        return exe is not null && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? exe : null;
     }
 
     private static HashSet<string>? GetInstalledPackageFamilies()
@@ -200,8 +226,7 @@ internal sealed class ShellIndex(StaWorker worker)
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { id.ToLowerInvariant() };
         ids.Add(NameKey(name));
 
-        string? exe = target ?? (id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? id : null);
-        if (exe is not null && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        if (ExeOf(id, target) is { } exe)
         {
             var stem = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
             // Squirrel installers (Discord, Slack, ...) point at Update.exe; it is not the app's process.

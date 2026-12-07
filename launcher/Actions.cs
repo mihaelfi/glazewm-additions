@@ -485,7 +485,8 @@ internal sealed class Actions
             _pending.RemoveAll(p => p.Deadline < now);
             if (_pending.Count == 0) return;
             var ids = _identity.For(w);
-            match = _pending.FirstOrDefault(p => p.App.MatchIds.Overlaps(ids));
+            var shell = TerminalShells.For(w)?.Ids;
+            match = _pending.FirstOrDefault(p => p.App.MatchIds.Overlaps(ids) || (shell is not null && p.App.MatchIds.Overlaps(shell)));
             if (match is not null) _pending.Remove(match);
         }
         if (match is null) return;

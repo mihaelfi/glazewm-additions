@@ -1084,9 +1084,11 @@ internal sealed class WindowIdentity
     public string? ExePath(WmWindow w) => Get(w).ExePath;
 
     /// <summary>Tests: what a window's process is, for windows whose handle no real window has.</summary>
-    internal void Remember(WmWindow w, string? exePath)
+    internal void Remember(WmWindow w, string? exePath, params string[] moreIds)
     {
-        lock (_cache) _cache[w.Handle] = (new HashSet<string>(StringComparer.OrdinalIgnoreCase) { w.ProcessName.ToLowerInvariant() }, exePath);
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { w.ProcessName.ToLowerInvariant() };
+        ids.UnionWith(moreIds);
+        lock (_cache) _cache[w.Handle] = (ids, exePath);
     }
 
     private (HashSet<string> Ids, string? ExePath) Get(WmWindow w)

@@ -89,6 +89,7 @@ internal interface IRefreshableSearchProvider : ISearchProvider
 internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identity, Actions actions, HiddenWindows? hidden = null)
     : ISearchProvider, IAliasTargets
 {
+    private readonly AppMatcher _matcher = new();
     private WmSnapshot? _previousSnapshot;
     private IReadOnlyList<AppEntry>? _previousApps;
     private Dictionary<AppEntry, List<WmWindow>> _running = [];
@@ -152,16 +153,19 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
         var byApp = new Dictionary<AppEntry, List<WmWindow>>();
         foreach (var window in windows)
         {
-            var ids = identity.For(window);
-            foreach (var app in apps)
-            {
-                if (!app.MatchIds.Overlaps(ids)) continue;
-                if (!byApp.TryGetValue(app, out var list)) byApp[app] = list = [];
-                list.Add(window);
-                break;
-            }
+            var app = _matcher.Best(apps, identity.For(window), identity.ExePath(window));
+            if (app is not null) Add(app, window);
+            // A Terminal window also counts for the shell in its active tab (Windows PowerShell, Command Prompt…).
+            if (TerminalShells.For(window) is { } shell && _matcher.Best(apps, shell.Ids, shell.ExePath) is { } hosted && hosted != app)
+                Add(hosted, window);
         }
         return byApp;
+
+        void Add(AppEntry app, WmWindow window)
+        {
+            if (!byApp.TryGetValue(app, out var list)) byApp[app] = list = [];
+            list.Add(window);
+        }
     }
 
     private Dictionary<AppEntry, List<WmWindow>> RunningWindows(IReadOnlyList<AppEntry> apps, WmSnapshot wm)
@@ -184,6 +188,7 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
 {
     private const string SubtitlePrefix = "Window · ";
 
+    private readonly AppMatcher _matcher = new();
     private WmSnapshot? _aliasSnapshot;
     private IReadOnlyList<AppEntry>? _aliasApps;
     private Dictionary<string, (string Key, string Title)> _aliasTargets = [];
@@ -210,8 +215,7 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
 
     private (string Key, string Title) AliasTarget(WmWindow window, IReadOnlyList<AppEntry> apps)
     {
-        var ids = identity.For(window);
-        var app = apps.FirstOrDefault(a => a.MatchIds.Overlaps(ids));
+        var app = _matcher.Best(apps, identity.For(window), identity.ExePath(window));
         return app is not null
             ? (app.UsageKey, app.Name)
             : (AliasKinds.Window + window.ProcessName.ToLowerInvariant(), window.ProcessName);

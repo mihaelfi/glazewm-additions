@@ -313,9 +313,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
-- **Windows PowerShell app shows no open windows** · `bug` · S. Its app result never gets `●` for a PowerShell window
-  (managed or hidden), while Character Map's does; probably the shortcut's match ids lack `powershell` (the target is
-  under `%SystemRoot%`, or the x86 entry takes the window first). Found 2026-12-07.
+- **Shells in background Terminal tabs** · `idea` · M. A Terminal window counts only for the shell in its active tab, and
+  only when the title names it. The other tabs (UI Automation on the tab strip) or a prompt that sets its own title
+  (the folder) aren't seen; neither are other terminals (WezTerm, Alacritty).
 - **Tray apps hidden before the launcher started** · `idea` · S–M. The fix for "minimized apps missing" (2026-12-07)
   only knows windows it saw GlazeWM manage before their app hid them. Finding the others means guessing a process's main
   window among its hidden ones; on the work PC every tray app (Greenshot, OneDrive, CopyQ, PowerToys, Citrix) keeps
