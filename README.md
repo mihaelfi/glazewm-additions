@@ -1,10 +1,12 @@
 # glazewm-additions
 
-A Hyprland-style tiling desktop for Windows 11, built around [GlazeWM](https://github.com/glzr-io/glazewm):
+A Hyprland-style tiling desktop for Windows 10 (1809 and later) and Windows 11, built around [GlazeWM](https://github.com/glzr-io/glazewm):
 
 - a custom **[Zebar](https://github.com/glzr-io/zebar) bar** with workspaces, live system graphs and popups,
 - **GlazeLauncher**, a workspace-aware keyboard launcher on Alt+Space,
 - **GlazeIndex**, an Everything-style file index the launcher searches,
+- launcher plugins for Edge, Chrome and VS Code (open tabs, tab pictures, recent folders),
+- an **offline installer** that sets all of it up on a PC without a network, from one folder,
 - the GlazeWM configuration notes that tie them together.
 
 Everything is built for speed: the widgets use Solid with canvas graphs, all sampling happens in one small native
@@ -19,8 +21,13 @@ collector shared by every bar, and the launcher stays resident and gets pushed u
 | [`launcher/`](launcher/) | GlazeLauncher | WPF, .NET 10 |
 | [`launcher.Tests/`](launcher.Tests/) | The launcher's tests | xUnit |
 | [`supervisor/`](supervisor/) | GlazeSupervisor: restarts the launcher after a crash or hang | Rust |
+| [`browser-host/`](browser-host/) | GlazeBrowserHost: relays the browser extension to the launcher | Rust |
 | [`indexer/`](indexer/) | GlazeIndex: the file index, running as the signed-in user (no admin) | Rust |
+| [`installer/`](installer/) | The offline installer: setup, updates, uninstall, and the release builder | Windows PowerShell 5.1 |
 | [`docs/`](docs/) | One doc per part, plus the backlog | |
+
+The plugins live in their own repository, [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins):
+the Edge and Chrome extension (`browser/`) and the VS Code extension (`vscode/`).
 
 ### The bar (Zebar)
 
@@ -50,14 +57,15 @@ Details: [`docs/zebar.md`](docs/zebar.md) and [`docs/zebar-collector.md`](docs/z
   other words too ("resolution", "uninstall", "dark"), only those this Windows version has and its policies allow.
 - A **calculator** (`=`, or just type math in All): its own safe parser, exact decimals, `%` as percent or remainder,
   functions, hex and binary, byte units (`1.5GB in MB`); Enter copies the result.
-- **Clipboard history** in its own scope, kept in memory unless you turn on encrypted persistence.
+- **Clipboard history** in its own scope: text, rich text, images and copied files, kept on this PC across restarts (a local database for this Windows account, up to a size you set).
 - A **keyboard shortcut cheat sheet** read from the live GlazeWM config.
 - **Present mode** for demos: the GlazeWM and launcher keys you press appear in large type with their descriptions
   (and what they did), rolling like film credits. Typing is never shown.
 - A **workspace manager** that owns Alt+0…9 and keeps workspaces on the right monitors as screens come and go.
 - A **plugin protocol** so other programs can add results and actions: see [`docs/plugins.md`](docs/plugins.md).
   Plugins live in their own repository, [`mihaelfi/glazelauncher-plugins`](https://github.com/mihaelfi/glazelauncher-plugins)
-  (the first one is a VS Code extension for open tabs and recent folders).
+  (a VS Code extension for open tabs and recent folders, and an Edge and Chrome extension for every open tab with its
+  address and a picture of it).
 - A settings window for all of the above, and a supervisor that brings it back after a crash.
 
 Details: [`docs/launcher.md`](docs/launcher.md).
@@ -70,9 +78,12 @@ launcher starts it. Details: [`docs/indexer.md`](docs/indexer.md).
 
 ## Building and installing
 
-The [air-gapped installer](installer/README.md) packages a complete installation or component updates for Windows
-10 1809 x64 and Windows 11. The 1.0.2 desktop stack started in an offline Windows 10 1809 VM. Windows 11 and
-component upgrades still need VM verification. Manual deployment steps are in each part's doc:
+The [offline installer](installer/README.md) sets up everything above on x64 Windows 10 1809 or later and Windows 11,
+with no network: one folder with the prerequisites, the apps and the plugins. The same folder updates, reconfigures and
+uninstalls. `installer/Build-Release.ps1` builds that folder from source. The full desktop has run from it on an offline
+Windows 10 1809 VM; a clean install there and on Windows 11 is still to be checked (see the backlog).
+
+Manual deployment steps are in each part's doc:
 
 - Bar and popups: [`docs/zebar.md`](docs/zebar.md#build-and-deploy) (`npm ci`, `npm run build`, then the collector
   with `cargo build --release`).
@@ -81,7 +92,7 @@ component upgrades still need VM verification. Manual deployment steps are in ea
 - GlazeIndex: [`docs/indexer.md`](docs/indexer.md) (`cargo build --release`).
 - GlazeWM keybindings and startup commands: [`docs/glazewm.md`](docs/glazewm.md).
 
-Requirements: Windows 11, GlazeWM 3.10, Zebar 3.3, Node.js, the .NET 10 SDK and Rust 1.88 or later.
+To build: Windows 10 1809 or later, Node.js, the .NET 10 SDK and Rust 1.88 or later. To run: GlazeWM 3.10 and Zebar 3.3 (the installer brings both).
 
 ## Working on it
 

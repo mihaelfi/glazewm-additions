@@ -17,8 +17,8 @@ keyboard, mouse, apps or screens. Most of it can only be checked on the home PC 
 VS Code, a laptop battery). Each area doc's **Known issues** says exactly what is unchecked. Delete a line once it's
 checked; turn a failure into a `bug` in its area.
 
-The 2026-12-04 office release is deployed at home and passed its builds, automated tests, and startup checks. The
-items below track additional desktop verification.
+Releases up to 2026-12-04 passed their builds, automated tests and startup checks at home. Everything below still needs a
+look with the real keyboard, mouse, apps or screens. Every `verify` item in this file lives here.
 
 ### Launcher (`launcher.md`, Known issues)
 
@@ -180,6 +180,45 @@ items below track additional desktop verification.
 - **Small and narrow screens:** what should drop out first on an even narrower screen; popups clamped shorter than their
   design height (the CPU popup wants 780 px); the CPU heatmap with many logical CPUs.
 
+### Installer and GlazeWM (`installer/README.md`, `glazewm.md`)
+
+- **A clean offline install** · `verify` · updated 2026-12-07. On a fresh Windows 10 1809 checkpoint (no network,
+  Basic Session) and on Windows 11: the full bundle with missing prerequisites, then sign-in startup, Alt+Space, the
+  workspace keys, the bar and its popups. Answer yes to indexing, and check that a file created after the start shows in
+  search (GlazeIndex's unprivileged journal read on 1809). Then apply a launcher-only and a widget-only update, and force
+  a failed start to see the rollback. The 1.0.5 retry worked on the existing 1809 VM; a clean checkpoint was never run.
+- **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
+  - `Uninstall.cmd -Component Bar`, then `Index`, then everything: files gone, user data kept, GlazeWM's config moved
+    aside, the sign-in entry removed.
+  - Everything with `-RemoveUserData`.
+  - `-RemoveVendorApps`: the MSIs uninstall after one approval each.
+  - `-Reconfigure` turning the bar off and on again: Zebar's startup list, the GlazeWM commands, the bar back after a
+    reload. Indexing on, and the extensions on and off.
+  - The VS Code extension from a full bundle (a per-user and a machine VS Code), and `-VsCodeExtension No`.
+- **The browser extension from setup (2026-12-07)** · `verify`.
+  - A workgroup PC: the Load unpacked steps.
+  - A domain or Entra PC with setup run as administrator: the extension appears through policy.
+  - A blocking policy, reported in `-PlanOnly`.
+  - `-BrowserExtension Edge` after `Edge,Chrome`: Chrome's registration goes.
+  - `None`: the folders go.
+- **A downloaded ZIP and slow PCs (2026-12-07)** · `verify`.
+  - A release ZIP that came through a browser or mail, extracted without Unblock: `Install.cmd` still runs, and no
+    security prompt appears when the apps start.
+  - A PC whose Group Policy allows only signed scripts: the message, and no PowerShell error.
+  - On the slow 1809 VM, the "Still waiting" lines, and a startup that takes over 60 s finishing without a rollback.
+- **`Build-Release.ps1` at home (2026-12-07)** · `verify`. With `npm ci` and the real WebView2 and VC++ installers: the
+  ZIP, its `.sha256`, and `bundle.json` naming a clean commit of both repositories. Checked on the work PC with a registry
+  mirror and placeholder runtimes only.
+- **Zebar bar centred on the air-gapped PC** · `verify` · 2026-12-06. GlazeWM managed the bar because the installer's
+  template lacked the `zebar` ignore rule (`glazewm.md`, change log). Installer 1.0.6 adds it. On the air-gapped PC:
+  apply an update, check that `-PlanOnly` lists the rules and that the backup appears, then sign out and back in several
+  times. The bar should stay at the top.
+- **Installer accepts administrators** · `verify` · 2026-12-07. Since 1.0.6, setup no longer refuses an administrator
+  token, only an account other than the desktop's (installer/README.md). On the air-gapped PC, run an update without the
+  hand edit and check that it installs. On a PC with UAC on, check the warning after "Run as administrator".
+- **Borderlands 2 fullscreen compatibility** · `verify` · 2026-12-04. The live config ignores `Borderlands2`, and
+  GlazeWM accepted the reload. Check a fresh game launch.
+
 ## Launcher
 
 Architecture note: many of the ideas below are "do something else with this result". Build those on the **result
@@ -284,14 +323,25 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **Drives added while running** · `idea` · S. Watch for new volumes (`WM_DEVICECHANGE` / volume notifications).
   - **Ranking from use** · `idea` · S. Frecency already lifts opened results in the launcher; GlazeIndex could also learn
     which folders are opened and boost their contents.
-- **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
+  - **The measuring probe out of the default build** · `idea` · M (2026-12-07 review). `index-probe` (`probe.rs`, 40 KB,
+    its own Win32 declarations and an older scoring) builds with every `cargo build`; move it behind a feature or to
+    `examples/`, or delete it now that its numbers are in `indexer.md`. The user decides.
+  - **Remove the service-mode leftovers** · `idea` · S. The refusal of `--service` and similar flags (`main.rs`), the
+    one-time settings import (`run.rs`, `engine.rs`) and "Moving from the service" in `indexer.md` can go once no PC
+    still has the old service's settings.
+  - **`// SAFETY:` notes** · `idea` · M. About 80 `unsafe` blocks (most in `win.rs`, `ntfs.rs`, `run.rs`, `pipe.rs`) have
+    none; a line per FFI group, or safe wrappers in `win.rs`.
+  - **A failed thread start shouldn't end the process** · `idea` · S. `engine.rs` (volume worker) and `run.rs` (pipe
+    server) `expect` a thread spawn; log it and leave the drive off, or return an error.
+  - **Split `indexer.md`** · `idea` · M. Its decisions and dated history outweigh the current state; move them to
+    `indexer-history.md`.- **Explorer windows GlazeWM doesn't manage** · `idea` · S. Only managed windows are listed (as for browsers), so a
   floating-ignored Explorer window or one with GlazeWM down is missing.
 - **Browser follow-ups:**
   - **Firefox bookmarks** · `idea` · M. `places.sqlite` (copied like History) holds bookmarks and titles; it needs its own
     reader and opening rules (`-P <profile>`), and Firefox tabs aren't readable yet (see below).
   - **URLs of background tabs, Firefox** · `idea` · L. UI Automation only gives the active tab's URL and only Chromium
-    browsers; background tabs' URLs are now guessed from History by title (2026-12-07). A browser extension plus a native
-    messaging host (being built separately) adds every tab's exact URL, Firefox, and possibly history.
+    browsers; background tabs' URLs are now guessed from History by title (2026-12-07). The Edge and Chrome extension (plugins
+    repository `browser/`, built 2026-12-07) gives every tab's exact URL there; Firefox would need its own extension.
   - **Favorites' open badge from guessed URLs** · `idea` · S. `FavoriteStatus` still matches background tabs by title;
     the History guess (`TabUrls`) could make more badges certain.
 - **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
@@ -343,6 +393,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **No static `Shared` instances** · M. `OpenWith.Shared`, `ExplorerFolders.Shared`, `WorkspaceGroups.LeftToRight`,
     `IndexStarter` as instances passed in, so tests could run in parallel.
   - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M.
+- **Change logs out of the area docs** · `idea` · M (2026-12-07 review). `launcher.md` (about 220 KB after the 2026-12-07
+  trim), `zebar.md` and `plugins.md` are still mostly change log; moving the logs to `docs/history/` by month would leave
+  the current state easy to find.
 - **Supervisor follow-ups** (each `idea` · S): match launchers by full path instead of by name when replacing them (a dev
   build elsewhere is ended too), and stop with one notice after many quick crashes instead of retrying every 60 s.
 - **Left from the 2026-12-07 polish review** (each `ready`; the rest of it is done, see launcher.md's change log):
@@ -367,15 +420,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   event connection to prepare the next split from the focused tile's aspect ratio. Check rapid opens, same-axis splits,
   `Alt+V`, moves, and monitor changes before expanding the trial. See [Tiling behavior](glazewm.md#tiling-behavior)
   for engine limits and other layouts.
-- **Borderlands 2 fullscreen compatibility** · `verify` 2026-12-04. The live config ignores `Borderlands2`, and
-  GlazeWM accepted the reload. Check a fresh game launch.
-- **Zebar bar centred on the air-gapped PC** · `verify` · 2026-12-06. GlazeWM managed the bar because the installer's
-  template lacked the `zebar` ignore rule (`glazewm.md`, change log). Installer 1.0.6 adds it. On the air-gapped PC, apply
-  a 1.0.6 update and check that `-PlanOnly` lists the rules and the backup appears. Then sign out and back in several
-  times: the bar should stay at the top.
-- **Installer accepts administrators** · `verify` · 2026-12-07. 1.0.6 setup no longer refuses an administrator token,
-  only another account than the desktop's (installer/README.md). On the air-gapped PC, run the 1.0.6 update unchanged
-  (without the hand edit) and check that it installs. On a PC with UAC on, check the warning after "Run as administrator".
 
 ## Portability: other screens and a new PC
 
@@ -391,83 +435,27 @@ What already adapts:
 - The launcher fits the monitor it opens on (`LauncherFit.cs`), and the bar keeps a layout per screen setup.
 
 Items:
-- **Air-gapped installer for a new PC** · `verify` · L · updated 2026-12-05. Use one x64 installer for Windows 10
-  1809 (build 17763) and later, including Windows 11.
-  Build and assemble the release on a connected PC. On the target, the installer consumes local full-install or
-  component-update bundles. The existing manual build and deploy steps can produce the payloads.
-  The installer and packager are in [`installer/`](../installer/README.md). The first-run wizard sets optional
-  modules and preferences, and staged rollback passed with a simulated startup failure. On the disconnected
-  1809 guest (build 17763.107), full 1.0.2 repaired the GlazeWM certificate chain. GlazeWM, the custom Zebar
-  bar and GlazeLauncher came up after retrying in Basic Session with `-ReplaceGlazeConfig`. Setup appeared to
-  stall during the 1.0.4 upgrade, and the desktop came up after manually starting GlazeWM. The user reported
-  that setup worked on the 1.0.5 retry. Clean-install, component-only upgrade, and Windows 11 checks are pending.
-  - **Windows compatibility.** Use Windows 10 1809 as the minimum target and first test guest. Confirm the edition
-    and cumulative update level on the oldest air-gapped machine so the guest matches it. GlazeLauncher already
-    declares build 17763 as its minimum, and the collector's `SetProcessDpiAwarenessContext` import is available
-    from 1703 onward. Verify the pinned WebView2 and VC++ installers and GlazeWM's workspace switching on 1809.
-    Window border colors and corner effects are Windows 11 only; for a Windows 10 focus indicator see
-    "Focused-window indicator on Windows 10" below.
-  - **Full bundle.** Include pinned GlazeWM and Zebar installers, Microsoft's x64 WebView2 Evergreen Standalone
-    Installer and Visual C++ v14 Redistributable, the self-contained GlazeLauncher publish folder and GlazeSupervisor,
-    GlazeIndex, the prebuilt Zebar widget pack and collector, and checked-in config templates. Keep any optional
-    app or plugin installers separate, for example a VS Code VSIX for a machine with VS Code already installed.
-    The collector, supervisor, GlazeIndex and installed GlazeWM binary import `VCRUNTIME140.dll`.
-    Full 1.0.2 includes the pinned CA certificates GlazeWM's signature may need on older offline Windows images.
-  - **Durable update format.** A versioned manifest declares architecture, component versions, compatibility and
-    hashes. The same installer should handle a launcher-only bundle, stage and verify its complete payload, stop the
-    supervised launcher cleanly, swap the payload at the stable install path, and restore the prior files if startup
-    fails. Keep settings, usage, snapshots, timer state and local config out of the package and preserve them on update.
-    Maintain an upgrade test from the first supported release. Refresh the installer when it needs a new capability.
-  - **Zebar widget updates.** Give the widget pack its own version. Build on the release PC from the lockfile. A UI-only
-    bundle contains the complete built `dist/` and declares the compatible Zebar and collector versions. If the build
-    changes widget entries, include the matching `zpack.json` template and resolve its target paths during install.
-    If the UI needs a new collector API, include the matching collector in the same update. Stage and back up the
-    affected files together, restart Zebar after the swap, and restore the previous set if its startup check fails.
-  - **Target configuration.** Generate the GlazeWM workspace anchors, startup commands, launcher hotkey and ignore
-    rule from templates and set the Zebar startup pack. On existing installs, back up live configs before applying
-    installer-owned changes. In the installed `zpack.json`, resolve the collector path for that user. Zebar 3.3.1
-    compares the requested path with the privilege as an exact string. Setup uses the detected Windows directory
-    to write an identical Explorer path into `dist/shell-paths.json` and both popup permissions, preserving their
-    argument restrictions. A staged drive D install passed. Check both actions in the offline guests.
-  - **Offline VM verification.** Run the same clean-install, logon startup, launcher-only upgrade and widget-only
-    upgrade checks on Windows 10 1809 and Windows 11 guests with their virtual NICs disconnected. Transfer bundles via ISO or
-    PowerShell Direct. Check data preservation, repeat install, rollback, and prerequisite installation on an image
-    where the runtime is missing or too old. The host's Hyper-V service is running. The last access check found
-    that the session's Windows token lacked Hyper-V Administrators membership. The Microsoft Windows 10 1809
-    x64 evaluation ISO and the Glaze Desktop 1.0.5 transfer ISO are available. Use Basic Session
-    for the 1809 guest. Enhanced Session hit a GlazeWM monitor initialization error, and the display check ISO
-    can compare its monitor-device counts and DPI results with Basic Session. Verify a clean 1809 install,
-    then sign-in startup, workspace switching, the Storage and Network popups, optional indexing and both
-    component upgrades. Windows 11 media and testing are pending.
-- **Focused-window indicator on Windows 10** · `verify` · M · added 2026-12-05; the overlay is built (2026-12-05, see
-  `launcher.md`: Focus border) and, by the user's choice, is the one border on Windows 10 and 11 (GlazeWM's own borders
-  are off in its config and the installer template). Still to do: check it on the 1809 guest (Check by hand). The other
-  options below are no longer needed. GlazeWM's `window_effects` border uses
-  `DwmSetWindowAttribute(DWMWA_BORDER_COLOR)`, which needs Windows 11 (build 22000+). On the 1809 test guest nothing
-  shows which window has focus, which makes keyboard navigation hard to follow. Options, cheapest first:
-  - **Accent-coloured title bars (installer, no code).** On Windows 10, set `HKCU\Software\Microsoft\Windows\DWM`
-    `ColorPrevalence = 1` (Settings › Colors › "Title bars and window borders"), so the active window's title bar and
-    1 px edge take the accent colour. Apps that draw their own title bar (VS Code, some Electron apps) ignore it, and the
-    1 px edge is faint.
-  - **Dim unfocused windows (config only).** GlazeWM's `other_windows.transparency` uses layered-window opacity, which
-    works on Windows 10. An opacity around `85%` makes the focused window stand out. The setting is global, so the
-    installer would write it only into the Windows 10 config. Layered windows can upset some games and GPU-heavy apps,
-    which then need `ignore` rules.
-  - **Own border overlay in GlazeLauncher (the real fix; built 2026-12-05).** The launcher is resident and already gets GlazeWM focus events,
-    so no polling. It would show a click-through, no-activate, tool window frame around the focused window, sized from
-    `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` (not `GetWindowRect`, which includes Win10's invisible resize
-    borders), drawn in the inner gap and placed just above the target in Z-order so floating windows still cover it.
-    Follow moves and resizes with `SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE)` on that one window. Hide it for
-    fullscreen windows, during workspace switches and while the launcher popup is open. Enable it only below build
-    22000 (Windows 11 keeps GlazeWM's border), with a setting and the colour from GlazeWM's `focused_window.border`.
-    Hard parts: Z-order with floating windows, DPI on mixed-scale monitors, flicker during GlazeWM's animations.
-  - Suggested order: ship the first two in the installer for Windows 10 targets, then build the overlay.
+- **The offline installer** is built: it sets up a new PC from one folder and updates, reconfigures and removes the
+  installation ([`installer/README.md`](../installer/README.md), with its design notes). Its open checks are under
+  Check by hand › Installer and GlazeWM; follow-ups are under Installer below.
 - **Monitors: open questions** · `idea` · S. How GlazeWM itself places existing workspaces on `monitor_added` before the
   workspace manager acts; whether the config must declare every group's workspaces up front; whether a monitor should
   keep its group by `hardwareId` across docking.
 
-## Zebar: theme and layout
+## Installer
 
+Follow-ups from the 2026-12-07 review (each `idea`):
+- **A machine-wide browser host for one user's files** · S. When a policy allows only machine-wide native messaging hosts,
+  setup (as administrator) registers the host under HKLM, but the manifest and host copy are this user's
+  (`%LOCALAPPDATA%`), so other accounts on the PC get a host they can't use. Put them under `%ProgramData%` then, or
+  say in the plan that it serves only this user.
+- **One approval for the prerequisites** · M. A fresh PC asks for administrator approval up to four times (VC++,
+  WebView2, GlazeWM, Zebar); one elevated helper could run all four.
+- **The app functions in a module** · M. `Install.ps1` still holds the vendor, start/stop and browser-context functions
+  that use its paths; with a context object they could move to a module and get tests.
+- **Windows 11 test media** · S. The VM checks have only the 1809 ISO.
+
+## Zebar: theme and layout
 - **Rename a screen profile** · `idea` · S. Profiles are named from their screens ("3 screens: 1920×1080 ×3"); a
   custom name such as "Office dock" was left out to keep it minimal.
 - **Tell docks with identical monitors apart** · `idea` · S. The key ignores monitor hardware, so two docks with the

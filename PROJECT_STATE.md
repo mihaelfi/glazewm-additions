@@ -4,11 +4,11 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-07
 
 ## Goal
 
-A Hyprland-like tiling desktop on Windows 11: GlazeWM tiles the windows, a
+A Hyprland-like tiling desktop on Windows 10 (1809 and later) and Windows 11: GlazeWM tiles the windows, a
 custom Zebar top bar shows workspaces (with app icons), drive free space and rates, CPU, RAM, GPU and network
 graphs (each card as a graph or compact, per screen setup), a clock with a timer, and system status, and a custom
 workspace-aware launcher (**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space, searching apps, windows, tabs, files
@@ -18,7 +18,7 @@ workspace-aware launcher (**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space, 
 
 | Working on | Read |
 |---|---|
-| GlazeWM config, keybindings, `workspace.ps1` | [`docs/glazewm.md`](docs/glazewm.md) |
+| GlazeWM config and keybindings | [`docs/glazewm.md`](docs/glazewm.md) |
 | The Zebar bar or any popup (CPU, RAM, GPU, storage, clock, settings), build and deploy | [`docs/zebar.md`](docs/zebar.md) |
 | The Rust collector: sampling, endpoints, settings and timer storage | [`docs/zebar-collector.md`](docs/zebar-collector.md) (plus `zebar.md`) |
 | GlazeLauncher | [`docs/launcher.md`](docs/launcher.md) |
@@ -51,7 +51,6 @@ Each area doc has its current state, known issues, backups and its own change lo
 | What | Path | Notes |
 |---|---|---|
 | GlazeWM config (live) | `%USERPROFILE%\.glzr\glazewm\config.yaml` | Edited in place; GlazeWM reads it from here |
-| Workspace helper script | `%USERPROFILE%\.glzr\glazewm\scripts\workspace.ps1` | No longer used (the launcher's workspace manager replaced it) |
 | Zebar settings | `%USERPROFILE%\.glzr\zebar\settings.json` | Picks which widget pack starts |
 | Installed widget pack | `%USERPROFILE%\.glzr\zebar\cpu-activity\` | Built output + collector exe; Zebar loads from here |
 | Widget settings | `%USERPROFILE%\.glzr\zebar\cpu-activity\settings.json` | Written by the collector when Settings changes; missing = defaults |
@@ -66,6 +65,8 @@ Each area doc has its current state, known issues, backups and its own change lo
 | Browser host source | `browser-host\` | Rust (`GlazeBrowserHost.exe`): the browser extension's native messaging host; runs from a copy in `%LOCALAPPDATA%\GlazeLauncher\browser-host\` the launcher refreshes, so browsers never lock the launcher's folder |
 | Supervisor source | `supervisor\` | Rust (`GlazeSupervisor.exe`); restarts the launcher after a crash or hang |
 | Installed launcher | `%USERPROFILE%\.glzr\launcher\` | Published output plus `GlazeSupervisor.exe`; GlazeWM starts the supervisor from here |
+| Installer source | `installer\` | `Install.cmd` / `Uninstall.cmd` (setup, update, `-Reconfigure`, `-Uninstall`), `Build-Release.ps1` and `New-Bundle.ps1` (release bundles), `Test-Setup.ps1` (tests, Windows PowerShell 5.1); see `installer/README.md` |
+| Installation record | `%LOCALAPPDATA%\GlazeDesktop\installation.json` | Written by setup: the wizard's answers, component versions and commits |
 | Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `clipboard.db` and `clipboard-images\` (clipboard history: SQLite with a full-text index, images as PNG; this account only, up to `clipboard.maxSizeMB`), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit), `plugins\` (stdio plugin manifests, see `docs/plugins.md`), `browser-host\` and `browser\` (the browser extension's host copy and manifest) |
 
 Versions: GlazeWM 3.10.1, Zebar 3.3.1 (npm `zebar@3.3.1`), `glazewm@1.7.0` JS client, Solid 1.9, Vite 7, .NET SDK 10.0.115 (desktop runtime 10.0.15).
@@ -101,6 +102,14 @@ The repository is public, so keep personal paths and data out of new commits.
 ## Cross-cutting change log
 
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
+
+### 2026-12-07
+- **The offline installer carries and removes everything** (installer/README.md). A full bundle now includes the
+  launcher's browser extension and its VS Code extension. Setup can change its choices later (`-Reconfigure`) and
+  uninstall (`Uninstall.cmd`; user data stays unless asked). GlazeIndex is always installed. `Build-Release.ps1` builds a
+  release stamped with its version and commit, which the bundle records and setup checks.
+- **The browser extension** (plugins repository `browser/`) gives the launcher every open tab and tab pictures. Its
+  native messaging host is `GlazeBrowserHost.exe` (`browser-host/`, see `docs/launcher.md`).
 
 ### 2026-12-05
 - **Added the air-gapped installer** in `installer/`. One installer handles full and component bundles for the
