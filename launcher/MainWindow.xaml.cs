@@ -58,6 +58,8 @@ public partial class MainWindow : Window
 
         Deactivated += (_, _) => OnDeactivated();
         PreviewKeyDown += OnPreviewKeyDown;
+        // GlazeWM swallows its hotkey's key-downs but not the key-ups: one here means the user let go.
+        PreviewKeyUp += (_, _) => _signalGate.KeyReleased(DateTime.UtcNow);
         _shellIndex.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible) Refresh(keepSelection: true); });
         _displayTimer.Tick += OnDisplaysChanged;
         _glaze.EventReceived += type =>
@@ -130,6 +132,20 @@ public partial class MainWindow : Window
     {
         if (IsVisible) HideLauncher(restoreFocus: true, "toggled");
         else ShowLauncher();
+    }
+
+    /// <summary>Turns GlazeWM's repeated or bunched signals for one key press into one toggle.</summary>
+    private readonly SignalGate _signalGate = new(() => SignalGate.RepeatDelay(SystemParameters.KeyboardDelay));
+
+    /// <summary>GlazeWM's binding-mode signal, stamped when it arrived: toggles on a new key press only (see
+    /// <see cref="SignalGate"/>).</summary>
+    internal SignalGate.Decision OnGlazeSignal(DateTime arrived, string mode)
+    {
+        var decision = _signalGate.OnSignal(arrived, IsVisible);
+        Log.Info($"GlazeWM binding mode '{mode}' signalled: {(decision == SignalGate.Decision.Ignore ? "ignored (same key press)" : decision.ToString().ToLowerInvariant())}");
+        if (decision == SignalGate.Decision.Show) ShowLauncher();
+        else if (decision == SignalGate.Decision.Hide) HideLauncher(restoreFocus: true, "toggled");
+        return decision;
     }
 
     /// <summary>The cheat-sheet hotkey and <c>--keys</c>: opens the launcher in the Keys scope (<c>!</c>), switches an open

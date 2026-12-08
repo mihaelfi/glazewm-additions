@@ -74,6 +74,103 @@ public sealed class GlazeSignalTests : IDisposable
         Assert.True(GlazeClient.IsSignal(["resize", Mode], Mode));
     }
 
+    private static readonly DateTime T0 = new(2026, 12, 8, 13, 11, 34, DateTimeKind.Utc);
+    private static readonly TimeSpan HalfSecondDelay = SignalGate.RepeatDelay(1); // the default KeyboardDelay
+
+    /// <summary>Plays signals (ms after <see cref="T0"/>) through a gate against a launcher that shows and hides as told;
+    /// returns whether it ends visible and what each signal did.</summary>
+    private static (bool Visible, List<SignalGate.Decision> Decisions) Play(SignalGate gate, params int[] signalsMs)
+    {
+        bool visible = false;
+        var decisions = new List<SignalGate.Decision>();
+        foreach (int ms in signalsMs)
+        {
+            var decision = gate.OnSignal(T0.AddMilliseconds(ms), visible);
+            if (decision == SignalGate.Decision.Show) visible = true;
+            else if (decision == SignalGate.Decision.Hide) visible = false;
+            decisions.Add(decision);
+        }
+        return (visible, decisions);
+    }
+
+    [Fact]
+    public void Two_signals_for_one_press_open_the_launcher_and_leave_it_open()
+    {
+        // 2026-12-08 13:11:34.660 and .670: the launcher showed and hid again at once.
+        var (visible, decisions) = Play(new SignalGate(() => HalfSecondDelay), 0, 10);
+
+        Assert.True(visible);
+        Assert.Equal([SignalGate.Decision.Show, SignalGate.Decision.Ignore], decisions);
+    }
+
+    [Fact]
+    public void A_held_key_repeating_does_not_flap()
+    {
+        // The first auto-repeat after the 500 ms repeat delay (2026-12-07 22:06:41), then repeats bunched by GlazeWM.
+        var (visible, decisions) = Play(new SignalGate(() => HalfSecondDelay),
+            0, 505, 677, 870, 873, 886, 893, 898, 926, 932, 946);
+
+        Assert.True(visible);
+        Assert.Equal(SignalGate.Decision.Show, decisions[0]);
+        Assert.All(decisions.Skip(1), d => Assert.Equal(SignalGate.Decision.Ignore, d));
+    }
+
+    [Fact]
+    public void A_burst_of_bunched_signals_leaves_the_launcher_open()
+    {
+        // 2026-12-08 13:26:11.243 onwards: ten signals in 0.37 s; the launcher flapped and ended hidden.
+        var (visible, _) = Play(new SignalGate(() => HalfSecondDelay), 0, 36, 137, 211, 254, 263, 298, 336, 361, 367);
+
+        Assert.True(visible);
+    }
+
+    [Fact]
+    public void A_deliberate_second_press_closes_the_launcher()
+    {
+        var gate = new SignalGate(() => HalfSecondDelay);
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0, visible: false));
+
+        // The user let go (the key-up reached the open launcher) and pressed again.
+        gate.KeyReleased(T0.AddMilliseconds(180));
+        Assert.Equal(SignalGate.Decision.Hide, gate.OnSignal(T0.AddMilliseconds(400), visible: true));
+
+        // And a press after a pause longer than any repeat closes it too, with no key-up seen.
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0.AddSeconds(2), visible: false));
+        Assert.Equal(SignalGate.Decision.Hide, gate.OnSignal(T0.AddSeconds(3), visible: true));
+    }
+
+    [Fact]
+    public void A_key_up_does_not_make_a_signal_within_the_settle_time_close_it()
+    {
+        var gate = new SignalGate(() => HalfSecondDelay);
+        gate.OnSignal(T0, visible: false);
+        gate.KeyReleased(T0.AddMilliseconds(20));
+
+        Assert.Equal(SignalGate.Decision.Ignore, gate.OnSignal(T0.AddMilliseconds(40), visible: true));
+    }
+
+    [Fact]
+    public void A_doubled_signal_does_not_reopen_the_launcher_it_closed()
+    {
+        var gate = new SignalGate(() => HalfSecondDelay);
+        gate.OnSignal(T0, visible: false);
+        gate.KeyReleased(T0.AddMilliseconds(200));
+
+        Assert.Equal(SignalGate.Decision.Hide, gate.OnSignal(T0.AddSeconds(1), visible: true));
+        Assert.Equal(SignalGate.Decision.Ignore, gate.OnSignal(T0.AddMilliseconds(1010), visible: false));
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0.AddSeconds(2), visible: false));
+    }
+
+    [Theory]
+    [InlineData(0, 250)]
+    [InlineData(1, 500)]
+    [InlineData(3, 1000)]
+    [InlineData(9, 1000)]
+    public void The_repeat_delay_follows_the_keyboard_setting(int setting, int ms)
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(ms), SignalGate.RepeatDelay(setting));
+    }
+
     [Fact]
     public void The_setting_defaults_to_glazelauncher_open_and_is_saved()
     {

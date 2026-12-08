@@ -135,7 +135,8 @@ and the calculator's pinned row on ordinary names.
 - **Notification-area icon:** check Settings on click, all context menu actions, and the icon after restarting Explorer.
 - **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): the home mode signal opened the launcher in the
   foreground (the smoke check checks the config's signal and `--ensure`). Check the physical Alt+Space key, cold start,
-  and Esc out of a mode left on.
+  and Esc out of a mode left on. Since 2026-12-08 one press toggles once (`SignalGate`): check a quick tap opens, holding
+  Alt+Space for a second leaves it open, and a second press closes it.
 - **English keyboard while open** (`switchToEnglish`): Hebrew → open → close with Esc and by clicking elsewhere; changing
   the language while open; the setting off.
 - **Look and size:** the Refined Steel cut corners and the tab badge at 125/150 % scaling and on monitors with different

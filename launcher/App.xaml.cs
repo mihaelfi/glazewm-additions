@@ -138,14 +138,16 @@ public partial class App : Application
     /// <summary>
     /// GlazeWM's side of the launcher key: a keybinding turns the <c>glazeSignalMode</c> binding mode on and straight
     /// off again (and also runs <c>GlazeLauncher.exe --ensure</c> in case the launcher isn't running). The mode turning
-    /// on toggles the launcher, like its own hotkey, without a process start. Read per event, so a settings change
+    /// on toggles the launcher, like its own hotkey, without a process start, but GlazeWM signals every key-down
+    /// (auto-repeat too), so only a new press toggles (<see cref="SignalGate"/>). Read per event, so a settings change
     /// applies at once.
     /// </summary>
     private void OnBindingModesChanged(IReadOnlyList<string> modes)
     {
         if (!GlazeClient.IsSignal(modes, _settings?.Current.GlazeSignalMode)) return;
-        Log.Info($"GlazeWM binding mode '{_settings!.Current.GlazeSignalMode}' signalled: toggle");
-        Dispatcher.BeginInvoke(() => _window?.Toggle());
+        var arrived = DateTime.UtcNow;
+        var mode = _settings!.Current.GlazeSignalMode;
+        Dispatcher.BeginInvoke(() => _window?.OnGlazeSignal(arrived, mode));
     }
 
     /// <summary>
