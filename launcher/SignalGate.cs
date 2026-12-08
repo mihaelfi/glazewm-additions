@@ -8,9 +8,9 @@ namespace GlazeLauncher;
 /// launcher again at once. Only a new press toggles now:
 /// <list type="bullet">
 /// <item>no signal changes anything within <see cref="Settle"/> of a signal that opened or closed the launcher;</item>
-/// <item>while the launcher is open, a signal closes it only if a key went up in the launcher since the previous signal
-/// (the user let go and pressed again), or if no signal came for longer than the repeat delay plus
-/// <see cref="RepeatMargin"/> (a held key would have repeated by then).</item>
+/// <item>a signal that follows the previous one within the repeat delay plus <see cref="RepeatMargin"/> is the same key
+/// still held, while the launcher is open or after a signal closed it, unless a key went up in the launcher in between
+/// (the user let go and pressed again); a held key would have repeated by then, so a longer gap is a new press.</item>
 /// </list>
 /// </summary>
 internal sealed class SignalGate(Func<TimeSpan> repeatDelay)
@@ -27,6 +27,7 @@ internal sealed class SignalGate(Func<TimeSpan> repeatDelay)
     private DateTime? _lastSignal;
     private DateTime? _lastChange;
     private DateTime? _lastKeyUp;
+    private bool _closedBySignal;
 
     /// <summary>The repeat delay Windows uses for a <c>KeyboardDelay</c> setting of 0–3 (250 ms each step).</summary>
     public static TimeSpan RepeatDelay(int keyboardDelaySetting) =>
@@ -43,13 +44,15 @@ internal sealed class SignalGate(Func<TimeSpan> repeatDelay)
         _lastSignal = at;
         if (_lastChange is { } changed && at - changed < Settle) return Decision.Ignore;
 
-        if (visible && previous is { } before)
+        // The same press goes on repeating whether it opened the launcher or closed it.
+        if ((visible || _closedBySignal) && previous is { } before)
         {
             bool letGo = _lastKeyUp is { } up && up > before && up <= at;
             if (!letGo && at - before <= repeatDelay() + RepeatMargin) return Decision.Ignore;
         }
 
         _lastChange = at;
+        _closedBySignal = visible;
         return visible ? Decision.Hide : Decision.Show;
     }
 }

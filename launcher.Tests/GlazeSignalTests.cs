@@ -161,6 +161,20 @@ public sealed class GlazeSignalTests : IDisposable
         Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0.AddSeconds(2), visible: false));
     }
 
+    [Fact]
+    public void A_key_held_while_closing_does_not_reopen_the_launcher()
+    {
+        // Opened, let go, then Alt+Space held to close: the repeats after the 500 ms delay keep it closed.
+        var gate = new SignalGate(() => HalfSecondDelay);
+        gate.OnSignal(T0, visible: false);
+        gate.KeyReleased(T0.AddMilliseconds(200));
+        Assert.Equal(SignalGate.Decision.Hide, gate.OnSignal(T0.AddSeconds(1), visible: true));
+
+        var (_, decisions) = Play(gate, 1505, 1538, 1571, 1604);
+        Assert.All(decisions, d => Assert.Equal(SignalGate.Decision.Ignore, d));
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0.AddSeconds(3), visible: false));
+    }
+
     [Theory]
     [InlineData(0, 250)]
     [InlineData(1, 500)]
