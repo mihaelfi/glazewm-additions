@@ -387,6 +387,42 @@ public sealed class CalculatorTests : IDisposable
         if (!shown) Assert.Empty(rows);
     }
 
+    // Ordinary app, file and folder names with digits and operators: the pinned row must never push them down.
+    [Theory]
+    [InlineData("7-zip")]
+    [InlineData("notepad++")]
+    [InlineData("c++")]
+    [InlineData("c#")]
+    [InlineData("win32")]
+    [InlineData("x64")]
+    [InlineData("win-x64")]
+    [InlineData("windows 10")]
+    [InlineData("office 365")]
+    [InlineData("1password")]
+    [InlineData("3d builder")]
+    [InlineData("4k video downloader")]
+    [InlineData("mp3tag")]
+    [InlineData("ffmpeg-6.1")]
+    [InlineData("v1.2.3")]
+    [InlineData("python 3.12")]
+    [InlineData("net8.0-windows")]
+    [InlineData("report_2024-q3")]
+    [InlineData("file (1).txt")]
+    [InlineData("img_1234.jpg")]
+    [InlineData("a+b")]
+    [InlineData("ui-2")]
+    [InlineData("2fa")]
+    [InlineData("h.264")]
+    [InlineData("cs2")]
+    [InlineData("site:example.com")]
+    [InlineData(@"c:\win")]
+    [InlineData(@"%temp%\x")]
+    public void Names_with_digits_and_operators_get_no_pinned_row(string query)
+    {
+        var (provider, _) = Provider();
+        Assert.Empty(provider.Search(Context(query, SearchScope.All)));
+    }
+
     [Fact]
     public void Enter_copies_the_result_and_it_becomes_ans()
     {
