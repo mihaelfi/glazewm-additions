@@ -78,7 +78,8 @@ foreach ($folder in @((Join-Path $repo 'zebar-cpu'), (Join-Path $PluginsReposito
 
 $zip = Join-Path (Split-Path -Parent $output) "GlazeDesktop-$ReleaseVersion-x64.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
-Compress-Archive -Path (Join-Path $output '*') -DestinationPath $zip
+Import-Module (Join-Path $PSScriptRoot 'Bundle.psm1') -Force
+$null = New-ReleaseZip $output $zip
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$zip.sha256", "$hash  $([IO.Path]::GetFileName($zip))`r`n", [Text.UTF8Encoding]::new($false))
 Write-Host "Release $ReleaseVersion from commit $commit`: $zip"

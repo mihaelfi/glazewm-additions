@@ -587,5 +587,65 @@ Set-Content -LiteralPath (Join-Path $installedRoot 'assets\a.js') -Value 'change
 Set-Content -LiteralPath (Join-Path $installedRoot 'bar.html') -Value 'changed'
 $compared = Compare-InstalledFiles $widgetComponent $installedRoot 'dist/' @('shell-paths.json')
 Assert ((@($compared.Different) -join ',') -eq 'bar.html,assets/a.js' -and !$compared.Missing.Count) 'Changed files are found.'
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, and the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles).'
+
+# The release ZIP (Build-Release.ps1) keeps every file the bundle's hashes name, and extracts with Expand-Archive.
+$zipSource = Join-Path $root 'zip-source'
+$null = New-Item -ItemType Directory -Force -Path (Join-Path $zipSource 'payload\launcher\runtimes\win-x64\native'), (Join-Path $zipSource 'payload\empty')
+[IO.File]::WriteAllText((Join-Path $zipSource 'bundle.json'), '{}')
+[IO.File]::WriteAllText((Join-Path $zipSource 'payload\launcher\runtimes\win-x64\native\e_sqlite3.dll'), 'native')
+[IO.File]::WriteAllText((Join-Path $zipSource 'payload\.dotfile'), 'dot')
+[IO.File]::WriteAllText((Join-Path $zipSource "payload\na$([char] 0xEF)ve $([char] 0x5D0).txt"), 'unicode')
+$hiddenFile = Join-Path $zipSource 'payload\hidden.txt'
+[IO.File]::WriteAllText($hiddenFile, 'hidden')
+(Get-Item -LiteralPath $hiddenFile -Force).Attributes = 'Hidden'
+$releaseZip = Join-Path $root 'release.zip'
+$expected = @((Get-BundleFileIndex $zipSource).Keys) + 'bundle.json' | Sort-Object -CaseSensitive
+Assert ((New-ReleaseZip $zipSource $releaseZip) -eq 5) 'The release ZIP counts every file.'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($releaseZip)
+try { $names = @($zip.Entries | ForEach-Object { $_.FullName }) } finally { $zip.Dispose() }
+Assert (($names -join '|') -ceq ($expected -join '|')) "The release ZIP holds every bundle file, hidden and non-ASCII ones too, sorted, with / separators (got $($names -join ', '))."
+$unzipped = Join-Path $root 'zip-extracted'
+Expand-Archive -LiteralPath $releaseZip -DestinationPath $unzipped
+foreach ($name in $expected) {
+    Assert ((Get-FileHash -LiteralPath (Join-Path $unzipped $name)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $zipSource $name)).Hash) "$name must survive the ZIP round trip."
+}
+$failedTwice = $false
+try { $null = New-ReleaseZip $zipSource $releaseZip } catch { $failedTwice = $true }
+Assert $failedTwice 'The release ZIP never overwrites an existing file.'
+
+# Install.cmd and Check-GlazeInstall.cmd clear the internet mark of a downloaded ZIP's files before running PowerShell.
+$unblockCommands = @(foreach ($cmd in @('Install.cmd', 'diagnostics\Check-GlazeInstall.cmd', 'diagnostics\Smoke-Check.cmd')) {
+    $line = Get-Content -LiteralPath (Join-Path $PSScriptRoot $cmd) | Where-Object { $_ -like '*Unblock-File*' }
+    Assert (@($line).Count -eq 1 -and $line -match '-Command "(.+)"\s*$') "$cmd must run one unblock command."
+    $Matches[1]
+})
+Assert (@($unblockCommands | Select-Object -Unique).Count -eq 1) 'Install.cmd and the diagnostics must unblock the same way.'
+$marked = Join-Path $root 'downloaded'
+$null = New-Item -ItemType Directory -Force -Path (Join-Path $marked 'payload')
+$markedFile = Join-Path $marked 'payload\Install.ps1'
+[IO.File]::WriteAllText($markedFile, '# test')
+Set-Content -LiteralPath $markedFile -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+Assert (@(Get-Item -LiteralPath $markedFile -Stream * | Where-Object { $_.Stream -eq 'Zone.Identifier' }).Count -eq 1) 'The test file must carry the internet mark.'
+$savedSetupDir = $env:GLAZE_SETUP_DIR
+$env:GLAZE_SETUP_DIR = "$marked\"
+try {
+    & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -Command $unblockCommands[0]
+    $unblockExit = $LASTEXITCODE
+} finally { $env:GLAZE_SETUP_DIR = $savedSetupDir }
+Assert ($unblockExit -in 0, 5) "The unblock command must end with 0, or 5 under a signed-only policy (got $unblockExit)."
+Assert (@(Get-Item -LiteralPath $markedFile -Stream * | Where-Object { $_.Stream -eq 'Zone.Identifier' }).Count -eq 0) 'The unblock step must clear the internet mark.'
+
+# The scripts shipped in the bundle parse in Windows PowerShell 5.1, which reads a file without a BOM as ANSI: keep their
+# code ASCII (comments may use other characters).
+foreach ($script in Get-ChildItem -Path $PSScriptRoot -Recurse -File -Include *.ps1, *.psm1, *.cmd | Where-Object { $_.FullName -notlike "$PSScriptRoot\out\*" }) {
+    $nonAscii = @([IO.File]::ReadAllLines($script.FullName, [Text.Encoding]::UTF8) | Where-Object { $_ -match '[^\x00-\x7F]' -and $_.Trim() -notmatch '^(#|rem )' })
+    Assert (!$nonAscii.Count) "$($script.Name) must keep code ASCII: $($nonAscii | Select-Object -First 1)"
+    if ($script.Extension -ne '.cmd') {
+        $parseErrors = $null
+        $null = [Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref] $null, [ref] $parseErrors)
+        Assert (!@($parseErrors).Count) "$($script.Name) must parse: $(@($parseErrors) | Select-Object -First 1)"
+    }
+}
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, the unblock step, and that the shipped scripts parse in Windows PowerShell 5.1.'
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

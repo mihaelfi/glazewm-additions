@@ -30,6 +30,26 @@ function Get-BundleFileIndex([string] $Root) {
     return $index
 }
 
+# Zips a bundle folder for transfer: every file Get-PlainFiles sees (hidden ones too), sorted, with / separators and UTF-8
+# names. Compress-Archive in Windows PowerShell 5.1 drops hidden files, writes \ separators and marks no UTF-8 names.
+function New-ReleaseZip([string] $Source, [string] $Destination) {
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $rootPath = (Get-Item -LiteralPath $Source).FullName.TrimEnd('\')
+    $files = @(Get-PlainFiles $rootPath | ForEach-Object {
+        [pscustomobject] @{ Name = $_.FullName.Substring($rootPath.Length + 1).Replace('\', '/'); Path = $_.FullName }
+    } | Sort-Object { $_.Name } -CaseSensitive)
+    $stream = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew)
+    try {
+        $archive = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create, $false, [Text.Encoding]::UTF8)
+        try {
+            foreach ($file in $files) {
+                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.Path, $file.Name, [IO.Compression.CompressionLevel]::Optimal)
+            }
+        } finally { $archive.Dispose() }
+    } finally { $stream.Dispose() }
+    return $files.Count
+}
+
 function Read-SetupBundle([string] $Root) {
     $index = Get-BundleFileIndex $Root
     $manifest = Get-Content -LiteralPath (Join-Path $Root 'bundle.json') -Raw | ConvertFrom-Json
@@ -547,5 +567,5 @@ function Read-VsCodeVsix([string] $Path) {
     }
 }
 
-Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, Read-SetupBundle, Assert-SetupDependencies,
+Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, New-ReleaseZip, Read-SetupBundle, Assert-SetupDependencies,
     Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, Get-RegistryValue, Compare-InstalledFiles, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix
