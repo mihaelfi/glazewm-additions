@@ -512,6 +512,13 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 Newest first. Covers the whole pack, front end and collector.
 
+### 2026-12-08 (smoke check)
+- `installer\diagnostics\Smoke-Check.ps1` checks the live bar without a person: every collector endpoint answers with the
+  right shape (403 for another origin, 404 for an unknown path), `collector.log` has no process-list damage since the
+  collector started, the active screen profile is among the remembered ones, and every monitor has a bar window at its top
+  edge that GlazeWM doesn't manage ([installer/README.md](../installer/README.md#smoke-check)). The popups, the look and
+  docking stay in the backlog's Check by hand. No pack code changed.
+
 ### 2026-12-08 (accessibility)
 - From an accessibility and usability review (the pack already had labels, roles, tab lists with arrow keys and Esc on
   every popup): text fields and lists get the same keyboard focus ring as buttons (`widget.css`), and the bar's Paused and

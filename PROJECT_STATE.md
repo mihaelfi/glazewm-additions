@@ -104,6 +104,8 @@ The repository is public, so keep personal paths and data out of new commits.
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
 
 ### 2026-12-08
+- **Smoke check** (`installer\diagnostics\Smoke-Check.ps1`, also in full bundles): a read-only live check of the running
+  launcher, GlazeIndex, collector, bar windows and GlazeWM, run before the backlog's Check by hand list (installer/README.md).
 - **Accessibility and usability pass** across the launcher, the bar and setup: screen reader names and announcements in
   the launcher and its settings (`accessibility.*` settings), F1 for the Keys cheat sheet, focus rings and tooltips in the
   bar, first keys named at the end of setup. Contrast, text size and key-clash decisions are in the backlog.

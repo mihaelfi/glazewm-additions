@@ -20,6 +20,16 @@ checked; turn a failure into a `bug` in its area.
 Releases up to 2026-12-04 passed their builds, automated tests and startup checks at home. Everything below still needs a
 look with the real keyboard, mouse, apps or screens. Every `verify` item in this file lives here.
 
+**Run the smoke check first:** `installer\diagnostics\Smoke-Check.cmd` (from a bundle) or
+`powershell -File installer\diagnostics\Smoke-Check.ps1` (from a checkout), about 15 s, read-only for your windows and
+data ([installer/README.md](../installer/README.md#smoke-check)). It checks live what a script can see: the launcher's
+queries and rows over its pipe and UI Automation (`=`, `??`, `>`, `$`, `%`, typed paths, `!`, `#`, window rows and Ctrl+K,
+file results, `snapshot`, the settings pages), the log's start lines (power throttling, hotkeys, workspace keys), the
+browser host copy, the workspaces per monitor, GlazeWM's config, the focus border around a new window, GlazeIndex finding
+a new file, every collector endpoint and a bar on every monitor. A FAIL there becomes a `bug`; the lines below are what
+it can't see (2026-12-08 classification). `Test-Setup.ps1` and `dotnet test` cover the installer's ZIP and unblock steps
+and the calculator's pinned row on ordinary names.
+
 ### Launcher (`launcher.md`, Known issues)
 
 - **Launcher backlog batch (2026-12-08)** · `verify`. With the real keyboard and mouse:
@@ -80,8 +90,8 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   a browser, VS Code or Terminal with several windows, Open another on a normal and a packaged app (Terminal), and whether
   an elevated window shows `· administrator` and no rows from the unelevated launcher.
 - **Calculator `=` (2026-12-07)** · `verify`. With the real keyboard: typing math in All (`12*7`, `200 + 15%`,
-  `0xff in bin`) and whether the pinned row ever gets in the way of an ordinary search (a file or app name with digits
-  and an operator); Enter pasting nowhere but the clipboard, Ctrl+Enter into Notepad, a terminal and a browser field; the
+  `0xff in bin`) and whether the pinned row ever gets in the way of your own searches (about 30 common names with digits
+  and operators are unit-tested and get none); Enter pasting nowhere but the clipboard, Ctrl+Enter into Notepad, a terminal and a browser field; the
   clipboard history entry (and none with history off); `ans` across several calculations; Hebrew keyboard layout
   (the launcher switches to English). Follow-up ideas: `asin`/`acos`/`atan`, factorial, octal, a degrees setting,
   remembering `ans` across restarts, unit conversions beyond bytes (time, length) if asked for.
@@ -104,8 +114,8 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   (0–2 weak results) is right.
 
 - **Full speed whoever starts it (2026-12-07)** · `verify`. GlazeIndex and the launcher turn Windows' power throttling
-  off at start (indexer.md, Quality of service). Deployed and checked on the work PC: both logs say `quality of service:
-  power throttling off`, and the index started by `glazewm shell-exec` searches as fast as after a launcher start. Still
+  off at start (indexer.md, Quality of service). Deployed and checked on the work PC (the smoke check reads the
+  launcher's log line each run). Still
   to check: a first walk (new drive or `--rescan`) stays light on the CPU, and the home PC (a CPU without efficient
   cores should show no change).
 - **GlazeIndex: drives that come and go (2026-12-08)** · `verify`. Covered by unit tests only. With a USB drive
@@ -124,7 +134,8 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   disposable Notepad window on the two-monitor setup, including Shift+Move staying on the source workspace.
 - **Notification-area icon:** check Settings on click, all context menu actions, and the icon after restarting Explorer.
 - **Opening through GlazeWM** (`glazeSignalMode`, `--ensure`): the home mode signal opened the launcher in the
-  foreground. Check the physical Alt+Space key, cold start, and Esc out of a mode left on.
+  foreground (the smoke check checks the config's signal and `--ensure`). Check the physical Alt+Space key, cold start,
+  and Esc out of a mode left on.
 - **English keyboard while open** (`switchToEnglish`): Hebrew → open → close with Esc and by clicking elsewhere; changing
   the language while open; the setting off.
 - **Look and size:** the Refined Steel cut corners and the tab badge at 125/150 % scaling and on monitors with different
@@ -152,7 +163,7 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 - **Explorer tabs** and `folders.openIn = tab`: a tab on a hidden workspace, two tabs with the same name, a network folder.
 - **Shortcut folders** with a real folder of shortcuts, including one to an unreachable share (the launcher must stay quick).
 - **Keys cheat sheet (`!`):** Enter on GlazeWM rows and `shell-exec` rows, entering `resize` mode, the Keys hotkey,
-  `--keys`, and editing `config.yaml` while the launcher runs.
+  `--keys`, and editing `config.yaml` while the launcher runs (the list itself is in the smoke check).
 - **Clipboard history:** pasting into Notepad, a browser field and a terminal; a mouse click on a row; a password
   manager's private copy. **The SQLite store (2026-12-07)** · `verify`: a real screenshot (Win+Shift+S) and an image
   copied from a browser, pasted into Paint and a chat; Explorer Ctrl+C on files, then Enter pastes them into another
@@ -177,14 +188,15 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   stopped" notice after about 7 minutes and the supervisor exits; Alt+Space still starts it.
 - **Windows:** Enter restores a minimized floating window; the window rescue when a new GlazeWM starts within 3 s of the
   old one dying.
-- **Focus border (2026-12-05):** by eye on the Windows 10 1809 guest and here: a focus
-  change, a drag and a resize, a workspace switch, closing the window, a floating window over tiled ones, fullscreen and
+- **Focus border (2026-12-05):** by eye on the Windows 10 1809 guest and here (the smoke check only checks that it
+  surrounds a new focused window): a drag and a resize, a workspace switch, closing the window, a floating window over tiled ones, fullscreen and
   maximized, 125/150 % and mixed-DPI monitors, a DPI-unaware app; the rounded corners on Windows 10's square windows;
   Settings › General's on/off, thickness, corner radius and colour fields. On an existing install, the installer only
   turns GlazeWM's own borders off with `-ReplaceGlazeConfig`: check the office PC doesn't show both.
 - **Tray icon (2026-12-05):** left click opens Settings; the right-click menu's Open launcher, Settings…, Keyboard
   shortcuts and Quit; the icon at 100/125/150 % and after an Explorer restart; on the Windows 10 1809 guest.
-- **Workspace manager** with three or more monitors, and a merge onto a slot that already has windows.
+- **Workspace manager** with three or more monitors, and a merge onto a slot that already has windows (the smoke check
+  checks each monitor holds only its own group's workspaces).
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
@@ -193,8 +205,8 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 - **2026-12-07 polish** · `verify` · 2026-12-07. Deployed 2026-12-08 (`dist\` and the collector). After a Zebar restart: a
   Storage or Network tab switch resizes the popup; CPU, RAM and GPU follow a History change made while open; Settings
-  saves, deletes a profile and shows an error in red; `collector.log` has no process-list damage. A headless harness
-  showed identical screenshots and DOM before and after.
+  saves, deletes a profile and shows an error in red. (`collector.log`'s process-list damage is in the smoke check.) A
+  headless harness showed identical screenshots and DOM before and after.
 - **Shared process tables and the Storage / Network tabs** · `verify` · 2026-12-05. In Storage and Network: the
   Drives / Adapters and Processes tabs, the popup resizing when switching (and reopening on the last tab at the right
   height, one drive included), Total / Read / Write, sorting, the Read / Write tooltips, the ⓘ caveat. In CPU, RAM and
@@ -220,9 +232,9 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
 
 - **A clean offline install** · `verify` · updated 2026-12-08. Follow the [clean-machine test](../installer/README.md#clean-machine-test)
   on a fresh Windows 10 1809 checkpoint (no network, Basic Session) and on Windows 11, ending each step with
-  `diagnostics\Check-GlazeInstall.cmd`: the full bundle with missing prerequisites, sign-in startup, Alt+Space, the
-  workspace keys, the bar and its popups, a file created after the start in search (GlazeIndex's unprivileged journal
-  read on 1809), the launcher-only and widget-only updates, `-Reconfigure` and the uninstall. Force a failed start once
+  `diagnostics\Check-GlazeInstall.cmd` and `diagnostics\Smoke-Check.cmd`: the full bundle with missing prerequisites, sign-in startup, Alt+Space, the
+  workspace keys, the bar's popups, the launcher-only and widget-only updates, `-Reconfigure` and the uninstall (a file
+  created after the start in search, GlazeIndex's unprivileged journal read on 1809, is in the smoke check). Force a failed start once
   to see the rollback. The 1.0.8 bundle (2026-12-08, real prerequisites) passed every check short of installing; the 1.0.5
   retry worked on the existing 1809 VM; a clean checkpoint was never run.
 - **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
@@ -240,18 +252,20 @@ look with the real keyboard, mouse, apps or screens. Every `verify` item in this
   - `-BrowserExtension Edge` after `Edge,Chrome`: Chrome's registration goes.
   - `None`: the folders go.
 - **A downloaded ZIP and slow PCs (2026-12-07)** · `verify`.
-  - A release ZIP that came through a browser or mail, extracted without Unblock: `Install.cmd` still runs, and no
-    security prompt appears when the apps start.
+  - A release ZIP that came through a browser or mail, extracted without Unblock: no security prompt appears when the
+    apps start. (That `Install.cmd`'s unblock step clears the mark is in `Test-Setup.ps1`.)
   - A PC whose Group Policy allows only signed scripts: the message, and no PowerShell error.
   - On the slow 1809 VM, the "Still waiting" lines, and a startup that takes over 60 s finishing without a rollback.
 - **`Build-Release.ps1` at home (2026-12-07)** · `verify` · updated 2026-12-08. With `npm ci`: the ZIP, its `.sha256`,
   `bundle.json` naming a clean commit of both repositories, and `New-Bundle.ps1` printing no build-path warning. Checked
   on the work PC with a registry mirror and the real WebView2 and VC++ installers (1.0.8, 2026-12-08), in PowerShell 7
-  only; the ZIP step (`Compress-Archive`) is unchecked in Windows PowerShell 5.1.
+  only. The ZIP step is now `New-ReleaseZip` (`Compress-Archive` in Windows PowerShell 5.1 dropped hidden files), tested
+  in `Test-Setup.ps1` under 5.1.
 - **Zebar bar centred on the air-gapped PC** · `verify` · 2026-12-06. GlazeWM managed the bar because the installer's
   template lacked the `zebar` ignore rule (`glazewm.md`, change log). Installer 1.0.6 adds it. On the air-gapped PC:
   apply an update, check that `-PlanOnly` lists the rules and that the backup appears, then sign out and back in several
-  times. The bar should stay at the top.
+  times, running `diagnostics\Smoke-Check.cmd` after each sign-in (it fails when a bar isn't at its monitor's top edge
+  or GlazeWM manages it).
 - **Installer accepts administrators** · `verify` · 2026-12-07. Since 1.0.6, setup no longer refuses an administrator
   token, only an account other than the desktop's (installer/README.md). On the air-gapped PC, run an update without the
   hand edit and check that it installs. On a PC with UAC on, check the warning after "Run as administrator".
@@ -499,6 +513,13 @@ Follow-ups from the 2026-12-07 review (each `idea`):
 - **Windows 11 test media** · S. The VM checks have only the 1809 ISO.
 - **The installation check in every bundle** · S (2026-12-08). `diagnostics\` (with `Check-GlazeInstall.cmd`) comes only
   with full bundles; a component update is checked with the full bundle's copy and `-BundleDirectory`.
+- **Offer the smoke check at the end of setup** · `idea` · S (2026-12-08). `diagnostics\Smoke-Check.cmd` ships in full
+  bundles but setup doesn't run it, so setup's questions and behaviour stay as they were. A last question (default no)
+  could run it once the apps are up; it opens the launcher and a test window, so not during an unattended install.
+- **Smoke check follow-ups** · `idea` · S (2026-12-08). Not covered yet and scriptable: the supervisor restarting a
+  crashed launcher (`debug:crash`, needs a minute of waiting), a clipboard copy recorded (needs a restore of the
+  clipboard and the history entry's removal), present mode's overlay (`present:on` / `present:key:` / `present:off`), and
+  the tray icon over UI Automation of the notification area.
 
 ## Zebar: theme and layout
 - **Rename a screen profile** · `idea` · S. Profiles are named from their screens ("3 screens: 1920×1080 ×3"); a

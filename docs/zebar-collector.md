@@ -13,7 +13,9 @@ Tests: `cargo test` covers settings (loading, repair, profiles, the shared schem
 GPU engine order), screen keys, the timer (with a fake clock), the HTTP routing (every endpoint in the table, unknown
 paths, Origin and Host checks, methods, body limit, status codes, history views), parsing the process list (damaged
 records included), process summaries and name upkeep, and GPU counter names. `cargo clippy --all-targets` reports no
-warnings; keep it that way.
+warnings; keep it that way. Live, `installer\diagnostics\Smoke-Check.ps1` asks every endpoint of the running collector
+(shapes, 403 for another origin, 404 for an unknown path) and reads `collector.log` for process-list damage
+([installer/README.md](../installer/README.md#smoke-check)).
 
 ## Server
 

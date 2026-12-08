@@ -67,7 +67,7 @@ Existing launcher and bar preferences take precedence over the wizard's first an
 | `browser` | The browser extension folder and its signed CRX | `%LOCALAPPDATA%\GlazeLauncher\browser` | `-Include Browser` |
 | `vscode` | The VS Code extension (`glazelauncher.vsix`) | VS Code's extensions folder (through `code --install-extension`) | `-Include VsCode` |
 | `glazewm.yaml` | The GlazeWM config template | `%USERPROFILE%\.glzr\glazewm\config.yaml` (new installs) | every bundle carries it |
-| `trust\`, `diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check and an installation check | stays in the folder | full bundles |
+| `trust\`, `diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check, an installation check and the smoke check | stays in the folder | full bundles |
 
 `Bundle\bundle.json` lists every payload file with its SHA-256, each component's version, and where the bundle was
 built from: the commits of this repository and of the plugins repository, whether either had uncommitted changes, and
@@ -237,7 +237,8 @@ both widgets' shell permissions and their local `dist/shell-paths.json`.
 1. It builds every payload, stamped with the release version and the commit (the launcher's file version, GlazeIndex's
    `--version`).
 2. It runs `New-Bundle.ps1 -Include Full`.
-3. It zips the result, with a `.sha256` file:
+3. It zips the result (`New-ReleaseZip` in `Bundle.psm1`: every file, hidden ones too, with `/` separators and UTF-8
+   names, which Windows PowerShell 5.1's `Compress-Archive` doesn't do), with a `.sha256` file:
 
 ```powershell
 & .\installer\Build-Release.ps1 -ReleaseVersion 1.0.8 -ExtensionKey $extensionKeyPem `
@@ -324,11 +325,40 @@ Use a new release version for updated payloads, and copy only the update to the 
   - the GlazeWM config edits, the wizard's answers and the component choice
   - the startup waits, rollback and the uninstall targets
   - bundle and version checks, the CRX and VSIX packers, and the browser policies
+  - the release ZIP, the unblock step of the `.cmd` files, and that every shipped script parses in Windows PowerShell 5.1
 - `Install.cmd -PlanOnly`, with `-Reconfigure`, `-BrowserExtension`, `-VsCodeExtension` or `-Uninstall`, checks a real
   bundle on a real PC without changing it. It lists each prerequisite as installed or to install.
 - `diagnostics\Check-GlazeInstall.cmd` checks an installation against the bundle it came from, read-only: the installed
   files' hashes, the prerequisites and GlazeWM's signature, the running apps, the GlazeWM config, the sign-in entry, the
   browser host and the VS Code extension. It ends with "All checks passed" or the number of failures.
+- `diagnostics\Smoke-Check.cmd` checks that the running apps work together (below).
+
+### Smoke check
+
+`diagnostics\Smoke-Check.cmd` (or `powershell -File installer\diagnostics\Smoke-Check.ps1` from a checkout) runs as the
+desktop user in about 15 s and prints PASS, FAIL, WARN, SKIP or INFO per check; it exits 1 when a check failed. It finds
+the apps where they run (so a dev setup works too), else in setup's folders; `-LauncherDirectory`, `-PackDirectory`,
+`-IndexDirectory` and `-GlazeWmCli` override that. What it checks:
+- **Processes and GlazeWM** (`glazewm query`, read-only): the apps run; GlazeWM manages no Zebar or launcher window; each
+  monitor holds only its own group's workspaces (`workspaceOrder`); the config ignores Zebar, has Alt+Space's
+  `glazelauncher-open` signal and `--ensure`, and no binding on Alt+0–9 or Alt+Shift+0–9.
+- **The launcher's log and files:** power throttling off, the hotkeys and workspace keys registered since this start
+  (ERROR lines are a WARN); the browser host copy matching the launcher's and the browsers' registrations naming it.
+- **The launcher**, over its pipe and read back with UI Automation (the names screen readers hear): it opens, the search
+  box and every row are named, the home screen, `=12*7`, math in All, `??`, `>lock`, `>recycle`, `>uefi` (none run),
+  `$display`, `%temp`, `C:\win`, `!`, `>`, the clipboard count (rows not printed), `snapshot` (not blank, fits a screen),
+  the plugins' state, then the settings window (pages named, `snapshot:settings`, closed again).
+- **A test window of its own** (a small form, closed at the end): GlazeWM manages it, the focus border surrounds it, `#`
+  opens its action list, it shows as a window row naming its workspace, and Ctrl+K offers Move to workspace.
+- **GlazeIndex:** `--status`, every indexed drive ready, a new temp file found within seconds and in the launcher's file
+  results, gone again once deleted.
+- **The bar:** every collector endpoint's shape, 403 for another origin, 404 for an unknown path, no damaged process
+  list in `collector.log`; a bar window at the top edge of every monitor.
+
+It changes nothing of the user's: no clicks, keys, clipboard writes, network or administrator rights. It does open the
+launcher and its settings window (left alone if already open), tiles its test window for a few seconds and writes one temp
+file. `-NoLauncherUi`, `-NoTestWindow` and `-NoIndexFile` leave those out. What it can't see (sound, look, real apps,
+docking, UAC) stays in `docs/backlog.md`, Check by hand.
 
 ### Clean-machine test
 
@@ -347,11 +377,12 @@ Never on a PC someone works on.
 4. **Install.** Run `Install.cmd` as the desktop user. Answer yes to the bar, indexing, clipboard history and (Windows 11)
    the Edge extension. Expect one administrator prompt per prerequisite. Note how long it takes and any "Still waiting"
    lines.
-5. **Check.** `diagnostics\Check-GlazeInstall.cmd` must end with "All checks passed". Then by hand:
-   - Alt+Space opens the launcher. Alt+1…9 switch workspaces. The bar sits at the top and its popups open.
-   - A file created after the install shows in file search. A copied text shows in the clipboard history.
+5. **Check.** `diagnostics\Check-GlazeInstall.cmd` must end with "All checks passed", and so must
+   `diagnostics\Smoke-Check.cmd` (it covers the launcher, file search, the workspaces and the bar). Then by hand:
+   - Alt+Space opens the launcher. Alt+1…9 switch workspaces. The bar's popups open.
+   - A copied text shows in the clipboard history.
    - Windows 11: load the extension in `edge://extensions` (the path setup printed); the open tabs show in the launcher.
-6. **Sign out and back in.** GlazeWM, the bar and the launcher start by themselves; run the check again.
+6. **Sign out and back in.** GlazeWM, the bar and the launcher start by themselves; run both checks again.
 7. **Reconfigure.** `Install.cmd -Reconfigure`: turn the bar off (it goes, the check passes without it), then on again.
 8. **Update.** Apply a component bundle with a newer version (`-Include Launcher`, then `-Include Widgets,Collector`).
    Component bundles carry no `diagnostics\`, so run the full bundle's check against the update:
@@ -366,7 +397,8 @@ Keep for each run: the Windows build, the ZIP's SHA-256, the console text of set
 ## Troubleshooting
 
 - **Something doesn't work after setup:** run `diagnostics\Check-GlazeInstall.cmd` from the bundle folder. It says which
-  file, prerequisite, app, entry or extension is missing or different, without changing anything.
+  file, prerequisite, app, entry or extension is missing or different, without changing anything. Then
+  `diagnostics\Smoke-Check.cmd` says which part doesn't answer or work together (launcher, index, bar, GlazeWM).
 - **The Zebar bar sits in the middle of the screen** (setup 1.0.5 and earlier). Zebar 3.3.1 shows each widget window
   first and only then marks it as a tool window, which GlazeWM skips. When GlazeWM 3.10.1 catches the bar in between,
   which is likelier on a busy or slow PC at sign-in, it manages the bar. The bar can't be resized, so GlazeWM makes it
@@ -489,6 +521,17 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-08 (smoke check and more automated checks)
+- **`diagnostics\Smoke-Check.cmd`** (`Smoke-Check.ps1`): a live check of a running installation, see [Smoke check](#smoke-check).
+  Ships in every full bundle with `diagnostics\`; setup doesn't run it (no new question, setup unchanged). Ran three
+  times in a row on the work PC with every check passing (about 15 s each).
+- **The release ZIP** is made by `New-ReleaseZip` (`Bundle.psm1`) instead of `Compress-Archive`, which in Windows
+  PowerShell 5.1 dropped hidden files (the bundle's hash list names them, so setup would refuse such a bundle), wrote `\`
+  separators and stored UTF-8 names without marking them.
+- **`Test-Setup.ps1`** also checks: the release ZIP round trip through `Expand-Archive` (hidden, dot and non-ASCII files),
+  that the unblock line of `Install.cmd` and the diagnostics clears a downloaded file's internet mark (and is the same in
+  all three), and that every shipped script parses in Windows PowerShell 5.1 with ASCII-only code.
 
 ### 2026-12-08 (workspace bindings)
 - Updates: says that setup leaves an existing config's `workspaces` alone and that the launcher keeps a hand-made one

@@ -203,6 +203,10 @@ E in 0.9 s, C (2.52 M entries) in 3.5 s; snapshots 31, 37 and 131 MB.
 
 ## Tests
 
+Live, `installer\diagnostics\Smoke-Check.ps1` asks the running index for `--status` (every indexed drive ready), creates a
+temp file and waits for `--search` and the launcher to find it, then deletes it and waits for it to leave the index
+([installer/README.md](../installer/README.md#smoke-check)).
+
 `cargo test` in `indexer/` (48 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
 resolution; snapshot round trip, damaged files and names split inside a character; a file opened by ID (name, size, time); USN record parsing (nameless, other versions, bad lengths); folder
