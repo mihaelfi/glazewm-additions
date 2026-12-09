@@ -1634,6 +1634,9 @@ change has run for a while; the git history of this file lists each one.
 - At home, `.glzr\launcher\before-settings-search-20261209-212547\` holds the previous launcher. The corresponding
   settings backup ends in `.before-settings-search-20261209-212547`, and the first office supervisor executable was
   saved as `GlazeSupervisor.exe.before-hang-watchdog-20261209-212901`.
+- On the work PC (2026-12-09), `<install>.before-smart-ranking-20261209-221839` and
+  `%LOCALAPPDATA%\GlazeLauncher\usage.json.before-smart-ranking-20261209-221839` before the learned result order (see the
+  change log); `usage.json` itself is also left as it was by the import.
 - On the work PC (2026-12-09), `<install>.before-settings-search-20261209-100958` before the settings pages and search (see the change log).
 - On the work PC (2026-12-08), `<install>.before-toggle-debounce-20261208-133540` before one press toggles once (see the change log).
 - On the work PC (2026-12-08), `<install>.before-backlog-20261208-014808` before the launcher backlog batch (see the change log).
