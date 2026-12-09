@@ -392,15 +392,23 @@ public partial class MainWindow
         RenderActions();
     }
 
-    /// <summary>Enter on the result list: a matching shortcut (Ctrl+↵, …) or the default action;
-    /// Shift picks the default's "stay" variant.</summary>
+    /// <summary>Enter on the result list or the action list: a matching shortcut (Ctrl+↵, …) or the default (in the
+    /// list, the highlighted row); Shift picks the "stay" variant.</summary>
     private void HandleEnter(ModifierKeys modifiers)
     {
         if (InActionMode)
         {
             if (ActionList.SelectedItem is not ActionRow row || _actionItem is not { } owner) return;
-            var action = modifiers.HasFlag(ModifierKeys.Shift) && row.Action.Shifted is { } shifted ? shifted : row.Action;
-            _ = Execute(owner, action, row);
+            var action = ResultAction.ForEnterInList(_levels[^1].Actions, row.Action, modifiers);
+            if (ReferenceEquals(action, row.Action) || ReferenceEquals(action, row.Action.Shifted)) { _ = Execute(owner, action, row); return; }
+            // A chord's action: highlight its row when it's shown, then run it as Ctrl+W would.
+            var shown = ActionList.Items.OfType<ActionRow>().FirstOrDefault(r => ReferenceEquals(r.Action, action) || ReferenceEquals(r.Action.Shifted, action));
+            if (shown is not null)
+            {
+                ActionList.SelectedItem = shown;
+                ActionList.ScrollIntoView(shown);
+            }
+            _ = Execute(owner, action, shown);
             return;
         }
 

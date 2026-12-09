@@ -116,6 +116,17 @@ internal sealed record ResultAction(
         return plain?.Shifted ?? plain;
     }
 
+    /// <summary>Enter in the action list: a chord with Ctrl (Ctrl+↵, Ctrl+Shift+↵) runs the level's action with that
+    /// shortcut, as on the result list; plain ↵, Shift+↵ and a chord no action has run the highlighted row (or its
+    /// Shift variant).</summary>
+    public static ResultAction ForEnterInList(IReadOnlyList<ResultAction> level, ResultAction highlighted, ModifierKeys modifiers)
+    {
+        if ((modifiers & ~ModifierKeys.Shift) != ModifierKeys.None
+            && Find(level, KeyChord.From(Key.Enter, modifiers), allowConfirm: false) is { } chosen)
+            return chosen;
+        return modifiers.HasFlag(ModifierKeys.Shift) && highlighted.Shifted is { } shifted ? shifted : highlighted;
+    }
+
     private static ResultAction? FindExact(IReadOnlyList<ResultAction> actions, KeyChord chord, bool allowConfirm, int depth)
     {
         foreach (var action in actions)

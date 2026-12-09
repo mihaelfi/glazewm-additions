@@ -65,6 +65,18 @@ public sealed class WindowElevationTests : IDisposable
     }
 
     [Fact]
+    public void Ctrl_Enter_in_the_action_list_brings_the_window_here_not_the_highlighted_focus()
+    {
+        _system.Facts = Facts();
+        var list = ActionKits.Window(_actions, TestData.Window("hosts", "notepad", "12"), Exe, Context());
+        var focus = list[0];
+
+        Assert.Equal("Focus window", focus.Title);
+        Assert.Equal("Bring to this workspace", ResultAction.ForEnterInList(list, focus, ModifierKeys.Control).Title);
+        Assert.Same(focus, ResultAction.ForEnterInList(list, focus, ModifierKeys.None));
+    }
+
+    [Fact]
     public void The_confirm_names_every_window_a_restart_closes()
     {
         _system.Facts = Facts(exe: @"C:\Program Files\Google\Chrome\Application\chrome.exe", arguments: "");

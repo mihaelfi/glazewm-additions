@@ -671,6 +671,11 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   they run the row's Shift variant. A submenu row opens, and End task is only armed (↵ confirms). Inside the list this
   replaces the result-list shortcuts on digits, so Ctrl+N labels aren't shown on rows; in a workspace submenu row N is still
   workspace N. On the result list Ctrl+1…9 still sends to a workspace.
+- **The other shortcuts shown on rows work inside the list too**, whichever row is highlighted: Ctrl+↵ runs the level's
+  Ctrl+↵ action (Bring to this workspace on a window, not the highlighted Focus window), Ctrl+Shift+↵ its own action or
+  Ctrl+↵'s Shift variant, Ctrl+W closes (`ResultAction.ForEnterInList`, `TryShortcut`). A chord no action has, plain ↵ and
+  Shift+↵ run the highlighted row; a click runs the clicked row even with Ctrl held. Actions that need confirming never
+  run from a chord.
 
 | Result | Actions (shortcut) |
 |---|---|
@@ -1528,6 +1533,14 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-09
+- **Ctrl+↵ in the Ctrl+K list ran the highlighted row** (the user's Ctrl+↵ on a window's "Bring to this workspace" focused
+  the window on its own workspace instead: the log showed `ran 'Focus window'`). `HandleEnter` ignored Ctrl in the list;
+  it now asks the new pure `ResultAction.ForEnterInList`, which picks the level's action with the Enter chord (Ctrl+↵,
+  Ctrl+Shift+↵; never a confirm action) and falls back to the highlighted row. A click in the list runs the clicked row
+  even with Ctrl held (`MainWindow.Scopes.cs`). Ctrl+W already worked there; Ctrl+1…0 keep running numbered rows. Tests in
+  `ActionTests.cs` and `WindowElevationTests.cs`.
 
 ### 2026-12-08
 - **Alt+Space sometimes opened and closed the launcher at once** (the user saw nothing). GlazeWM 3.10.1 runs a keybinding

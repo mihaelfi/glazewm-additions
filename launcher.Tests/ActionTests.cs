@@ -272,6 +272,27 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public void Enter_in_the_action_list_runs_the_chord_action_or_the_highlighted_row()
+    {
+        var stay = new ResultAction("A, stay here", "", () => Task.CompletedTask);
+        var a = new ResultAction("A", "", () => Task.CompletedTask, Shifted: stay);
+        var bStay = new ResultAction("B, stay here", "", () => Task.CompletedTask);
+        var b = new ResultAction("B", "", () => Task.CompletedTask, Shortcut: KeyChord.CtrlEnter, Shifted: bStay);
+        var danger = new ResultAction("Danger", "", () => Task.CompletedTask, Shortcut: KeyChord.CtrlShiftEnter, Flags: ActionFlags.Confirm);
+        var ctrlShift = ModifierKeys.Control | ModifierKeys.Shift;
+
+        Assert.Same(b, ResultAction.ForEnterInList([a, b], a, ModifierKeys.Control));
+        Assert.Same(bStay, ResultAction.ForEnterInList([a, b], a, ctrlShift));
+        Assert.Same(a, ResultAction.ForEnterInList([a, b], a, ModifierKeys.None));
+        Assert.Same(stay, ResultAction.ForEnterInList([a, b], a, ModifierKeys.Shift));
+        // No action has the chord: the highlighted row, as before.
+        Assert.Same(a, ResultAction.ForEnterInList([a], a, ModifierKeys.Control));
+        Assert.Same(stay, ResultAction.ForEnterInList([a], a, ctrlShift));
+        // A chord never runs an action that needs confirming.
+        Assert.Same(stay, ResultAction.ForEnterInList([a, danger], a, ctrlShift));
+    }
+
+    [Fact]
     public void File_actions_and_their_shortcuts()
     {
         var text = ActionKits.File(@"C:\Notes\todo.txt");

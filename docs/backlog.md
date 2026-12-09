@@ -410,6 +410,10 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### Launcher bugs and review follow-ups
 
+- **Ctrl+↵ in the Ctrl+K list ran the highlighted row** · `done` 2026-12-09 · S. On a window's list, Ctrl+↵ (shown on
+  Bring to this workspace) focused the window instead. Enter chords in the list now run their action (`launcher.md`,
+  Result actions). Check by hand: Ctrl+↵ and Ctrl+Shift+↵ in a window's Ctrl+K list, and a Ctrl+click on a row.
+
 - **Workspaces didn't follow the monitors with a config without anchors** · `done` 2026-12-08 · S. A hand-made GlazeWM
   config (a `bind_to_monitor: <number>` per workspace, no `&groupN_monitor` anchors) logged "no single '&group1_monitor'
   anchor" on every monitor change and never rebound. The launcher now sets each workspace's number (`launcher.md`,

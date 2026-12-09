@@ -183,7 +183,8 @@ public partial class MainWindow
     {
         if ((e.OriginalSource as FrameworkElement)?.DataContext is not ActionRow row) return;
         ActionList.SelectedItem = row;
-        HandleEnter(Keyboard.Modifiers);
+        // The clicked row, even with Ctrl held (Ctrl+↵'s chord would pick another row); Shift picks its variant.
+        HandleEnter(Keyboard.Modifiers & ModifierKeys.Shift);
         e.Handled = true;
     }
 }
