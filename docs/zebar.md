@@ -416,6 +416,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- The 2026-12-09 build is running at home. The bars passed screen placement and feed checks. Live popup interaction
+  and accessibility checks remain in the backlog.
 - **The 2026-12-07 polish** (see the change log) was deployed on 2026-12-08 (`dist\` and the collector together); the
   live checks after a Zebar restart are still open (backlog, Check by hand). Before deploying, every widget was compared in
   a headless harness (real pages, stubbed Zebar and a fake collector) before and after: screenshots of 24 cases (bar
@@ -482,6 +484,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- At home, `dist.before-settings-search-20261209-212547` holds the previous widget output. The collector, timer,
+  installed manifest and settings were backed up next to their originals with the same suffix.
 - `.glzr\zebar\cpu-activity\dist.before-a11y-20261208-005228`, `zebar-cpu-collector.exe.before-a11y-20261208-005228`
   and `settings.before-a11y-20261208-005228.json`: installed pack, collector (unchanged) and settings before the
   accessibility fixes.
@@ -511,6 +515,10 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 Newest first. Covers the whole pack, front end and collector.
+
+### 2026-12-09
+- **Deployed the office widget pack and collector at home.** `npm ci`, the build, and all 26 frontend tests passed.
+  The smoke check found the bar at the top of each display and verified the shared collector's feeds.
 
 ### 2026-12-08 (smoke check)
 - `installer\diagnostics\Smoke-Check.ps1` checks the live bar without a person: every collector endpoint answers with the

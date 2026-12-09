@@ -209,7 +209,7 @@ $launcherStart = $null
 if ($launcherProcess -and (Test-Path -LiteralPath $launcherLog)) {
     $lines = @(Get-Content -LiteralPath $launcherLog -Tail 4000)
     $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -match "INFO starting \(pid $($launcherProcess.Id)\)") { $startAt = $i; break } }
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -match "INFO starting \(pid $($launcherProcess.Id)(, supervised)?\)") { $startAt = $i; break } }
     if ($startAt -lt 0) { Report 'WARN' "launcher.log has no start line for pid $($launcherProcess.Id) (a launcher started from a packaged app's shell logs elsewhere)." }
     else {
         $since = $lines[$startAt..($lines.Count - 1)]
@@ -228,7 +228,9 @@ if ($launcherProcess -and (Test-Path -LiteralPath $launcherLog)) {
 # The browser extension's host runs from a copy the launcher refreshes at start (docs/launcher.md).
 $hostSource = Join-Path $LauncherDirectory 'GlazeBrowserHost.exe'
 $hostCopy = Join-Path $launcherData 'browser-host\GlazeBrowserHost.exe'
-if ((Test-Path -LiteralPath $hostSource) -and (Test-Path -LiteralPath $hostCopy)) {
+$hostManifest = Join-Path $launcherData 'browser\com.glazelauncher.browser.json'
+if (!(Test-Path -LiteralPath $hostManifest)) { Report 'SKIP' 'The browser extension host is not registered.' }
+elseif ((Test-Path -LiteralPath $hostSource) -and (Test-Path -LiteralPath $hostCopy)) {
     Check ((Get-FileHash -LiteralPath $hostSource).Hash -eq (Get-FileHash -LiteralPath $hostCopy).Hash) 'The browser host copy matches the launcher''s'
     foreach ($browser in @(@('Edge', 'Microsoft\Edge'), @('Chrome', 'Google\Chrome'))) {
         $manifest = $null

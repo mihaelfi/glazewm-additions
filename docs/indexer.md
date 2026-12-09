@@ -44,6 +44,7 @@ To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then l
 
 The home PC runs the per-user build. The old Windows service is stopped and disabled. GlazeIndex imported its settings,
 and C:, D:, and E: are ready and return search results.
+The 2026-12-09 build is running at home. The live smoke check confirmed journal updates and launcher file results.
 
 | What | Where |
 |---|---|
@@ -340,6 +341,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- At home, `GlazeIndex.exe` and the index `settings.json` were copied next to their originals with the suffix
+  `.before-settings-search-20261209-212547`.
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-index-qos-20261207-224937`: the work PC's exe before power
   throttling was turned off at start (2026-12-07).
 - `%LOCALAPPDATA%\GlazeIndex\settings.json.before-qos-ab-20261207-222605`: the work PC's settings before the
@@ -352,6 +355,11 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-09
+- **Deployed the office indexer at home.** The locked Release build and all 48 tests passed. C:, D:, and E: were ready,
+  and a new test file appeared in the index and launcher results before deletion removed it from the index. Drive
+  hot-plug remains on the manual checklist.
 
 ### 2026-12-08 (hardening)
 - **`// SAFETY:` notes** (backlog item). Every `unsafe` block and `unsafe impl` in GlazeIndex (not the probe) says why

@@ -8,7 +8,7 @@
 //! - any other exit (a crash, or killed): it starts the launcher again at once, with a growing delay
 //!   if crashes repeat (2 s, 10 s, then 60 s within two minutes); after 10 crashes within 10 minutes it stops
 //!   restarting, shows one notice and exits (Alt+Space still starts the launcher, unsupervised);
-//! - every 2 s it asks Windows whether the launcher's windows are hung (`IsHungAppWindow`, which means
+//! - every 2 s it asks Windows whether the launcher's main window is hung (`IsHungAppWindow`, which means
 //!   no message processing for 5 s); three hung checks in a row end the process and it restarts.
 //!
 //! The hotkeys stay in the launcher, so key presses never pass through this process. A launcher that is
@@ -40,8 +40,8 @@ use windows::{
             },
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowThreadProcessId, IsHungAppWindow, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
-            MessageBoxW,
+            EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, MB_ICONWARNING, MB_OK,
+            MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
         },
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
@@ -208,7 +208,7 @@ fn watch(process: &PROCESS_INFORMATION) -> u32 {
     }
 }
 
-/// Whether any top-level window of the process is "not responding" in Windows' sense.
+/// Whether the launcher's main window is "not responding" in Windows' sense, even while hidden.
 fn has_hung_window(pid: u32) -> bool {
     struct Search {
         pid: u32,
@@ -219,7 +219,15 @@ fn has_hung_window(pid: u32) -> bool {
         let search = unsafe { &mut *(lparam.0 as *mut Search) };
         let mut owner = 0u32;
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut owner)) };
-        if owner == search.pid && unsafe { IsHungAppWindow(hwnd) }.as_bool() {
+        if owner != search.pid {
+            return BOOL(1);
+        }
+        // Windows can mark an unrelated IME window on a background thread hung while the UI is responsive.
+        // Match the fixed title in MainWindow.xaml. Reading another process's caption does not send it a message.
+        let mut caption = [0u16; 64];
+        let length = unsafe { GetWindowTextW(hwnd, &mut caption) } as usize;
+        let is_main_window = "GlazeLauncher".encode_utf16().eq(caption[..length].iter().copied());
+        if is_main_window && unsafe { IsHungAppWindow(hwnd) }.as_bool() {
             search.hung = true;
             return BOOL(0); // stop
         }

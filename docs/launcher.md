@@ -1319,7 +1319,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
     within 10 minutes (about 7 minutes of a launcher that crashes right after every start) it stops restarting, logs it,
     shows one "GlazeLauncher stopped" notice and exits; Alt+Space (`--ensure`) still starts the launcher, unsupervised
     until GlazeWM starts the supervisor again;
-  - every 2 s, `IsHungAppWindow` on the launcher's top-level windows (Windows' "not responding": no message processing
+  - every 2 s, `IsHungAppWindow` on the launcher's main window, even while hidden (Windows' "not responding": no message processing
     for 5 s); three hung checks in a row end the process (exit code `0xDEAD`) and it restarts. A hang is caught about
     11 s after it starts.
   - A launcher already running when the supervisor starts is asked to quit over the pipe (ended after 5 s if it doesn't) and
@@ -1490,6 +1490,9 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues
 
+The 2026-12-09 release runs at home under the corrected supervisor. The browser relay is installed and awaits browser
+extension registration. Remaining keyboard, mouse and screen reader checks are in the backlog.
+
 What is built but not yet checked by hand is listed in [`backlog.md`](backlog.md#check-by-hand) (Check by hand); what each
 change was checked with is in the git history of this file. The limits and behaviour to know about:
 
@@ -1566,6 +1569,9 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- At home, `.glzr\launcher\before-settings-search-20261209-212547\` holds the previous launcher. The corresponding
+  settings backup ends in `.before-settings-search-20261209-212547`, and the first office supervisor executable was
+  saved as `GlazeSupervisor.exe.before-hang-watchdog-20261209-212901`.
 - On the work PC (2026-12-09), `<install>.before-settings-search-20261209-100958` before the settings pages and search (see the change log).
 - On the work PC (2026-12-08), `<install>.before-toggle-debounce-20261208-133540` before one press toggles once (see the change log).
 - On the work PC (2026-12-08), `<install>.before-backlog-20261208-014808` before the launcher backlog batch (see the change log).
@@ -1580,6 +1586,13 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-09
+- **Deployed the office launcher, supervisor and browser host at home.** The launcher Release build had zero warnings,
+  and 1,452 tests passed. The test project reported `xUnit1031` in `TabCaptureTests.cs`. The supervisor and browser host
+  builds and their 4 and 7 tests passed. The upgraded settings keep clipboard retention across restarts off.
+- **Fixed false supervisor restarts.** On the home PC, Windows marked a hidden IME window hung while the main window
+  was responsive. `supervisor/main.rs` now checks the main window. The corrected build passed the live smoke check
+  with the same launcher process throughout. Settings search found the clipboard retention control, and repeated
+  GlazeWM mode signals toggled the launcher once per press sequence.
 - **The settings window has 15 smaller pages and a search box** (the user's request: more categories, and a search bar
   to filter and find settings). General and Search were split into General, Home screen, Appearance, Keys, Search &
   ranking, Windows & preview, Browser & tabs, Files & folders, Plugins and Accessibility; Open with, File index, Clipboard,

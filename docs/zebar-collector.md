@@ -223,6 +223,8 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
+- The 2026-12-09 collector runs at home with the matching widgets. The collector and settings backups end in
+  `.before-settings-search-20261209-212547`.
 - The previous home executable and settings have the suffix `.before-office-release-20261204-232749`. The shared
   backup paths are listed in [Zebar](zebar.md#backups).
 - Disk history is in memory and starts filling after each collector restart.
@@ -230,6 +232,10 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-09
+- **Deployed the office collector at home.** The locked Release build and all 47 tests passed. The smoke check verified
+  bar history, CPU, RAM, GPU and I/O process feeds, settings, the timer and HTTP status codes.
 
 ### 2026-12-07 (polish review)
 - **Routing:** one `ENDPOINTS` table and an `Endpoint` enum decide which paths exist and how each is answered; unknown
