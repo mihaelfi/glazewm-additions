@@ -6,7 +6,8 @@ using System.Windows.Interop;
 
 namespace GlazeLauncher;
 
-/// <summary>The settings window's Search page: providers, section sizes, favorites, browser tabs and shortcut folders.</summary>
+/// <summary>The settings window's Search &amp; ranking page (providers, section sizes, order in All, web search), and the
+/// Browser &amp; tabs and Files &amp; folders pages' favorites, browser tabs and shortcut folders.</summary>
 public partial class SettingsWindow
 {
     // ==================================== Search ====================================
@@ -18,11 +19,11 @@ public partial class SettingsWindow
         (ProviderSwitches.AppsKey, "Apps", "Start menu and Store apps"),
         (ProviderSwitches.WindowsKey, "Open windows", "Windows GlazeWM manages, by title or program"),
         (ProviderSwitches.TabsKey, "Browser tabs", "Open Chrome and Edge tabs"),
-        (ProviderSwitches.FavoritesKey, "Browser favorites", "Bookmarks in the folders named below, from Edge and Chrome"),
+        (ProviderSwitches.FavoritesKey, "Browser favorites", "Bookmarks in the folders named on the Browser & tabs page, from Edge and Chrome"),
         (ProviderSwitches.ExplorerTabsKey, "Explorer tabs", "Open File Explorer tabs, by folder name or path"),
         (ProviderSwitches.FoldersKey, "Known folders", "Home, Desktop, Downloads, Documents, Pictures, Music, Videos"),
         (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items"),
-        (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed below: shortcuts, links and files"),
+        (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed on the Files & folders page: shortcuts, links and files"),
         (ProviderSwitches.PathsKey, "Typed paths", "C:\\Win, \\\\server\\share, ~\\Docs, .\\ (from the Explorer folder in front): the path and the items that complete it; ~ notes searches inside a folder"),
         (ProviderSwitches.EnvKey, "Environment variables", "%user, %appd, %temp: user, system and session variables and folders such as Startup and SendTo; a path value opens, others copy. Secret-looking names are hidden. 0 rows = only after %"),
         (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands"),
@@ -166,33 +167,33 @@ public partial class SettingsWindow
         // The launcher never reads a network folder (an unreachable server would stall it).
         if (ShortcutFolders.IsNetwork(path, RealPathProbe.Instance))
         {
-            SearchStatus.Text = "That's a network folder. Shortcut folders must be on this PC; put shortcuts to network folders in one.";
+            FilesStatus.Text = "That's a network folder. Shortcut folders must be on this PC; put shortcuts to network folders in one.";
             return;
         }
         if (_settings.Current.IndexedFolders.Any(f => PathMatch.Same(f.Path, path)))
         {
-            SearchStatus.Text = $"{path} is already in the list.";
+            FilesStatus.Text = $"{path} is already in the list.";
             return;
         }
         if (!_settings.Update(s => s.IndexedFolders = IndexedFolder.Clean([.. s.IndexedFolders, new IndexedFolder { Path = path }])))
         {
-            SearchStatus.Text = NotSaved;
+            FilesStatus.Text = NotSaved;
             return;
         }
-        SearchStatus.Text = "Its contents show in the launcher in a moment (type ? to see them all).";
+        FilesStatus.Text = "Its contents show in the launcher in a moment (type ? to see them all).";
         LoadShortcutFolders();
         ShortcutFolderList.SelectedItem = (ShortcutFolderList.ItemsSource as List<Row>)?.LastOrDefault();
     }
 
     private void RemoveShortcutFolder_Click(object sender, RoutedEventArgs e)
     {
-        if (SelectedShortcutFolder is not { } folder) { SearchStatus.Text = "Select a folder first."; return; }
+        if (SelectedShortcutFolder is not { } folder) { FilesStatus.Text = "Select a folder first."; return; }
         if (!_settings.Update(s => s.IndexedFolders = s.IndexedFolders.Where(f => !PathMatch.Same(f.Path, folder.Path)).ToList()))
         {
-            SearchStatus.Text = NotSaved;
+            FilesStatus.Text = NotSaved;
             return;
         }
-        SearchStatus.Text = "";
+        FilesStatus.Text = "";
         LoadShortcutFolders();
     }
 
@@ -215,10 +216,10 @@ public partial class SettingsWindow
                 foreach (var f in s.IndexedFolders.Where(f => PathMatch.Same(f.Path, folder.Path))) f.Badge = badge;
             }))
         {
-            SearchStatus.Text = NotSaved;
+            FilesStatus.Text = NotSaved;
             return;
         }
-        SearchStatus.Text = badge is null ? $"Its results say “{Shortcut.DefaultBadge}”." : "";
+        FilesStatus.Text = badge is null ? $"Its results say “{Shortcut.DefaultBadge}”." : "";
         LoadShortcutFolders();
     }
 
@@ -243,46 +244,46 @@ public partial class SettingsWindow
     private void AddFavoriteFolder()
     {
         var name = FavoriteFolderName.Text.Trim();
-        if (name.Length == 0) { SearchStatus.Text = "Type the name of a bookmarks folder first."; return; }
+        if (name.Length == 0) { BrowserStatus.Text = "Type the name of a bookmarks folder first."; return; }
         if (_settings.Current.Favorites.Folders.Contains(name, StringComparer.OrdinalIgnoreCase))
         {
-            SearchStatus.Text = $"“{name}” is already in the list.";
+            BrowserStatus.Text = $"“{name}” is already in the list.";
             return;
         }
         if (!_settings.Update(s => s.Favorites.Folders = FavoriteSettings.CleanFolders([.. s.Favorites.Folders, name])))
         {
-            SearchStatus.Text = NotSaved;
+            BrowserStatus.Text = NotSaved;
             return;
         }
         FavoriteFolderName.Clear();
-        SearchStatus.Text = "Favorites from that folder show the next time the launcher opens.";
+        BrowserStatus.Text = "Favorites from that folder show the next time the launcher opens.";
         LoadFavoriteFolders();
     }
 
     private void RemoveFavoriteFolder_Click(object sender, RoutedEventArgs e)
     {
-        if (FavoriteFolderList.SelectedItem is not Row { Value: string folder }) { SearchStatus.Text = "Select a folder first."; return; }
+        if (FavoriteFolderList.SelectedItem is not Row { Value: string folder }) { BrowserStatus.Text = "Select a folder first."; return; }
         if (!_settings.Update(s => s.Favorites.Folders = s.Favorites.Folders
                 .Where(f => !string.Equals(f, folder, StringComparison.OrdinalIgnoreCase)).ToList()))
         {
-            SearchStatus.Text = NotSaved;
+            BrowserStatus.Text = NotSaved;
             return;
         }
-        SearchStatus.Text = "";
+        BrowserStatus.Text = "";
         LoadFavoriteFolders();
     }
 
     private void DetectOpenFavorites_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(DetectOpenFavorites, (s, on) => s.Favorites.DetectOpen = on, SearchStatus, clearOnSave: true);
+        SaveToggle(DetectOpenFavorites, (s, on) => s.Favorites.DetectOpen = on, BrowserStatus, clearOnSave: true);
 
     private void TabSiteIcons_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(TabSiteIcons, (s, on) => s.BrowserTabs.SiteIcons = on, SearchStatus, clearOnSave: true);
+        SaveToggle(TabSiteIcons, (s, on) => s.BrowserTabs.SiteIcons = on, BrowserStatus, clearOnSave: true);
 
     private void InferTabUrls_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(InferTabUrls, (s, on) => s.BrowserTabs.InferUrls = on, SearchStatus, clearOnSave: true);
+        SaveToggle(InferTabUrls, (s, on) => s.BrowserTabs.InferUrls = on, BrowserStatus, clearOnSave: true);
 
     private void MatchTabUrls_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(MatchTabUrls, (s, on) => s.BrowserTabs.MatchUrls = on, SearchStatus, clearOnSave: true);
+        SaveToggle(MatchTabUrls, (s, on) => s.BrowserTabs.MatchUrls = on, BrowserStatus, clearOnSave: true);
 
     private void Provider_Click(object sender, RoutedEventArgs e)
     {

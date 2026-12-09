@@ -28,7 +28,7 @@ internal sealed class PluginInstance
 /// <summary>One item as the launcher shows it: the item, the instance that sent it and its type.</summary>
 internal sealed record PluginRow(PluginItem Item, PluginInstance Instance, PluginType Type, bool ShowInstance);
 
-/// <summary>What Settings › Search shows for a plugin.</summary>
+/// <summary>What Settings › Plugins shows for a plugin.</summary>
 internal sealed record PluginStatus(string Id, string Name, string? Version, bool Enabled, string State,
     IReadOnlyList<PluginSearchStatus> Searches, IReadOnlyList<string> Problems);
 

@@ -93,7 +93,7 @@ internal sealed record SectionInfo(string Key, ResultKind Kind, string Title, Se
 
 /// <summary>
 /// The built-in sections of All, in their default order: the one table <see cref="SectionOrder.Default"/>, the search
-/// engine's sections, and the Settings window's Search page (sizes, prefixes, order) read. A new provider with a section of
+/// engine's sections, and the Settings window's Search & ranking page (sizes, prefixes, order) read. A new provider with a section of
 /// its own adds a <see cref="ResultKind"/>, a row here, a <see cref="SectionSizes"/> property with its
 /// <see cref="SectionSizes.ByKind"/> row, and a <see cref="ProviderSwitches"/> property with its key and row (tests check
 /// they agree).

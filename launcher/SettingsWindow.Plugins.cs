@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace GlazeLauncher;
 
-/// <summary>The Search page's plugin rows: each plugin's switch and state, and per search its rows in All and its prefix.</summary>
+/// <summary>The Plugins page's rows: each plugin's switch and state, and per search its rows in All and its prefix.</summary>
 public partial class SettingsWindow
 {
     /// <summary>The plugins changed (connected, disconnected, a manifest): rebuild their rows unless a field is being typed in.</summary>
@@ -73,6 +73,7 @@ public partial class SettingsWindow
             if (row > 0) PluginPanel.Children.Add(grid);
         }
         AccessibleNames.Apply(PluginPanel);
+        ForgetFindables();
         LoadSectionOrder();
     }
 

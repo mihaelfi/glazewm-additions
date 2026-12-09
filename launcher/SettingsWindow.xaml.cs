@@ -9,9 +9,9 @@ namespace GlazeLauncher;
 /// <summary>
 /// The launcher's settings, in a normal window (the launcher popup closes when it loses focus, so it can't hold
 /// them). Opened by the "Launcher settings" command, Ctrl+, in the launcher, or <c>GlazeLauncher.exe --settings</c>.
-/// Pages: General (hotkey, width, home screen, ranking), Search (providers, section sizes), Clipboard (history), Present mode, Open with (rules in
-/// settings.json), Aliases (settings.json through <see cref="AliasBook"/>), File index (GlazeIndex's own settings,
-/// through its pipe). Every change is saved at once; there is no Save button.
+/// Its pages are <see cref="SettingsPageList.All"/> (one partial file per area: General, Search, Clipboard, Present,
+/// Open with, Aliases, Plugins, File index through GlazeIndex's pipe); the search box above them finds any setting
+/// (<see cref="SettingsIndex"/>, SettingsWindow.Find.cs). Every change is saved at once; there is no Save button.
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -21,7 +21,11 @@ public partial class SettingsWindow : Window
         public Visibility TagVisibility => string.IsNullOrEmpty(Tag) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    public sealed record PageItem(string Key, string Title, string Glyph);
+    public sealed record PageItem(string Key, string Title, string Glyph)
+    {
+        /// <summary>What UI Automation reads for a row the list hasn't drawn yet.</summary>
+        public override string ToString() => Title;
+    }
 
     private readonly SettingsStore _settings;
     private readonly AliasBook _aliases;
@@ -46,16 +50,9 @@ public partial class SettingsWindow : Window
         _keysHotkey = keysHotkey;
         _plugins = plugins;
         InitializeComponent();
-        Pages.ItemsSource = new List<PageItem>
-        {
-            new("general", "General", "\uE713"),
-            new("search", "Search", "\uE721"),
-            new("clipboard", "Clipboard", ClipboardSearchProvider.PasteGlyph),
-            new("present", "Present mode", "\uE7F4"),
-            new("openwith", "Open with", OpenWith.Glyph),
-            new("aliases", "Aliases", ""),
-            new("index", "File index", ""),
-        };
+        foreach (var page in SettingsPageList.All)
+            _pagePanels[page.Key] = ((FrameworkElement)FindName(page.Panel), (TextBlock)FindName(page.Status));
+        Pages.ItemsSource = SettingsPageList.All.Select(p => new PageItem(p.Key, p.Title, p.Glyph)).ToList();
         FileHint.Text = "Edit settings.json ›";
         SourceInitialized += (_, _) => Native.DarkTitleBar(new WindowInteropHelper(this).Handle);
         _settings.Changed += OnSettingsChanged;
@@ -73,7 +70,7 @@ public partial class SettingsWindow : Window
             _keysHotkey.StatusChanged -= keysHotkeyStatus;
             if (_capturing is { } box) ServiceFor(box).Resume();
         };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsTyping) Close(); };
+        PreviewKeyDown += Window_PreviewKeyDown;
         BuildProviderRows();
         LoadGeneral();
         LoadSearch();
@@ -85,19 +82,78 @@ public partial class SettingsWindow : Window
         Pages.SelectedIndex = 0;
         var unwatch = AccessibleNames.Apply(Root);
         Closed += (_, _) => unwatch();
+        // Opened without a page (Ctrl+, or the command): the search box has the keys, so typing finds a setting.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (!_pageRequested) SearchBox.Focus();
+        });
     }
 
-    /// <summary>Shows a page by key ("general", "search", "clipboard", "present", "openwith", "aliases", "index"; "plugins" is the Search page
-    /// scrolled to its plugins).</summary>
+    /// <summary>The page panels and their status lines, by page key.</summary>
+    private readonly Dictionary<string, (FrameworkElement Panel, TextBlock Status)> _pagePanels = [];
+    /// <summary>A page was asked for (a deep link), so the search box doesn't take the focus on open.</summary>
+    private bool _pageRequested;
+
+    /// <summary>Shows a page by its key, title or another name (<see cref="SettingsPageList.Resolve"/>; every key the
+    /// window ever had still works). Anything else is searched for, as if typed into the search box.</summary>
     public void ShowPage(string key)
     {
-        bool plugins = key == "plugins";
-        if (plugins) key = "search";
-        if (Pages.ItemsSource is List<PageItem> pages && pages.FindIndex(p => p.Key == key) is >= 0 and var i) Pages.SelectedIndex = i;
-        if (plugins) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => PluginPanel.BringIntoView());
+        _pageRequested = true;
+        if (SettingsPageList.Resolve(key) is not { } page)
+        {
+            Log.Info($"settings: no page '{key}', searching for it");
+            SearchBox.Text = key;
+            SearchBox.Focus();
+            SearchBox.CaretIndex = SearchBox.Text.Length;
+            return;
+        }
+        SelectPage(page.Key);
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            (Pages.ItemContainerGenerator.ContainerFromIndex(Pages.SelectedIndex) as ListBoxItem)?.Focus());
     }
 
-    private bool IsTyping => Keyboard.FocusedElement is TextBox;
+    /// <summary>Shows a page (clearing the search).</summary>
+    private void SelectPage(string key)
+    {
+        ClearSearch();
+        int i = SettingsPageList.IndexOf(key);
+        if (i < 0) return;
+        if (Pages.SelectedIndex == i) ShowSelectedPage();
+        else Pages.SelectedIndex = i;
+    }
+
+    /// <summary>The status line of the page that holds <paramref name="element"/> (General's when it's on none).</summary>
+    private TextBlock PageStatusFor(DependencyObject element)
+    {
+        for (var at = element; at is not null; at = LogicalTreeHelper.GetParent(at) ?? System.Windows.Media.VisualTreeHelper.GetParent(at))
+            foreach (var (panel, status) in _pagePanels.Values)
+                if (at == panel) return status;
+        return GeneralStatus;
+    }
+
+    private bool IsTyping => Keyboard.FocusedElement is TextBox && Keyboard.FocusedElement != SearchBox;
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        // A hotkey field waiting for new keys takes every key, Ctrl+F and Esc too.
+        if (_capturing is not null) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && !IsTyping)
+        {
+            if (SearchBox.Text.Length > 0)
+            {
+                ClearSearch();
+                SearchBox.Focus();
+            }
+            else Close();
+            e.Handled = true;
+        }
+    }
 
     /// <summary>settings.json changed (a hand edit, the launcher, or our own save): show it, unless a field is being typed in.</summary>
     private void OnSettingsChanged(LauncherSettings _) => Dispatcher.BeginInvoke(() =>
@@ -114,16 +170,30 @@ public partial class SettingsWindow : Window
 
     private void Pages_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        // Picking a page (click, keys, a deep link) ends a search.
+        if (!_jumping) ClearSearch();
+        ShowSelectedPage();
+        if (!_jumping) PageScroll.ScrollToTop();
+    }
+
+    private void Pages_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // A click on the page already selected changes nothing in the list, but still ends a search.
+        if (SearchBox.Text.Length > 0) ClearSearch();
+    }
+
+    /// <summary>Shows the selected page, or the search results while the search box has text.</summary>
+    private void ShowSelectedPage()
+    {
         var key = (Pages.SelectedItem as PageItem)?.Key;
-        GeneralPage.Visibility = key == "general" ? Visibility.Visible : Visibility.Collapsed;
-        SearchPage.Visibility = key == "search" ? Visibility.Visible : Visibility.Collapsed;
-        ClipboardPage.Visibility = key == "clipboard" ? Visibility.Visible : Visibility.Collapsed;
+        bool searching = Searching;
+        Unmark();
+        foreach (var (page, (panel, _)) in _pagePanels)
+            panel.Visibility = !searching && page == key ? Visibility.Visible : Visibility.Collapsed;
+        ResultsPage.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
+        if (searching) return;
         if (key == "clipboard") ShowClipboardUsage();
-        PresentPage.Visibility = key == "present" ? Visibility.Visible : Visibility.Collapsed;
-        OpenWithPage.Visibility = key == "openwith" ? Visibility.Visible : Visibility.Collapsed;
-        AliasPage.Visibility = key == "aliases" ? Visibility.Visible : Visibility.Collapsed;
         if (key == "aliases") { LoadAliases(); RecheckAliasesSoon(); }
-        IndexPage.Visibility = key == "index" ? Visibility.Visible : Visibility.Collapsed;
         if (key == "index" && !_indexLoaded) _ = LoadIndexAsync();
     }
 
@@ -151,9 +221,10 @@ public partial class SettingsWindow : Window
     private const string NotSaved = SettingsStore.NotSavedText;
 
     /// <summary>Saves a check box's setting when it's clicked. When settings.json can't be saved, the box goes back and
-    /// <paramref name="status"/> says why; <paramref name="clearOnSave"/> empties it after a save.</summary>
-    private void SaveToggle(CheckBox box, Action<LauncherSettings, bool> set, TextBlock status, bool clearOnSave = false)
+    /// <paramref name="status"/> (by default the status line of the box's page) says why; <paramref name="clearOnSave"/> empties it after a save.</summary>
+    private void SaveToggle(CheckBox box, Action<LauncherSettings, bool> set, TextBlock? status = null, bool clearOnSave = false)
     {
+        status ??= PageStatusFor(box);
         bool on = box.IsChecked == true;
         if (_settings.Update(s => set(s, on)))
         {

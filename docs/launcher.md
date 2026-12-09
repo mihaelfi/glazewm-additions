@@ -48,7 +48,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   - **Limits:** keys typed into a program running as administrator don't show (UIPI). Sharing a single window in a
     meeting doesn't show the overlay; share the screen. It uses Windows' low-level keyboard and mouse hooks, only while
     it's on.
-- **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
+- **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it, or search for it with Ctrl+F there). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
   It fits that monitor's work area (`LauncherFit.cs`): `windowWidth` is the most it gets, and on a small screen it takes
   at most half the work area's width (not under 560 DIP while there's room) and 65 % of its height, the list scrolling
   instead. A 1080p screen at 100 % keeps 720 DIP and the full nine rows; a 1920×1200 laptop at 150 % gets 640×520 DIP.
@@ -65,7 +65,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   GlazeWM's border colour, 3 px at 100 % scaling, with smooth rounded corners (8 px, like Windows 11's windows), in the gap
   around the window GlazeWM focuses. GlazeWM's own borders use a Windows 11 API (nothing shows on Windows 10), so its config
   turns them off (`window_effects`, see glazewm.md). The ring follows moves, resizes, closing and workspace switches at
-  once, and stays away from maximized and fullscreen windows (they have no gap). On by default; Settings › General, "Focus
+  once, and stays away from maximized and fullscreen windows (they have no gap). On by default; Settings › Appearance, "Focus
   border", turns it on or off and sets its thickness, corner radius (0 = square) and colour. While the launcher isn't
   running there is no border.
 - **Opening it through GlazeWM** (optional, from the older launcher): GlazeWM can own the launcher key without starting
@@ -129,8 +129,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   first); F1 again goes back to All.
 - **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 lists every
   key, Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
-  it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › General
-  › Accessibility shows it again. There's still no default `cheatSheetHotkey`: every candidate clashes (F1 is every app's
+  it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › Home
+  screen › Keys tip shows it again. There's still no default `cheatSheetHotkey`: every candidate clashes (F1 is every app's
   help, Win+F1 Windows' help, Alt+F1 VS Code's accessibility help and Excel's chart, Shift+F1 and Ctrl+F1 Office keys,
   Alt+Shift+… starts Windows' keyboard-language switch, Ctrl+Alt is AltGr), and Alt+Space then F1 is two keys anyway.
 - **Screen readers** (Narrator, NVDA): the search box is "Search" (the placeholder is its help text); every row reads its
@@ -146,10 +146,10 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind, by
   default in this order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Settings (3), Files and folders (5), Keys (0 by default: keys show only through `!`), Clipboard (0 by default), then the plugin searches. The order is a setting
-  (Settings › Search › Order in All, `search.sectionOrder`); it moves only the sections, not the top hit. A section with more ends in a
+  (Settings › Search & ranking › Order in All, `search.sectionOrder`); it moves only the sections, not the top hit. A section with more ends in a
   "Show all N …" row ("Show more files and folders" for files, whose total the launcher doesn't know); Enter or → on it
   switches to that scope. Each header names its prefix at the right (`? for all`). ↑ ↓ skip the headers. The sizes, which
-  providers search at all, and the home screen's sizes are settings (Settings › Search and General). Each section is
+  providers search at all, and the home screen's sizes are settings (Settings › Search & ranking and Home screen). Each section is
   ranked on its own (better tiers first), so loose matches only fill rows a section would otherwise leave empty, and a
   provider with many loose matches never pushes another's strong match off the list; the top hit is the single best.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
@@ -568,7 +568,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   never get a shell icon lookup (an unreachable server would stall it). `::{…}` locations (This PC) have the tab's
   switch and workspace actions.
 - **Folders:** Search for Home, Desktop, Downloads, Documents, Pictures, Music, or Videos and press Enter to open the folder in File Explorer. Results show the Windows icon and the current user's registered path, including redirected locations. Used folders can appear in recents.
-- **Folders in Explorer tabs** (optional, from the older launcher; `folders.openIn`, Settings › General › Folders). By
+- **Folders in Explorer tabs** (optional, from the older launcher; `folders.openIn`, Settings › Files & folders › Folders). By
   default (`window`) Enter on a folder opens a new Explorer window, as before. With `tab`, Enter on any folder result
   (known folders, indexed folders, shortcut-folder folders, recents and recently opened, rows while browsing) switches to an Explorer tab already
   showing it, on any workspace (this workspace's first, then one that's shown); otherwise it opens the folder in a new
@@ -576,7 +576,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   there); a new window only when no Explorer window is open or the tab didn't open. **Shift+Enter** opens a new window.
   The tabs are read again at Enter, so a tab navigated away since the launcher opened isn't used. No keystrokes are
   simulated (the tab strip's Add New Tab button, then `Navigate2`). Needs GlazeWM: without it, folders open in a window.
-- **Shortcut folders** (from the older launcher; `indexedFolders`, Settings › Search › Shortcut folders; none by default,
+- **Shortcut folders** (from the older launcher; `indexedFolders`, Settings › Files & folders › Shortcut folders; none by default,
   so nothing changes until you add one). Everything in those folders becomes a result: `.lnk` shortcuts to folders,
   network shares (`\\server\share`), files and apps, `.url` web links, and plain files; subfolders (4 levels) become
   groups, shown in the subtitle (`Folder · launcher shortcuts › Network · \\server\share\public`). Hidden and system
@@ -865,11 +865,11 @@ described below.
   `Ctrl+Shift+F2`. The launcher's workspace keys (Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R) are refused. At start a key
   another program holds is retried every 5 s, as Alt+Space always was; an invalid value falls back to Alt+Space. A hand
   edit takes effect at once if Windows lets the launcher register the new key; otherwise the old key stays (logged, and
-  shown on the General page).
+  shown on the General page under the hotkey).
 - `cheatSheetHotkey` (default `""`, none: nothing changes until set): opens the launcher in the Keys scope (`!`), or
   closes it when it already shows the keys (see "Keyboard shortcuts" in Using it). Same form and rules as `hotkey`, and
   it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
-  like `hotkey`; an unusable value registers nothing (logged, and shown on the General page).
+  like `hotkey`; an unusable value registers nothing (logged, and shown on the Keys page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
   `navigation.wordStartActionFilter` (default `true`): the Ctrl+K filter keeps word starts first (see Result actions).
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
@@ -944,7 +944,7 @@ described below.
 - `home`: rows per part of the home screen (empty query, All scope): `recent` (the launcher's own recents, 0–20),
   `recentlyOpened` (Windows' Recent items, 0–20), `openWindows` (the window switcher, 0–200). 0 hides that part.
   `favorites` (default `false`): browser favorites you've opened compete for the Recent rows by frecency, like apps and
-  commands (with their `★` badge); off leaves them out of Recent as before. Settings › General, "Favorites in Recent".
+  commands (with their `★` badge); off leaves them out of Recent as before. Settings › Home screen, "Favorites in Recent".
   Browser tabs never show in Recent (their usage is counted per browser, and a tab is gone once closed).
 - `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
   commands. Off: the tier, then the score (match, provider priority, frecency) decide alone. The home screen and empty
@@ -966,7 +966,7 @@ described below.
   and behind `?`). `env` environment variables and folders (default on; behind `%`; off hides the Env chip, and a typed
   `%` is then plain text, so `%appdata%\Code` in All is a typed path).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, the switch in
-  its section's row of `Sections.All` (`Sections.cs`), and one row on the Search page (its title and description; the
+  its section's row of `Sections.All` (`Sections.cs`), and one row on the Search & ranking page (its title and description; the
   prefix and the rows field come from the table).
 - `search.sectionSizes`: rows per section in the All scope (0–20). 0 keeps that kind out of All entirely, the top hit and
   the home screen included; it shows only through its prefix or chip. `files` is the "Files and folders" section, shared by
@@ -976,7 +976,7 @@ described below.
   section (Windows Settings pages and classic tools), after Commands (3); `keys` the "Keys" section,
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
   (copied text shows only after `"`); `calculator` the calculator's row pinned on top of All for typed math, **1 by
-  default** (it's one row; any size above 0 shows it, the Search page offers 0–1), 0 = only after `=`; `paths` the "Paths"
+  default** (it's one row; any size above 0 shows it, the Search & ranking page offers 0–1), 0 = only after `=`; `paths` the "Paths"
   section (typed paths), first, 6; `env` the "Environment variables" section, after Files, **0 by default** (only after `%`).
 - `search.sectionOrder` (absent by default = the built-in order, plugin searches after it): the order of the sections in
   All, as keys: `paths`, `windows`, `apps`, `shortcuts`, `tabs`, `favorites`, `explorerTabs`, `commands`, `settings`, `files`,
@@ -1022,78 +1022,63 @@ described below.
 
 `SettingsWindow.xaml(.cs)`: a normal, resizable window in the launcher's palette with a dark title bar
 (`Native.DarkTitleBar`). One at a time (`App.OpenSettings`); opening it hides the launcher; Esc closes it unless a text
-field has focus. GlazeWM tiles it like any window. Every change is saved at once; "Edit settings.json ›" at the bottom left (Tab to it, then
-Enter) opens the file. For screen readers, `AccessibleNames.Apply` names every field and check box from the text beside or
-above it (a check box by its first sentence, the rest as help text; rows built in code by their first line), status lines
-(`…Status`, `…Message`, `…Usage`) are polite live regions, page titles and section labels are headings, and list rows read
-their title; a control with its own `AutomationProperties.Name` keeps it. A change to `settings.json` from elsewhere (a hand edit, Ctrl+K › Add alias) reloads the pages unless a
-field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces comes later, see the backlog). General opens first:
+field has focus (in the search box, Esc first clears the search). GlazeWM tiles it like any window. Every change is saved
+at once; "Edit settings.json ›" at the bottom left (Tab to it, then Enter) opens the file. For screen readers,
+`AccessibleNames.Apply` names every field and check box from the text beside or above it (a check box by its first
+sentence, the rest as help text; rows built in code by their first line), status lines (`…Status`, `…Message`, `…Usage`)
+are polite live regions, page titles and section labels are headings, and list rows read their title; a control with its
+own `AutomationProperties.Name` keeps it. A change to `settings.json` from elsewhere (a hand edit, Ctrl+K › Add alias)
+reloads the pages unless a field is being typed in.
+
+**Pages** (split into smaller ones on 2026-12-09, the user's request; Workspaces comes later, see the backlog). The page
+list is `SettingsPageList.All` (`SettingsIndex.cs`): each page's key, title, glyph, XAML panel and status line. Each page
+has its own status line; `SaveToggle` and the number fields write to the line of the page the control is on
+(`PageStatusFor`). A page opens by its key, its title or another name (`SettingsPageList.Resolve`, ignoring case, spaces
+and punctuation): the pipe's `settings:<page>` and the `>` command **Aliases** use it, and every key the window had before
+still opens a page (`general`, `search`, `clipboard`, `present`, `openwith`, `aliases`, `index`, and `plugins`, which was
+the Search page scrolled to its plugins and is now a page). Anything else after `settings:` is typed into the search box.
+Without a page (Ctrl+, or the "Launcher settings" command) the window opens on General with the search box focused.
 
 - **General:** the launcher hotkey: the current one, Change… (or Enter on the field) waits for "the new keys" (the current
   hotkey is released meanwhile, so pressing it again reaches the field; Esc or leaving the field cancels; a refused
   combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
-  program holds the keys and the old hotkey stays). Keyboard shortcuts hotkey (`cheatSheetHotkey`): the same field and
-  key capture, "None" when unset, Change… and Clear, with its own status line. Open through GlazeWM: the binding-mode name (`glazeSignalMode`;
-  saved on leaving the field or Enter, trimmed; empty turns it off). Keyboard: "Switch the keyboard to English while the
-  launcher is open" (`switchToEnglish`), "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up"
-  (`navigation.emacsKeys`) and "Filter the Ctrl+K list by the start of each word" (`navigation.wordStartActionFilter`).
-  Accessibility: "Read results aloud with a screen reader" (`accessibility.announceResults`), "Reduce motion"
-  (`accessibility.reduceMotion`), a note that F1 or `!` lists every key, and "Show the tip on top of the home screen"
-  (`home.keysTip`). Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Window results:
-  the Run as administrator switch (`windowActions.runAsAdmin`) and Restart's wait in seconds
-  (`windowActions.restartTimeoutSeconds`). The window in front: "Act on the window that was in front…"
-  (`frontWindow.enabled`) and "Show it as a This window row…" (`frontWindow.homeRow`). Window preview: "Show a live
-  preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
-  (`preview.clipboard`), "Keep screenshots of browser tabs…" (`preview.tabCaptures`), its width (`preview.width`) and where it goes: four boxes that
-  act as one choice (`preview.position`). Home screen: the three row counts (`home.recent`, `home.recentlyOpened`,
-  `home.openWindows`) and "Favorites in Recent" (`home.favorites`).
-  Window width. Focus border: "Draw a border around the focused window" (`focusBorder.enabled`), its thickness and
-  corner radius, and its colour: a field with a swatch showing the colour in use (`#rrggbb` or `#rrggbbaa`; saved on
-  leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps following GlazeWM) and "Use GlazeWM's
-  colour".
-  The three home-screen sizes, and "Open windows first".
-  Numbers save when the field loses focus or on Enter, clamped to their range.
-- **Search:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known folders,
-  Files and folders, Shortcut folders, Typed paths, Environment variables, Commands, Windows actions, Windows Settings, Calculator, Keyboard shortcuts, Web search, Clipboard history) with its switch, its rows in All (Known folders and Web search share the Files row, Windows actions the Commands row) and its prefix (`??` for Web search); then
-  Web search's address (`search.webSearchUrl`; saved on leaving the field or Enter, an unusable address refused with the
-  reason; Default puts Bing back), plugins and the order of the sections in All (below).
-- **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
-  never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
-  1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
-  that isn't connected stays listed as "missing" with a note that focus is followed. Then Look: position (a Bottom / Top button), size (Small / Medium / Large), the idle seconds and the
-  line limit (numbers, saved on leaving the field or Enter, clamped), "Keep the lines until the next key"; What shows: Windows shortcuts, the outcome, the click
-  ripple; and a note on the limits.
-- **Clipboard** (`SettingsWindow.Clipboard.cs`): the history's switch (the same as the Search page's row), "Keep it after
-  the launcher or the PC restarts", images, copied files, the formatting of copied text (`clipboard.richText`), "Paste
-  plain text by default" (`clipboard.pastePlainByDefault`); the size limit (a number and an MB / GB button, saved on leaving the
-  field, Enter or switching the unit) with the space in use (`Using 312 MB of 1 GB · 12,345 entries · 210 images · 3
-  pinned`, updated as the history changes); entries and days kept (0 = no limit); the programs never recorded (Add /
-  Remove, Enter adds); and Clear the last hour / the last day / everything (a second click within 4 s clears; pinned
-  entries stay).
-  Plugins (`SettingsWindow.Plugins.cs`): each plugin that is connected (or was, since the launcher started), has a manifest
-  or has settings, with its switch,
-  its id and state (`connected · 2 instances`, `running`, `not running`, `off · …`, `not answering`, a declaration error)
-  and declaration warnings, and per search its rows in All and its prefix (saved on leaving the field or Enter; the tooltip
-  says the plugin's own prefix). Rebuilt when plugins connect or disconnect.
-  Order in All (`search.sectionOrder`): every section in its current order (built-in ones, then each plugin search with its
+  program holds the keys and the old hotkey stays). Open through GlazeWM: the binding-mode name (`glazeSignalMode`; saved
+  on leaving the field or Enter, trimmed; empty turns it off).
+- **Home screen:** Rows: the three row counts (`home.recent`, `home.recentlyOpened`, `home.openWindows`) and "Favorites in
+  Recent" (`home.favorites`); Keys tip: "Show the tip on top of the home screen" (`home.keysTip`).
+- **Appearance:** Launcher window: the width (`windowWidth`). Focus border: "Draw a border around the focused window"
+  (`focusBorder.enabled`), its thickness and corner radius, and its colour: a field with a swatch showing the colour in use
+  (`#rrggbb` or `#rrggbbaa`; saved on leaving the field or Enter; empty, or leaving GlazeWM's colour as shown, keeps
+  following GlazeWM) and "Use GlazeWM's colour".
+- **Keys:** the keyboard shortcuts hotkey (`cheatSheetHotkey`): the same field and key capture as the launcher hotkey,
+  "None" when unset, Change… and Clear, with its own status line. Keyboard: "Switch the keyboard to English while the
+  launcher is open" (`switchToEnglish`), "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up" (`navigation.emacsKeys`)
+  and "Filter the Ctrl+K list by the start of each word" (`navigation.wordStartActionFilter`).
+- **Search & ranking:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known
+  folders, Files and folders, Shortcut folders, Typed paths, Environment variables, Commands, Windows actions, Windows
+  Settings, Calculator, Keyboard shortcuts, Web search, Clipboard history) with its switch, its rows in All (Known folders
+  and Web search share the Files row, Windows actions the Commands row) and its prefix (`??` for Web search). Order in All (`search.sectionOrder`): every section in its current order (built-in ones, then each plugin search with its
   plugin's name), each with its rows in All, "0 rows: not in All", "off", "plugin off" or "not connected", and its prefix as
   a tag; Move up / Move down (or Alt+↑ / Alt+↓ in the list) save at once, Reset to default clears the setting.
-  Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`), "Guess background tabs' URLs from History"
+  Ranking: "Open windows first" (`search.openWindowsFirst`). Web search's address (`search.webSearchUrl`; saved on leaving
+  the field or Enter, an unusable address refused with the reason; Default puts Bing back).
+- **Windows & preview:** The window in front: "Act on the window that was in front…" (`frontWindow.enabled`) and "Show it
+  as a This window row…" (`frontWindow.homeRow`). Window results: the Run as administrator switch
+  (`windowActions.runAsAdmin`) and Restart's wait in seconds (`windowActions.restartTimeoutSeconds`). Window preview: "Show
+  a live preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
+  (`preview.clipboard`), "Keep screenshots of browser tabs…" (`preview.tabCaptures`), its width (`preview.width`) and where
+  it goes: four boxes that act as one choice (`preview.position`).
+- **Browser & tabs:** Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`), "Guess background tabs' URLs from History"
   (`browserTabs.inferUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
-  "Detect open favorites" (`favorites.detectOpen`). Shortcut folders: the folders (`indexedFolders`) as a list with each
+  "Detect open favorites" (`favorites.detectOpen`).
+- **Files & folders:** Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Shortcut folders:
+  the folders (`indexedFolders`) as a list with each
   one's badge as a tag, Add folder… (a folder picker; a network folder is refused with the reason) and Remove, and the
   selected folder's badge (saved on Enter or leaving the field; empty = `Shortcut`).
 - **Open with:** the rules as a list (name, file types, program, an "↵ Enter" tag), Add app… (a file picker; the name
   comes from the exe's description), Remove, Move up / down, and an editor for the selected rule: name, program (Browse…),
   arguments, file types (`txt, md` or `*`), "Use for Enter on these files". A field saves when it loses focus or on Enter.
-- **Aliases:** "Aliases for every kind of result" (`aliasesEverywhere`), a Filter box (alias, target or kind), every
-  alias with what it points to (`→ ChatGPT`, a file's full path; "(not found)" when its provider doesn't know it, "(off: …)"
-  for a kind switched off) and its kind as a tag, rename (↵ or Rename; refused when another result has that alias), remove,
-  and **Remove not found** for the kinds where not found means gone (files known to be missing, clipboard entries,
-  commands and Settings pages; not apps, favorites, shortcuts, keys or plugin items, which may only be unavailable for
-  now). The page looks again 2 s after it's shown, once the background file checks are in. The `>` command **Aliases**
-  opens this page.
 - **File index:** GlazeIndex's settings through its pipe (`IndexClient.Settings.cs`: `status`, `settings`,
   `settings.set`, `drive`, `exclude`): drives as check boxes with file system, free space, state and entries (unsupported
   ones greyed with the reason), excluded folders (Add folder… / Remove), demoted names anywhere and at the drive root
@@ -1101,6 +1086,61 @@ field is being typed in. Pages (agreed with the user 2026-11-28; Workspaces come
   start it; Refresh retries at once (a fresh client, no back-off). At the top,
   "Start GlazeIndex for this user (no admin) when it isn't running" (`fileIndex.autoStart`), shown even when the index
   is down.
+- **Clipboard** (`SettingsWindow.Clipboard.cs`): the history's switch (the same as the Search & ranking page's row), "Keep it after
+  the launcher or the PC restarts", images, copied files, the formatting of copied text (`clipboard.richText`), "Paste
+  plain text by default" (`clipboard.pastePlainByDefault`); the size limit (a number and an MB / GB button, saved on leaving the
+  field, Enter or switching the unit) with the space in use (`Using 312 MB of 1 GB · 12,345 entries · 210 images · 3
+  pinned`, updated as the history changes); entries and days kept (0 = no limit); the programs never recorded (Add /
+  Remove, Enter adds); and Clear the last hour / the last day / everything (a second click within 4 s clears; pinned
+  entries stay).
+- **Plugins** (`SettingsWindow.Plugins.cs`): each plugin that is connected (or was, since the launcher started), has a manifest
+  or has settings, with its switch,
+  its id and state (`connected · 2 instances`, `running`, `not running`, `off · …`, `not answering`, a declaration error)
+  and declaration warnings, and per search its rows in All and its prefix (saved on leaving the field or Enter; the tooltip
+  says the plugin's own prefix). Rebuilt when plugins connect or disconnect.
+- **Aliases:** "Aliases for every kind of result" (`aliasesEverywhere`), a Filter box (alias, target or kind), every
+  alias with what it points to (`→ ChatGPT`, a file's full path; "(not found)" when its provider doesn't know it, "(off: …)"
+  for a kind switched off) and its kind as a tag, rename (↵ or Rename; refused when another result has that alias), remove,
+  and **Remove not found** for the kinds where not found means gone (files known to be missing, clipboard entries,
+  commands and Settings pages; not apps, favorites, shortcuts, keys or plugin items, which may only be unavailable for
+  now). The page looks again 2 s after it's shown, once the background file checks are in. The `>` command **Aliases**
+  opens this page.
+- **Accessibility:** Screen reader: "Read results aloud with a screen reader" (`accessibility.announceResults`).
+  Motion: "Reduce motion" (`accessibility.reduceMotion`). A note that F1 or `!` lists every key.
+- **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
+  never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
+  1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
+  that isn't connected stays listed as "missing" with a note that focus is followed. Then Look: position (a Bottom / Top button), size (Small / Medium / Large), the idle seconds and the
+  line limit (numbers, saved on leaving the field or Enter, clamped), "Keep the lines until the next key"; What shows: Windows shortcuts, the outcome, the click
+  ripple; and a note on the limits.
+
+Numbers save when the field loses focus or on Enter, clamped to their range.
+
+**Search** (`SettingsWindow.Find.cs`, `SettingsIndex.cs`). A "Search settings" box at the top of the page list; Ctrl+F
+focuses it from anywhere in the window (not while a hotkey field waits for keys). While it has text, the page area shows
+the matching settings instead of a page, grouped under a heading per page (the page with the best match first), each
+with its name (matched letters in the match colour) and under it its section and either a snippet of its description
+around the matched word or "matches “colour”" for a word from its keywords; a live status line says how many settings
+on how many pages, or that none match. Down moves into the list (Up on its first row goes back); Enter in the box opens
+the first (selected) hit, Enter, Space or a click on a row opens that one: its page shows, it scrolls into view, takes the
+focus (a list or a panel: its first control; a hidden or disabled one: the first control after its section header) and
+a band with an accent bar marks it for 2.5 s. Esc clears the search; Esc on an empty box closes the window; picking a page
+in the list ends the search.
+- **What it searches:** `SettingsIndex.All`, one row per setting: its control (`x:Name`), the `settings.json` keys it writes
+  (none for GlazeIndex's own settings, present mode's on/off and the Clear buttons), other words that find it (synonyms:
+  "colour color hex", "narrator nvda") and a title for lists, which have no name of their own. Page, section, name and
+  description come from the window (the names `AccessibleNames` gives, the section header above the control), so no label
+  is written twice. The 17 provider rows and each plugin's row are added from their own tables. Built at the first search;
+  again when the plugin rows change.
+- **Matching** (`SettingsSearch.Find`, pure): every word of the query must be in the name, section, page title, keywords or
+  description, at a word start (words of 3 letters or more anywhere: "board" finds Keyboard). All words in the name rank
+  first (by the launcher's `Fuzzy` quality), then all in the name, section, page and keywords, then hits that need the
+  description.
+- **Tests** (`SettingsIndexTests.cs`) read `SettingsWindow.xaml`: every indexed control is on exactly one page and in the
+  index once, every named check box, field, list and button on a page is indexed or listed as part of another
+  (`SettingsIndex.NotSettings`), every leaf key of a default `settings.json` is behind a control (except
+  `SettingsIndex.KeysWithoutControl`: `version`, `workspaceOrder`, `fileIndex.exePath`) and every index key exists, old and
+  new page names resolve, and the matching.
 
 ## Workspace manager
 
@@ -1173,7 +1213,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged, whether it can run as administrator (`CanElevate`) and whether its shortcut passes arguments (`HasArguments`). |
 | `AppMatcher.cs` | `AppMatcher`: the best app for a window's IDs when several share them (see "Matching a window to an app"); `TerminalShells`: the shell in a Windows Terminal window's active tab, from its title |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
-| `Sections.cs` | The two tables behind scopes and sections: `Scopes.List` (each chip's name, prefix, placeholder, footer word, the kinds it shows, whether it mentions `*`) and `Sections.All` (each built-in section's settings key, kind, title, "Show all" scope, the provider switches behind it, the rows Settings offers). `Scopes.Includes`, the home footer, `SectionOrder.Default`, the engine's sections and the Settings › Search page read them |
+| `Sections.cs` | The two tables behind scopes and sections: `Scopes.List` (each chip's name, prefix, placeholder, footer word, the kinds it shows, whether it mentions `*`) and `Sections.All` (each built-in section's settings key, kind, title, "Show all" scope, the provider switches behind it, the rows Settings offers). `Scopes.Includes`, the home footer, `SectionOrder.Default`, the engine's sections and the Settings › Search & ranking page read them |
 | `Matching.cs` | Query parsing (`@N`, the loose `*`), `SearchTerms` (the query's words, split once per keystroke), `TextMatch` and fuzzy match tiers and character positions (`Fuzzy`: words in order, words in any order, words across title and subtitle) |
 | `ResultItem.cs` | The result row's model (`ResultItem`: title, subtitle, icon, badge, preview targets, actions) and `ResultIcon` |
 | `Search.cs` | `SearchEngine`: merged ranking (provider switches, section sizes, home limits and ranking option from the settings; each section's best few kept, title before subtitle), the available scope chips, shared result model (`MatchedAlias` for the tag, `AliasKey` / `AliasTitle` for the alias actions, which `SearchEngine.ActionsFor` adds; alias rows from `IAliasTargets.AliasResults`, also for a kind kept out of All; `SourceIconPath`/`SourceIcon` for the "app it lives in" badge, which any provider can set and `MainWindow.LoadIcon` loads through `IconCache`), `WindowIdentity` |
@@ -1207,7 +1247,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `KeysTip.cs` | `KeysTipSearchProvider`: the first-run tip row (`home.keysTip`), pinned on All's home screen, `NotDefault` so it never takes the first selection |
 | `WebSearchProvider.cs` | `??` web search: the pinned row in the Files scope, `search.webSearchUrl` checked and filled (`UrlFor`); `FileSearchProvider` skips those queries |
 | `ExplorerFolders.cs` | `folders.openIn = tab`: `Decide` (pure: an Explorer tab showing the folder, preferring this workspace, then a shown one; else a window for a new tab in that order; else a new window), `OpenAsync` (reads the tabs live, then `Actions.FocusWindow` and `ExplorerTabs.SelectAsync` / `OpenInNewTabAsync`, falling back to the result's own new-window open). `ExplorerFolders.Shared` is what `ActionKits.OpenFolder` reads; in `window` mode the folder actions are the same objects as before |
-| `SettingsWindow.xaml(.cs)` | The settings window (see Settings window); one partial file per page (`SettingsWindow.General.cs`, `.Search.cs`, `.Clipboard.cs`, `.OpenWith.cs`, `.Aliases.cs`, `.Index.cs`); check boxes save through `SaveToggle` |
+| `SettingsWindow.xaml(.cs)` | The settings window (see Settings window); partial files by area (`SettingsWindow.General.cs`: the controls once on General and the number fields; `.Search.cs`: Search & ranking, Browser & tabs, Files & folders; `.Clipboard.cs`, `.Present.cs`, `.OpenWith.cs`, `.Aliases.cs`, `.Plugins.cs`, `.Index.cs`; `.Find.cs`: the search box); check boxes save through `SaveToggle`, to the status line of their page |
+| `SettingsIndex.cs` | The settings window's page list (`SettingsPageList`: key, title, glyph, panel, status line, other names; `Resolve`), every setting's control, `settings.json` keys and keywords (`SettingsIndex`), and the search's matching (`SettingsSearch.Find`, pure) |
 | `BrowserHost.cs` | `BrowserHostSetup.Refresh` (at start, in the background): when the browser extension's host is registered, copies `GlazeBrowserHost.exe` (repository folder `browser-host/`) from the launcher's folder into `%LOCALAPPDATA%\GlazeLauncher\browser-host\` (a running copy renamed aside, deleted later) and moves a manifest that still names `GlazeLauncher.exe` to it; `IsBrowserLaunch`: an old manifest started the launcher, which then does the same and exits |
 | `IndexClient.Settings.cs` | GlazeIndex settings requests for the File index page (`IndexClient` is `partial`) |
 | `Aliases.cs` | `AliasBook`: alias index built lazily from the current settings (no events or locks), exact/prefix matching per query (kinds switched off by `aliasesEverywhere` left out), add (raises `Added`), move, remove and `RemoveTarget` through `SettingsStore.Update`. `IAliasTargets`: what a provider tells about its alias targets (`DescribeAlias`; `AliasResults`, rows for alias hits its search wouldn't return; `AliasAdded`). `AliasKinds`: the key prefixes, their names and which are extended. `AliasTargetComparer`: `path:` keys ignore case and a trailing `\` |
@@ -1309,7 +1350,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   `enter`, `enter:ctrl` or `enter:shift` runs what Enter would (nothing while hidden), `actions` opens the
   action list (Ctrl+K), `back` goes back a level, `key:<chord>` presses a key through the normal key handling (`key:ctrl+shift+3`,
   `key:ctrl+w`, `key:right`, `key:escape`; while the list is open, `query:` sets its filter), and `snapshot` renders the window to `%LOCALAPPDATA%\GlazeLauncher\snapshot.png` (the cut corners are transparent). `settings` opens the settings window,
-  `settings:openwith|aliases|index` opens it on a page, and `snapshot:settings` renders it to `settings-snapshot.png`.
+  `settings:<page>` opens it on a page (a key such as `openwith`, `aliases` or `index`, or a title; other text is searched for, `settings:focus border`), and `snapshot:settings` renders it to `settings-snapshot.png`.
   The pipe lower-cases every line, so a typed path arrives in lower case. The settings window is a normal window, so UI
   Automation from the agent's shell can press its buttons (`InvokePattern`), which is how Remove was tested.
   `ws:focus:N` and `ws:move:N` run the Alt+N and Alt+Shift+N actions (they use the current foreground window, so make
@@ -1457,6 +1498,9 @@ change was checked with is in the git history of this file. The limits and behav
   crash leaves the keys dead
   until GlazeWM or the supervisor is started again. The settle watch only fixes windows GlazeWM manages; an app that
   moves itself more than 30 s after a display change needs Ctrl+Alt+R.
+- **The settings search matches words, not typos.** Every typed word must be in a setting's name, section, page,
+  keywords or description (short words at a word start); a misspelt word finds nothing. Keywords live in
+  `SettingsIndex.All`: a setting added to the window needs a row there (`SettingsIndexTests` fails until it has one).
 - **PowerToys Run must stay off.** It takes Alt+Space: `RegisterHotKey` fails with error 1409, and the launcher retries
   every 5 s.
 - **Run as administrator:** a cancelled UAC prompt logs nothing (ShellExecute on an AppsFolder item returns success and
@@ -1535,6 +1579,17 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-09
+- **The settings window has 15 smaller pages and a search box** (the user's request: more categories, and a search bar
+  to filter and find settings). General and Search were split into General, Home screen, Appearance, Keys, Search &
+  ranking, Windows & preview, Browser & tabs, Files & folders, Plugins and Accessibility; Open with, File index, Clipboard,
+  Aliases and Present mode are unchanged. The XAML blocks moved as they were (no setting, label, `settings.json` key or
+  default changed); each page has its own status line (`PageStatusFor`). New `SettingsIndex.cs`: the page list with
+  `Resolve` (every old page key still opens a page; titles and other names too; other text after `settings:` is searched
+  for), the table of every setting (control, keys, keywords) and the matching. New `SettingsWindow.Find.cs`: the "Search
+  settings" box (Ctrl+F; focused on open unless a page was asked for), hits grouped by page with the match highlighted,
+  Enter or a click opening the setting's page, focusing the setting and marking it for 2.5 s, Esc clearing. The smoke
+  check expects the new page titles. Tests in `SettingsIndexTests.cs`. The search box, the results and the jump were
+  checked live through the pipe and a snapshot only; the mouse and a screen reader are in the backlog's Check by hand.
 - **Ctrl+↵ in the Ctrl+K list ran the highlighted row** (the user's Ctrl+↵ on a window's "Bring to this workspace" focused
   the window on its own workspace instead: the log showed `ran 'Focus window'`). `HandleEnter` ignored Ctrl in the list;
   it now asks the new pure `ResultAction.ForEnterInList`, which picks the level's action with the Enter chord (Ctrl+↵,

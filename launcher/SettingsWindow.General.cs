@@ -6,7 +6,9 @@ using System.Windows.Interop;
 
 namespace GlazeLauncher;
 
-/// <summary>The settings window's General page: the hotkeys, opening through GlazeWM, the keyboard, folders, width and the home screen.</summary>
+/// <summary>The settings controls once on the General page, now on General, Home screen, Appearance, Keys, Windows &amp; preview,
+/// Files &amp; folders and Accessibility: the hotkeys, opening through GlazeWM, the keyboard, folders, width, the home screen
+/// and the number fields of every page.</summary>
 public partial class SettingsWindow
 {
     // ==================================== General ====================================
@@ -70,7 +72,7 @@ public partial class SettingsWindow
         if (text.Length > 0 && FocusBorderSettings.ParseColor(text) is null)
         {
             ShowFocusBorderColor(border);
-            GeneralStatus.Text = "Enter a colour as #rrggbb (or #rrggbbaa); empty uses GlazeWM's.";
+            AppearanceStatus.Text = "Enter a colour as #rrggbb (or #rrggbbaa); empty uses GlazeWM's.";
             return;
         }
         // Empty follows GlazeWM again. Leaving GlazeWM's colour as shown keeps following it (no copy of it is saved).
@@ -78,15 +80,15 @@ public partial class SettingsWindow
             : border.Color.Length == 0 && argb == border.Argb(App.GlazeBorderColor) ? ""
             : FocusBorderSettings.FormatColor(argb);
         if (color == border.Color) { ShowFocusBorderColor(border); return; }
-        if (!_settings.Update(s => s.FocusBorder.Color = color)) GeneralStatus.Text = NotSaved;
-        else GeneralStatus.Text = "";
+        if (!_settings.Update(s => s.FocusBorder.Color = color)) AppearanceStatus.Text = NotSaved;
+        else AppearanceStatus.Text = "";
         ShowFocusBorderColor(_settings.Current.FocusBorder);
     }
 
     private void FocusBorderColorReset_Click(object sender, RoutedEventArgs e)
     {
         if (_settings.Current.FocusBorder.Color.Length > 0 && !_settings.Update(s => s.FocusBorder.Color = ""))
-            GeneralStatus.Text = NotSaved;
+            AppearanceStatus.Text = NotSaved;
         ShowFocusBorderColor(_settings.Current.FocusBorder);
     }
 
@@ -206,9 +208,7 @@ public partial class SettingsWindow
     private void Number_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (sender is not TextBox { Tag: string key } box || !Numbers.TryGetValue(key, out var field)) return;
-        var status = key.StartsWith("clipboard.", StringComparison.Ordinal) ? ClipboardStatus
-            : key.StartsWith("size.", StringComparison.Ordinal) ? SearchStatus
-            : key.StartsWith("present.", StringComparison.Ordinal) ? PresentStatus : GeneralStatus;
+        var status = PageStatusFor(box);
         int current = field.Get(_settings.Current);
         if (!int.TryParse(box.Text.Trim(), out int value))
         {
@@ -247,59 +247,59 @@ public partial class SettingsWindow
         SaveToggle(IndexAutoStart, (s, on) => s.FileIndex.AutoStart = on, IndexMessage);
 
     private void SwitchToEnglish_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(SwitchToEnglish, (s, on) => s.SwitchToEnglish = on, GeneralStatus);
+        SaveToggle(SwitchToEnglish, (s, on) => s.SwitchToEnglish = on);
 
     private void EmacsKeys_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on, GeneralStatus);
+        SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on);
 
     private void WordStartActionFilter_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(WordStartActionFilter, (s, on) => s.Navigation.WordStartActionFilter = on, GeneralStatus);
+        SaveToggle(WordStartActionFilter, (s, on) => s.Navigation.WordStartActionFilter = on);
 
     private void AnnounceResults_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(AnnounceResults, (s, on) => s.Accessibility.AnnounceResults = on, GeneralStatus);
+        SaveToggle(AnnounceResults, (s, on) => s.Accessibility.AnnounceResults = on);
 
     private void ReduceMotion_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(ReduceMotion, (s, on) => s.Accessibility.ReduceMotion = on, GeneralStatus);
+        SaveToggle(ReduceMotion, (s, on) => s.Accessibility.ReduceMotion = on);
 
     private void WindowRunAsAdmin_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(WindowRunAsAdmin, (s, on) => s.WindowActions.RunAsAdmin = on, GeneralStatus);
+        SaveToggle(WindowRunAsAdmin, (s, on) => s.WindowActions.RunAsAdmin = on);
 
     private void FrontWindowOn_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(FrontWindowOn, (s, on) => s.FrontWindow.Enabled = on, GeneralStatus);
+        SaveToggle(FrontWindowOn, (s, on) => s.FrontWindow.Enabled = on);
 
     private void FrontWindowHomeRow_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(FrontWindowHomeRow, (s, on) => s.FrontWindow.HomeRow = on, GeneralStatus);
+        SaveToggle(FrontWindowHomeRow, (s, on) => s.FrontWindow.HomeRow = on);
 
     private void OpenFoldersInTab_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(OpenFoldersInTab, (s, on) => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window, GeneralStatus);
+        SaveToggle(OpenFoldersInTab, (s, on) => s.Folders.OpenIn = on ? FolderSettings.Tab : FolderSettings.Window);
 
     private void FocusBorderOn_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(FocusBorderOn, (s, on) => s.FocusBorder.Enabled = on, GeneralStatus);
+        SaveToggle(FocusBorderOn, (s, on) => s.FocusBorder.Enabled = on);
 
     private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(OpenWindowsFirst, (s, on) => s.Search.OpenWindowsFirst = on, GeneralStatus);
+        SaveToggle(OpenWindowsFirst, (s, on) => s.Search.OpenWindowsFirst = on);
 
     private void HomeFavorites_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(HomeFavorites, (s, on) => s.Home.Favorites = on, GeneralStatus);
+        SaveToggle(HomeFavorites, (s, on) => s.Home.Favorites = on);
 
     private void HomeKeysTip_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(HomeKeysTip, (s, on) => s.Home.KeysTip = on, GeneralStatus);
+        SaveToggle(HomeKeysTip, (s, on) => s.Home.KeysTip = on);
 
     private void PreviewOn_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(PreviewOn, (s, on) => s.Preview.Enabled = on, GeneralStatus);
+        SaveToggle(PreviewOn, (s, on) => s.Preview.Enabled = on);
 
     private void PreviewClipboardOn_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(PreviewClipboardOn, (s, on) => s.Preview.Clipboard = on, GeneralStatus);
+        SaveToggle(PreviewClipboardOn, (s, on) => s.Preview.Clipboard = on);
 
     private void PreviewTabCaptures_Click(object sender, RoutedEventArgs e) =>
-        SaveToggle(PreviewTabCaptures, (s, on) => s.Preview.TabCaptures = on, GeneralStatus);
+        SaveToggle(PreviewTabCaptures, (s, on) => s.Preview.TabCaptures = on);
 
     /// <summary>The position boxes work as one choice: the clicked one is the setting.</summary>
     private void PreviewPosition_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox { Tag: string position }) return;
         var current = _settings.Current.Preview.Position;
-        if (position != current && !_settings.Update(s => s.Preview.Position = position)) GeneralStatus.Text = NotSaved;
+        if (position != current && !_settings.Update(s => s.Preview.Position = position)) WindowsStatus.Text = NotSaved;
         ShowPreviewPosition(_settings.Current.Preview.Position);
     }
 

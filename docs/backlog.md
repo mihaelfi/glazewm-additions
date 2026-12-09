@@ -144,8 +144,12 @@ and the calculator's pinned row on ordinary names.
 - **Keyboard and mouse:** Ctrl+J / N / P, sections (↑ ↓ skip headers), scope chips (Ctrl+Tab, prefixes, Backspace on an
   empty box), Ctrl+1…9, and the scope chip row's mouse wheel and edge hints with many chips.
 - **Settings window** with the real mouse and keyboard: General (Change… for the hotkey, a key another program holds),
-  Search (provider switches, section sizes, shortcut folders, favorites folders), Open with, Aliases, File index and
-  Plugins pages.
+  Search & ranking (provider switches, section sizes), Files & folders (shortcut folders), Browser & tabs (favorites
+  folders), Open with, Aliases, File index and Plugins pages.
+- **Settings pages and search (2026-12-09)** · `verify`. The 15 pages with the mouse; the search box: Ctrl+F from any
+  page (and while a hotkey field waits: it must not steal the key), typing, ↓ into the list and ↑ back, Enter and a click
+  opening the setting focused and marked, Esc clearing then closing; with Narrator or NVDA (the box's name, the count read
+  out, the hit rows and page headings); the rail scrolling at the window's smallest height.
 - **Open with** through a Windows handler and through a rule with a real app; **Open shell here / in its folder** (also
   as administrator) on folders and files.
 - **Browser tabs, site icons and favorites:** Chrome, several profiles, Edge with vertical tabs, fullscreen windows and
@@ -290,6 +294,9 @@ and actions around it.
 
 ### Navigation, scopes and settings
 
+- **Settings from the launcher** · `idea` · S. Typing a setting's name in the launcher (`>` commands or All) offers
+  "Open setting: Focus border colour", which opens the settings window on it (`settings:<text>` already searches;
+  the rows would come from `SettingsIndex.All`). Found while splitting the settings pages, 2026-12-09.
 - **Settings window, Workspaces page** · `idea` · S. A read-only overview (the user's choice): each monitor with its
   group and workspaces, a Sync now button, and the settle watch on/off (needs a setting in `WorkspaceManager`).
 - **Search page: editable scope prefixes** · `idea` · M. Change a built-in prefix (`?` to something else). Makes

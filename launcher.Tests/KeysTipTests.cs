@@ -54,7 +54,7 @@ public sealed class KeysTipTests : IDisposable
 
         Assert.True(settings.Update(s => s.Home.KeysTip = false));
         Assert.False(HasTip(""));
-        Assert.True(settings.Update(s => s.Home.KeysTip = true));   // Settings › General shows it again
+        Assert.True(settings.Update(s => s.Home.KeysTip = true));   // Settings › Home screen shows it again
         Assert.True(HasTip(""));
     }
 

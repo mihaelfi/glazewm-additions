@@ -462,7 +462,8 @@ try {
             Check ([bool] $settingsOpened) 'settings opens the settings window'
             if ($settingsOpened) {
                 $pages = @(Get-ListNames $settingsOpened 'Pages')
-                $wanted = 'General', 'Search', 'Clipboard', 'Present mode', 'Open with', 'Aliases', 'File index'
+                $wanted = 'General', 'Home screen', 'Appearance', 'Keys', 'Search & ranking', 'Windows & preview', 'Browser & tabs',
+                    'Files & folders', 'Open with', 'File index', 'Clipboard', 'Plugins', 'Aliases', 'Accessibility', 'Present mode'
                 $missing = @($wanted | Where-Object { $pages -notcontains $_ })
                 Check (!$missing.Count) 'The settings pages are listed by name' "missing $($missing -join ', '); got $($pages -join ', ')"
                 $since = Get-Date

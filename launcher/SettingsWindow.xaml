@@ -241,7 +241,15 @@
         <TextBlock DockPanel.Dock="Bottom" x:Name="FileHint" Style="{StaticResource Muted}" FontSize="11" Margin="12,0,0,0"
                    Cursor="Hand" ToolTip="Open settings.json" MouseLeftButtonUp="FileHint_Click"
                    Focusable="True" KeyDown="FileHint_KeyDown" AutomationProperties.HelpText="Enter opens settings.json"/>
-        <ListBox x:Name="Pages" SelectionChanged="Pages_SelectionChanged">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+          <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown"
+                   AutomationProperties.Name="Search settings"
+                   AutomationProperties.HelpText="Ctrl+F. Type a setting's name or what it does; Down moves to the results, Enter opens the first one, Esc clears."/>
+          <TextBlock x:Name="SearchHint" Text="Search settings (Ctrl+F)" Style="{StaticResource Muted}" IsHitTestVisible="False"
+                     Margin="9,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+        </Grid>
+        <ListBox x:Name="Pages" SelectionChanged="Pages_SelectionChanged" PreviewMouseLeftButtonDown="Pages_PreviewMouseLeftButtonDown"
+                 AutomationProperties.Name="Settings pages">
           <ListBox.ItemTemplate>
             <DataTemplate>
               <StackPanel Orientation="Horizontal">
@@ -255,14 +263,13 @@
       </DockPanel>
     </Border>
 
-    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,20,28,24">
+    <ScrollViewer x:Name="PageScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,20,28,24">
       <Grid>
         <!-- ======================= General ======================= -->
         <StackPanel x:Name="GeneralPage" Visibility="Collapsed">
           <TextBlock Style="{StaticResource PageTitle}" Text="General"/>
           <TextBlock Style="{StaticResource Muted}"
-                     Text="Changes are saved at once. The hotkey works right away; the width and the home screen apply the next time the launcher opens."/>
-
+                     Text="Changes are saved at once; there is no Save button. The hotkey works right away. Ctrl+F finds any setting by name."/>
           <ContentControl Style="{StaticResource Section}" Content="LAUNCHER HOTKEY"/>
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="Reset to Alt+Space" Margin="8,0,0,0" Click="HotkeyReset_Click"/>
@@ -275,21 +282,6 @@
           <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="Ctrl, Alt or Win with a key. Alt+0–9, Alt+Shift+0–9 and Ctrl+Alt+R are the workspace keys. If another program holds the keys you press, the current hotkey stays."/>
-
-          <ContentControl Style="{StaticResource Section}" Content="KEYBOARD SHORTCUTS HOTKEY"/>
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Content="Clear" Margin="8,0,0,0" Click="KeysHotkeyClear_Click"
-                    AutomationProperties.Name="Clear the keyboard shortcuts hotkey"/>
-            <Button DockPanel.Dock="Right" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="keys"
-                    AutomationProperties.Name="Change the keyboard shortcuts hotkey"/>
-            <TextBox x:Name="KeysHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
-                     AutomationProperties.Name="Keyboard shortcuts hotkey"
-                     PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
-          </DockPanel>
-          <TextBlock x:Name="KeysHotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
-                     Text="Opens the launcher straight in Keys (!): every GlazeWM keybinding and the launcher's own keys, searchable; Enter runs a GlazeWM binding. None by default (type ! instead); the older launcher used Alt+Shift+/."/>
-
           <ContentControl Style="{StaticResource Section}" Content="OPEN THROUGH GLAZEWM"/>
           <Grid>
             <Grid.ColumnDefinitions>
@@ -303,100 +295,54 @@
           </Grid>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="When a GlazeWM keybinding turns this binding mode on, the launcher opens or closes at once, like its hotkey. That lets GlazeWM own the key without starting a process per press. The launcher's own hotkey still works while GlazeWM is paused or not running."/>
+          <TextBlock x:Name="GeneralStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
 
-          <ContentControl Style="{StaticResource Section}" Content="KEYBOARD"/>
-          <CheckBox x:Name="SwitchToEnglish" Click="SwitchToEnglish_Click">
+        <!-- ======================= Home screen ======================= -->
+        <StackPanel x:Name="HomePage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Home screen"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="What the launcher shows before you type. Changes apply the next time it opens."/>
+          <ContentControl Style="{StaticResource Section}" Content="ROWS"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" Text="What an empty search shows, in rows per part. 0 hides that part."/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBox x:Name="HomeRecentBox" Width="80" Margin="0,0,0,6" Tag="home.recent" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Recent: what you use most on this workspace (0–20; 6 by default)"/>
+            <TextBox Grid.Row="1" x:Name="HomeOpenedBox" Width="80" Margin="0,0,0,6" Tag="home.recentlyOpened" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
+                       Text="Recently opened: files and folders you opened anywhere (0–20; 4 by default)"/>
+            <TextBox Grid.Row="2" x:Name="HomeWindowsBox" Width="80" Tag="home.openWindows" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="Open windows: the window switcher (0–200; 40 by default)"/>
+          </Grid>
+          <CheckBox x:Name="HomeFavorites" Click="HomeFavorites_Click" Margin="0,6,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="Switch the keyboard to English while the launcher is open. The previous language comes back when it closes, unless you change the language in the launcher yourself."/>
+                       Text="Favorites in Recent: browser favorites you open often show in Recent, like apps and commands. Off: Recent leaves favorites out, as before."/>
           </CheckBox>
-          <CheckBox x:Name="EmacsKeys" Click="EmacsKeys_Click" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
-          </CheckBox>
-          <CheckBox x:Name="WordStartActionFilter" Click="WordStartActionFilter_Click" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Filter the Ctrl+K list by the start of each word: end finds End task, not Close window (initials such as raa for Run as administrator count too). When nothing matches that way, looser matches show. Off: any match counts, letter by letter."/>
-          </CheckBox>
-
-          <ContentControl Style="{StaticResource Section}" Content="ACCESSIBILITY"/>
-          <CheckBox x:Name="AnnounceResults" Click="AnnounceResults_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Read results aloud with a screen reader. Narrator or NVDA reads the selected row as ↑ and ↓ move, and how many results a search found. Nothing changes on screen, and it costs nothing while no screen reader runs."/>
-          </CheckBox>
-          <CheckBox x:Name="ReduceMotion" Click="ReduceMotion_Click" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Reduce motion. The launcher opens and moves the selection without animation, and present mode's key lines and click rings appear and go without sliding, pulsing or growing. Off: both follow Windows' Show animations setting."/>
-          </CheckBox>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
-                     Text="F1 in the launcher, or ! in the search box, lists every key. Ctrl+, opens these settings."/>
-          <CheckBox x:Name="HomeKeysTip" Click="HomeKeysTip_Click" Margin="0,8,0,0">
+          <ContentControl Style="{StaticResource Section}" Content="KEYS TIP"/>
+          <CheckBox x:Name="HomeKeysTip" Click="HomeKeysTip_Click">
             <TextBlock TextWrapping="Wrap"
                        Text="Show the tip on top of the home screen: F1 lists every key, Ctrl+K acts on a result. It goes away by itself once you use either key, or with Ctrl+K › Hide this tip."/>
           </CheckBox>
+          <TextBlock x:Name="HomeStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
 
-          <ContentControl Style="{StaticResource Section}" Content="FOLDERS"/>
-          <CheckBox x:Name="OpenFoldersInTab" Click="OpenFoldersInTab_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Open folders in an Explorer tab. Enter on a folder switches to a tab already showing it (on any workspace), or opens it in a new tab of an Explorer window, one on this workspace first; Shift+Enter opens a new window. Off: every folder opens in a new window."/>
-          </CheckBox>
-
-          <ContentControl Style="{StaticResource Section}" Content="WINDOW RESULTS"/>
-          <CheckBox x:Name="WindowRunAsAdmin" Click="WindowRunAsAdmin_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Ctrl+K on a window offers Open another as administrator and Restart as administrator, and a window running as administrator says so. Restart asks Windows for administrator rights first, then closes the app (it may ask to save) and starts it again elevated with the same arguments; nothing is ended by force."/>
-          </CheckBox>
-          <Grid Margin="0,8,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <TextBox x:Name="RestartTimeoutBox" Width="80" Tag="windowActions.restartTimeoutSeconds" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
-                       Text="Seconds Restart waits for the app to close; if it's still open then, it isn't restarted (5–600; 60 by default)"/>
-          </Grid>
-
-          <ContentControl Style="{StaticResource Section}" Content="THE WINDOW IN FRONT"/>
-          <CheckBox x:Name="FrontWindowOn" Click="FrontWindowOn_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Act on the window that was in front when the launcher opened: # opens its actions (move it to a workspace or monitor, float, fullscreen, keep on top, close; for Explorer its folder and selected files), Alt+Shift+1–0 in the launcher moves it, and @3 also offers to move it to workspace 3. Off: # is searched as text."/>
-          </CheckBox>
-          <CheckBox x:Name="FrontWindowHomeRow" Click="FrontWindowHomeRow_Click" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Show it as a &quot;This window&quot; row at the top of the home screen; Enter opens its actions. Off by default: then Enter on an empty box runs the first recent item, as before."/>
-          </CheckBox>
-
-          <ContentControl Style="{StaticResource Section}" Content="WINDOW PREVIEW"/>
-          <CheckBox x:Name="PreviewOn" Click="PreviewOn_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Show a live preview of the selected window beside the launcher, like Alt+Tab: windows (on any workspace), browser and Explorer tabs (their window; a background tab shows the tab in front), running apps (the window Enter focuses), the window in front (#) and plugin items with a window."/>
-          </CheckBox>
-          <CheckBox x:Name="PreviewClipboardOn" Click="PreviewClipboardOn_Click" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Also preview the selected clipboard entry (&quot;): the start of long text, the image larger, the files, formatted text as a page. HTML is never rendered."/>
-          </CheckBox>
-          <CheckBox x:Name="PreviewTabCaptures" Click="PreviewTabCaptures_Click" Margin="0,6,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Keep screenshots of browser tabs while they're in front (when the launcher opens and when you leave a browser window), so a background tab previews as itself, with when it was captured. In memory only (up to 40, for 2 hours), never of InPrivate or Incognito windows."/>
-          </CheckBox>
-          <Grid Margin="0,8,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <TextBox x:Name="PreviewWidthBox" Width="80" Tag="preview.width" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
-                       Text="Width, in pixels at 100 % scaling (220–720; 360 by default); narrower when the screen has less room"/>
-          </Grid>
-          <WrapPanel Margin="0,8,0,0">
-            <CheckBox x:Name="PreviewAuto" Tag="auto" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Right, else left, else below"/>
-            <CheckBox x:Name="PreviewRight" Tag="right" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Always right"/>
-            <CheckBox x:Name="PreviewLeft" Tag="left" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Always left"/>
-            <CheckBox x:Name="PreviewBelow" Tag="below" Click="PreviewPosition_Click" Content="Always below"/>
-          </WrapPanel>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
-                     Text="Where the preview goes. Always one side: no preview when that side has no room."/>
-
-          <ContentControl Style="{StaticResource Section}" Content="WINDOW"/>
+        <!-- ======================= Appearance ======================= -->
+        <StackPanel x:Name="AppearancePage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Appearance"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="How the launcher and the focus border look. The width applies the next time the launcher opens; the border changes at once."/>
+          <ContentControl Style="{StaticResource Section}" Content="LAUNCHER WINDOW"/>
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
@@ -406,7 +352,6 @@
             <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="Width, in pixels at 100 % scaling (560–1200; 720 by default)"/>
           </Grid>
-
           <ContentControl Style="{StaticResource Section}" Content="FOCUS BORDER"/>
           <CheckBox x:Name="FocusBorderOn" Click="FocusBorderOn_Click">
             <TextBlock TextWrapping="Wrap"
@@ -440,45 +385,46 @@
               <TextBlock x:Name="FocusBorderColorNote" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
           </Grid>
-
-          <ContentControl Style="{StaticResource Section}" Content="HOME SCREEN"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" Text="What an empty search shows, in rows per part. 0 hides that part."/>
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <TextBox x:Name="HomeRecentBox" Width="80" Margin="0,0,0,6" Tag="home.recent" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
-                       Text="Recent: what you use most on this workspace (0–20; 6 by default)"/>
-            <TextBox Grid.Row="1" x:Name="HomeOpenedBox" Width="80" Margin="0,0,0,6" Tag="home.recentlyOpened" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
-                       Text="Recently opened: files and folders you opened anywhere (0–20; 4 by default)"/>
-            <TextBox Grid.Row="2" x:Name="HomeWindowsBox" Width="80" Tag="home.openWindows" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
-            <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
-                       Text="Open windows: the window switcher (0–200; 40 by default)"/>
-          </Grid>
-          <CheckBox x:Name="HomeFavorites" Click="HomeFavorites_Click" Margin="0,6,0,0">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Favorites in Recent: browser favorites you open often show in Recent, like apps and commands. Off: Recent leaves favorites out, as before."/>
-          </CheckBox>
-
-          <ContentControl Style="{StaticResource Section}" Content="RANKING"/>
-          <CheckBox x:Name="OpenWindowsFirst" Click="OpenWindowsFirst_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Open windows first: among equally good matches, a window that's already open (on another workspace first) comes before apps and commands"/>
-          </CheckBox>
-          <TextBlock x:Name="GeneralStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+          <TextBlock x:Name="AppearanceStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 
-        <!-- ======================= Search ======================= -->
+        <!-- ======================= Keys ======================= -->
+        <StackPanel x:Name="KeysPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Keys"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="Keys that open the launcher's lists and move around in it. F1 in the launcher, or ! in its search box, lists every key."/>
+          <ContentControl Style="{StaticResource Section}" Content="KEYBOARD SHORTCUTS HOTKEY"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Clear" Margin="8,0,0,0" Click="KeysHotkeyClear_Click"
+                    AutomationProperties.Name="Clear the keyboard shortcuts hotkey"/>
+            <Button DockPanel.Dock="Right" Content="Change…" Margin="8,0,0,0" Click="HotkeyChange_Click" Tag="keys"
+                    AutomationProperties.Name="Change the keyboard shortcuts hotkey"/>
+            <TextBox x:Name="KeysHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" FontFamily="Cascadia Mono, Consolas"
+                     AutomationProperties.Name="Keyboard shortcuts hotkey"
+                     PreviewKeyDown="HotkeyBox_PreviewKeyDown" LostKeyboardFocus="HotkeyBox_LostFocus"/>
+          </DockPanel>
+          <TextBlock x:Name="KeysHotkeyStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="Opens the launcher straight in Keys (!): every GlazeWM keybinding and the launcher's own keys, searchable; Enter runs a GlazeWM binding. None by default (type ! instead); the older launcher used Alt+Shift+/."/>
+          <ContentControl Style="{StaticResource Section}" Content="KEYBOARD"/>
+          <CheckBox x:Name="SwitchToEnglish" Click="SwitchToEnglish_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Switch the keyboard to English while the launcher is open. The previous language comes back when it closes, unless you change the language in the launcher yourself."/>
+          </CheckBox>
+          <CheckBox x:Name="EmacsKeys" Click="EmacsKeys_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
+          </CheckBox>
+          <CheckBox x:Name="WordStartActionFilter" Click="WordStartActionFilter_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Filter the Ctrl+K list by the start of each word: end finds End task, not Close window (initials such as raa for Run as administrator count too). When nothing matches that way, looser matches show. Off: any match counts, letter by letter."/>
+          </CheckBox>
+          <TextBlock x:Name="KeysStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Search and ranking ======================= -->
         <StackPanel x:Name="SearchPage" Visibility="Collapsed">
-          <TextBlock Style="{StaticResource PageTitle}" Text="Search"/>
+          <TextBlock Style="{StaticResource PageTitle}" Text="Search &amp; ranking"/>
           <TextBlock Style="{StaticResource Muted}"
                      Text="What the launcher searches, and how many rows each kind shows in the mixed results (the All scope). A kind that's off isn't searched at all; when nothing is left behind a scope, its chip and prefix go away. A size of 0 keeps a kind out of All: it shows only through its prefix or chip."/>
           <ContentControl Style="{StaticResource Section}" Content="PROVIDERS"/>
@@ -491,25 +437,6 @@
           </Grid>
           <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,0"
                      Text="Go to workspace (@3 on its own) is always on. Known folders and files share the Files and folders section; shortcut folders have their own section after Apps."/>
-
-          <ContentControl Style="{StaticResource Section}" Content="WEB SEARCH"/>
-          <TextBlock Style="{StaticResource Label}" Text="Search address ({query} is replaced by what you type after ??)"/>
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Content="Default" Margin="8,0,0,0" Click="WebSearchUrlDefault_Click"/>
-            <TextBox x:Name="WebSearchUrlBox" LostKeyboardFocus="WebSearchUrl_LostFocus" KeyDown="Field_KeyDown"
-                     FontFamily="Cascadia Mono, Consolas"/>
-          </DockPanel>
-          <TextBlock x:Name="WebSearchStatus" Style="{StaticResource Muted}" Margin="0,4,0,0"
-                     Text="Bing by default. For DuckDuckGo: https://duckduckgo.com/?q={query}. An http or https address that contains {query}; anything else uses the default."/>
-
-          <ContentControl Style="{StaticResource Section}" Content="PLUGINS"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
-                     Text="Results from other programs: plugins that connect to the launcher (a VS Code extension), and scripts described in the plugins folder of the launcher's data folder. Each search gets its own chip and a section in All. A plugin you haven't switched off is on. Prefix: one character, empty for none."/>
-          <StackPanel x:Name="PluginPanel"/>
-          <TextBlock x:Name="PluginsEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4"
-                     Text="No plugins yet. See docs/plugins.md in the launcher's repository."/>
-          <TextBlock x:Name="PluginStatusText" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
-
           <ContentControl Style="{StaticResource Section}" Content="ORDER IN ALL"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="The order of the sections in the mixed results, under the top hit. The top hit is still the best match from any section, the calculator's answer stays on top, and the scope chips keep their order. A new plugin search goes at the end. Select a section and move it (Alt+↑ and Alt+↓ work too)."/>
@@ -521,7 +448,89 @@
             <Button Content="Reset to default" Click="SectionOrderReset_Click"/>
           </StackPanel>
           <TextBlock x:Name="SectionOrderStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+          <ContentControl Style="{StaticResource Section}" Content="RANKING"/>
+          <CheckBox x:Name="OpenWindowsFirst" Click="OpenWindowsFirst_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Open windows first: among equally good matches, a window that's already open (on another workspace first) comes before apps and commands"/>
+          </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="WEB SEARCH"/>
+          <TextBlock Style="{StaticResource Label}" Text="Search address ({query} is replaced by what you type after ??)"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Default" Margin="8,0,0,0" Click="WebSearchUrlDefault_Click"/>
+            <TextBox x:Name="WebSearchUrlBox" LostKeyboardFocus="WebSearchUrl_LostFocus" KeyDown="Field_KeyDown"
+                     FontFamily="Cascadia Mono, Consolas"/>
+          </DockPanel>
+          <TextBlock x:Name="WebSearchStatus" Style="{StaticResource Muted}" Margin="0,4,0,0"
+                     Text="Bing by default. For DuckDuckGo: https://duckduckgo.com/?q={query}. An http or https address that contains {query}; anything else uses the default."/>
+          <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
 
+        <!-- ======================= Windows and preview ======================= -->
+        <StackPanel x:Name="WindowsPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Windows &amp; preview"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="Window results, the window that was in front when the launcher opened (#), and the live preview beside the launcher."/>
+          <ContentControl Style="{StaticResource Section}" Content="THE WINDOW IN FRONT"/>
+          <CheckBox x:Name="FrontWindowOn" Click="FrontWindowOn_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Act on the window that was in front when the launcher opened: # opens its actions (move it to a workspace or monitor, float, fullscreen, keep on top, close; for Explorer its folder and selected files), Alt+Shift+1–0 in the launcher moves it, and @3 also offers to move it to workspace 3. Off: # is searched as text."/>
+          </CheckBox>
+          <CheckBox x:Name="FrontWindowHomeRow" Click="FrontWindowHomeRow_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Show it as a &quot;This window&quot; row at the top of the home screen; Enter opens its actions. Off by default: then Enter on an empty box runs the first recent item, as before."/>
+          </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="WINDOW RESULTS"/>
+          <CheckBox x:Name="WindowRunAsAdmin" Click="WindowRunAsAdmin_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Ctrl+K on a window offers Open another as administrator and Restart as administrator, and a window running as administrator says so. Restart asks Windows for administrator rights first, then closes the app (it may ask to save) and starts it again elevated with the same arguments; nothing is ended by force."/>
+          </CheckBox>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="RestartTimeoutBox" Width="80" Tag="windowActions.restartTimeoutSeconds" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="Seconds Restart waits for the app to close; if it's still open then, it isn't restarted (5–600; 60 by default)"/>
+          </Grid>
+          <ContentControl Style="{StaticResource Section}" Content="WINDOW PREVIEW"/>
+          <CheckBox x:Name="PreviewOn" Click="PreviewOn_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Show a live preview of the selected window beside the launcher, like Alt+Tab: windows (on any workspace), browser and Explorer tabs (their window; a background tab shows the tab in front), running apps (the window Enter focuses), the window in front (#) and plugin items with a window."/>
+          </CheckBox>
+          <CheckBox x:Name="PreviewClipboardOn" Click="PreviewClipboardOn_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Also preview the selected clipboard entry (&quot;): the start of long text, the image larger, the files, formatted text as a page. HTML is never rendered."/>
+          </CheckBox>
+          <CheckBox x:Name="PreviewTabCaptures" Click="PreviewTabCaptures_Click" Margin="0,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Keep screenshots of browser tabs while they're in front (when the launcher opens and when you leave a browser window), so a background tab previews as itself, with when it was captured. In memory only (up to 40, for 2 hours), never of InPrivate or Incognito windows."/>
+          </CheckBox>
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="PreviewWidthBox" Width="80" Tag="preview.width" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="Width, in pixels at 100 % scaling (220–720; 360 by default); narrower when the screen has less room"/>
+          </Grid>
+          <WrapPanel Margin="0,8,0,0">
+            <CheckBox x:Name="PreviewAuto" Tag="auto" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Right, else left, else below"/>
+            <CheckBox x:Name="PreviewRight" Tag="right" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Always right"/>
+            <CheckBox x:Name="PreviewLeft" Tag="left" Click="PreviewPosition_Click" Margin="0,0,16,0" Content="Always left"/>
+            <CheckBox x:Name="PreviewBelow" Tag="below" Click="PreviewPosition_Click" Content="Always below"/>
+          </WrapPanel>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"
+                     Text="Where the preview goes. Always one side: no preview when that side has no room."/>
+          <TextBlock x:Name="WindowsStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Browser and tabs ======================= -->
+        <StackPanel x:Name="BrowserPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Browser &amp; tabs"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="Chrome and Edge tabs and favorites (type ^ for both). Whether they're searched, and their rows in All, are on Search &amp; ranking."/>
           <ContentControl Style="{StaticResource Section}" Content="BROWSER TABS"/>
           <CheckBox x:Name="MatchTabUrls" Click="MatchTabUrls_Click">
             <TextBlock TextWrapping="Wrap"
@@ -535,7 +544,6 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Show site icons. A tab or favorite row shows the page's icon from the browser's own icon database (the browser stays on its corner). The launcher reads private copies of that database and the browser history, refreshed at most once a minute and deleted when it exits."/>
           </CheckBox>
-
           <ContentControl Style="{StaticResource Section}" Content="FAVORITES"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="Bookmarks inside folders with these names become results (type ^ for tabs and favorites), from every Edge and Chrome profile. A folder can be anywhere in your bookmarks, and its subfolders count too. To start, make a bookmarks folder called “Launcher favorites” in your browser."/>
@@ -552,7 +560,19 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Detect open favorites. The badge says where a favorite is already open (from the active tabs' addresses, and page titles in a private copy of the browser history, deleted when the launcher exits), and Enter goes to that tab, briefly trying tabs with a matching title. Off: Enter always opens a new tab."/>
           </CheckBox>
+          <TextBlock x:Name="BrowserStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
 
+        <!-- ======================= Files and folders ======================= -->
+        <StackPanel x:Name="FilesPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Files &amp; folders"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="What Enter does on a folder, and shortcut folders whose contents become results. Apps for file types are on Open with; the drives on File index."/>
+          <ContentControl Style="{StaticResource Section}" Content="FOLDERS"/>
+          <CheckBox x:Name="OpenFoldersInTab" Click="OpenFoldersInTab_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Open folders in an Explorer tab. Enter on a folder switches to a tab already showing it (on any workspace), or opens it in a new tab of an Explorer window, one on this workspace first; Shift+Enter opens a new window. Off: every folder opens in a new window."/>
+          </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="SHORTCUT FOLDERS"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="Everything in these folders becomes a result (type ? for files and shortcuts): shortcuts to folders, network shares, files and apps, web links, and plain files. Subfolders show as groups. Network targets are never contacted until you open one. Changes in the folders show up by themselves."/>
@@ -567,7 +587,39 @@
           <TextBlock Style="{StaticResource Label}" Text="Badge on the selected folder's results (↵ saves; empty = Shortcut)"/>
           <TextBox x:Name="ShortcutBadge" Width="200" HorizontalAlignment="Left" IsEnabled="False"
                    KeyDown="ShortcutBadge_KeyDown" LostKeyboardFocus="ShortcutBadge_LostFocus"/>
-          <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+          <TextBlock x:Name="FilesStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Plugins ======================= -->
+        <StackPanel x:Name="PluginsPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Plugins"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="Results from other programs: plugins that connect to the launcher (a VS Code extension), and scripts described in the plugins folder of the launcher's data folder. Each search gets its own chip and a section in All. A plugin you haven't switched off is on. Prefix: one character, empty for none."/>
+          <ContentControl Style="{StaticResource Section}" Content="INSTALLED"/>
+          <StackPanel x:Name="PluginPanel"/>
+          <TextBlock x:Name="PluginsEmpty" Style="{StaticResource Muted}" Margin="2,4,0,4"
+                     Text="No plugins yet. See docs/plugins.md in the launcher's repository."/>
+          <TextBlock x:Name="PluginStatusText" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Accessibility ======================= -->
+        <StackPanel x:Name="AccessibilityPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Accessibility"/>
+          <TextBlock Style="{StaticResource Muted}"
+                     Text="For screen readers, and for fewer animations. Every field and switch in these settings has a name a screen reader reads."/>
+          <ContentControl Style="{StaticResource Section}" Content="SCREEN READER"/>
+          <CheckBox x:Name="AnnounceResults" Click="AnnounceResults_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Read results aloud with a screen reader. Narrator or NVDA reads the selected row as ↑ and ↓ move, and how many results a search found. Nothing changes on screen, and it costs nothing while no screen reader runs."/>
+          </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="MOTION"/>
+          <CheckBox x:Name="ReduceMotion" Click="ReduceMotion_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Reduce motion. The launcher opens and moves the selection without animation, and present mode's key lines and click rings appear and go without sliding, pulsing or growing. Off: both follow Windows' Show animations setting."/>
+          </CheckBox>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,12,0,0"
+                     Text="F1 in the launcher, or ! in the search box, lists every key. Ctrl+, opens these settings."/>
+          <TextBlock x:Name="AccessibilityStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 
         <!-- ======================= Clipboard ======================= -->
@@ -816,6 +868,14 @@
                       Content="Show hidden and system files in search (ranked lower)"/>
           </StackPanel>
           <TextBlock x:Name="IndexMessage" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <!-- ======================= Search results ======================= -->
+        <StackPanel x:Name="ResultsPage" Visibility="Collapsed">
+          <TextBlock Style="{StaticResource PageTitle}" Text="Search results"/>
+          <TextBlock x:Name="SettingsSearchStatus" Style="{StaticResource Muted}"/>
+          <ListBox x:Name="ResultList" Margin="0,10,0,0" AutomationProperties.Name="Settings found"
+                   PreviewKeyDown="ResultList_PreviewKeyDown"/>
         </StackPanel>
       </Grid>
     </ScrollViewer>

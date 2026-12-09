@@ -4,7 +4,7 @@ namespace GlazeLauncher;
 /// The first-run tip (<c>home.keysTip</c>): one row on top of the home screen, "F1 lists every key, Ctrl+K acts on a
 /// result". It never takes the first selection, so Enter on the home screen still runs the first recent item. Using
 /// either key (or Enter on the tip, which opens the Keys scope) or its "Hide this tip" action turns the setting off;
-/// Settings › General turns it back on.
+/// Settings › Home screen turns it back on.
 /// </summary>
 internal sealed class KeysTipSearchProvider(Func<bool> shown, Action dismiss) : ISearchProvider
 {
@@ -33,7 +33,7 @@ internal sealed class KeysTipSearchProvider(Func<bool> shown, Action dismiss) : 
         [
             new ResultAction("Hide this tip", "\uE711", () => { dismiss(); return Task.CompletedTask; },
                 Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen, ThenQuery: "",
-                Detail: "Settings › General shows it again"),
+                Detail: "Settings › Home screen shows it again"),
         ],
     };
 }
