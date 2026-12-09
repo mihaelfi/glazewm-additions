@@ -1566,6 +1566,7 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-09), `<install>.before-settings-search-20261209-100958` before the settings pages and search (see the change log).
 - On the work PC (2026-12-08), `<install>.before-toggle-debounce-20261208-133540` before one press toggles once (see the change log).
 - On the work PC (2026-12-08), `<install>.before-backlog-20261208-014808` before the launcher backlog batch (see the change log).
 - On the work PC (2026-12-08), `<install>.before-a11y-20261208-004807` before the accessibility changes (see the change log).
