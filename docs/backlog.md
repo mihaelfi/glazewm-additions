@@ -32,6 +32,19 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Smarter result order, stage 1 (2026-12-09)** · `verify`. With the real keyboard and mouse:
+  - Type a short text (`ch`) and pick the second result three times: it comes first for `ch` (not for `c` or `chr`);
+    hovering a row shows why ("Picked 3× for 'ch' …"); Ctrl+K › Ranking › shows the same line, Pin first for 'ch', Forget
+    for 'ch' and Forget usage (a second Enter), and each changes the order at once.
+  - While typing on, the top result doesn't flicker between near-equal rows; after ↓, a late file or tab result doesn't
+    take first place.
+  - Settings › Search & ranking: "Learn from what I pick" off gives the older order; Reset learned ordering (two clicks)
+    and its count line; the settings search finds both (`learn`, `reset`).
+  - After a week or two of use: `debug:ranking-report` over the pipe writes `ranking-report.txt` with sensible numbers;
+    decide on Stage 2 from it (Launcher › Result order).
+  - Home PC: the first start imports `usage.json` (the log's `usage:` line says how many), the home screen's Recent rows
+    are unchanged, and the browser extension's tabs learn per page.
+
 - **Launcher backlog batch (2026-12-08)** · `verify`. With the real keyboard and mouse:
   - The tip on the home screen: Enter on an empty box still runs the first recent item, ↑ then Enter opens Keys, and the
     tip is gone after F1 or Ctrl+K; Settings › General › Accessibility shows it again. No default `cheatSheetHotkey`:
@@ -315,6 +328,20 @@ and actions around it.
 - **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request. (Browsing to a typed path
   was done 2026-12-07 with "Paths and environment variables".)
 - **Open with on folders** · `idea` · S. Open with › on folders (VS Code on a folder), if wanted.
+
+### Result order
+
+Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand
+and launcher.md). The next stages wait for a few weeks of the pick log (`debug:ranking-report`):
+- **Stage 2: context** · `idea` · S–M. Time of day (a smoothed 24-hour histogram per item, weekdays and weekends apart,
+  only after 8+ picks, up to +8) and sequence (what usually follows the last pick within 10 minutes, or the window in front
+  when the launcher opened; up to +10), both full on an empty box and fading out by about 4 letters, so the home screen's
+  Recent becomes "suggested for now". Needs the log's hour, weekday and previous-pick columns (already recorded).
+- **Stage 3: an on-device learned blend** · `idea` · M. About 12 signals per result (tier, use, typed-text score, recency,
+  time of day, sequence, open window, source) weighted by a small model trained online on the user's picks; only after
+  200+ picks, and only within ±30 of the Stage 1 score. Only if the report shows room left.
+- **Tuning from the log** · `idea` · S. Replay the log to tune the half-lives, the 1.5 credit and the latch count; a
+  hidden "ranking lab" settings page to look at the numbers.
 
 ### Actions on results
 

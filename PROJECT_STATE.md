@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## Goal
 
@@ -67,7 +67,7 @@ Each area doc has its current state, known issues, backups and its own change lo
 | Installed launcher | `%USERPROFILE%\.glzr\launcher\` | Published output plus `GlazeSupervisor.exe`; GlazeWM starts the supervisor from here |
 | Installer source | `installer\` | `Install.cmd` / `Uninstall.cmd` (setup, update, `-Reconfigure`, `-Uninstall`), `Build-Release.ps1` and `New-Bundle.ps1` (release bundles), `Test-Setup.ps1` (tests, Windows PowerShell 5.1); see `installer/README.md` |
 | Installation record | `%LOCALAPPDATA%\GlazeDesktop\installation.json` | Written by setup: the wizard's answers, component versions and commits |
-| Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `usage.json` (frecency), `clipboard.db` and `clipboard-images\` (clipboard history: SQLite with a full-text index, images as PNG; this account only, up to `clipboard.maxSizeMB`), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit), `plugins\` (stdio plugin manifests, see `docs/plugins.md`), `browser-host\` and `browser\` (the browser extension's host copy and manifest) |
+| Launcher data | `%LOCALAPPDATA%\GlazeLauncher\` | `launcher.log`, `supervisor.log`, `settings.json` (launcher settings), `ranking.db` (usage, what was picked for which typed text, and a local pick log; imported once from `usage.json`, which is left as it was), `clipboard.db` and `clipboard-images\` (clipboard history: SQLite with a full-text index, images as PNG; this account only, up to `clipboard.maxSizeMB`), `workspace-merges.json`, `snapshot.png` (debug), `cache\` (copies of browser databases for site icons; deleted on exit), `plugins\` (stdio plugin manifests, see `docs/plugins.md`), `browser-host\` and `browser\` (the browser extension's host copy and manifest) |
 
 Versions: GlazeWM 3.10.1, Zebar 3.3.1 (npm `zebar@3.3.1`), `glazewm@1.7.0` JS client, Solid 1.9, Vite 7, .NET SDK 10.0.115 (desktop runtime 10.0.15).
 
