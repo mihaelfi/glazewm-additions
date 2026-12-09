@@ -285,6 +285,9 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
                     : "ws " + context.Wm.LabelFor(window.WorkspaceName) + (window.State == "minimized" ? " · minimized" : ""),
                 BadgeHere = !isHidden && window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
                 UsageKey = "win:" + window.ProcessName,
+                // The window itself by its title; its app's score (the usage key) helps every window of the app.
+                RankKey = $"win:{window.ProcessName}|{title}",
+                GroupKey = "win:" + window.ProcessName,
                 MatchedAlias = alias,
                 AliasKey = target?.Key,
                 AliasTitle = target?.Title,

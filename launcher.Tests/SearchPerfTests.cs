@@ -91,6 +91,11 @@ public sealed class SearchPerfTests(ITestOutputHelper output) : IDisposable
         // Some frecency, as a real usage.json has (global and per workspace).
         var usage = TestData.Usage(_dir);
         for (int i = 0; i < 400; i++) usage.Record($"{(i % 2 == 0 ? ResultKind.Favorite : ResultKind.Tab)}:{i * 7 % 500}", (11 + i % 9).ToString());
+        // And what was picked for typed text (the learned order): 600 pairs over the queries' first letters.
+        string[] typed = ["t", "tf", "tfs", "v", "vi", "vis", "g", "gi", "m", "ma", "mai", "b", "ba", "r", "re"];
+        for (int i = 0; i < 600; i++)
+            usage.Record(new Pick($"{ResultKind.Favorite}:{i * 11 % 5000}", null, ResultKind.Favorite, "11"),
+                new PickContext(typed[i % typed.Length] + Vocabulary[i % Vocabulary.Length][..2], SearchScope.All, 1 + i % 4, 50));
         return new SearchEngine(
         [
             new Matching(ResultKind.Favorite, favorites),

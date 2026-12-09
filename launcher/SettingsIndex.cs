@@ -83,6 +83,8 @@ internal static class SettingsIndex
         new("ProviderGrid", ["search.providers", "search.sectionSizes"], "providers sources switch on off rows in all size prefix scope", "What the launcher searches"),
         new("SectionOrderList", ["search.sectionOrder"], "section order sort arrange move up down", "Order of the sections in All"),
         new("OpenWindowsFirst", ["search.openWindowsFirst"], "ranking rank windows first order"),
+        new("LearnFromPicks", ["search.learnFromPicks"], "learn learned picks ranking order adapt smart frecency latch typed text first"),
+        new("ResetRanking", [], "reset forget clear learned ordering ranking picks pins unpin", "Reset learned ordering"),
         new("WebSearchUrlBox", ["search.webSearchUrl"], "web search engine bing google duckduckgo ?? address url"),
         // Windows & preview
         new("FrontWindowOn", ["frontWindow.enabled"], "# front window foreground current window actions move"),

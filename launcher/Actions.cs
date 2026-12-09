@@ -63,12 +63,12 @@ internal sealed class Actions
         Native.ForceForeground(new IntPtr(w.Handle));
     }
 
-    /// <summary>Runs one of a result's actions and records it for frecency.</summary>
-    public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm)
+    /// <summary>Runs one of a result's actions and records the pick (<paramref name="where"/>: the query, scope and rank it
+    /// was picked at, for the learned order and the pick log).</summary>
+    public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
         if (action.Run is null) return;
-        if (!action.Flags.HasFlag(ActionFlags.NoUsage))
-            _usage.Record(item.UsageKey, action.UsageWorkspace ?? wm.FocusedWorkspace?.Name);
+        if (!action.Flags.HasFlag(ActionFlags.NoUsage)) Record(item, action, wm, where);
         Log.Info($"action '{action.Title}' on {item.UsageKey}");
 
         try
@@ -83,7 +83,7 @@ internal sealed class Actions
 
     /// <summary>Runs an action the launcher waits for (<see cref="ActionFlags.WaitForReply"/>): its usage is recorded only
     /// when it works. Returns the message to show when it failed, else null.</summary>
-    public async Task<string?> RunWaiting(ResultItem item, ResultAction action, WmSnapshot wm)
+    public async Task<string?> RunWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
         if (action.Run is null) return null;
         Log.Info($"action '{action.Title}' on {item.UsageKey}");
@@ -94,10 +94,13 @@ internal sealed class Actions
             Log.Error($"action '{action.Title}' on {item.UsageKey}", e);
             return "That didn't work (see launcher.log)";
         }
-        if (!action.Flags.HasFlag(ActionFlags.NoUsage))
-            _usage.Record(item.UsageKey, action.UsageWorkspace ?? wm.FocusedWorkspace?.Name);
+        if (!action.Flags.HasFlag(ActionFlags.NoUsage)) Record(item, action, wm, where);
         return null;
     }
+
+    private void Record(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where) =>
+        _usage.Record(new Pick(item.ItemKey, item.GroupKey, item.Kind ?? Ranking.KindOf(item.UsageKey),
+            action.UsageWorkspace ?? wm.FocusedWorkspace?.Name), where);
 
     /// <summary>Focuses an app's open window; repeated use cycles through its windows,
     /// starting with the ones on the current workspace.</summary>

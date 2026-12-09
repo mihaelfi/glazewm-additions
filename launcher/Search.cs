@@ -89,8 +89,10 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     public IReadOnlyList<ResultAction> ActionsFor(ResultItem item, ActionContext context)
     {
         var own = item.Actions(context);
-        if (item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)) return own;
-        return [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title)];
+        var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
+        if (item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key))
+            return ranking is null ? own : [.. own, ranking];
+        return [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title), .. ranking is null ? [] : new[] { ranking }];
     }
 
     /// <summary>The rows a provider gives for the query's alias hits (<see cref="IAliasTargets.AliasResults"/>).</summary>
@@ -155,15 +157,21 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     private static int SectionSize(ISearchProvider provider, SectionSizes sizes) =>
         provider is IScopedProvider scoped ? scoped.SectionSize : sizes.For(provider.Kind);
 
+    /// <summary>The id of the first ranked result of the latest search (the top hit in All), for <see cref="TopHold"/>.</summary>
+    public string? LastTopId { get; private set; }
+
+    /// <summary>How many results the latest search ranked (for the pick log).</summary>
+    public int LastCandidates { get; private set; }
+
     private const int MaxListed = 400;
 
     /// <summary>
     /// The rows for a query. In the All scope with text, the best match comes first as the top hit, then a section per
     /// kind of result with a few rows each and a "Show all" row that opens that scope. In one scope, everything matching
     /// is ranked in one list, and an empty query lists all of it. Header rows (<see cref="ResultItem.IsHeader"/>) are
-    /// part of the list.
+    /// part of the list. <paramref name="hold"/> keeps the previous top result first while typing (<see cref="TopHold"/>).
     /// </summary>
-    public List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope = SearchScope.All)
+    public List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope = SearchScope.All, TopHold hold = default)
     {
         var typed = query.Text;
         query = query with { Text = query.Text.ToLowerInvariant() };
@@ -172,18 +180,20 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var sizes = options.Search.SectionSizes;
         var switches = options.Search.Providers;
         bool openFirst = options.Search.OpenWindowsFirst;
+        bool learn = options.Search.LearnFromPicks;
         var currentWs = wm.FocusedWorkspace?.Name;
         bool home = query.Text.Length == 0;
         var recents = home
             ? usage.Top(currentWs, int.MaxValue).ToDictionary(entry => entry.Key, entry => entry.Score)
             : [];
+        var view = home ? QueryView.Empty : usage.ForQuery(query.Text, learn);
         var context = new SearchContext(query, wm, recents, home ? AliasBook.NoHits : aliases.Match(query.Text), scope)
         {
             Terms = terms,
             TypedText = typed,
         };
 
-        var results = new List<(ProviderResult Result, double Score, ResultKind Kind)>(64);
+        var results = new List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)>(64);
         var pinned = new List<ResultItem>();
         var all = Providers;
         bool searched = false;
@@ -231,13 +241,23 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
         void Add(ISearchProvider provider, ProviderResult result, bool hidden)
         {
+            result.Item.Kind = provider.Kind;
             if (result.Pinned) pinned.Add(result.Item);
             else if (home || result.Match.Found)
             {
+                double boost = 0;
+                int lead = 0;
+                if (!home)
+                {
+                    var item = result.Item;
+                    long hash = view.IsEmpty ? 0 : usage.HashOf(item.ItemKey);
+                    boost = usage.Boost(item.ItemKey, item.GroupKey, provider.Kind, currentWs, view, hash, learn);
+                    if (!view.IsEmpty) lead = view.Lead(hash);
+                }
                 double score = home
                     ? (result.HomeSection is null ? recents.GetValueOrDefault(result.Item.UsageKey) : result.HomeRank)
-                    : result.Match.Score + provider.Priority + UsageBoost(result.Item.UsageKey, currentWs);
-                results.Add((result, score, provider.Kind));
+                    : result.Match.Score + provider.Priority + boost;
+                results.Add((result, score, provider.Kind, boost, lead));
                 if (hidden)
                 {
                     aliasOnly ??= [];
@@ -268,7 +288,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             foreach (var (name, items) in homeSections)
                 if (items.Count > 0) rows.AddRange([ResultItem.Header(name, "? for all"), .. items]);
             if (openItems.Count > 0) rows.AddRange([ResultItem.Header("Open windows"), .. openItems]);
-            return rows;
+            return Finish(rows, null, results.Count + pinned.Count, "", learn);
         }
 
         if (home)
@@ -282,22 +302,29 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
                 .Take(MaxListed)
                 .Select(entry => entry.Result.Item));
-            return listed;
+            return Finish(listed, null, results.Count + pinned.Count, "", learn);
         }
 
         // Within a tier, a title match comes before a subtitle match (a URL, a path), then a title that starts with the
         // query ("app-notes" → app-notes.txt before my-app-notes.txt), then open windows (other workspaces first), then
         // the score. The keys are worked out once per result.
         var keyed = new List<Ranked>(results.Count);
-        foreach (var (result, score, kind) in results)
+        foreach (var (result, score, kind, boost, lead) in results)
             keyed.Add(new Ranked(result, score, kind, result.Item.Title.StartsWith(query.Text, StringComparison.OrdinalIgnoreCase),
-                openFirst ? OpenPriority(result.TargetWindow, currentWs) : 0));
+                openFirst ? OpenPriority(result.TargetWindow, currentWs) : 0, boost, lead));
+        string? topId = null;
 
         bool answered = pinned.Count > 0;
         var ranked = pinned;
         if (scope != SearchScope.All)
         {
             keyed.Sort(Ranked.Compare);
+            if (keyed.Count > 1 && Held(keyed, keyed[0], hold) is { } kept)
+            {
+                keyed.Remove(kept);
+                keyed.Insert(0, kept);
+            }
+            if (keyed.Count > 0) topId = keyed[0].Result.Item.Id;
             ranked.AddRange(keyed.Take(MaxListed).Select(entry => entry.Result.Item));
         }
         else if (keyed.Count > 0)
@@ -321,6 +348,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
             // The top hit, then the sections without it.
             var top = best.Values.Select(group => group.Top[0]).Aggregate((a, b) => Ranked.Compare(a, b) <= 0 ? a : b);
+            if (Held(keyed, top, hold) is { } kept) top = kept;
+            topId = top.Result.Item.Id;
+            topId = top.Result.Item.Id;
             ranked.Add(ResultItem.Header("Top hit"));
             ranked.Add(top.Result.Item);
             List<Ranked> InSection(ResultKind kind, out int count)
@@ -367,27 +397,65 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         // A pinned row (a calculator result) already answers the query.
         if (searched && !answered && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
         foreach (var item in ranked) if (!item.IsHeader) item.Highlight(terms);
-        return ranked;
+        return Finish(ranked, topId, keyed.Count + pinned.Count, query.Text, learn);
     }
 
-    /// <summary>A result with its ranking keys worked out once.</summary>
-    private readonly record struct Ranked(ProviderResult Result, double Score, ResultKind Kind, bool StartsWithQuery, int Open)
+    /// <summary>Records the search for the pick log and <see cref="TopHold"/>, and lets each row explain its place.</summary>
+    private List<ResultItem> Finish(List<ResultItem> rows, string? topId, int candidates, string text, bool learn)
     {
-        /// <summary>Best first: tier, title before subtitle, title starting with the query, open windows, score, title, id.</summary>
+        LastTopId = topId;
+        LastCandidates = candidates;
+        foreach (var item in rows)
+            if (!item.IsHeader && item.UsageKey.Length > 0 && !(item.Kind is { } kind && Ranking.IsPrivate(kind)))
+                item.Explain = () => usage.Explain(item.ItemKey, item.GroupKey, text, learn);
+        return rows;
+    }
+
+    /// <summary>The previous top result when <paramref name="hold"/> keeps it first over <paramref name="challenger"/>
+    /// (<see cref="TopHold.Keeps"/>); null to let the challenger lead.</summary>
+    private static Ranked? Held(List<Ranked> keyed, Ranked challenger, TopHold hold)
+    {
+        if (hold.Id is not { } id || challenger.Result.Item.Id == id) return null;
+        foreach (var entry in keyed)
+        {
+            if (entry.Result.Item.Id != id) continue;
+            bool sameGroup = Ranked.CompareGroup(entry, challenger) == 0;
+            return TopHold.Keeps(hold.Hard, entry.Lead, challenger.Lead, sameGroup, entry.Score, challenger.Score) ? entry : null;
+        }
+        return null;
+    }
+
+    /// <summary>A result with its ranking keys worked out once. <paramref name="Usage"/> is its usage boost (also in
+    /// <paramref name="Score"/>), <paramref name="Lead"/> 2 when pinned for the query, 1 when latched.</summary>
+    private readonly record struct Ranked(ProviderResult Result, double Score, ResultKind Kind, bool StartsWithQuery, int Open,
+        double Usage = 0, int Lead = 0)
+    {
+        /// <summary>Best first: pinned or latched, tier, title before subtitle, title starting with the query, open
+        /// windows, score, usage, title, id.</summary>
         public static int Compare(Ranked a, Ranked b)
         {
-            int c = b.Result.Match.Quality.CompareTo(a.Result.Match.Quality);
+            int c = CompareGroup(a, b);
+            if (c != 0) return c;
+            c = b.Score.CompareTo(a.Score);
+            if (c != 0) return c;
+            c = b.Usage.CompareTo(a.Usage);
+            if (c != 0) return c;
+            c = StringComparer.OrdinalIgnoreCase.Compare(a.Result.Item.Title, b.Result.Item.Title);
+            return c != 0 ? c : StringComparer.Ordinal.Compare(a.Result.Item.Id, b.Result.Item.Id);
+        }
+
+        /// <summary>The keys that come before the score: 0 when only the score (and below) tells them apart.</summary>
+        public static int CompareGroup(Ranked a, Ranked b)
+        {
+            int c = b.Lead.CompareTo(a.Lead);
+            if (c != 0) return c;
+            c = b.Result.Match.Quality.CompareTo(a.Result.Match.Quality);
             if (c != 0) return c;
             c = (a.Result.Item.SubtitleMatchStart is not null).CompareTo(b.Result.Item.SubtitleMatchStart is not null);
             if (c != 0) return c;
             c = b.StartsWithQuery.CompareTo(a.StartsWithQuery);
             if (c != 0) return c;
-            c = b.Open.CompareTo(a.Open);
-            if (c != 0) return c;
-            c = b.Score.CompareTo(a.Score);
-            if (c != 0) return c;
-            c = StringComparer.OrdinalIgnoreCase.Compare(a.Result.Item.Title, b.Result.Item.Title);
-            return c != 0 ? c : StringComparer.Ordinal.Compare(a.Result.Item.Id, b.Result.Item.Id);
+            return b.Open.CompareTo(a.Open);
         }
 
         /// <summary>Keeps the <paramref name="limit"/> best in <paramref name="top"/>, best first.</summary>
@@ -453,9 +521,6 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         return currentWorkspace is not null && window.WorkspaceName is not null && window.WorkspaceName != currentWorkspace
             ? 2 : 1;
     }
-
-    private double UsageBoost(string key, string? workspace) =>
-        Math.Min(usage.Global(key) * 4, 12) + Math.Min(usage.ForWorkspace(workspace, key) * 8, 24);
 }
 
 /// <summary>

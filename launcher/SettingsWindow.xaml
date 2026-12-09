@@ -453,6 +453,16 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Open windows first: among equally good matches, a window that's already open (on another workspace first) comes before apps and commands"/>
           </CheckBox>
+          <CheckBox x:Name="LearnFromPicks" Click="LearnFromPicks_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Learn from what I pick: what you pick for what you type comes first next time among equally good matches; picked 3 times for the same text, it comes first for that text. Off: only how often and how lately you used it"/>
+          </CheckBox>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,6"
+                     Text="Ctrl+K › Ranking on a result says why it's there, and pins it first for the typed text or forgets what was learned about it. Reset forgets what was learned for typed text and every pin; how often you open things (the home screen's Recent) stays."/>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="ResetRanking" Content="Reset learned ordering" Click="ResetRanking_Click"/>
+          </StackPanel>
+          <TextBlock x:Name="RankingStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
           <ContentControl Style="{StaticResource Section}" Content="WEB SEARCH"/>
           <TextBlock Style="{StaticResource Label}" Text="Search address ({query} is replaced by what you type after ??)"/>
           <DockPanel>

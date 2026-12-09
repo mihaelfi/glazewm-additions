@@ -26,6 +26,19 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public bool BadgeHere { get; init; }
     public string Glyph { get; init; } = "";
     public required string UsageKey { get; init; }
+    /// <summary>The key the learned order counts this exact item under, when it isn't <see cref="UsageKey"/> (a window by
+    /// its title, a tab by its address: their usage keys stand for the whole app or browser).</summary>
+    public string? RankKey { get; init; }
+    /// <summary>The group a short-lived item belongs to (an app's windows, a site's tabs): its score helps every item of
+    /// the group (<see cref="UsageStore.Boost"/>). Null for items that last.</summary>
+    public string? GroupKey { get; init; }
+    /// <summary>The item's key for the learned order: <see cref="RankKey"/>, else <see cref="UsageKey"/>.</summary>
+    public string ItemKey => RankKey ?? UsageKey;
+    /// <summary>The kind of the provider that found it (set by the engine); null for rows built elsewhere.</summary>
+    public ResultKind? Kind { get; set; }
+    /// <summary>Why it's where it is ("Picked 9× for 'ch' · last 2 h ago"): the row's tooltip, worked out when shown.</summary>
+    public Func<string?>? Explain { get; set; }
+    public string? Why => Explain?.Invoke();
     /// <summary>What this result can do, built on demand. The first action is the default (Enter).</summary>
     public required Func<ActionContext, IReadOnlyList<ResultAction>> Actions { get; init; }
     public string? IconPath { get; init; }

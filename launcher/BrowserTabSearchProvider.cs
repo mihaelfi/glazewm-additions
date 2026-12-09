@@ -157,6 +157,9 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 subtitleMatch = null;
             }
             if (context.Hides(match, subtitleMatch is not null) || !context.IsHome && !match.Found) continue;
+
+            var browserKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant();
+            var (rankKey, groupKey) = Ranking.TabKeys(host.ProcessName, page, tab.Title, browserKey);
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"tab:{host.Id}:{tab.RuntimeId}",
@@ -165,7 +168,9 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 SubtitleMatchStart = subtitleMatch,
                 ProfileBadge = profileName is null ? null : new(profileName, tab.Profile?.Avatar),
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
-                UsageKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant(),
+                UsageKey = browserKey,
+                RankKey = rankKey,
+                GroupKey = groupKey,
                 MatchedAlias = alias,
                 AliasKey = aliasKey,
                 // The tab glyph says "tab" at a glance (the row's own icon); the browser is the badge on its corner.

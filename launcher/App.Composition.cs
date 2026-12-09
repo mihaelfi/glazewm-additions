@@ -23,6 +23,8 @@ public partial class App
         _settings = new SettingsStore();
         _settings.Load();
         _settings.Watch();
+        var learningSettings = _settings;
+        _usage.Learning = () => learningSettings.Current.Search.LearnFromPicks;
         WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
         _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
         // An alias's target is described by the provider that has it (IAliasTargets), or by its plugin.

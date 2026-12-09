@@ -66,6 +66,29 @@ public partial class MainWindow
     /// <summary>When the results were last rendered for a new query or scope (not a refresh).</summary>
     private DateTime _freshRender;
 
+    /// <summary>The latest search's top result, its text and scope (for <see cref="TopHold"/>), and the trace of top
+    /// results while typing (for the pick log).</summary>
+    private string? _topId;
+    private string _topText = "";
+    private SearchScope _topScope;
+    private readonly TypingTrace _trace = new();
+
+    /// <summary>Where <paramref name="item"/> was picked, for the learned order and the pick log: the query, the scope, its
+    /// rank among the result rows and the typing trace. Null for rows that aren't search results (folder browsing, the
+    /// window in front).</summary>
+    private PickContext? PickFor(ResultItem item)
+    {
+        if (Browsing || Results.ItemsSource is not List<ResultItem> rows) return null;
+        int index = rows.FindIndex(row => ReferenceEquals(row, item));
+        if (index < 0) return null;
+        int rank = 1;
+        for (int i = 0; i < index; i++)
+            if (!rows[i].IsHeader && rows[i].ScopeLink is null && !rows[i].LooseSuggestion) rank++;
+        var text = Query.Parse(InActionMode ? _savedQuery : QueryBox.Text).Text;
+        var (topAt, changes) = _trace.For(text, item.Id);
+        return new PickContext(text, _scope, rank, _search.LastCandidates, topAt, changes);
+    }
+
     private void Refresh(bool keepSelection)
     {
         UpdateLooseChip();
@@ -82,7 +105,12 @@ public partial class MainWindow
         int firstRow = Results.ItemsSource is List<ResultItem> shown ? ResultItem.FirstSelectable(shown) : 0;
         var previousId = SelectionHold.KeepId(keepSelection, Results.SelectedIndex, firstRow, (Results.SelectedItem as ResultItem)?.Id,
             DateTime.UtcNow - _freshRender);
-        var items = _search.Search(query, _wm, _scope);
+        // The top result doesn't jump while typing on or when late results come (TopHold).
+        var hold = TopHold.For(keepSelection, Results.SelectedIndex > firstRow, _topId, _topText, query.Text, _topScope == _scope);
+        var items = _search.Search(query, _wm, _scope, hold);
+        (_topId, _topText, _topScope) = (_search.LastTopId, query.Text, _scope);
+        if (query.Text.Length == 0) _trace.Reset();
+        _trace.Add(query.Text, _topId);
         foreach (var item in items) LoadIcon(item);
         ApplyRowError(items);
 
@@ -166,7 +194,7 @@ public partial class MainWindow
     }
 
     private ActionContext CurrentContext() =>
-        new(_wm, CurrentQuery.WorkspaceToken is { } token ? _wm.ResolveWorkspace(token) : null);
+        new(_wm, CurrentQuery.WorkspaceToken is { } token ? _wm.ResolveWorkspace(token) : null) { Query = Browsing ? null : QueryBox.Text };
 
     private void UpdateFooter()
     {

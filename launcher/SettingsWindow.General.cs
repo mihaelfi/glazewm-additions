@@ -44,6 +44,7 @@ public partial class SettingsWindow
         HomeFavorites.IsChecked = s.Home.Favorites;
         HomeKeysTip.IsChecked = s.Home.KeysTip;
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
+        LearnFromPicks.IsChecked = s.Search.LearnFromPicks;
         FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
         FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
         FocusBorderRadiusBox.Text = s.FocusBorder.CornerRadius.ToString();
@@ -278,6 +279,45 @@ public partial class SettingsWindow
 
     private void OpenWindowsFirst_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(OpenWindowsFirst, (s, on) => s.Search.OpenWindowsFirst = on);
+
+    private void LearnFromPicks_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(LearnFromPicks, (s, on) => s.Search.LearnFromPicks = on);
+
+    private System.Windows.Threading.DispatcherTimer? _resetRankingTimer;
+
+    /// <summary>"Reset learned ordering": the first click arms the button, a second within 4 s forgets every query pair and
+    /// pin (the frecency behind the home screen's Recent rows and the pick log stay).</summary>
+    private void ResetRanking_Click(object sender, RoutedEventArgs e)
+    {
+        if (_usage is null) return;
+        if (_resetRankingTimer is null)
+        {
+            if (_usage.LearnedCounts.Pairs == 0) { RankingStatus.Text = "Nothing learned yet."; return; }
+            ResetRanking.Content = "Click again to reset";
+            _resetRankingTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _resetRankingTimer.Tick += (_, _) => DisarmResetRanking();
+            _resetRankingTimer.Start();
+            return;
+        }
+        DisarmResetRanking();
+        _usage.ResetLearned();
+        ShowRankingStatus();
+    }
+
+    private void DisarmResetRanking()
+    {
+        _resetRankingTimer?.Stop();
+        _resetRankingTimer = null;
+        ResetRanking.Content = "Reset learned ordering";
+    }
+
+    private void ShowRankingStatus()
+    {
+        if (_usage is null) { RankingStatus.Text = ""; return; }
+        var (pairs, pins) = _usage.LearnedCounts;
+        RankingStatus.Text = pairs == 0 ? "Nothing learned for typed text yet."
+            : $"Learned {pairs} text → result pairs" + (pins > 0 ? $", {pins} pinned." : ".");
+    }
 
     private void HomeFavorites_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(HomeFavorites, (s, on) => s.Home.Favorites = on);

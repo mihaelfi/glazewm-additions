@@ -287,30 +287,31 @@ public partial class MainWindow
         }
 
         var wm = _wm;
+        var where = PickFor(item);
         ResultRun?.Invoke(item, action);
         if (action.Flags.HasFlag(ActionFlags.WaitForReply))
         {
-            await ExecuteWaiting(item, action, wm);
+            await ExecuteWaiting(item, action, wm, where);
             return;
         }
         if (action.Flags.HasFlag(ActionFlags.KeepOpen))
         {
-            await _actions.Run(item, action, wm);
+            await _actions.Run(item, action, wm, where);
             if (IsVisible) AfterKeepOpen(action);
             return;
         }
         HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), $"ran '{action.Title}'");
-        await _actions.Run(item, action, wm);
+        await _actions.Run(item, action, wm, where);
     }
 
     /// <summary>A plugin's action: the launcher stays open until the plugin answers (at most 1.5 s, see PluginHost). Then it
     /// closes and runs <see cref="ResultAction.Then"/> (focus the plugin's window), or stays open; a failure is shown on
     /// the row for a few seconds. Closing the launcher meanwhile (Esc) stops waiting.</summary>
-    private async Task ExecuteWaiting(ResultItem item, ResultAction action, WmSnapshot wm)
+    private async Task ExecuteWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
     {
         item.EnterHint = "working…";
         long version = _openVersion;
-        var error = await _actions.RunWaiting(item, action, wm);
+        var error = await _actions.RunWaiting(item, action, wm, where);
         bool same = IsVisible && version == _openVersion;
         if (error is not null)
         {

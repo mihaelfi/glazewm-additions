@@ -32,6 +32,8 @@ public partial class SettingsWindow : Window
     private readonly HotkeyService _hotkey;
     private readonly HotkeyService _keysHotkey;
     private readonly PluginHost? _plugins;
+    /// <summary>The learned order (Search &amp; ranking's Reset button and counts); null in tests.</summary>
+    private readonly UsageStore? _usage;
     /// <summary>The hotkey field waiting for new keys, if any.</summary>
     private TextBox? _capturing;
     private IndexClient _index = new(); // its own back-off: a new one on Refresh retries at once
@@ -40,8 +42,9 @@ public partial class SettingsWindow : Window
     private bool _indexLoaded;
 
     internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey, HotkeyService keysHotkey,
-        PluginHost? plugins = null, ClipboardHistory? clipboard = null, PresentMode? present = null)
+        PluginHost? plugins = null, ClipboardHistory? clipboard = null, PresentMode? present = null, UsageStore? usage = null)
     {
+        _usage = usage;
         _clipboard = clipboard;
         _present = present;
         _settings = settings;
@@ -74,6 +77,7 @@ public partial class SettingsWindow : Window
         BuildProviderRows();
         LoadGeneral();
         LoadSearch();
+        ShowRankingStatus();
         LoadClipboard();
         LoadPresent();
         LoadPlugins();
@@ -161,6 +165,7 @@ public partial class SettingsWindow : Window
         if (!IsLoaded || IsTyping) return;
         LoadGeneral();
         LoadSearch();
+        ShowRankingStatus();
         LoadClipboard();
         LoadPresent();
         LoadPlugins();

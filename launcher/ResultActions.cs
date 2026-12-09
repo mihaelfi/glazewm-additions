@@ -143,8 +143,12 @@ internal sealed record ResultAction(
     }
 }
 
-/// <summary>What a result's actions are built for: the snapshot at open time and the resolved "@N" target.</summary>
-internal readonly record struct ActionContext(WmSnapshot Wm, string? TargetWorkspace);
+/// <summary>What a result's actions are built for: the snapshot at open time, the resolved "@N" target and the search
+/// box's text (the ranking actions' "for 'ch'").</summary>
+internal readonly record struct ActionContext(WmSnapshot Wm, string? TargetWorkspace)
+{
+    public string? Query { get; init; }
+}
 
 /// <summary>
 /// The second-Enter confirmation on the result list (the action list has its own, per row). The first Enter on a result

@@ -268,6 +268,10 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         var id = row.ShowInstance ? $"{key}#{row.Instance.Order}" : key;
         var search = config.Search.Id;
         var services = _host.Services;
+        // A tab from the browser extension: learned by its page and site, as the built-in tab rows are (its id changes).
+        var (rankKey, groupKey) = config.Search.Scope == "tabs" && item.Url is { Length: > 0 } url
+            ? Ranking.TabKeys(row.Instance.Declaration.Instance ?? PluginId, url, item.Title, key)
+            : ((string?)null, (string?)null);
         return new ResultItem
         {
             Id = id,
@@ -281,6 +285,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             SourceIconPath = pluginIcon?.Path,
             ProfileBadge = profile,
             UsageKey = key,
+            RankKey = rankKey,
+            GroupKey = groupKey,
             MatchedAlias = alias,
             AliasKey = key,
             FixedTitleMatches = fixedMatches,

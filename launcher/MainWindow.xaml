@@ -65,7 +65,8 @@
         <Rectangle Grid.Column="2" Height="1" Fill="{StaticResource EdgeBrush}" Margin="10,1,10,0" VerticalAlignment="Center"/>
         <local:KeyHints Grid.Column="3" Text="{Binding Subtitle}" VerticalAlignment="Center"/>
       </Grid>
-      <Grid Visibility="{Binding RowVisibility}">
+      <!-- The tooltip says why the result is where it is (learned order); none when usage plays no part. -->
+      <Grid Visibility="{Binding RowVisibility}" ToolTip="{Binding Why, Mode=OneTime}">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="38"/>
           <ColumnDefinition Width="*"/>

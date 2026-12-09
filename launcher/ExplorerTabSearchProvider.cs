@@ -91,6 +91,8 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == here,
                 UsageKey = UsageKey,
+                RankKey = "explorer-tab:" + tab.Path,
+                GroupKey = UsageKey,
                 MatchedAlias = alias,
                 AliasKey = aliasKey,
                 AliasTitle = aliasKey is null ? null : Path.GetFileName(tab.Path.TrimEnd('\\')) is { Length: > 0 } folderName ? folderName : tab.Path,

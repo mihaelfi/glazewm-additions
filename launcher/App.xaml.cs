@@ -392,7 +392,19 @@ public partial class App : Application
             case "debug:hang":
                 Dispatcher.BeginInvoke(new Action(() => Thread.Sleep(TimeSpan.FromSeconds(30))));
                 break;
+            // The pick log in numbers (top-1 rate, mean rank, MRR, keystrokes to first) → ranking-report.txt.
+            case "debug:ranking-report":
+                if (_usage is { } usage) Background.Run("ranking report", () => WriteRankingReport(usage));
+                break;
         }
+    }
+
+    private static void WriteRankingReport(UsageStore usage)
+    {
+        var report = RankingReport.Build(usage.ReadPicks(), DateTime.UtcNow);
+        var path = Paths.File("ranking-report.txt");
+        File.WriteAllText(path, report);
+        Log.Info($"ranking report written to {path}");
     }
 
     /// <summary>Shows the settings window (one at a time), on <paramref name="page"/> when given.</summary>
@@ -402,7 +414,7 @@ public partial class App : Application
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false, "settings opened");
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard, _present);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard, _present, _usage);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
