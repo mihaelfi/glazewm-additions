@@ -8,27 +8,6 @@ public sealed class HousekeepingTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     [Fact]
-    public void Faded_scores_are_left_out_when_usage_is_saved()
-    {
-        var path = _dir.File("usage.json");
-        var old = DateTime.UtcNow.AddDays(-120).ToString("O");
-        var recent = DateTime.UtcNow.AddDays(-1).ToString("O");
-        File.WriteAllText(path, $$$"""
-            {"path:C:\\old.txt":{"Score":1,"Last":"{{{old}}}"},"ws:11|path:C:\\old.txt":{"Score":1,"Last":"{{{old}}}"},
-             "app:kept":{"Score":3,"Last":"{{{recent}}}"}}
-            """);
-        var usage = new UsageStore(path);
-        usage.Load();
-
-        usage.Save();
-
-        Assert.Equal(1, usage.Count);
-        var saved = File.ReadAllText(path);
-        Assert.Contains("app:kept", saved);
-        Assert.DoesNotContain("old.txt", saved);
-    }
-
-    [Fact]
     public void A_long_session_starts_a_new_log_past_the_size_limit()
     {
         var log = Paths.File("launcher.log");

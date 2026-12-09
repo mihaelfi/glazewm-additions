@@ -2,41 +2,265 @@ using System.Text.Json;
 
 namespace GlazeLauncher;
 
-/// <summary>
-/// Frecency per item, globally and per workspace, stored in %LOCALAPPDATA%\GlazeLauncher\usage.json.
-/// Each use adds 1 to a score that halves every <see cref="HalfLifeDays"/> days.
-/// </summary>
-internal sealed class UsageStore(string? path = null)
-{
-    private const double HalfLifeDays = 10;
-    private readonly string _filePath = path ?? Paths.File("usage.json");
+/// <summary>What was picked: the item, the group it belongs to (an app's windows, a site's tabs), its kind and the
+/// workspace it counts for.</summary>
+internal readonly record struct Pick(string ItemKey, string? GroupKey, ResultKind Kind, string? Workspace);
 
+/// <summary>Where a pick was made, from the window: the query as typed, the scope, the rank it was shown at among the
+/// selectable rows (1 = first, 0 = unknown), how many results there were, and the typing trace
+/// (<see cref="TypingTrace"/>).</summary>
+internal readonly record struct PickContext(string Query, SearchScope Scope, int Rank, int Candidates, int? TopAt = null, int TopChanges = 0);
+
+/// <summary>
+/// What the user picked, kept in memory and stored in <c>%LOCALAPPDATA%\GlazeLauncher\ranking.db</c>
+/// (<see cref="RankingDb"/>): a decaying score per item, per group and per workspace (half-life by kind,
+/// <see cref="Ranking.HalfLifeDays"/>), the query → choice pairs (what was picked for which typed text), and a local pick
+/// log for measuring. Ranking reads only memory; changes are written in the background 1.5 s after the last one.
+/// The first <see cref="Load"/> imports the older <c>usage.json</c> and leaves that file as it was.
+/// </summary>
+internal sealed class UsageStore : IDisposable
+{
     private sealed class Entry
+    {
+        public double Score;
+        public long Last;
+        public ResultKind Kind;
+        public double HalfLife;
+        public int Picks;
+        public string? Group;
+    }
+
+    private sealed class Pair
+    {
+        public required string Query;
+        public long Item;
+        public ResultKind Kind;
+        public double Score;
+        public long Last;
+        public int Picks;
+        public bool Pinned;
+    }
+
+    private readonly string _jsonPath;
+    private readonly RankingDb _db;
+    private readonly Func<DateTime> _now;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Query, long Item), Pair> _pairs = [];
+    private readonly HashSet<string> _dirtyScores = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Query, long Item)> _dirtyPairs = [];
+    private readonly List<PickRow> _pendingPicks = [];
+    private bool _clearPairs;
+    private bool _loaded;
+    private long _salt = Random.Shared.NextInt64();
+    private (long Item, long Ticks)? _lastPick;
+    private Dictionary<ResultKind, double>? _typical;
+    private long _typicalTicks;
+    private DateTime _lastPrune;
+    private Timer? _saveTimer;
+
+    /// <param name="path">The older <c>usage.json</c> to import once (default: the data folder's).</param>
+    /// <param name="databasePath">Default: <c>ranking.db</c> in the data folder, or next to <paramref name="path"/>
+    /// (tests) as <c>&lt;name&gt;.ranking.db</c>.</param>
+    /// <param name="clock">UTC now (tests move it).</param>
+    public UsageStore(string? path = null, string? databasePath = null, Func<DateTime>? clock = null)
+    {
+        _jsonPath = path ?? Paths.File("usage.json");
+        _db = new RankingDb(databasePath ?? (path is null
+            ? Paths.File("ranking.db")
+            : Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".ranking.db")));
+        _now = clock ?? (() => DateTime.UtcNow);
+    }
+
+    /// <summary>"Learn from what I pick" (<c>search.learnFromPicks</c>): query pairs and rank-based credit. Off, picks
+    /// count 1 each as before; the log is still kept.</summary>
+    public Func<bool> Learning { get; set; } = static () => true;
+
+    public string DatabasePath => _db.DatabasePath;
+
+    // ------------------------------------------------------------ loading and migration
+
+    /// <summary>Opens the database (importing <c>usage.json</c> the first time) and reads it into memory. Without it the
+    /// store works in memory only (tests, or a database that can't be opened: logged).</summary>
+    public void Load()
+    {
+        try
+        {
+            _db.Open();
+            var now = _now();
+            var changes = new RankingChanges();
+            if (_db.Meta("salt") is { } salt && long.TryParse(salt, out long s)) _salt = s;
+            else changes.Meta["salt"] = _salt.ToString();
+            bool migrate = _db.Meta("migratedFrom") is null;
+            int imported = migrate ? Import(changes, now) : 0;
+            lock (_gate)
+            {
+                foreach (var row in _db.LoadScores())
+                {
+                    if (Ranking.Decayed(row.Score, row.Last, now, row.HalfLifeDays) < Ranking.ForgetBelow)
+                    {
+                        changes.DeletedScores.Add(row.Key);
+                        continue;
+                    }
+                    if (!_entries.ContainsKey(row.Key))
+                        _entries[row.Key] = new Entry
+                        {
+                            Score = row.Score, Last = row.Last, Kind = row.Kind, HalfLife = row.HalfLifeDays, Picks = row.Picks, Group = row.Group,
+                        };
+                }
+                foreach (var row in _db.LoadPairs())
+                {
+                    if (!row.Pinned && Ranking.Decayed(row.Score, row.Last, now, Ranking.QueryHalfLifeDays) < Ranking.ForgetBelow)
+                    {
+                        changes.DeletedPairs.Add((row.Query, row.Item));
+                        continue;
+                    }
+                    _pairs[(row.Query, row.Item)] = new Pair
+                    {
+                        Query = row.Query, Item = row.Item, Kind = row.Kind, Score = row.Score, Last = row.Last, Picks = row.Picks, Pinned = row.Pinned,
+                    };
+                }
+                _lastPick = _db.LastPick();
+                _typical = null;
+                _loaded = true;
+            }
+            _db.Write(changes);
+            int pruned = _db.PruneLog(now);
+            _lastPrune = now;
+            Log.Info($"usage: {_entries.Count} scores, {_pairs.Count} query pairs" + (migrate ? $", {imported} imported from usage.json (left as it was)" : "")
+                + (pruned > 0 ? $", {pruned} old picks dropped" : ""));
+        }
+        catch (Exception e)
+        {
+            Log.Error("usage load (ranking.db); learning in memory only", e);
+            _db.Dispose();
+        }
+    }
+
+    private sealed class LegacyEntry
     {
         public double Score { get; set; }
         public DateTime Last { get; set; }
     }
 
-    private Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private Timer? _saveTimer;
-
-    public void Load()
+    /// <summary>The scores in <c>usage.json</c> (10-day half-life, global and <c>ws:N|key</c>) become rows with their kind's
+    /// half-life; scores that had faded are left out. Marks the database migrated even without the file.</summary>
+    private int Import(RankingChanges changes, DateTime now)
     {
-        try
+        int count = 0;
+        string source = "none";
+        if (File.Exists(_jsonPath))
         {
-            if (File.Exists(_filePath))
-                _entries = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(_filePath)) ?? new();
+            var info = new FileInfo(_jsonPath);
+            source = $"{Path.GetFileName(_jsonPath)} {info.Length} bytes {info.LastWriteTimeUtc:O}";
+            Dictionary<string, LegacyEntry>? legacy = null;
+            try { legacy = JsonSerializer.Deserialize<Dictionary<string, LegacyEntry>>(File.ReadAllText(_jsonPath)); }
+            catch (Exception e) { Log.Error("usage.json import", e); }
+            lock (_gate)
+            {
+                foreach (var (key, old) in legacy ?? [])
+                {
+                    if (key.Length == 0) continue;
+                    var last = (old.Last.Kind == DateTimeKind.Local ? old.Last.ToUniversalTime() : old.Last).Ticks;
+                    if (Ranking.Decayed(old.Score, last, now, 10) < Ranking.ForgetBelow) continue;
+                    var owner = WorkspaceOwner(key) ?? key;
+                    var kind = Ranking.KindOf(owner);
+                    var entry = new Entry
+                    {
+                        Score = old.Score, Last = last, Kind = kind, HalfLife = Ranking.HalfLifeFor(owner, kind),
+                        Picks = Math.Max(1, (int)Math.Ceiling(old.Score)),
+                    };
+                    _entries[key] = entry;
+                    changes.Scores.Add(Row(key, entry));
+                    count++;
+                }
+            }
         }
-        catch (Exception e) { Log.Error("usage load", e); }
+        changes.Meta["migratedFrom"] = source;
+        return count;
     }
 
-    public void Record(string key, string? workspace)
+    /// <summary>The key a <c>ws:N|key</c> row belongs to; null for other rows.</summary>
+    private static string? WorkspaceOwner(string key)
     {
-        var now = DateTime.UtcNow;
-        Bump(key, now);
-        if (workspace is not null) Bump(WsKey(workspace, key), now);
+        if (!key.StartsWith("ws:", StringComparison.Ordinal)) return null;
+        int bar = key.IndexOf('|');
+        return bar < 0 ? null : key[(bar + 1)..];
+    }
+
+    // ------------------------------------------------------------ recording
+
+    /// <summary>One use of <paramref name="key"/> (kind from its prefix), counted like a pick shown first.</summary>
+    public void Record(string key, string? workspace) => Record(new Pick(key, null, Ranking.KindOf(key), workspace), null);
+
+    /// <summary>
+    /// A pick: adds to the item's, its group's and its workspace row's scores (more when it wasn't shown first, while
+    /// learning), to the pair for the typed text (while learning), and writes a line to the pick log. Picks of a clipboard
+    /// entry, a calculation or an environment variable, or made in their scopes, are neither learned for the text nor logged.
+    /// </summary>
+    public void Record(Pick pick, PickContext? where)
+    {
+        if (pick.ItemKey.Length == 0) return;
+        var now = _now();
+        bool learn = Learning();
+        double credit = learn && where is { Rank: > 1 } ? Ranking.LowerCredit : Ranking.TopCredit;
+        bool open = where is { } w && !Ranking.IsPrivate(pick.Kind) && !Ranking.IsPrivate(w.Scope);
+        lock (_gate)
+        {
+            Bump(pick.ItemKey, pick.Kind, Ranking.HalfLifeFor(pick.ItemKey, pick.Kind), credit, now, pick.GroupKey);
+            if (pick.GroupKey is { Length: > 0 } group) Bump(group, pick.Kind, Ranking.GroupHalfLifeDays, credit, now, null);
+            var stable = StableKey(pick.ItemKey, pick.GroupKey);
+            if (pick.Workspace is not null) Bump(WsKey(pick.Workspace, stable), pick.Kind, Ranking.HalfLifeFor(stable, pick.Kind), credit, now, null);
+
+            long item = Ranking.Hash(_salt, pick.ItemKey);
+            if (open && where is { } at)
+            {
+                var query = Ranking.QueryKey(at.Query);
+                if (learn && query.Length > 0)
+                {
+                    var pair = PairFor(query, item, pick.Kind);
+                    pair.Score = Ranking.Decayed(pair.Score, pair.Last, now, Ranking.QueryHalfLifeDays) + credit;
+                    pair.Last = now.Ticks;
+                    pair.Picks++;
+                    _dirtyPairs.Add((query, item));
+                }
+                var local = now.ToLocalTime();
+                _pendingPicks.Add(new PickRow(now.Ticks, query, item, pick.Kind, at.Rank, at.Candidates, _lastPick?.Item,
+                    _lastPick is { } previous ? (int)Math.Min(int.MaxValue, (now.Ticks - previous.Ticks) / TimeSpan.TicksPerSecond) : null,
+                    local.Hour, (int)local.DayOfWeek, (at.Query ?? "").Trim().Length, at.TopAt, at.TopChanges, learn));
+                _lastPick = (item, now.Ticks);
+            }
+            _typical = null;
+        }
         ScheduleSave();
     }
+
+    private Pair PairFor(string query, long item, ResultKind kind)
+    {
+        if (!_pairs.TryGetValue((query, item), out var pair))
+            _pairs[(query, item)] = pair = new Pair { Query = query, Item = item, Kind = kind, Last = _now().Ticks };
+        return pair;
+    }
+
+    /// <summary>Called under the lock.</summary>
+    private void Bump(string key, ResultKind kind, double halfLife, double credit, DateTime now, string? group)
+    {
+        if (!_entries.TryGetValue(key, out var e)) _entries[key] = e = new Entry { Last = now.Ticks };
+        e.Score = Ranking.Decayed(e.Score, e.Last, now, e.HalfLife > 0 ? e.HalfLife : halfLife) + credit;
+        e.Last = now.Ticks;
+        e.Kind = kind;
+        e.HalfLife = halfLife;
+        e.Picks++;
+        if (group is not null) e.Group = group;
+        _dirtyScores.Add(key);
+    }
+
+    /// <summary>The key workspace rows use: the group (an app's windows) when there is one, else the item.</summary>
+    private static string StableKey(string item, string? group) => group is { Length: > 0 } ? group : item;
+
+    private static string WsKey(string workspace, string key) => $"ws:{workspace}|{key}";
+
+    // ------------------------------------------------------------ reading
 
     public double Global(string key) => Get(key);
 
@@ -52,65 +276,368 @@ internal sealed class UsageStore(string? path = null)
         workspace.CopyTo(name[3..]);
         name[3 + workspace.Length] = '|';
         key.CopyTo(name[(4 + workspace.Length)..]);
-        return lookup.TryGetValue(name, out var e) ? Decayed(e) : 0;
+        return lookup.TryGetValue(name, out var e) ? Decayed(e, _now()) : 0;
     }
 
-    /// <summary>How many items have a score (tests).</summary>
-    internal int Count { get { lock (_entries) return _entries.Count; } }
+    /// <summary>How many scores are kept (tests).</summary>
+    internal int Count { get { lock (_gate) return _entries.Count; } }
+
+    /// <summary>How many query pairs and pins are kept.</summary>
+    public (int Pairs, int Pins) LearnedCounts
+    {
+        get { lock (_gate) return (_pairs.Count, _pairs.Values.Count(p => p.Pinned)); }
+    }
 
     /// <summary>Most-used keys for a workspace (falling back to global), best first.</summary>
     public IEnumerable<(string Key, double Score)> Top(string? workspace, int count)
     {
+        var now = _now();
         var prefix = workspace is null ? null : $"ws:{workspace}|";
-        return _entries.Keys
-            .Where(k => !k.StartsWith("ws:", StringComparison.Ordinal))
-            .Select(k => (Key: k, Score: Get(k) * 0.4 + (prefix is null ? 0 : Get(prefix + k))))
-            .Where(x => x.Score > 0.05)
-            .OrderByDescending(x => x.Score)
-            .Take(count);
+        List<(string Key, double Score)> scored;
+        lock (_gate)
+            scored = _entries.Keys
+                .Where(k => !k.StartsWith("ws:", StringComparison.Ordinal))
+                .Select(k => (Key: k, Score: Get(k, now) * 0.4 + (prefix is null ? 0 : Get(prefix + k, now))))
+                .Where(x => x.Score > 0.05)
+                .ToList();
+        return scored.OrderByDescending(x => x.Score).Take(count);
     }
 
-    private static string WsKey(string workspace, string key) => $"ws:{workspace}|{key}";
+    private double Get(string key) => Get(key, _now());
 
-    private double Get(string key) => _entries.TryGetValue(key, out var e) ? Decayed(e) : 0;
+    private double Get(string key, DateTime now) => _entries.TryGetValue(key, out var e) ? Decayed(e, now) : 0;
 
-    private static double Decayed(Entry e)
+    private static double Decayed(Entry e, DateTime now) => Ranking.Decayed(e.Score, e.Last, now, e.HalfLife > 0 ? e.HalfLife : 30);
+
+    /// <summary>The salted hash the query pairs and the log store an item key as.</summary>
+    public long HashOf(string itemKey) => Ranking.Hash(_salt, itemKey);
+
+    /// <summary>
+    /// What the query pairs say for <paramref name="text"/>, worked out once per keystroke: each item's summed weight
+    /// (<see cref="Ranking.QueryWeightFor"/>), the latched item (≥ <see cref="Ranking.LatchPicks"/> picks for exactly this
+    /// text, still ≥ <see cref="Ranking.LatchMinScore"/>, the strongest such pair) and the pinned one. Not learning: only
+    /// the pin.
+    /// </summary>
+    public QueryView ForQuery(string text, bool learn)
     {
-        var days = (DateTime.UtcNow - e.Last).TotalDays;
-        return e.Score * Math.Pow(0.5, days / HalfLifeDays);
+        var t = Ranking.QueryKey(text);
+        if (t.Length == 0) return QueryView.Empty;
+        var now = _now();
+        Dictionary<long, double>? scores = null;
+        long? latched = null, pinned = null;
+        double latchScore = 0;
+        lock (_gate)
+        {
+            if (_pairs.Count == 0) return QueryView.Empty;
+            foreach (var pair in _pairs.Values)
+            {
+                double w = Ranking.QueryWeightFor(t, pair.Query);
+                if (w == 0) continue;
+                bool exact = pair.Query.Length == t.Length;
+                if (exact && pair.Pinned) pinned = pair.Item;
+                if (!learn) continue;
+                double s = Ranking.Decayed(pair.Score, pair.Last, now, Ranking.QueryHalfLifeDays);
+                scores ??= [];
+                scores[pair.Item] = scores.GetValueOrDefault(pair.Item) + w * s;
+                if (exact && pair.Picks >= Ranking.LatchPicks && s >= Ranking.LatchMinScore && s > latchScore)
+                    (latched, latchScore) = (pair.Item, s);
+            }
+        }
+        return scores is null && pinned is null ? QueryView.Empty : new QueryView(t, scores, latched, pinned);
     }
 
-    private void Bump(string key, DateTime now)
+    /// <summary>
+    /// The usage boost of one result (<see cref="Ranking.MaxBoost"/> at most). Learning:
+    /// 12·s(S/Kp) + 6·s(W/Kp) + 25·s(A/3) with S = item + ½·group, W its workspace score, Kp the kind's typical score
+    /// (<see cref="Typical"/>) and A the query pairs' weight. Not learning: the older min(4·S, 12) + min(8·W, 24).
+    /// </summary>
+    public double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash, bool learn)
     {
-        var current = Get(key);
-        lock (_entries) _entries[key] = new Entry { Score = current + 1, Last = now };
+        var now = _now();
+        double s = Get(itemKey, now) + (groupKey is { Length: > 0 } g ? 0.5 * Get(g, now) : 0);
+        double w = ForWorkspace(workspace, StableKey(itemKey, groupKey));
+        if (!learn) return Math.Min(s * 4, 12) + Math.Min(w * 8, 24);
+        double kp = Typical(kind);
+        double a = view.Weight(hash);
+        return Math.Min(Ranking.MaxBoost, Ranking.ItemWeight * Ranking.Saturate(s / kp) + Ranking.WorkspaceWeight * Ranking.Saturate(w / kp)
+            + Ranking.QueryWeight * Ranking.Saturate(a / Ranking.QueryScale));
     }
+
+    /// <summary>Kp: a normal amount of use for a kind, the median of its <see cref="Ranking.TypicalOf"/> best item scores
+    /// (item + ½·group), at least 1. So a kind used all the time (tabs) gets no more out of it than one used now and then
+    /// (apps). Worked out again after a pick, and every 10 minutes as scores fade.</summary>
+    public double Typical(ResultKind kind)
+    {
+        var typical = _typical;
+        var now = _now();
+        if (typical is null || now.Ticks - _typicalTicks > TimeSpan.TicksPerMinute * 10)
+        {
+            lock (_gate)
+            {
+                var byKind = new Dictionary<ResultKind, List<double>>();
+                foreach (var (key, e) in _entries)
+                {
+                    if (key.StartsWith("ws:", StringComparison.Ordinal) || Ranking.IsGroupKey(key)) continue;
+                    double s = Decayed(e, now) + (e.Group is { } g ? 0.5 * Get(g, now) : 0);
+                    if (!byKind.TryGetValue(e.Kind, out var list)) byKind[e.Kind] = list = [];
+                    list.Add(s);
+                }
+                typical = [];
+                foreach (var (k, list) in byKind)
+                {
+                    list.Sort((a, b) => b.CompareTo(a));
+                    int n = Math.Min(list.Count, Ranking.TypicalOf);
+                    double median = n % 2 == 1 ? list[n / 2] : (list[n / 2 - 1] + list[n / 2]) / 2;
+                    typical[k] = Math.Max(1, median);
+                }
+                _typical = typical;
+                _typicalTicks = now.Ticks;
+            }
+        }
+        return typical.GetValueOrDefault(kind, 1);
+    }
+
+    // ------------------------------------------------------------ explaining and controlling
+
+    /// <summary>One line on why a result is where it is ("Picked 9× for 'ch' · last 2 h ago"); null when usage plays no part.</summary>
+    public string? Explain(string itemKey, string? groupKey, string text, bool learn)
+    {
+        var now = _now();
+        var t = Ranking.QueryKey(text);
+        long item = HashOf(itemKey);
+        long? latched = learn && t.Length > 0 ? ForQuery(t, true).Latched : null;
+        lock (_gate)
+        {
+            if (t.Length > 0)
+            {
+                Pair? exact = _pairs.GetValueOrDefault((t, item));
+                if (exact is { Pinned: true }) return $"Pinned first for '{t}'";
+                if (learn)
+                {
+                    if (exact is not null && latched == item)
+                        return $"First for '{t}': picked {exact.Picks}× · last {Ago(exact.Last, now)}";
+                    if (exact is not null) return $"Picked {exact.Picks}× for '{t}' · last {Ago(exact.Last, now)}";
+                    var related = _pairs.Values.Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0)
+                        .OrderByDescending(p => p.Picks).ThenByDescending(p => p.Last).FirstOrDefault();
+                    if (related is not null) return $"Picked {related.Picks}× for '{related.Query}' · last {Ago(related.Last, now)}";
+                }
+            }
+            if (_entries.GetValueOrDefault(itemKey) is { } e && Decayed(e, now) >= Ranking.ForgetBelow)
+                return $"Opened {e.Picks}× · last {Ago(e.Last, now)}";
+            if (groupKey is { Length: > 0 } g && _entries.GetValueOrDefault(g) is { } ge && Decayed(ge, now) >= Ranking.ForgetBelow)
+                return $"Its app or site opened {ge.Picks}× · last {Ago(ge.Last, now)}";
+        }
+        return null;
+    }
+
+    internal static string Ago(long ticks, DateTime now)
+    {
+        var span = now - new DateTime(ticks, DateTimeKind.Utc);
+        if (span < TimeSpan.FromMinutes(1)) return "just now";
+        if (span < TimeSpan.FromHours(1)) return $"{(int)span.TotalMinutes} min ago";
+        if (span < TimeSpan.FromDays(1)) return $"{(int)span.TotalHours} h ago";
+        if (span < TimeSpan.FromDays(2)) return "yesterday";
+        return $"{(int)span.TotalDays} days ago";
+    }
+
+    public bool IsPinned(string text, string itemKey)
+    {
+        var t = Ranking.QueryKey(text);
+        lock (_gate) return t.Length > 0 && _pairs.GetValueOrDefault((t, HashOf(itemKey))) is { Pinned: true };
+    }
+
+    /// <summary>Whether any pair lifts the item while <paramref name="text"/> is typed (what "Forget for" removes).</summary>
+    public bool HasQueryMemory(string text, string itemKey)
+    {
+        var t = Ranking.QueryKey(text);
+        long item = HashOf(itemKey);
+        lock (_gate) return t.Length > 0 && _pairs.Values.Any(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0);
+    }
+
+    public bool HasUsage(string itemKey)
+    {
+        long item = HashOf(itemKey);
+        lock (_gate) return _entries.ContainsKey(itemKey) || _pairs.Values.Any(p => p.Item == item);
+    }
+
+    /// <summary>Puts the item first for exactly this text until unpinned; another pin for the same text replaces it.</summary>
+    public void Pin(string text, string itemKey, ResultKind kind)
+    {
+        var t = Ranking.QueryKey(text);
+        if (t.Length == 0) return;
+        long item = HashOf(itemKey);
+        lock (_gate)
+        {
+            foreach (var other in _pairs.Values.Where(p => p.Query == t && p.Pinned && p.Item != item))
+            {
+                other.Pinned = false;
+                _dirtyPairs.Add((other.Query, other.Item));
+            }
+            PairFor(t, item, kind).Pinned = true;
+            _dirtyPairs.Add((t, item));
+        }
+        ScheduleSave();
+    }
+
+    public void Unpin(string text, string itemKey)
+    {
+        var t = Ranking.QueryKey(text);
+        lock (_gate)
+        {
+            if (_pairs.GetValueOrDefault((t, HashOf(itemKey))) is not { Pinned: true } pair) return;
+            pair.Pinned = false;
+            _dirtyPairs.Add((pair.Query, pair.Item));
+        }
+        ScheduleSave();
+    }
+
+    /// <summary>Removes every pair that lifts the item while <paramref name="text"/> is typed (the same text, longer ones
+    /// it starts, shorter ones that start it), its pin included.</summary>
+    public void ForgetForQuery(string text, string itemKey)
+    {
+        var t = Ranking.QueryKey(text);
+        long item = HashOf(itemKey);
+        lock (_gate)
+        {
+            foreach (var pair in _pairs.Values.Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0).ToList())
+                RemovePair(pair);
+        }
+        ScheduleSave();
+    }
+
+    /// <summary>Removes the item's score, its workspace rows (when it has no group: a group's rows belong to the whole app
+    /// or site) and all its pairs.</summary>
+    public void ForgetUsage(string itemKey, string? groupKey)
+    {
+        long item = HashOf(itemKey);
+        lock (_gate)
+        {
+            RemoveScore(itemKey);
+            if (groupKey is not { Length: > 0 })
+            {
+                var suffix = "|" + itemKey;
+                foreach (var key in _entries.Keys.Where(k => k.StartsWith("ws:", StringComparison.Ordinal) && k.EndsWith(suffix, StringComparison.Ordinal)).ToList())
+                    RemoveScore(key);
+            }
+            foreach (var pair in _pairs.Values.Where(p => p.Item == item).ToList()) RemovePair(pair);
+            _typical = null;
+        }
+        ScheduleSave();
+    }
+
+    /// <summary>"Reset learned ordering": every query pair and pin. Item scores (the home screen's Recent) and the log stay.</summary>
+    public void ResetLearned()
+    {
+        lock (_gate)
+        {
+            _pairs.Clear();
+            _dirtyPairs.Clear();
+            _clearPairs = true;
+        }
+        ScheduleSave();
+        Log.Info("usage: learned ordering reset");
+    }
+
+    private void RemoveScore(string key)
+    {
+        if (_entries.Remove(key)) _dirtyScores.Add(key);
+    }
+
+    private void RemovePair(Pair pair)
+    {
+        _pairs.Remove((pair.Query, pair.Item));
+        _dirtyPairs.Add((pair.Query, pair.Item));
+    }
+
+    // ------------------------------------------------------------ saving
 
     private void ScheduleSave()
     {
-        _saveTimer ??= new Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
+        if (!_loaded) return;
+        _saveTimer ??= new Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
         _saveTimer.Change(1500, Timeout.Infinite);
     }
 
-    /// <summary>A score below this is too small to rank anything (a single use, about 66 days ago): not saved.</summary>
-    internal const double ForgetBelow = 0.01;
+    /// <summary>Writes what changed now (on quit, before shut down).</summary>
+    public void Save() => Flush();
 
-    /// <summary>Saves the scores, leaving out the ones that have faded away, so the file doesn't grow with every file
-    /// ever opened.</summary>
-    public void Save()
+    /// <summary>Writes what changed and closes the database.</summary>
+    public void Dispose()
     {
+        _saveTimer?.Dispose();
+        Flush();
+        _loaded = false;
+        _db.Dispose();
+    }
+
+    private static ScoreRow Row(string key, Entry e) => new(key, e.Kind, e.HalfLife, e.Score, e.Last, e.Picks, e.Group);
+
+    private void Flush()
+    {
+        if (!_loaded || !_db.IsOpen) return;
+        var now = _now();
+        var changes = new RankingChanges();
+        lock (_gate)
+        {
+            foreach (var key in _dirtyScores)
+            {
+                if (_entries.TryGetValue(key, out var e) && Decayed(e, now) >= Ranking.ForgetBelow) changes.Scores.Add(Row(key, e));
+                else changes.DeletedScores.Add(key);
+            }
+            changes.ClearPairs = _clearPairs;
+            foreach (var id in _dirtyPairs)
+            {
+                if (_pairs.TryGetValue(id, out var p))
+                    changes.Pairs.Add(new PairRow(p.Query, p.Item, p.Kind, p.Score, p.Last, p.Picks, p.Pinned));
+                else if (!_clearPairs) changes.DeletedPairs.Add(id);
+            }
+            changes.Picks.AddRange(_pendingPicks);
+            _dirtyScores.Clear();
+            _dirtyPairs.Clear();
+            _pendingPicks.Clear();
+            _clearPairs = false;
+        }
         try
         {
-            Dictionary<string, Entry> snapshot;
-            lock (_entries)
+            _db.Write(changes);
+            if (now - _lastPrune > TimeSpan.FromDays(1))
             {
-                foreach (var key in _entries.Keys.Where(key => Get(key) < ForgetBelow).ToList()) _entries.Remove(key);
-                snapshot = new(_entries);
+                _db.PruneLog(now);
+                _lastPrune = now;
             }
-            var tmp = _filePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot));
-            File.Move(tmp, _filePath, overwrite: true);
         }
-        catch (Exception e) { Log.Error("usage save", e); }
+        catch (Exception e) { Log.Error("usage save (ranking.db)", e); }
     }
+
+    /// <summary>The whole pick log, oldest first (for the report), after writing what's pending.</summary>
+    public List<PickRow> ReadPicks()
+    {
+        Flush();
+        try { return _db.IsOpen ? _db.ReadPicks() : []; }
+        catch (Exception e)
+        {
+            Log.Error("pick log read", e);
+            return [];
+        }
+    }
+
+    /// <summary>The pick log lines not yet written (tests).</summary>
+    internal IReadOnlyList<PickRow> PendingPicks { get { lock (_gate) return [.. _pendingPicks]; } }
+}
+
+/// <summary>The query pairs' answer for one typed text (<see cref="UsageStore.ForQuery"/>): summed weight per item hash,
+/// the latched item and the pinned one.</summary>
+internal sealed class QueryView(string text, Dictionary<long, double>? weights, long? latched, long? pinned)
+{
+    public static readonly QueryView Empty = new("", null, null, null);
+
+    public string Text => text;
+    public long? Latched => latched;
+    public long? Pinned => pinned;
+    public bool IsEmpty => weights is null && pinned is null;
+
+    public double Weight(long hash) => weights is not null && weights.TryGetValue(hash, out var w) ? w : 0;
+
+    /// <summary>2 pinned, 1 latched, else 0: compared before the match tier.</summary>
+    public int Lead(long hash) => hash == pinned ? 2 : hash == latched ? 1 : 0;
 }
