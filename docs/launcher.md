@@ -227,6 +227,12 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   messaging host, which only relays to the plugin pipe; it runs from a copy in `%LOCALAPPDATA%\GlazeLauncher\browser-host\`
   that the launcher refreshes at start (`BrowserHost.cs`), so a browser never locks the launcher's folder. While the extension of a browser is connected, the built-in Browser
   tabs rows of that browser's process are left out (`supersedes`); other browsers keep them.
+  All and Tabs match the visible subtitle, so `chro` finds Chrome tabs by the browser label as well as by tab title or
+  URL. Every tab from a recognized Chrome profile has that profile's name and a small badge above the browser icon.
+  The launcher matches the extension connection to a browser window using its existing window reference, then reads the
+  local avatar Chrome uses. If the photo is unavailable the badge shows initials. If two connections share a browser
+  process and a profile can't be identified, that connection gets a numbered badge. Older extension builds send the
+  same window reference and work with these badges.
 - **Loose search (`*`):** a query that starts with `*` (`*base tfs` or `* base tfs`; not `*.zip`, the file extension
   filter) matches its words **in any order and anywhere** in the text ("words in any order" tier, below substring), and
   shows letter-by-letter (subsequence) title matches in All too; subtitles never match letter by letter in All. Words
@@ -525,12 +531,13 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   "Home") and the browser's own pages get no guess, and private windows are never looked up. A guessed URL matches like
   the active tab's (a little lower), names the page for aliases, and gives Copy URL ("guessed from History"). The guesses
   arrive a moment after the launcher opens (the rows update); a tab newer than the History copy (at most a minute old,
-  refreshed only when the browser wrote it) has none until the next copy. Without a guess, a background tab matches by
-  title only (from the older launcher).
+  refreshed only when the browser wrote it) has none until the next copy. Without a guess, a background tab still matches
+  by title or by the browser and profile label in its subtitle.
   **Profiles and private windows:** when the browser has several profiles, a tab row names its window's profile
   (`Edge tab (Work)`, `Edge tab (Work, active) · …`), and a private window's tabs say `(InPrivate)` / `(Incognito)`.
   The profile comes from the window's title or accessible name (Edge: `… - Work - Microsoft​ Edge`, Chrome: `… - Google
-  Chrome - Work`), else the profile button's name; it's worked out once per window (`BrowserWindowProfile.cs`).
+  Chrome – Work`), else the profile button's name. The reader identifies the profile once per window and decodes its
+  selected local photo for the badge off the UI thread (`BrowserWindowProfile.cs`, `BrowserTabReader.cs`, `BrowserData.cs`).
   With `browserTabs.siteIcons` (on by default) a tab row shows the **page's own icon** (favicon) in place of the tab
   glyph once it's found, with the browser still on the corner chip. Icons come from the browser's own `Favicons`
   database: the active tab by its URL, other tabs by their title through `History`, else any icon of the same site.
@@ -560,8 +567,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     of its profile, on this workspace. A window whose profile can't be told is used as before. **Shift+Enter** opens it in a new browser window, **Ctrl+Enter**
     in a new tab even when it's open. Ctrl+K adds Copy URL and aliases. With `detectOpen` off, Enter always opens a new tab.
 - **Explorer tabs** (from the older launcher; `search.providers.explorerTabs`, on by default): every tab of every File
-  Explorer window GlazeWM manages, on any workspace and screen, matched by folder name and then by path (`projects` finds
-  `…\Projects\launcher`, with the path highlighted in the subtitle). A row shows the folder's icon with Explorer's icon on
+  Explorer window GlazeWM manages, on any workspace and screen, matched by folder name, folder path, or the `Explorer tab`
+  label in All and Tabs. Path and label matches are highlighted in the subtitle. A row shows the folder's icon with Explorer's icon on
   the corner chip (the generic tab badge), `Explorer tab (active) · <path>` and the workspace chip. Enter switches to the
   window's workspace, selects the tab and focuses the window; Ctrl+K adds Open shell here › and Copy path, and → browses
   the folder. They have their own "Explorer tabs" section after "Browser tabs" and show in `^` and `<`. Network folders
@@ -1490,8 +1497,12 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues
 
-The 2026-12-09 release runs at home under the corrected supervisor. The browser relay is installed and awaits browser
-extension registration. Remaining keyboard, mouse and screen reader checks are in the backlog.
+The 2026-12-11 launcher build runs at home under the corrected supervisor. Both Chrome profiles run the unpacked
+browser extension and connect through the per-user relay. Remaining keyboard, mouse and screen reader checks are in the backlog.
+
+When two browser windows share an active tab title, the extension's window reference can be ambiguous. If no other
+window identifies that connection's profile, two connections for the same browser process show numbered badges.
+Profiles using a built-in Chrome avatar show initials when there is no selected local account photo to load.
 
 What is built but not yet checked by hand is listed in [`backlog.md`](backlog.md#check-by-hand) (Check by hand); what each
 change was checked with is in the git history of this file. The limits and behaviour to know about:
@@ -1569,6 +1580,7 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- At home, `.glzr\launcher\before-tab-profiles-20261211-121849\` holds the launcher before tab subtitle search and profile badges.
 - At home, `.glzr\launcher\before-settings-search-20261209-212547\` holds the previous launcher. The corresponding
   settings backup ends in `.before-settings-search-20261209-212547`, and the first office supervisor executable was
   saved as `GlazeSupervisor.exe.before-hang-watchdog-20261209-212901`.
@@ -1584,6 +1596,14 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-11
+- **Matched Chrome and Explorer tabs by their displayed subtitles in All and Tabs.** `SearchProviders.cs`,
+  `BrowserTabSearchProvider.cs`, `ExplorerTabSearchProvider.cs` and `PluginSearchProvider.cs` match and highlight the
+  displayed app label, and push plugins also match their other subtitle text. The profile reader, browser plugin host
+  integration and `MainWindow.xaml` add the Chrome profile name and badge using the existing extension connection.
+  Deployed at home. All 1,461 launcher tests passed, and the full desktop smoke check passed on retry. Live checks found
+  Chrome and Explorer tab rows in both All and Tabs and matched each Chrome profile's rendered badge to its local photo.
 
 ### 2026-12-09
 - **Deployed the office launcher, supervisor and browser host at home.** The launcher Release build had zero warnings,

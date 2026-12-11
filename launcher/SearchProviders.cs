@@ -34,6 +34,17 @@ internal readonly record struct SearchContext(
     public TextMatch MatchSubtitle(string text, SearchTerms? terms = null) =>
         Fuzzy.Match(terms ?? Terms, text, subsequence: Scope != SearchScope.All);
 
+    /// <summary>When the displayed subtitle beats the current match, it ranks below a title of the same quality.</summary>
+    public TextMatch BetterSubtitle(string title, string subtitle, TextMatch current)
+    {
+        if (IsHome || subtitle.Length == 0 || current.Quality == MatchQuality.Exact) return default;
+        var match = MatchSubtitle(subtitle);
+        match = match with { Score = match.Score - 60 };
+        var across = MatchAcross(title, subtitle, match.CompareTo(current) > 0 ? match : current);
+        if (across.CompareTo(match) > 0) match = across;
+        return match.CompareTo(current) > 0 ? match : default;
+    }
+
     /// <summary>A loose query's words split between the title and a subtitle field (<see cref="Fuzzy.MatchAcross"/>), when
     /// that's better than <paramref name="current"/>'s tier.</summary>
     public TextMatch MatchAcross(string title, string subtitle, TextMatch current = default) =>

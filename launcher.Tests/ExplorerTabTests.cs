@@ -102,6 +102,22 @@ public sealed class ExplorerTabTests : IDisposable
         Assert.False(item.BadgeHere);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Explorer_tabs_match_the_app_name_in_their_subtitle(bool inTabs)
+    {
+        var provider = Provider(Tab(_home, @"C:\Users\me\Downloads", "Downloads", active: true));
+        var scope = inTabs ? SearchScope.Tabs : SearchScope.All;
+
+        var row = Assert.Single(provider.Search(Context("explorer", TestData.Snapshot(_home), scope))).Item;
+
+        row.Highlight("explorer");
+        Assert.Equal("Downloads", row.Title);
+        Assert.Equal(0, row.SubtitleMatchStart);
+        Assert.Equal(Enumerable.Range(0, 8), row.SubtitleText.Positions);
+    }
+
     [Fact]
     public void Tabs_with_the_same_folder_name_are_separate_results()
     {

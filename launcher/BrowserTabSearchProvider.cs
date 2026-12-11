@@ -118,7 +118,15 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             }
             var url = matchUrls && page is not null && UrlMatch.WithoutScheme(page) is { Length: > 0 } shown ? shown : null;
             var match = context.IsHome ? default : context.Match(tab.Title);
-            bool matchedUrl = false;
+            int? subtitleMatch = null;
+            if (!windows.TryGetValue(tab.Host.Id, out var host) || host.Handle != tab.Host.Handle) continue;
+            var browserProfile = BrowserProfile.For(host.ProcessName, Browsers);
+            var browser = browserProfile?.Name ?? host.ProcessName;
+            var profileName = browserProfile is not null ? tab.Profile?.Label(browserProfile) : null;
+            var prefix = url is null || guess is not null
+                ? $"{browser} tab" + (profileName is not null ? $" ({profileName})" : "") + (url is null ? "" : " · " + InferredMark)
+                : $"{browser} tab ({(profileName is not null ? profileName + ", " : "")}active) · ";
+            var subtitle = url is null ? prefix : prefix + url + (guess?.Ambiguous == true ? " ?" : "");
             if (!context.IsHome && url is not null && urlQuery.Length > 0)
             {
                 // The URL finds the tab by its site or path; a title match of similar quality wins, and a guessed URL
@@ -128,15 +136,17 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 if (byUrl.CompareTo(match) > 0)
                 {
                     match = byUrl;
-                    matchedUrl = true;
+                    subtitleMatch = prefix.Length;
                 }
                 var across = context.MatchAcross(tab.Title, url, match);
                 if (across.CompareTo(match) > 0)
                 {
                     match = across;
-                    matchedUrl = true;
+                    subtitleMatch = prefix.Length;
                 }
             }
+            var displayed = context.BetterSubtitle(tab.Title, subtitle, match);
+            if (displayed.Found) { match = displayed; subtitleMatch = 0; }
             // Long tab titles match almost anything letter by letter; in the mixed results that's noise. A scope
             // (^ or <) still shows those loose matches, below the better ones, and so does a loose query (*) for titles.
             string? alias = null;
@@ -144,23 +154,16 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             {
                 match = pageHit.Match;
                 alias = pageHit.Alias;
-                matchedUrl = false;
+                subtitleMatch = null;
             }
-            if (context.Hides(match, matchedUrl)) continue;
-            if (!context.IsHome && !match.Found || !windows.TryGetValue(tab.Host.Id, out var host) || host.Handle != tab.Host.Handle) continue;
-
-            var browserProfile = BrowserProfile.For(host.ProcessName, Browsers);
-            var browser = browserProfile?.Name ?? host.ProcessName;
-            var profileName = browserProfile is not null ? tab.Profile?.Label(browserProfile) : null;
-            var prefix = url is null || guess is not null
-                ? $"{browser} tab" + (profileName is not null ? $" ({profileName})" : "") + (url is null ? "" : " · " + InferredMark)
-                : $"{browser} tab ({(profileName is not null ? profileName + ", " : "")}active) · ";
+            if (context.Hides(match, subtitleMatch is not null) || !context.IsHome && !match.Found) continue;
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"tab:{host.Id}:{tab.RuntimeId}",
                 Title = tab.Title,
-                Subtitle = url is null ? prefix : prefix + url + (guess?.Ambiguous == true ? " ?" : ""),
-                SubtitleMatchStart = matchedUrl ? prefix.Length : null,
+                Subtitle = subtitle,
+                SubtitleMatchStart = subtitleMatch,
+                ProfileBadge = profileName is null ? null : new(profileName, tab.Profile?.Avatar),
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 UsageKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant(),
                 MatchedAlias = alias,

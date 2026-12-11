@@ -34,7 +34,7 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
     private readonly object _gate = new();
     /// <summary>Windows whose profile is known, by handle (with the process, in case a handle is reused): a browser
     /// window's profile never changes, so it's worked out once.</summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (uint ProcessId, WindowProfile Profile)> _profiles = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, (uint ProcessId, string WindowId, WindowProfile Profile)> _profiles = new();
     private readonly List<Func<bool>> _addressDemands = [];
     private IReadOnlyList<BrowserTab> _tabs = [];
     private WmSnapshot? _pending, _reading;
@@ -120,9 +120,9 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
             var hwnd = new IntPtr(host.Handle);
             Native.GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == 0) return;
+            var profile = Profile(host, browser, hwnd, pid);
             var (strip, addressBar) = FindChrome(hwnd, browser, readAddress);
             var url = addressBar is null ? null : ReadValue(addressBar);
-            var profile = Profile(host, browser, hwnd, pid);
             foreach (AutomationElement tab in FindTabs(strip))
             {
                 var title = browser.CleanTitle(tab.Cached.Name);
@@ -147,17 +147,23 @@ internal sealed class BrowserTabReader(IReadOnlyList<BrowserProfile>? browsers =
         catch (Exception e) when (BrowserUnavailable(e)) { return WindowProfile.Unknown; }
     }
 
+    /// <summary>Reads an already identified profile without UI Automation or disk access.</summary>
+    public WindowProfile CachedProfile(WmWindow window) =>
+        _profiles.TryGetValue(window.Handle, out var known) && known.WindowId == window.Id ? known.Profile : WindowProfile.Unknown;
+
     /// <summary>The window's profile: remembered once settled; otherwise from its title and accessible name, then (several
     /// profiles, the title didn't say) its profile button.</summary>
     private WindowProfile Profile(WmWindow host, BrowserProfile browser, IntPtr hwnd, uint pid)
     {
-        if (_profiles.TryGetValue(host.Handle, out var known) && known.ProcessId == pid) return known.Profile;
+        if (_profiles.TryGetValue(host.Handle, out var known) && known.ProcessId == pid && known.WindowId == host.Id) return known.Profile;
         if (browser.UserDataDirectory is null) return WindowProfile.Unknown;
         var folders = BrowserData.Profiles(browser.UserDataDirectory);
         string?[] texts = [Native.WindowText(hwnd), AutomationElement.FromHandle(hwnd).Current.Name];
         var profile = BrowserWindowProfiles.Identify(folders, texts);
         if (!profile.Settled && profile.MultipleProfiles) profile = BrowserWindowProfiles.Identify(folders, texts, AvatarName(hwnd));
-        if (profile.Settled) _profiles[host.Handle] = (pid, profile);
+        if (profile.MultipleProfiles && folders.FirstOrDefault(folder => folder.Directory == profile.Directory) is { } folder)
+            profile = profile with { Avatar = BrowserData.LoadAvatar(browser.UserDataDirectory, folder) };
+        if (profile.Settled) _profiles[host.Handle] = (pid, host.Id, profile);
         return profile;
     }
 

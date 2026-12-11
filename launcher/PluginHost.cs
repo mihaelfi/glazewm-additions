@@ -37,7 +37,8 @@ internal sealed record PluginSearchStatus(string Id, string Title, string Mode, 
     string? Scope = null);
 
 /// <summary>The services built-in actions need (null in tests that don't run actions).</summary>
-internal sealed record PluginServices(Actions? Actions, ClipboardPaster? Paster, Func<IntPtr> PreviousWindow, WindowIdentity? Identity)
+internal sealed record PluginServices(Actions? Actions, ClipboardPaster? Paster, Func<IntPtr> PreviousWindow, WindowIdentity? Identity,
+    Func<WmWindow, WindowProfile>? ProfileForWindow = null)
 {
     public static readonly PluginServices None = new(null, null, () => IntPtr.Zero, null);
 }

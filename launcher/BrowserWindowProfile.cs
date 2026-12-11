@@ -1,10 +1,13 @@
+using System.Windows.Media;
+
 namespace GlazeLauncher;
 
 /// <summary>Which browser profile a window belongs to, and whether it's a private (InPrivate / Incognito) window.</summary>
 /// <param name="Directory">The profile's folder ("Default", "Profile 1"); null when it couldn't be told.</param>
 /// <param name="Name">The profile's shown name ("Work"); null when unknown.</param>
 /// <param name="MultipleProfiles">The browser has more than one profile (rows then name it).</param>
-internal sealed record WindowProfile(string? Directory, string? Name, bool IsPrivate, bool MultipleProfiles = false)
+internal sealed record WindowProfile(string? Directory, string? Name, bool IsPrivate, bool MultipleProfiles = false,
+    ImageSource? Avatar = null)
 {
     public static readonly WindowProfile Unknown = new(null, null, false);
 
@@ -30,6 +33,7 @@ internal static class BrowserWindowProfiles
 {
     private static readonly string[] Brands = ["Microsoft Edge", "Google Chrome", "Chrome", "Edge", "Chromium"];
     private static readonly string[] PrivateWords = ["InPrivate", "Incognito"];
+    private static readonly string[] TitleSeparators = [" - ", " – ", " — "];
 
     /// <param name="texts">The window's title and accessible name (either may be null).</param>
     /// <param name="avatar">The profile button's accessible name, when it was read.</param>
@@ -54,12 +58,14 @@ internal static class BrowserWindowProfiles
     private static BrowserProfileFolder? FromTitle(IReadOnlyList<BrowserProfileFolder> profiles, string title)
     {
         var segments = Segments(title);
-        for (int i = segments.Count - 1; i > 0; i--)
-        {
-            if (IsBrand(segments[i])) continue;
-            return Single(profiles, profile => profile.AllNames.Any(name => string.Equals(name, segments[i], StringComparison.OrdinalIgnoreCase)));
-        }
-        return null;
+        int brand = segments.FindLastIndex(IsBrand);
+        if (brand < 1) return null;
+        bool edge = segments[brand].StartsWith("Microsoft Edge", StringComparison.OrdinalIgnoreCase)
+            || segments[brand].Equals("Edge", StringComparison.OrdinalIgnoreCase);
+        int index = edge && brand == segments.Count - 1 ? brand - 1 : brand + 1;
+        return index >= 1 && index < segments.Count
+            ? Single(profiles, profile => profile.AllNames.Any(name => string.Equals(name, segments[index], StringComparison.OrdinalIgnoreCase)))
+            : null;
     }
 
     /// <summary>The profile whose name is in the button's name as whole words ("Work Profile", "Profile 1, Work").</summary>
@@ -79,13 +85,17 @@ internal static class BrowserWindowProfiles
     }
 
     private static List<string> Segments(string title) =>
-        title.Split(" - ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+        title.Split(TitleSeparators, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
 
     private static bool IsBrand(string segment)
     {
         // "Google Chrome (Incognito)", "Microsoft Edge Beta"
         var text = segment.Trim('[', ']', ' ');
-        return Brands.Any(brand => text.StartsWith(brand, StringComparison.OrdinalIgnoreCase));
+        return Brands.Any(brand => text.Equals(brand, StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith(brand + " (", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith(brand + " Beta", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith(brand + " Dev", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith(brand + " Canary", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool MentionsPrivate(string text) => PrivateWords.Any(word => ContainsWord(text, word));

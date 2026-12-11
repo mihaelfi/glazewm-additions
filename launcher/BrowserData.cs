@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace GlazeLauncher;
 
@@ -13,6 +15,31 @@ internal static class BrowserData
     /// changes; just "Default" when it can't be read.</summary>
     public static IReadOnlyList<string> ProfileDirectories(string userDataDirectory) =>
         Profiles(userDataDirectory).Select(profile => profile.Directory).ToList();
+
+    /// <summary>The local account photo Chrome uses for this profile, decoded for a small, cross-thread badge.</summary>
+    public static ImageSource? LoadAvatar(string userDataDirectory, BrowserProfileFolder profile)
+    {
+        if (profile.AvatarFileName is not { } file || !SafeSegment(file) || !SafeSegment(profile.Directory)) return null;
+        try
+        {
+            using var stream = new FileStream(Path.Combine(userDataDirectory, profile.Directory, file),
+                FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length is <= 0 or > 1024 * 1024) return null;
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 32;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException
+            or InvalidOperationException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    private static bool SafeSegment(string value) => value.Length > 0 && value[^1] is not ('.' or ' ')
+        && value.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     /// <summary>The profiles in <c>Local State</c> with the names the browser shows ("Work"); the folder name when a
     /// profile has none. Just "Default" when it can't be read.</summary>
@@ -57,7 +84,8 @@ internal static class BrowserData
 /// <param name="Name">The name the browser shows for it ("Work").</param>
 /// <param name="Names">Every name the profile may go by in a window's title or profile button (the shown name first);
 /// null means just <paramref name="Name"/>.</param>
-internal sealed record BrowserProfileFolder(string Directory, string Name, IReadOnlyList<string>? Names = null)
+internal sealed record BrowserProfileFolder(string Directory, string Name, IReadOnlyList<string>? Names = null,
+    string? AvatarFileName = null)
 {
     public static readonly BrowserProfileFolder Default = new("Default", "Default");
 
@@ -72,16 +100,17 @@ internal sealed record BrowserProfileFolder(string Directory, string Name, IRead
             info.ValueKind == JsonValueKind.Object && info.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
                 && value.GetString()?.Trim() is { Length: > 0 } text ? text : null;
 
-        bool defaultName = info.ValueKind == JsonValueKind.Object && info.TryGetProperty("is_using_default_name", out var d)
-            && d.ValueKind == JsonValueKind.True;
+        bool Flag(string property) => info.ValueKind == JsonValueKind.Object && info.TryGetProperty(property, out var value)
+            && value.ValueKind == JsonValueKind.True;
         var name = Text("name");
         var shortcut = Text("shortcut_name");
         var given = Text("gaia_given_name");
-        var shown = (defaultName ? shortcut ?? given : null) ?? name ?? shortcut ?? directory;
+        var shown = (Flag("is_using_default_name") ? shortcut ?? given : null) ?? name ?? shortcut ?? directory;
         var names = new List<string> { shown };
         foreach (var other in new[] { name, shortcut, given, Text("gaia_name") })
             if (other is not null && !names.Contains(other, StringComparer.OrdinalIgnoreCase)) names.Add(other);
-        return new BrowserProfileFolder(directory, shown, names);
+        var avatar = Flag("use_gaia_picture") || Flag("is_using_default_avatar") ? Text("gaia_picture_file_name") : null;
+        return new BrowserProfileFolder(directory, shown, names, avatar);
     }
 }
 

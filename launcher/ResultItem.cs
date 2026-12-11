@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -8,6 +9,12 @@ namespace GlazeLauncher;
 /// <param name="Cached">The icon if it's already known (called on the UI thread; must not block).</param>
 /// <param name="Request">Looks it up in the background; calls back on any thread, only when one is found.</param>
 internal sealed record ResultIcon(Func<ImageSource?> Cached, Action<Action<ImageSource>> Request);
+
+internal sealed record BrowserProfileBadge(string Name, ImageSource? Avatar, string? Marker = null)
+{
+    public string Text => Avatar is not null ? "" : Marker ?? string.Concat(Name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(word => StringInfo.GetNextTextElement(word).ToUpperInvariant()));
+}
 
 internal sealed class ResultItem : INotifyPropertyChanged
 {
@@ -26,6 +33,8 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// <summary>The app this result lives in (the browser of a tab), drawn as a small badge on the icon's bottom-right
     /// corner. Any result kind can set it; null for no badge.</summary>
     public string? SourceIconPath { get; init; }
+    public BrowserProfileBadge? ProfileBadge { get; init; }
+    public Visibility ProfileBadgeVisibility => ProfileBadge is null ? Visibility.Collapsed : Visibility.Visible;
     /// <summary>An icon the provider looks up itself (a browser tab's site icon). It replaces the glyph (or
     /// <see cref="IconPath"/>'s icon) once found; until then the row shows those as before.</summary>
     public ResultIcon? PreferredIcon { get; init; }

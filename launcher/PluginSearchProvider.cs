@@ -75,18 +75,21 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
     {
         var rows = _host.Rows(PluginId, config.Search.Id);
         var results = new List<ProviderResult>();
+        var profiles = PluginId == "browser" && config.Search.Id == "tabs" ? BrowserBadges(rows, context.Wm) : null;
         for (int i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
             var key = UsageKey(row.Item);
+            if (context.IsHome && !context.ListAll && !context.Recents.ContainsKey(key)) continue;
+            var profile = profiles?.GetValueOrDefault(row.Instance.Order);
+            var subtitle = DisplaySubtitle(row, profile);
             if (context.IsHome)
             {
                 // Its own scope lists everything in the plugin's order; the home screen in All only what was used before.
+                var item = Item(row, key, context, config, null, null, subtitle, profile: profile);
                 if (context.ListAll)
-                    results.Add(new ProviderResult(Item(row, key, context, config, null, null, keyword: null), default,
-                        HomeSection: config.Search.Title, HomeRank: rows.Count - i));
-                else if (context.Recents.ContainsKey(key))
-                    results.Add(new ProviderResult(Item(row, key, context, config, null, null, keyword: null), default));
+                    results.Add(new ProviderResult(item, default, HomeSection: config.Search.Title, HomeRank: rows.Count - i));
+                else results.Add(new ProviderResult(item, default));
                 continue;
             }
 
@@ -99,12 +102,15 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
                 km = km with { Score = km.Score - 40 };
                 if (km.CompareTo(match) > 0) { match = km; keyword = k; }
             }
+            int? subtitleMatch = null;
+            var displayed = context.BetterSubtitle(row.Item.Title, subtitle, match);
+            if (displayed.Found) { match = displayed; subtitleMatch = 0; keyword = null; }
             match = context.WithAlias(key, match, out var alias);
-            if (alias is not null) keyword = null;
-            if (!match.Found) continue;
-            if (context.Hides(match)) continue;
+            if (alias is not null) { keyword = null; subtitleMatch = null; }
+            if (!match.Found || context.Hides(match, subtitleMatch is not null)) continue;
             var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
-            results.Add(new ProviderResult(Item(row, key, context, config, alias, window, keyword), match, window));
+            results.Add(new ProviderResult(Item(row, key, context, config, alias, window, subtitle, subtitleMatch, keyword,
+                profile: profile), match, window));
         }
         return results;
     }
@@ -129,6 +135,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
                 Request(wanted);
                 // Until the answer comes, the previous one's rows that still match stay (no flicker).
                 rows = _cached.Where(r => text.Length == 0 || r.Item.Title.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || DisplaySubtitle(r).Contains(text, StringComparison.OrdinalIgnoreCase)
                     || r.Item.Keywords.Any(k => k.Contains(text, StringComparison.OrdinalIgnoreCase))).ToList();
             }
         }
@@ -140,7 +147,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             // The plugin's order is kept: every row counts as a substring match, scored by its place.
             var local = text.Length == 0 ? default : context.Match(row.Item.Title);
             var match = new TextMatch(MatchQuality.Substring, 900 - i * 40);
-            var item = Item(row, key, context, config, null, PluginWindows.Resolve(row.Item.Window, context.Wm), keyword: null,
+            var subtitle = DisplaySubtitle(row);
+            var item = Item(row, key, context, config, null, PluginWindows.Resolve(row.Item.Window, context.Wm), subtitle,
                 fixedMatches: local.Found ? null : row.Item.Highlight ?? []);
             results.Add(new ProviderResult(item, match));
         }
@@ -194,14 +202,50 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
 
     // ---- rows ----
 
-    private ResultItem Item(PluginRow row, string key, SearchContext context, Config config, string? alias, WmWindow? window,
-        string? keyword, int[]? fixedMatches = null)
+    private Dictionary<long, BrowserProfileBadge> BrowserBadges(IReadOnlyList<PluginRow> rows, WmSnapshot wm)
     {
-        var item = row.Item;
-        var subtitle = item.Subtitle;
+        // Each extension connection belongs to one profile. A uniquely matched window identifies all its tabs.
+        var badges = new Dictionary<long, BrowserProfileBadge>();
+        foreach (var instance in rows.GroupBy(row => row.Instance))
+        {
+            if (_host.Services.ProfileForWindow is not { } readProfile) break;
+            var known = instance.Select(row => row.Item.Window).OfType<WindowRef>().Distinct()
+                .Where(reference => reference.Hwnd is not null || reference.TitleContains is not null)
+                .Select(reference => PluginWindows.Resolve(reference, wm, requireUnique: true))
+                .OfType<WmWindow>().Select(window => readProfile(window))
+                .Where(profile => profile.MultipleProfiles && profile.Directory is not null && profile.Name is not null)
+                .DistinctBy(profile => profile.Directory).Take(2).ToList();
+            if (known.Count == 1) badges.Add(instance.Key.Order, new BrowserProfileBadge(known[0].Name!, known[0].Avatar));
+        }
+        foreach (var group in rows.Where(row => row.ShowInstance).Select(row => row.Instance).DistinctBy(instance => instance.Order)
+            .GroupBy(instance => (instance.Declaration.Pid, Label: instance.Declaration.Pid is null ? instance.Declaration.Instance : null)))
+        {
+            var instances = group.OrderBy(i => i.Order).ToList();
+            if (instances.Count < 2) continue;
+            for (int i = 0; i < instances.Count; i++)
+                badges.TryAdd(instances[i].Order, new BrowserProfileBadge($"Profile {i + 1}", null, $"{i + 1}"));
+        }
+        return badges;
+    }
+
+    private static string DisplaySubtitle(PluginRow row, BrowserProfileBadge? profile = null)
+    {
+        var subtitle = row.Item.Subtitle;
+        if (profile is not null)
+        {
+            int end = subtitle.IndexOf(" · ", StringComparison.Ordinal);
+            if (end < 0) end = subtitle.Length;
+            return end == 0 ? profile.Name : subtitle.Insert(end, $" · {profile.Name}");
+        }
         if (row.ShowInstance && row.Instance.Declaration.Instance is { } instance && !subtitle.Contains(instance, StringComparison.OrdinalIgnoreCase))
             subtitle = subtitle.Length == 0 ? instance : $"{subtitle} · {instance}";
-        int? subtitleMatch = null;
+        return subtitle;
+    }
+
+    private ResultItem Item(PluginRow row, string key, SearchContext context, Config config, string? alias, WmWindow? window,
+        string subtitle, int? subtitleMatch = null, string? keyword = null, int[]? fixedMatches = null, BrowserProfileBadge? profile = null)
+    {
+        var item = row.Item;
         if (keyword is not null)
         {
             // A subtitle that already shows the keyword (a tab's URL) gets it highlighted in place, not repeated.
@@ -235,6 +279,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             Glyph = glyph,
             IconPath = iconPath,
             SourceIconPath = pluginIcon?.Path,
+            ProfileBadge = profile,
             UsageKey = key,
             MatchedAlias = alias,
             AliasKey = key,
@@ -430,7 +475,7 @@ internal static class PluginWindows
 {
     private static readonly ConditionalWeakTable<WmSnapshot, Dictionary<long, uint>> Pids = new();
 
-    public static WmWindow? Resolve(WindowRef? reference, WmSnapshot wm)
+    public static WmWindow? Resolve(WindowRef? reference, WmSnapshot wm, bool requireUnique = false)
     {
         if (reference is null || wm.Windows.Count == 0) return null;
         if (reference.Hwnd is { } hwnd) return wm.Windows.FirstOrDefault(w => w.Handle == hwnd);
@@ -442,9 +487,15 @@ internal static class PluginWindows
                     Native.GetWindowThreadProcessId(new IntPtr(w.Handle), out uint pid);
                     return pid;
                 }));
+        WmWindow? match = null;
         foreach (var window in wm.Windows)
-            if (Matches(reference, window.Title, window.ProcessName, pids?.GetValueOrDefault(window.Handle) ?? 0)) return window;
-        return null;
+        {
+            if (!Matches(reference, window.Title, window.ProcessName, pids?.GetValueOrDefault(window.Handle) ?? 0)) continue;
+            if (!requireUnique) return window;
+            if (match is not null) return null;
+            match = window;
+        }
+        return match;
     }
 
     internal static bool Matches(WindowRef reference, string title, string process, uint pid)

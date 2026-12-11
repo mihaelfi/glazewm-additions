@@ -180,6 +180,24 @@ public sealed class BrowserTabTests : IDisposable
         Assert.Null(row.TitleText.Positions);
     }
 
+    [Theory]
+    [InlineData("chrome", false)]
+    [InlineData("chro", true)]
+    public void Browser_tabs_match_the_app_name_even_with_url_matching_off(string query, bool inTabs)
+    {
+        var provider = Provider("""{"browserTabs":{"matchUrls":false}}""");
+        var scope = inTabs ? SearchScope.Tabs : SearchScope.All;
+
+        var results = provider.Search(Context(query, scope)).Select(result => result.Item).ToList();
+
+        Assert.Equal(["Release notes", "Team wiki"], results.Select(row => row.Title));
+        Assert.All(results, row =>
+        {
+            row.Highlight(query);
+            Assert.Equal(Enumerable.Range(0, query.Length), row.SubtitleText.Positions);
+        });
+    }
+
     [Fact]
     public void Background_tabs_never_match_by_url()
     {

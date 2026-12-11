@@ -47,7 +47,9 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
         {
             var title = tab.Name.Length > 0 ? tab.Name : tab.Path;
             var match = default(TextMatch);
-            bool matchedPath = false;
+            int? subtitleMatch = null;
+            var label = SubtitlePrefix + (tab.IsActive ? " (active)" : "");
+            var prefix = label + " · ";
             string? aliasKey = !tab.IsShellOnly && Path.IsPathFullyQualified(tab.Path) ? FileSearchProvider.KeyPrefix + tab.Path : null;
             string? alias = null;
             if (!context.IsHome)
@@ -59,32 +61,33 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
                 if (path.CompareTo(match) > 0)
                 {
                     match = path;
-                    matchedPath = true;
+                    subtitleMatch = prefix.Length;
                 }
                 var across = context.MatchAcross(title, tab.Path, match);
                 if (across.CompareTo(match) > 0)
                 {
                     match = across;
-                    matchedPath = true;
+                    subtitleMatch = prefix.Length;
                 }
+                var subtitle = context.BetterSubtitle(title, prefix + tab.Path, match);
+                if (subtitle.Found) { match = subtitle; subtitleMatch = 0; }
                 if (aliasKey is not null)
                 {
                     match = context.WithAlias(aliasKey, match, out alias);
-                    if (alias is not null) matchedPath = false;
+                    if (alias is not null) subtitleMatch = null;
                 }
                 // Long paths match almost anything letter by letter; in the mixed results that's noise (as for browser tabs).
-                if (context.Hides(match, matchedPath)) continue;
+                if (context.Hides(match, subtitleMatch is not null)) continue;
                 if (!match.Found) continue;
             }
 
-            var prefix = SubtitlePrefix + (tab.IsActive ? " (active)" : "") + " · ";
             var here = context.Wm.FocusedWorkspace?.Name;
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"explorer-tab:{tab.Handle}:{tab.TabHandle}:{tab.Path}",
                 Title = title,
                 Subtitle = prefix + tab.Path,
-                SubtitleMatchStart = matchedPath ? prefix.Length : null,
+                SubtitleMatchStart = subtitleMatch,
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == here,
                 UsageKey = UsageKey,

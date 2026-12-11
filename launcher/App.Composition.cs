@@ -114,7 +114,7 @@ public partial class App
         var paster = new ClipboardPaster(new WpfClipboardWriter(), new Win32PasteInput());
         // Plugins (docs/plugins.md): live ones connect to their pipe, stdio ones are described in the plugins folder.
         var plugins = _plugins = new PluginHost(_settings,
-            new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity),
+            new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity, browserTabs.CachedProfile),
             manifestDir: Paths.File("plugins"));
         var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
             captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin));

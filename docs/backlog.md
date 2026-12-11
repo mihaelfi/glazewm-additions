@@ -157,6 +157,9 @@ and the calculator's pinned row on ordinary names.
 - **Browser window profiles (2026-12-07)** · `verify`. Two Edge profiles and Chrome with several profiles: tab rows
   name the profile (`Edge tab (Work)`), a favorite of profile B with a window of A focused goes to B's window, and with
   no window of B opens a new B window on this workspace; InPrivate and Incognito windows show as such.
+- **Tab subtitle search and Chrome profile badges (2026-12-11)** · `done`. Verified live Chrome and Explorer subtitle
+  matches in All and Tabs and both Chrome profile photos in the corner badges. Tests cover the numbered fallback when
+  the window reference can't identify a profile.
 - **Background tab URLs from History (2026-12-07)** · `verify`. Rows gaining `≈ url` a moment after opening, `?` on
   shared titles, typing part of a background tab's address, Copy URL, an alias on a background tab, Chrome, and the
   Settings › Search switch (copies gone once it and "Detect open favorites" are both off).

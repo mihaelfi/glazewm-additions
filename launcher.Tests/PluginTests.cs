@@ -130,11 +130,13 @@ public sealed class PluginTests : IDisposable
     private readonly string _pipe = "GlazeLauncher.Plugins.Test." + Guid.NewGuid().ToString("N");
     private readonly SettingsStore _settings;
     private readonly PluginHost _host;
+    private readonly Dictionary<string, WindowProfile> _profiles = [];
 
     public PluginTests()
     {
         _settings = TestData.Settings(_dir);
-        _host = new PluginHost(_settings, pipeName: _pipe) { InitializeTimeout = TimeSpan.FromMilliseconds(700) };
+        var services = PluginServices.None with { ProfileForWindow = window => _profiles.GetValueOrDefault(window.Id, WindowProfile.Unknown) };
+        _host = new PluginHost(_settings, services, pipeName: _pipe) { InitializeTimeout = TimeSpan.FromMilliseconds(700) };
         _host.Start();
     }
 
@@ -627,6 +629,64 @@ public sealed class PluginTests : IDisposable
          "searches":[{"id":"tabs","title":"Open tabs","chip":"Open tabs","mode":"push","scope":"tabs","types":["tab"]}],
          "types":[{"id":"tab","extends":"url","actions":[{"id":"switch","title":"Switch to tab"}]}]}
         """;
+
+    [Fact]
+    public async Task Chrome_subtitle_matches_in_all_and_tabs_with_title_matches_first()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(JoinedBrowser.Replace("Edge", "Chrome"));
+        await plugin.PushAsync("tabs", """
+            [{"id":"1","type":"tab","title":"Release plan","subtitle":"Chrome tab (active) · example.org"},
+             {"id":"2","type":"tab","title":"Chrome guide","subtitle":"Chrome tab · docs.example.org"}]
+            """);
+        await Until(() => _host.Rows("browser", "tabs").Count == 2);
+        var engine = Engine();
+
+        foreach (var scope in new[] { SearchScope.All, SearchScope.Tabs })
+        foreach (var query in new[] { "chro", "chrome" })
+        {
+            var rows = engine.Search(Query.Parse(query), TestData.Snapshot(), scope).Where(r => !r.IsHeader).ToList();
+            Assert.Equal(["Chrome guide", "Release plan"], Titles(rows));
+            Assert.Null(rows[0].SubtitleMatchStart);
+            Assert.Equal(0, rows[1].SubtitleMatchStart);
+            Assert.Equal(Enumerable.Range(0, query.Length), rows[1].SubtitleText.Positions);
+        }
+    }
+
+    [Fact]
+    public async Task Chrome_connections_use_their_own_window_profile_for_every_tab()
+    {
+        var personal = TestData.Window("Inbox - Google Chrome", "chrome");
+        var work = TestData.Window("Calendar - Google Chrome", "chrome");
+        _profiles.Add(personal.Id, new WindowProfile("Default", "Personal", false, MultipleProfiles: true));
+        _profiles.Add(work.Id, new WindowProfile("Profile 3", "Office Work", false, MultipleProfiles: true));
+        var wm = TestData.Snapshot(personal, work);
+        var declaration = JoinedBrowser.Replace("Edge", "Chrome");
+        await using var first = await FakePlugin.ConnectAsync(_pipe);
+        await using var second = await FakePlugin.ConnectAsync(_pipe);
+        await first.InitializeAsync(declaration);
+        await second.InitializeAsync(declaration);
+        await first.PushAsync("tabs", $$$"""
+            [{"id":"1","type":"tab","title":"Inbox","subtitle":"Chrome tab (active)","window":{"hwnd":{{{personal.Handle}}} }},
+             {"id":"2","type":"tab","title":"Recipes","subtitle":"Chrome tab · example.org"}]
+            """);
+        await second.PushAsync("tabs", $$$"""
+            [{"id":"3","type":"tab","title":"Calendar","subtitle":"Chrome tab (active)","window":{"hwnd":{{{work.Handle}}} }}]
+            """);
+        await Until(() => _host.Rows("browser", "tabs").Count == 3);
+        var engine = Engine();
+
+        var rows = engine.Search(Query.Parse("chrome"), wm, SearchScope.Tabs).ToDictionary(row => row.Title);
+        Assert.Equal("Personal", rows["Inbox"].ProfileBadge?.Name);
+        Assert.Equal("P", rows["Recipes"].ProfileBadge?.Text);
+        Assert.Equal("OW", rows["Calendar"].ProfileBadge?.Text);
+        Assert.Equal("Calendar", Assert.Single(engine.Search(Query.Parse("office work"), wm, SearchScope.Tabs)).Title);
+
+        var unidentified = engine.Search(Query.Parse(""), WmSnapshot.Empty, SearchScope.Tabs).ToDictionary(row => row.Title);
+        Assert.Equal("1", unidentified["Inbox"].ProfileBadge?.Text);
+        Assert.Equal("1", unidentified["Recipes"].ProfileBadge?.Text);
+        Assert.Equal("2", unidentified["Calendar"].ProfileBadge?.Text);
+    }
 
     [Fact]
     public async Task A_joined_search_shows_in_the_tabs_scope_and_the_browser_tabs_section_without_a_chip()

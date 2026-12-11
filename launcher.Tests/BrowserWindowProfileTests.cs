@@ -14,6 +14,7 @@ public sealed class BrowserWindowProfileTests
     [InlineData("Inbox and 2 more pages - Work - Microsoft\u200B Edge", "Profile 1")]
     [InlineData("Inbox - Personal - Microsoft Edge", "Default")]
     [InlineData("Inbox - Google Chrome - work", "Profile 1")]
+    [InlineData("Inbox - Google Chrome – work", "Profile 1")]
     [InlineData("Release notes - Work - Notes - Profile 1 - Microsoft Edge", "Profile 1")]
     public void The_title_names_the_profile_before_or_after_the_browser(string title, string expected)
     {
@@ -26,6 +27,7 @@ public sealed class BrowserWindowProfileTests
     [Theory]
     [InlineData("Work - Microsoft Edge")] // the page is called "Work"; the title doesn't name a profile
     [InlineData("Inbox - Google Chrome")]
+    [InlineData("Inbox - Work - Google Chrome")]
     [InlineData("Inbox - Someone else - Microsoft Edge")]
     public void A_page_title_or_an_unknown_name_is_never_taken_for_a_profile(string title) =>
         Assert.Null(BrowserWindowProfiles.Identify(Two, [title]).Directory);
@@ -85,5 +87,16 @@ public sealed class BrowserWindowProfileTests
 
         Assert.Equal("Alex", Parse("""{ "name": "Person 1", "gaia_given_name": "Alex", "is_using_default_name": true }""").Name);
         Assert.Equal("Profile 1", Parse("{}").Name);
+    }
+
+    [Fact]
+    public void A_local_profile_photo_is_used_only_when_selected_by_the_browser()
+    {
+        static BrowserProfileFolder Parse(string json) => BrowserProfileFolder.FromInfo("Default", JsonDocument.Parse(json).RootElement);
+
+        Assert.Equal("Photo.png", Parse("""{"gaia_picture_file_name":"Photo.png","is_using_default_avatar":true}""").AvatarFileName);
+        Assert.Equal("Photo.png", Parse("""{"gaia_picture_file_name":"Photo.png","use_gaia_picture":true}""").AvatarFileName);
+        Assert.Null(Parse("""{"gaia_picture_file_name":"Photo.png","is_using_default_avatar":false}""").AvatarFileName);
+        Assert.Null(BrowserData.LoadAvatar("unused", new BrowserProfileFolder("Default", "Test", AvatarFileName: @"..\Photo.png")));
     }
 }

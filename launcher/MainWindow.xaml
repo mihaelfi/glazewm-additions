@@ -83,6 +83,16 @@
                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-5">
             <Image Source="{Binding SourceIcon}" RenderOptions.BitmapScalingMode="HighQuality"/>
           </local:ChamferBorder>
+          <local:ChamferBorder Visibility="{Binding ProfileBadgeVisibility}" Cut="3" Width="16" Height="16" Padding="2"
+                               Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource ChipEdgeBrush}"
+                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-6,0"
+                               ToolTip="{Binding ProfileBadge.Name}" AutomationProperties.Name="{Binding ProfileBadge.Name}">
+            <Grid>
+              <Image Source="{Binding ProfileBadge.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+              <TextBlock Text="{Binding ProfileBadge.Text}" Foreground="{StaticResource AccentBrush}" FontSize="7"
+                         FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+          </local:ChamferBorder>
         </Grid>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <!-- Left-aligned, so the alias tag sits right after the title and the title still trims when long. -->

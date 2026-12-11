@@ -390,7 +390,7 @@ What a search returns: a list of items.
 | `id` | yes | Stable and unique within the search (and the instance). At most 256 characters. Used for frecency, aliases and `invoke`. Don't put secrets in it: it's stored in `usage.json`. |
 | `type` | yes | A type the plugin declared, or a base type. |
 | `title` | yes | The row's main text; what the launcher matches. At most 300 characters; line breaks become spaces. |
-| `subtitle` | no | The second line. At most 300 characters. The launcher appends `· <instance>` when more than one instance is connected and the subtitle doesn't already name it. |
+| `subtitle` | no | The second line. At most 300 characters. Matched and highlighted for pushed items. When more than one instance is connected, the launcher includes the instance name or the browser's profile name. |
 | `keywords` | no | More text to match (a path, a URL, tags): at most 8, 300 characters each. A keyword match ranks below a title match of the same quality and needs a substring or better (no loose subsequence). When a keyword matched, the subtitle shows it (as a browser tab's URL), or highlights it in place when the subtitle already contains it (2026-12-07). |
 | `icon` | no | The row's [icon](#icons). Default: a `path` item's own file icon, else the plugin's icon, else a generic glyph. |
 | `badge` | no | Short text at the right (`●` for unsaved). At most 12 characters. A `window` that resolves to a GlazeWM window shows its workspace chip (`ws 21`) instead. |
@@ -437,9 +437,10 @@ to date; the launcher matches and ranks it locally, exactly like its own provide
 ### Matching pushed items
 
 The title is matched with the launcher's own matcher (exact > prefix or whole word > word start > words in order >
-initials > substring > words in any order (only for a loose `*` query) > subsequence), then the keywords at substring or
-better (words in order count). In All, loose subsequence matches are left out, as for browser tabs, unless the query
-starts with `*`. Frecency (the item's usage) and the `@N` rules apply as for other results. Items with a `window` that resolves count as
+initials > substring > words in any order (only for a loose `*` query) > subsequence). The displayed subtitle also matches,
+with title matches first at the same quality. Extra keywords need a substring or better (words in order count). All
+filters subtitle subsequences and keeps title subsequences for a loose `*` query. Frecency (the item's usage) and the `@N`
+rules apply as for other results. Items with a `window` that resolves count as
 open windows for "Open windows first".
 
 ## Query mode
