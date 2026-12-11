@@ -41,7 +41,7 @@ warnings; keep it that way. Live, `installer\diagnostics\Smoke-Check.ps1` asks e
 
 ## Endpoints (all POST, because Zebar's service worker caches cross-origin GETs)
 
-- `/history?session=&after=&limit=<seconds>` → `{ session, settingsVersion, timer, gpus, driveRates, network, samples }`:
+- `/history?session=&after=&limit=<seconds>` → `{ session, settingsVersion, timer, gpus, driveRates, network, internetConnected, samples }`:
   new historical samples since `after` and the latest rate snapshot by drive letter.
   With `view=drives`, each sample contains only `{ sequence, driveRates }`. Other callers receive
   the regular CPU, memory, and GPU sample shape, or `{ sequence, rates }` for `view=network`.
@@ -144,6 +144,10 @@ Uses the same sources as Task Manager, so it works for any vendor:
   Only active adapters are listed; disconnected ones are skipped.
 - A failed read of the interface table keeps the previous counters, and the last adapters stay listed with unknown
   rates for up to 3 s, so one bad second doesn't show "Network data unavailable".
+- `internetConnected` is Windows' machine-wide internet status from Network List Manager. The collector reads it
+  on the existing tick while the Network card and its badge are enabled. It reports `null` when disabled or when
+  Windows cannot supply a status. This read is independent of interface counters and makes no external request.
+  [Windows connectivity status](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)
 
 ## Settings storage (`settings.rs`)
 
@@ -169,6 +173,7 @@ Uses the same sources as Task Manager, so it works for any vendor:
 - `driveActivity` maps drive letters to their bar mode. The default is empty. Saving removes invalid
   letters and capacity-only entries. A hidden drive keeps its saved mode.
 - Older settings files get `bar.network`, `bar.weather`, and `bar.language` enabled when missing.
+- `showInternetStatus` is shared by every screen setup and defaults to `true` in older files.
 - `barHeight` defaults to 38 logical pixels and is clamped to 34–52.
 - `barOrder` stores the left-to-right order of Storage, RAM, CPU, GPU, tiling direction, Weather,
   Input language, and Network. Normalization keeps the first occurrence of each valid ID and appends
@@ -223,8 +228,10 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
-- The 2026-12-09 collector runs at home with the matching widgets. The collector and settings backups end in
-  `.before-settings-search-20261209-212547`.
+- The internet status follows Windows' connectivity assessment. A live link with internet access removed still
+  needs a hands-on check.
+- The 2026-12-11 collector runs with the matching widgets. Its executable and settings backups end in
+  `.before-internet-status-20261211-201813`. The earlier home backups end in `.before-settings-search-20261209-212547`.
 - The previous home executable and settings have the suffix `.before-office-release-20261204-232749`. The shared
   backup paths are listed in [Zebar](zebar.md#backups).
 - Disk history is in memory and starts filling after each collector restart.
@@ -232,6 +239,12 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-11
+- Added machine-wide internet status from Windows Network List Manager (`Cargo.toml`, `network.rs`, `main.rs`,
+  `server.rs`) and the shared `showInternetStatus` setting (`settings.rs`). Extended the HTTP tests for unknown
+  and offline status and saving the disabled setting. All 47 collector tests, Clippy and the locked Release build
+  passed. Deployed with the widget update and verified `internetConnected: true` on the live bar feed.
 
 ### 2026-12-09
 - **Deployed the office collector at home.** The locked Release build and all 47 tests passed. The smoke check verified

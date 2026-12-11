@@ -129,12 +129,34 @@
 .flag-only .keyboard-flag { width: 16px; height: 12px; }
 .bar .clock-button { --bar-accent: #a3b9d9; gap: 7px; min-width: 0; max-width: min(245px, 40vw); }
 .bar-icon { display: block; width: 16px; height: 16px; flex-shrink: 0; color: var(--bar-accent, #abbed3); }
-.metric-button > .bar-icon, .network-button > .network-icon {
+.metric-button > .bar-icon, .network-card-icon {
   box-sizing: content-box;
   padding-inline-end: 5px;
   border-inline-end: 1px solid color-mix(in srgb, var(--bar-accent) 30%, transparent);
 }
+.network-card-icon { position: relative; flex: none; }
 .network-button .network-icon:is([data-kind="ethernet"], [data-kind="wifi"]) { color: var(--bar-accent); }
+.internet-status {
+  position: absolute;
+  inset-inline-end: 1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--input-face);
+  color: var(--muted);
+}
+.internet-status[data-status="online"] { background: var(--green); color: var(--green); }
+.internet-status[data-status="offline"] { color: var(--heat-100); }
+.internet-status[data-status="offline"]::after {
+  content: '';
+  position: absolute;
+  inset: 50% 1px auto;
+  height: 1px;
+  background: currentColor;
+  transform: translateY(-50%);
+}
 .metric-value { min-width: 4.2ch; text-align: end; font-size: 13px; font-weight: 650; }
 .metric-value small { margin-inline-start: .15em; color: var(--text-dim); font-size: .7em; font-weight: 500; }
 .bar :is(.heatmap, .sparkline, .drive-bar-graph, .network-bar-graph) {

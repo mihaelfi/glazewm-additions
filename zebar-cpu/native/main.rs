@@ -62,6 +62,7 @@ struct State {
     disk: Option<drive_io::Sampler>,
     network_sampler: network::Sampler,
     network: Option<network::Snapshot>,
+    internet_connected: Option<bool>,
     /// Network reads that failed in a row; the last adapters are kept for a few.
     network_failures: u32,
     /// When to try again to build a GPU or disk sampler that failed to start.
@@ -107,6 +108,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         disk: drive_io::Sampler::new(),
         network_sampler: network::Sampler::default(),
         network: None,
+        internet_connected: None,
         network_failures: 0,
         retry_samplers_at: Instant::now() + SAMPLER_RETRY,
         settings: settings::SettingsStore::load(),
@@ -216,6 +218,13 @@ fn restart_samplers(state: &mut State, now: Instant) {
 /// A failed read keeps the adapters with unknown rates for a few seconds, so the bar
 /// doesn't flash "unavailable" for one bad second.
 fn sample_network(state: &mut State) {
+    let settings = &state.settings.settings;
+    state.internet_connected = if settings.show_internet_status && settings.layout.bar.network {
+        state.network_sampler.internet_connected()
+    } else {
+        None
+    };
+
     const KEEP_ADAPTERS_FOR: u32 = 3;
     match state.network_sampler.sample() {
         Some(snapshot) => {

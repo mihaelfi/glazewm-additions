@@ -267,6 +267,15 @@ function SettingsPanel() {
           </ol>
         </section>
 
+        <section class="settings-section popup-frame" aria-labelledby="network-setting">
+          <h2 id="network-setting">Network</h2>
+          <label class="check-row">
+            <input type="checkbox" checked={settings().showInternetStatus}
+              onChange={event => void update({ showInternetStatus: event.currentTarget.checked })} />
+            Show internet status on the bar
+          </label>
+        </section>
+
         <section class="settings-section popup-frame" aria-labelledby="drives-setting">
           <h2 id="drives-setting">Drives</h2>
           <p>Choose which drives to show and what each shows beside its capacity ring on the bar: Activity marks draws a small graph of reads (above) and writes (below), Live rates shows both speeds. The popup shows every selected drive.</p>

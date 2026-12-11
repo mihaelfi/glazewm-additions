@@ -146,6 +146,8 @@ export function StorageCard(props: PopupCardProps & {
 /** The network card: the connection's icon, a download/upload graph of all adapters together (graph mode), and both rates. */
 export function NetworkCard(props: PopupCardProps & {
   network: NetworkSnapshot | undefined;
+  internetConnected: boolean | undefined;
+  showInternetStatus: boolean;
   /** Zebar's network provider: the default connection and its SSID. */
   connection: NetworkOutput | null;
   samples: readonly BarSample[];
@@ -164,18 +166,29 @@ export function NetworkCard(props: PopupCardProps & {
   }))));
   const download = () => `Download ${formatNetworkRate(props.network?.total.download)}`;
   const upload = () => `Upload ${formatNetworkRate(props.network?.total.upload)}`;
+  const internetStatus = () => {
+    if (props.internetConnected === undefined) return 'unknown';
+    return props.internetConnected ? 'online' : 'offline';
+  };
+  const internetLabels = { online: 'Internet available', offline: 'No internet access', unknown: 'Internet status unavailable' };
+  const internetLabel = () => props.showInternetStatus ? internetLabels[internetStatus()] : '';
   return (
     <button
       class="metric-button network-button tone-network"
       classList={{ compact: props.compact }}
       aria-haspopup="dialog"
-      aria-label={`${name()}. ${download()}. ${upload()}. Open Network Activity.`}
+      aria-label={`${name()}. ${internetLabel() ? `${internetLabel()}. ` : ''}${download()}. ${upload()}. Open Network Activity.`}
       title={props.failed ? 'Network Activity could not open. Click to retry.'
-        : `${name()}\n${download()} · ${upload()}\n${props.compact ? '' : 'Graph: download above the line, upload below. '}Click for details.`}
+        : `${name()}\n${internetLabel() ? `${internetLabel()}\n` : ''}${download()} · ${upload()}\n${props.compact ? '' : 'Graph: download above the line, upload below. '}Click for details.`}
       onPointerDown={() => props.onPress()}
       onClick={() => props.onToggle()}
     >
-      <NetworkIcon kind={adapter()?.kind} />
+      <span class="network-card-icon">
+        <NetworkIcon kind={adapter()?.kind} />
+        <Show when={props.showInternetStatus}>
+          <span class="internet-status" data-status={internetStatus()} aria-hidden="true" />
+        </Show>
+      </span>
       <Show when={!props.compact}>
         <MirrorGraph class="network-bar-graph" compact samples={props.samples} length={props.length} ceiling={ceiling()}
           up={sample => networkTotals(sample.networkRates).download} down={sample => networkTotals(sample.networkRates).upload} />

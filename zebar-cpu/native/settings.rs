@@ -52,6 +52,7 @@ pub struct Settings {
     pub gpu_adapter: Option<String>,
     pub clock_format: String,
     pub repeat_timer_chime: bool,
+    pub show_internet_status: bool,
 }
 
 /// What a screen profile keeps for its screen setup; everything else in `Settings` is shared.
@@ -143,6 +144,7 @@ impl Default for Settings {
             drive_activity: BTreeMap::new(),
             clock_format: DEFAULT_CLOCK_FORMAT.into(),
             repeat_timer_chime: true,
+            show_internet_status: true,
         }
     }
 }

@@ -13,6 +13,7 @@ interface MetricsHistory<Sample> {
   gpus?: GpuAdapter[];
   driveRates?: DriveRates;
   network?: NetworkSnapshot | null;
+  internetConnected?: boolean | null;
   samples: Sample[];
 }
 
@@ -69,6 +70,7 @@ function useHistoryFeed<Sample extends { sequence: number }>(
   });
   const [driveRates, setDriveRates] = createSignal<DriveRates>();
   const [network, setNetwork] = createSignal<NetworkSnapshot>();
+  const [internetConnected, setInternetConnected] = createSignal<boolean>();
   const [settingsVersion, setSettingsVersion] = createSignal<number>();
   const [activeTimer, setActiveTimer] = createSignal<Timer | null>(null, {
     equals: (previous, next) => previous?.deadlineMs === next?.deadlineMs
@@ -113,6 +115,7 @@ function useHistoryFeed<Sample extends { sequence: number }>(
         lastSampleAt = performance.now();
         setDriveRates(history.driveRates);
         setNetwork(history.network ?? undefined);
+        setInternetConnected(history.internetConnected ?? undefined);
         setStatus('live');
       } else if (lastSampleAt === 0 || performance.now() - lastSampleAt > STALE_AFTER_MS) {
         setStatus(lastSampleAt === 0 ? 'starting' : 'unavailable');
@@ -156,5 +159,6 @@ function useHistoryFeed<Sample extends { sequence: number }>(
     activeTimer,
     driveRates: () => status() === 'live' ? driveRates() : undefined,
     network: () => status() === 'live' ? network() : undefined,
+    internetConnected: () => status() === 'live' ? internetConnected() : undefined,
   };
 }

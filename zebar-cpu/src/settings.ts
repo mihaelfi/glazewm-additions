@@ -43,6 +43,7 @@ export interface Settings {
   gpuAdapter: string | null;
   clockFormat: string;
   repeatTimerChime: boolean;
+  showInternetStatus: boolean;
 }
 
 // The defaults and limits come from `settings-schema.json`, which a collector test checks against
@@ -160,6 +161,8 @@ export function normalizeSettings(saved: Partial<Settings>): Settings {
       ? saved.batteryDisplay : DEFAULT_SETTINGS.batteryDisplay,
     metricDisplay: normalizeMetricDisplay(saved.metricDisplay),
     clockFormat: validClockFormat(format) ? format : DEFAULT_CLOCK_FORMAT,
+    showInternetStatus: typeof saved.showInternetStatus === 'boolean'
+      ? saved.showInternetStatus : DEFAULT_SETTINGS.showInternetStatus,
   };
 }
 

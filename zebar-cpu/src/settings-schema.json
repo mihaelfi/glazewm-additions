@@ -22,7 +22,8 @@
     "driveActivity": {},
     "gpuAdapter": null,
     "clockFormat": "yyyy-MM-dd HH:mm",
-    "repeatTimerChime": true
+    "repeatTimerChime": true,
+    "showInternetStatus": true
   },
   "historyChoices": [1, 5, 10, 15],
   "barHeight": { "min": 34, "max": 52 },

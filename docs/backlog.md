@@ -210,6 +210,10 @@ and the calculator's pinned row on ordinary names.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
+- **Network internet badge (2026-12-11)** · `verify`. Deployed and verified the online collector feed. In Graph and
+  Compact, check the badge while Wi-Fi or Ethernet
+  stays connected through an internet outage and recovery. Turn off **Settings → Network → Show internet status
+  on the bar** and verify that the badge disappears and the preference survives a restart.
 - **Accessibility (2026-12-08)** · `verify`. After a Zebar restart: Tab into Settings and the clock's format field shows
   the same glow ring as the buttons; hovering Paused (Alt+Shift+P) and the resize-mode button (Alt+R) shows its tooltip.
 

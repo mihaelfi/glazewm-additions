@@ -1,4 +1,4 @@
-//! Physical Wi-Fi and Ethernet throughput from Windows IP Helper counters.
+//! Physical Wi-Fi and Ethernet throughput, and Windows' overall internet status.
 
 use std::{collections::BTreeMap, mem, ptr, slice, time::Instant};
 
@@ -12,6 +12,8 @@ use windows::Win32::{
         },
         Ndis::IfOperStatusUp,
     },
+    Networking::NetworkListManager::{INetworkListManager, NetworkListManager},
+    System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize},
 };
 
 // HardwareInterface, FilterInterface and NotMediaConnected in MIB_IF_ROW2.
@@ -66,9 +68,24 @@ impl Snapshot {
 pub struct Sampler {
     counters: BTreeMap<String, (u64, u64)>,
     sampled_at: Option<Instant>,
+    internet_monitor: Option<InternetMonitor>,
 }
 
 impl Sampler {
+    /// The machine-wide Windows status, independent of the physical adapters we graph.
+    pub fn internet_connected(&mut self) -> Option<bool> {
+        if self.internet_monitor.is_none() {
+            self.internet_monitor = InternetMonitor::new();
+        }
+        let monitor = self.internet_monitor.as_ref()?;
+        let connected = unsafe { monitor.manager.IsConnectedToInternet() }.ok().map(bool::from);
+        if connected.is_none() {
+            // Reconnect if the Windows service becomes unavailable.
+            self.internet_monitor = None;
+        }
+        connected
+    }
+
     pub fn sample(&mut self) -> Option<Snapshot> {
         // Read first: a failed read keeps the previous counters as the baseline.
         let table = InterfaceTable::read()?;
@@ -135,6 +152,29 @@ impl Sampler {
             rates,
             total,
         })
+    }
+}
+
+struct InternetMonitor {
+    // Release the interface before uninitializing COM on the collector thread.
+    manager: INetworkListManager,
+    _apartment: ComApartment,
+}
+
+impl InternetMonitor {
+    fn new() -> Option<Self> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().ok()?;
+        let apartment = ComApartment;
+        let manager = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL) }.ok()?;
+        Some(Self { manager, _apartment: apartment })
+    }
+}
+
+struct ComApartment;
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() };
     }
 }
 

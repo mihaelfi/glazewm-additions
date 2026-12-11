@@ -292,6 +292,10 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   without the graph. Both rates and the link name are also in the tooltip. The default physical
   interface sets the icon when known, with Ethernet taking
   precedence when the default route does not match an active physical adapter. The Wi-Fi SSID is in the tooltip.
+- A small badge beside the link icon shows Windows' internet status in Graph and Compact mode. A green dot means
+  internet available, a red circle with a minus means no internet access, and a gray ring means status unavailable.
+  The tooltip and the button's accessible name include the status. Toggle it under **Settings → Network → Show
+  internet status on the bar**.
 - **Network Activity** (`network-activity`): violet stepped header with a callout for the default connection and
   its link speed (`● Ethernet 2 · 1 Gb/s`). A summary row shows Download, Upload, Peak (the highest total rate in
   the window) and the number of active adapters. The **Adapters** card (collapse state remembered) has a legend,
@@ -343,6 +347,7 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   | `bar.storage/ram/cpu/gpu/network/weather/language/battery/tilingDirection` | booleans | all `true` | Which cards and indicators the bar shows. A missing key (older files and profiles) means shown. At least one of the five activity cards stays enabled for access to its popup |
   | `barOrder` | ordered item IDs | Battery, Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
   | `metricDisplay` | `storage/ram/cpu/gpu/network` → `graph` or `compact` | all `graph` | Graph or Compact per metric card (see Bar layout) |
+  | `showInternetStatus` | boolean | `true` | Show the internet badge and its status text on the Network card |
   | `languageDisplay` | `code`, `codeAndFlag`, `flag` | `codeAndFlag` | How the Input language card displays the active keyboard layout |
   | `batteryDisplay` | `both`, `number`, `icon` | `both` | What the battery card shows: icon and number, number only, icon only |
   | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. `null` shows every drive. Once one is hidden the list holds every letter A–Z except the hidden ones (`toggledDrives`), so a hidden drive stays hidden while unplugged and new drives still show. Showing every drive again saves `null` |
@@ -416,7 +421,10 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
-- The 2026-12-09 build is running at home. The bars passed screen placement and feed checks. Live popup interaction
+- The internet badge still needs a hands-on check in Zebar with a Wi-Fi or Ethernet link whose internet access
+  has dropped. Windows decides when its status changes.
+- The 2026-12-11 build is deployed. The restarted bar and collector reported an active adapter and internet access.
+- The 2026-12-09 build passed screen placement and feed checks at home. Live popup interaction
   and accessibility checks remain in the backlog.
 - **The 2026-12-07 polish** (see the change log) was deployed on 2026-12-08 (`dist\` and the collector together); the
   live checks after a Zebar restart are still open (backlog, Check by hand). Before deploying, every widget was compared in
@@ -484,6 +492,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `dist.before-internet-status-20261211-201813` holds the previous widget output. The collector and settings
+  were backed up next to their originals with the same suffix.
 - At home, `dist.before-settings-search-20261209-212547` holds the previous widget output. The collector, timer,
   installed manifest and settings were backed up next to their originals with the same suffix.
 - `.glzr\zebar\cpu-activity\dist.before-a11y-20261208-005228`, `zebar-cpu-collector.exe.before-a11y-20261208-005228`
@@ -513,6 +523,12 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
   checked; the change log below says what each change was.
 
 ## Change log
+
+### 2026-12-11
+- Added the internet status badge to the Network card (`bar.tsx`, `bar-cards.tsx`, `bar.css`, `metrics-feed.ts`)
+  and a default-on, shared switch (`settings-panel.tsx`, `settings.ts`, `settings-schema.json`). The widget build
+  and 26 tests passed. Deployed the widgets and collector together, restarted Zebar, and checked the online feed.
+  The outage and live Settings checks are in the backlog. See the [collector change](zebar-collector.md#change-log).
 
 Newest first. Covers the whole pack, front end and collector.
 

@@ -62,6 +62,7 @@ test('settings from the collector, an older one or the cache come out usable', (
     metricDisplay: { ram: 'compact', cpu: 'bogus' } as unknown as Settings['metricDisplay'],
     clockFormat: "HH:mm 'open",
     bar: { gpu: false } as Settings['bar'],
+    showInternetStatus: false,
   });
   assert.equal(settings.barHeight, MAX_BAR_HEIGHT);
   assert.deepEqual(settings.barOrder.slice(0, 3), ['battery', 'gpu', 'ram'], 'older layouts keep the battery at the left');
@@ -70,5 +71,7 @@ test('settings from the collector, an older one or the cache come out usable', (
   assert.deepEqual(settings.metricDisplay, { storage: 'graph', ram: 'compact', cpu: 'graph', gpu: 'graph', network: 'graph' });
   assert.equal(settings.clockFormat, DEFAULT_CLOCK_FORMAT);
   assert.ok(!settings.bar.gpu && settings.bar.cpu);
+  assert.equal(settings.showInternetStatus, false);
+  assert.equal(normalizeSettings({}).showInternetStatus, true);
   assert.deepEqual(normalizeSettings({}), DEFAULT_SETTINGS);
 });

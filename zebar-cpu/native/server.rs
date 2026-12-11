@@ -25,6 +25,8 @@ struct History<'a> {
     #[serde(rename = "driveRates")]
     drive_rates: &'a drive_io::Rates,
     network: &'a Option<network::Snapshot>,
+    #[serde(rename = "internetConnected")]
+    internet_connected: Option<bool>,
     samples: HistorySamples<'a>,
 }
 
@@ -295,6 +297,7 @@ fn history(
         gpus: state.gpu.as_ref().map_or(&[], |gpu| &gpu.adapters),
         drive_rates: state.history.back().map_or(&empty, |sample| &sample.drive_rates),
         network: &state.network,
+        internet_connected: state.internet_connected,
         samples,
     })
 }
@@ -355,6 +358,7 @@ mod tests {
             disk: None,
             network_sampler: network::Sampler::default(),
             network: None,
+            internet_connected: None,
             network_failures: 0,
             retry_samplers_at: Instant::now(),
             settings: settings::SettingsStore::at(settings_file.clone()),
@@ -423,7 +427,10 @@ mod tests {
         let limited = json(&post(&mut fixture, "/history?session=0&after=0&limit=2", ""));
         assert_eq!(limited["samples"][0]["sequence"], 2);
 
+        fixture.state.internet_connected = Some(false);
         let bar = json(&post(&mut fixture, "/history?limit=60&view=bar", ""));
+        assert_eq!(all.get("internetConnected"), Some(&Value::Null));
+        assert_eq!(bar["internetConnected"], false);
         let sample = &bar["samples"][0];
         assert!(sample["usage"].is_array() && sample["driveRates"].is_object() && sample["networkRates"].is_object());
         let drives = json(&post(&mut fixture, "/history?limit=60&view=drives", ""));
@@ -445,8 +452,11 @@ mod tests {
         fixture.state.settings.use_screens(LAPTOP, 1).unwrap();
         let stale = post(&mut fixture, "/settings/save", r#"{"historyMinutes":5,"profile":"1920x1080@100"}"#);
         assert_eq!(stale, Reply::error(409));
-        let saved = post(&mut fixture, "/settings/save", &format!(r#"{{"historyMinutes":5,"profile":"{LAPTOP}"}}"#));
+        let saved = post(&mut fixture, "/settings/save",
+            &format!(r#"{{"historyMinutes":5,"showInternetStatus":false,"profile":"{LAPTOP}"}}"#));
         assert_eq!(json(&saved)["settings"]["historyMinutes"], 5);
+        assert_eq!(json(&saved)["settings"]["showInternetStatus"], false);
+        assert!(!fixture.state.settings.settings.show_internet_status);
         assert_eq!(json(&saved)["profile"]["key"], LAPTOP);
 
         assert_eq!(post(&mut fixture, "/settings/profile/delete", "{}"), Reply::error(400));

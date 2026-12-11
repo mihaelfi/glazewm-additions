@@ -46,7 +46,7 @@ function Bar() {
   const [acknowledging, setAcknowledging] = createSignal(false);
   const { settings, historySeconds, ready: settingsReady, loaded: settingsLoaded, sync } = useSettings();
   useBarWindowHeight(() => settings().barHeight);
-  const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network } = useBarFeed(historySeconds);
+  const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network, internetConnected } = useBarFeed(historySeconds);
   const liveSamples = createMemo(() => status() === 'live' ? samples() : []);
   createEffect(() => sync(settingsVersion()));
   const panels = usePanelToggle();
@@ -204,6 +204,7 @@ function Bar() {
     network: () => (
       <Show when={shows('network')}>
         <NetworkCard network={network()} connection={connection()} samples={liveSamples()} length={historySeconds()}
+          internetConnected={internetConnected()} showInternetStatus={settings().showInternetStatus}
           compact={compact('network')} failed={panelError() === 'network-activity'}
           onPress={() => panels.press('network-activity')}
           onToggle={() => void togglePanel('network-activity', networkPanelHeight(network()?.adapters.length ?? 1, savedPanelTab('network')))} />
