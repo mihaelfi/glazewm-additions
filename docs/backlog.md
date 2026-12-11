@@ -160,6 +160,8 @@ and the calculator's pinned row on ordinary names.
 - **Tab subtitle search and Chrome profile badges (2026-12-11)** · `done`. Verified live Chrome and Explorer subtitle
   matches in All and Tabs and both Chrome profile photos in the corner badges. Tests cover the numbered fallback when
   the window reference can't identify a profile.
+- **Find indexed files by partial path (2026-12-11)** · `done`. Verified a pasted folder chain and filename in All and
+  Files, with and without a leading slash. The path fragment distinguishes files that share a name.
 - **Background tab URLs from History (2026-12-07)** · `verify`. Rows gaining `≈ url` a moment after opening, `?` on
   shared titles, typing part of a background tab's address, Copy URL, an alias on a background tab, Chrome, and the
   Settings › Search switch (copies gone once it and "Detect open favorites" are both off).

@@ -6,6 +6,7 @@
 //! hidden/system entries pushed down; shorter names and shallower paths first. With several words, the typed order earns
 //! a bonus: the words in that order (folders above, then the name), and more when they're next to each other in the name.
 //! Never letter by letter (measured as noise at this scale); a leading `*` (the launcher's loose search) is ignored.
+//! A path fragment matches adjacent folders and the beginning of the result's name.
 //!
 //! Filters can come as fields or inside the query text: `*.zip` / `ext:zip,rar`, `file:` / `folder:`, `in:D:\Mods`
 //! (`in:"D:\My Mods"` with spaces), and `sort:size` / `sort:modified`.
@@ -41,11 +42,19 @@ pub enum Kind { Any, File, Folder }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sort { Score, Size, Modified }
 
+struct PathParents {
+    names: Vec<String>,
+    /// A leading separator marks the start of the first folder name.
+    starts_at_boundary: bool,
+}
+
 pub struct Request {
     /// Longest first (it filters best and decides the highlight).
     pub terms: Vec<String>,
     /// The same words in the typed order, for the order bonus.
     pub ordered: Vec<String>,
+    /// A path fragment's folders in the typed order, with `terms` holding the final component.
+    path_parents: Option<PathParents>,
     pub kind: Kind,
     /// Lower-case extensions without the dot.
     pub exts: Vec<String>,
@@ -57,7 +66,13 @@ pub struct Request {
 
 /// Splits query text into words and the filters written into it.
 pub fn parse(text: &str, hidden: bool) -> Request {
-    let mut request = Request { terms: Vec::new(), ordered: Vec::new(), kind: Kind::Any, exts: Vec::new(), scope: None, sort: Sort::Score, hidden };
+    let mut request = Request { terms: Vec::new(), ordered: Vec::new(), path_parents: None, kind: Kind::Any, exts: Vec::new(), scope: None, sort: Sort::Score, hidden };
+    if let Some((leaf, parents, folder)) = path_fragment(text) {
+        request.terms.push(leaf);
+        request.path_parents = Some(parents);
+        if folder { request.kind = Kind::Folder; }
+        return request;
+    }
     for token in tokens(text) {
         let lower = token.to_lowercase();
         if let Some(list) = lower.strip_prefix("ext:") {
@@ -84,6 +99,23 @@ pub fn parse(text: &str, hidden: bool) -> Request {
     // The longest word first: it filters best and decides the highlight.
     request.terms.sort_by_key(|t| std::cmp::Reverse(t.len()));
     request
+}
+
+/// A relative fragment pasted as a whole query. Spaces inside folder names are literal.
+fn path_fragment(text: &str) -> Option<(String, PathParents, bool)> {
+    let text = text.trim();
+    let text = text.strip_prefix('"').and_then(|text| text.strip_suffix('"')).unwrap_or(text);
+    let separators = ['\\', '/'];
+    if !text.contains(separators) || text.contains([':', '"', '<', '>', '|', '?', '*'])
+        || text.chars().any(char::is_control) { return None; }
+    let starts_at_boundary = text.starts_with(separators);
+    let text = text.strip_prefix(separators).unwrap_or(text);
+    if text.starts_with(separators) { return None; } // UNC path
+    let mut parts: Vec<_> = text.split(separators).filter(|part| !part.is_empty()).collect();
+    if parts.iter().any(|part| matches!(*part, "." | "..")) { return None; }
+    let leaf = parts.pop()?.to_lowercase();
+    let parents = PathParents { names: parts.into_iter().map(str::to_lowercase).collect(), starts_at_boundary };
+    Some((leaf, parents, text.ends_with(separators)))
 }
 
 /// Whitespace-separated tokens; `"…"` keeps spaces (only `in:"…"` needs it).
@@ -121,6 +153,19 @@ fn ancestors_lower(index: &Index, entry: usize, out: &mut String) {
         for c in index.name(at as usize).chars() { out.extend(c.to_lowercase()); }
         at = index.parent[at as usize];
     }
+}
+
+/// Each separator corresponds to a folder boundary. An unmarked first component may start within a folder name.
+fn path_parents_match(index: &Index, entry: usize, parents: &PathParents, buffer: &mut String) -> bool {
+    let mut at = index.parent[entry];
+    for (position, part) in parents.names.iter().enumerate().rev() {
+        if at == index.root { return false; }
+        lower_into(buffer, index.name(at as usize));
+        if position == 0 && !parents.starts_at_boundary { return buffer.ends_with(part.as_str()); }
+        if buffer.as_str() != part { return false; }
+        at = index.parent[at as usize];
+    }
+    true
 }
 
 fn utf16_len(s: &str) -> u32 { s.encode_utf16().count() as u32 }
@@ -210,7 +255,8 @@ pub fn merge(results: Vec<(Vec<Hit>, usize)>, limit: usize) -> Outcome {
 /// `scope`: only under this (volume, entry).
 pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>, limit: usize) -> Outcome {
     let terms = &request.terms;
-    let letters: usize = terms.iter().map(|t| t.chars().count()).sum();
+    let parents = request.path_parents.iter().flat_map(|path| &path.names);
+    let letters: usize = terms.iter().chain(parents).map(|t| t.chars().count()).sum();
     let filtered = !request.exts.is_empty() || scope.is_some();
     if limit == 0 || (letters < MIN_QUERY && !filtered) || (terms.is_empty() && !filtered) {
         return Outcome { hits: Vec::new(), matches: 0 };
@@ -242,14 +288,20 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
             let mut missing = 0u32;
             if !terms.is_empty() {
                 lower_into(name, index.name(i));
-                let mut first: Option<(usize, usize)> = None;
-                for (k, term) in terms.iter().enumerate() {
-                    match name.find(term.as_str()) {
-                        Some(at) => if first.is_none() { first = Some((k, at)); },
-                        None => missing |= 1 << k,
+                let (k, at) = if let Some(parents) = &request.path_parents {
+                    if !name.starts_with(terms[0].as_str()) || !path_parents_match(index, i, parents, path) { return; }
+                    (0, 0)
+                } else {
+                    let mut first: Option<(usize, usize)> = None;
+                    for (k, term) in terms.iter().enumerate() {
+                        match name.find(term.as_str()) {
+                            Some(at) => if first.is_none() { first = Some((k, at)); },
+                            None => missing |= 1 << k,
+                        }
                     }
-                }
-                let Some((k, at)) = first else { return };
+                    let Some(first) = first else { return };
+                    first
+                };
                 if missing != 0 {
                     ancestors_lower(index, i, path);
                     if terms.iter().enumerate().any(|(j, term)| missing & (1 << j) != 0 && !path.contains(term.as_str())) { return; }
@@ -340,6 +392,48 @@ mod tests {
         let hits = search(&[&index], &parse(".js", true), None, 10).hits;
         assert_eq!(hits[0].entry as usize, entry(&index, X_JS));
         assert!(hits[0].score <= 400 - 350, "the noisy penalty applies");
+    }
+
+    #[test]
+    fn path_fragments_match_consecutive_folders_and_the_start_of_the_name() {
+        let mut index = Index::with_capacity('C', 12, 256, 0);
+        index.push(b"", 0, 0, 0, DIR, crate::ntfs::ROOT_RECORD as u32);
+        let project = index.push(b"Example Project", 0, 0, 0, DIR, 100);
+        let tools = index.push(b"Tools", project, 0, 0, DIR, 101);
+        let wanted = index.push(b"Release Notes.txt", tools, 0, 0, 0, 102);
+        index.push(b"Old Release Notes.txt", tools, 0, 0, 0, 103);
+        let archive = index.push(b"Archive", project, 0, 0, DIR, 104);
+        let archived_tools = index.push(b"Tools", archive, 0, 0, DIR, 105);
+        index.push(b"Release Notes.txt", archived_tools, 0, 0, 0, 106);
+        index.push(b"Release Notes.txt", project, 0, 0, 0, 107);
+        index.rebuild_record_map();
+        index.refresh(&crate::index::fixture::rules());
+
+        for query in [r"Example Project\Tools\Release Notes.txt", "project/tools/Release Notes", r#""Project\\Tools\Release""#] {
+            let outcome = search(&[&index], &parse(query, true), None, 1);
+            assert_eq!(outcome.matches, 1, "{query}");
+            assert_eq!(outcome.hits[0].entry, wanted, "{query}");
+            assert_eq!(outcome.hits[0].highlight.0, 0, "the highlight starts at the file name");
+        }
+        assert_eq!(search(&[&index], &parse(r"project\tools\r", true), None, 1).hits[0].highlight, (0, 1));
+        for query in [r"\Example Project\Tools\Release Notes.txt", "/Example Project/Tools/Release Notes"] {
+            assert_eq!(search(&[&index], &parse(query, true), None, 1).hits[0].entry, wanted, "{query}");
+        }
+        assert_eq!(search(&[&index], &parse(r"\Project\Tools\Release", true), None, 1).matches, 0,
+            "a leading separator marks the first folder boundary");
+        assert_eq!(search(&[&index], &parse(r"Tools\Project\Release", true), None, 1).matches, 0);
+        assert_eq!(search(&[&index], &parse("Release Notes.txt", true), None, 10).matches, 4);
+    }
+
+    #[test]
+    fn a_trailing_separator_finds_the_folder_and_rooted_paths_keep_their_existing_syntax() {
+        let index = sample();
+        let outcome = search(&[&index], &parse(r"Games\Mods\", true), None, 5);
+        assert_eq!(outcome.matches, 1);
+        assert_eq!(outcome.hits[0].entry as usize, entry(&index, MODS));
+        for rooted in [r"C:\Games\Mods", r".\Games\Mods", r"\\server\share\Mods", "//server/share/Mods", r#"in:"C:\Games\Mods""#] {
+            assert!(parse(rooted, true).path_parents.is_none(), "{rooted}");
+        }
     }
 
     #[test]

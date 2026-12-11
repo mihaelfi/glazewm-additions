@@ -606,6 +606,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   best 12 files and folders on the internal drives show below apps that match by name or word start (they rank as
   substring matches, above loose subsequence matches). The subtitle has the size (a folder's total) and the containing
   folder. Several words may match across the path: `dragon tooltips` finds `D:\Dragon Age Mods\Detailed Tooltips-248`.
+  A fragment such as `Dragon Age Mods\Detailed Tooltips` also finds that file or folder in All and Files. Both slash
+  directions work, including a single leading slash. The folder segments must be adjacent in the indexed path.
   When the words aren't in the typed order along the path, a hit ranks as a "words in any order" match instead (below
   substring), so a weak file never becomes the top hit of a loose query; each word found in the name is highlighted.
   Folders come first; `node_modules`, `.git`, `AppData`, `Windows` and package caches are pushed down. Results arrive a
@@ -1598,6 +1600,11 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-11
+- **Matched path fragments with a leading slash.** Verified the exact reported query in live All and Files with the
+  updated GlazeIndex. See [GlazeIndex backups](indexer.md#backups).
+- **Found files by a pasted partial path.** GlazeIndex now checks the folder chain and matches an incomplete final
+  name. Verified the same fragment in All and Files on the live launcher after updating the indexer. The backup is
+  listed in [GlazeIndex backups](indexer.md#backups).
 - **Matched Chrome and Explorer tabs by their displayed subtitles in All and Tabs.** `SearchProviders.cs`,
   `BrowserTabSearchProvider.cs`, `ExplorerTabSearchProvider.cs` and `PluginSearchProvider.cs` match and highlight the
   displayed app label, and push plugins also match their other subtitle text. The profile reader, browser plugin host

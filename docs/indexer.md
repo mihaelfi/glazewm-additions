@@ -5,7 +5,8 @@ GlazeIndex knows every file and folder this user can list on the NTFS drives you
 change journal, with every folder's size and file count, and serves:
 
 - **GlazeLauncher:** file and folder results (`tooltips`, `dragon tooltips` → `D:\Dragon Age Mods\Detailed Tooltips-248`,
-  filters such as `*.zip` or `in:D:\Mods`), then Open, Terminal / PowerShell / cmd here, Open file location, Copy path.
+  path fragments such as `Dragon Age Mods\Detailed Tooltips`, filters such as `*.zip` or `in:D:\Mods`), then Open,
+  Terminal / PowerShell / cmd here, Open file location, Copy path.
   See `docs/launcher.md`. The launcher also starts GlazeIndex (`fileIndex.autoStart`).
 - **Zebar storage popup (backend ready, view not built):** the space map (`children`), largest files, space by file type.
 - **Settings:** the launcher's File index page (drives on/off, excluded folders, demoted names) through the pipe.
@@ -44,7 +45,8 @@ To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then l
 
 The home PC runs the per-user build. The old Windows service is stopped and disabled. GlazeIndex imported its settings,
 and C:, D:, and E: are ready and return search results.
-The 2026-12-09 build is running at home. The live smoke check confirmed journal updates and launcher file results.
+The 2026-12-11 build is running at home. The live index and launcher find files by a pasted partial path, including one
+with a leading slash.
 
 | What | Where |
 |---|---|
@@ -55,7 +57,7 @@ The 2026-12-09 build is running at home. The live smoke check confirmed journal 
 | Snapshots | `%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix` (only this user can read them: they list file names) |
 | Pipe | `\\.\pipe\GlazeIndex` (SYSTEM and this user; remote clients refused) |
 | Single instance | Mutex `Local\GlazeIndex.User`, and the pipe itself (claimed with `FILE_FLAG_FIRST_PIPE_INSTANCE`) |
-| Tests | `cargo test` in `indexer/` (48, all on in-memory data, temp files or this process's own settings; see Tests) |
+| Tests | `cargo test` in `indexer/` (50, all on in-memory data, temp files or this process's own settings; see Tests) |
 
 ```powershell
 cd indexer
@@ -118,6 +120,12 @@ name length and 4 per folder level. Parallel over all CPU threads. Returns the t
 (folder total), modified time (Unix ms) and the matched word's position for highlighting. Never letter by letter
 (measured as noise, see Measurements), also not for the launcher's loose `*` search: a leading `*` on a word is dropped
 (`*base tfs` = `base tfs`; the launcher strips it anyway), while `*.zip` stays the extension filter.
+
+A standalone path fragment such as `Projects\tools\setup` or `Projects/tools/setup` matches adjacent folders and a
+name beginning with `setup`. A single leading slash anchors the first folder to its full name. Without it, the first
+component can start partway through that folder's name. Spaces inside names stay literal.
+With a trailing separator, the result is a folder. The scan checks the filename first and walks the parents of matching
+entries before ranking them.
 
 Measured 2026-11-29 on a work PC (C: 349 GB used, NVMe, 8 walk threads): **walk 11.4 s for 1.28 M entries** (21–24 s on
 later mornings), 85 MB index, 90 MB private memory, snapshot 72 MB saved in 80 ms; a restart loads it in under 0.1 s and
@@ -208,11 +216,11 @@ Live, `installer\diagnostics\Smoke-Check.ps1` asks the running index for `--stat
 temp file and waits for `--search` and the launcher to find it, then deletes it and waits for it to leave the index
 ([installer/README.md](../installer/README.md#smoke-check)).
 
-`cargo test` in `indexer/` (48 tests, about 0.4 s; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
+`cargo test` in `indexer/` (50 tests; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
 resolution; snapshot round trip, damaged files and names split inside a character; a file opened by ID (name, size, time); USN record parsing (nameless, other versions, bad lengths); folder
 listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
-search parsing, ranking and filters; settings normalization, field-by-field repair and unreadable files; 16 concurrent
+search parsing, ranking, filters and path fragment matching; settings normalization, field-by-field repair and unreadable files; 16 concurrent
 settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
 connections, its DACL read back, under a test name); log rotation; the sizes of the structs passed to Windows; quality of service (the process
 reads back power throttling off, a walk thread EcoQoS and then automatic again, which priority classes are raised); which
@@ -328,6 +336,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
   results (no privilege gain). The launcher checking the server's process path closes it (backlog).
 - **Path lookups scan the whole index** (`Index::resolve` and `children`, a few ms each on C); fine for the launcher, the
   space map may want a child index.
+- **Path fragments need adjacent folders.** Use space-separated search words when the folders may have other folders
+  between them. Drive-letter paths and UNC paths use the launcher's typed-path search.
 - Several drives walk at once, so memory peaks above the steady state while walking.
 - **First build: Vec doubling.** Right after a scan every array was exactly full, so the first journal change doubled them
   (C: 160 → 245 MB, later 286 MB). Fixed (growth by about 3%): after the reinstall C is 153 MB, the process 234 MB.
@@ -341,6 +351,9 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- At home, `GlazeIndex.exe.before-leading-separator-20261211-140347` holds the executable before the leading-slash fix.
+- At home, the executable before partial-path search is `GlazeIndex.exe.before-partial-path-20261211-132706` next to the
+  installed executable.
 - At home, `GlazeIndex.exe` and the index `settings.json` were copied next to their originals with the suffix
   `.before-settings-search-20261209-212547`.
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-index-qos-20261207-224937`: the work PC's exe before power
@@ -355,6 +368,13 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-11
+- **Accepted a single leading slash in a path fragment.** `indexer/src/search.rs` treats it as a folder boundary while
+  preserving UNC syntax. All 50 tests passed, and the exact reported query returned the target in live All and Files.
+- **Search by partial path.** `indexer/src/search.rs` matches slash-separated fragments against consecutive parent
+  folders and the start of the file name. The locked Release build and all 50 tests passed. The updated live index
+  returned the intended file for the original pasted fragment, and the launcher showed it in All and Files.
 
 ### 2026-12-09
 - **Deployed the office indexer at home.** The locked Release build and all 48 tests passed. C:, D:, and E: were ready,
