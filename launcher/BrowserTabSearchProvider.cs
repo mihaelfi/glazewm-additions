@@ -147,8 +147,6 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             }
             var displayed = context.BetterSubtitle(tab.Title, subtitle, match);
             if (displayed.Found) { match = displayed; subtitleMatch = 0; }
-            // Long tab titles match almost anything letter by letter; in the mixed results that's noise. A scope
-            // (^ or <) still shows those loose matches, below the better ones, and so does a loose query (*) for titles.
             string? alias = null;
             if (pageHit.Alias is not null && pageHit.Match.CompareTo(match) > 0)
             {
@@ -156,7 +154,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 alias = pageHit.Alias;
                 subtitleMatch = null;
             }
-            if (context.Hides(match, subtitleMatch is not null) || !context.IsHome && !match.Found) continue;
+            // A title matched letter by letter stays in All, as windows' titles do; a subtitle matched that way doesn't.
+            if (subtitleMatch is not null && context.Hides(match, bySubtitle: true) || !context.IsHome && !match.Found) continue;
 
             var browserKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant();
             var (rankKey, groupKey) = Ranking.TabKeys(host.ProcessName, page, tab.Title, browserKey);

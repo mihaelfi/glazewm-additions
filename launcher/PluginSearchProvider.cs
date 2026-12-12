@@ -115,7 +115,9 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
                 pageAlias = page.Target;
             }
             if (alias is not null) { keyword = null; subtitleMatch = null; }
-            if (!match.Found || context.Hides(match, subtitleMatch is not null)) continue;
+            // The browser's tabs keep a title matched letter by letter in All, as the built-in tab rows and windows do.
+            bool tabs = config.Search.Scope == "tabs";
+            if (!match.Found || (tabs ? subtitleMatch is not null && context.Hides(match, bySubtitle: true) : context.Hides(match, subtitleMatch is not null))) continue;
             var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
             results.Add(new ProviderResult(Item(row, key, context, config, alias, window, subtitle, subtitleMatch, keyword,
                 profile: profile, aliasKey: pageAlias), match, window));

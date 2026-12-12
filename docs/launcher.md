@@ -152,14 +152,19 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   providers search at all, and the home screen's sizes are settings (Settings › Search & ranking and Home screen). Each section is
   ranked on its own (better tiers first), so loose matches only fill rows a section would otherwise leave empty, and a
   provider with many loose matches never pushes another's strong match off the list; the top hit is the single best.
-  **Top matches** (2026-12-12): when the top hit is a browser tab, or a desktop app or window, matched strongly by its own
-  title (it starts with the text or has it as a whole word), the other family's strong title match with the same first
-  word comes second under a "Top matches" header (`Copilot` the app and `Copilot - chat` the Edge tab), so typing on
-  never buries it under earlier sections or past its section's rows. While you type on, it's the winner just displaced,
-  then the one shown second before; otherwise the best by the usual order. It leaves its section and takes one of its
-  rows; the "Show all N" count still includes it. Nothing moves when it's already second, and the winner, Enter, pins,
-  the latch and the top-hit hold are unchanged. Only plain text of two or more letters (no `*`, `@N`, file filters or
-  paths), never the tab's own browser window, never from a section of size 0; no score bonus, nothing stored.
+  **Top matches** (2026-12-12): when the top hit is a browser tab, or a desktop app or window, matched by its own title,
+  a match of the other family on the same title word comes second under a "Top matches" header (`GitHub Copilot` the
+  desktop window and `Copilot` the Edge tab), so typing on never buries it under earlier sections or past its section's
+  rows. The same word: the word the typed text starts ("cop" → "Copilot" in both), or for a looser match ("coilot",
+  "pilot") the one word holding every matched letter; "Copy" isn't "Copilot". The other row's match must be as good as
+  the winner's (a word-start match needs a word-start match). While you type on, it's the winner just displaced, then
+  the one shown second before, so a winner that flips (a latch for "cop") keeps the pair; otherwise a running window or
+  an app with an open window before one that isn't running, then the word nearer the title's start, then the usual
+  order. It leaves its section and takes one of its rows; the "Show all N" count still includes it. Nothing moves when
+  it's already second, and the winner, Enter, pins, the latch and the top-hit hold are unchanged. Only plain text of two
+  or more letters (no `*`, `@N`, file filters or paths), never a window of the tab's own browser, never from a section
+  of size 0; no score bonus, nothing stored. Browser tab titles (built-in and the extension's) matched letter by letter
+  stay in All, in the lowest tier, as window and app titles do.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Env `%` ·
@@ -1684,6 +1689,13 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **R7 follow-up after the live check** (`Search.cs` `Alternative`/`MatchedWord`, `ResultItem.Running`,
+  `BrowserTabSearchProvider.cs`, `PluginSearchProvider.cs`): on the live launcher the pair was the Edge tab "Copilot" and
+  the consumer Copilot app that wasn't open, because "GitHub Copilot" didn't start with "Copilot"; at "cop" the window
+  won through a latch (4 picks for "cop" in `ranking.db`) and the pair disappeared, since a word-start winner didn't
+  qualify. Now the counterpart shares the word the text starts (or, for a looser match, the word holding its letters),
+  running windows and apps come first, a winner flipped by the latch keeps the pair, and tab titles matched letter by
+  letter stay in All like windows (`coilot`). Files rank as before.
 - **Fixed the reproduced roadmap bugs R1–R7** (specs on the `codex/launcher-design` branch, `docs/roadmap/`), one commit
   each, each with a regression test that failed on the code before it. Release build 0 warnings; 1,558 launcher tests and
   51 GlazeIndex tests pass, clippy clean.

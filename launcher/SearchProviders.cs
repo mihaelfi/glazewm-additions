@@ -156,6 +156,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
                 AliasKey = app.UsageKey,
                 IconPath = app.IconPath,
                 Preview = PreviewTargets.ForApp(running, context.Wm),
+                Running = running.Count > 0 || hiddenOnes.Count > 0,
                 Actions = ctx => ActionKits.App(actions, app, running, ctx, hiddenOnes),
             }, match);
         }

@@ -163,6 +163,88 @@ public sealed class RankingTests : IDisposable
     }
 
     [Fact]
+    public void Live_case_the_GitHub_Copilot_window_and_the_Copilot_tab_stay_the_first_two_through_a_latch()
+    {
+        // The work PC's case (2026-12-12, synthetic ids): the Edge tab "Copilot" on 13, the "GitHub Copilot" desktop window
+        // on 12 (the current workspace), the consumer "Copilot" app not running, and "cop" latched to the window.
+        var edge = TestData.Window("Copilot and 2 more pages - Work - Microsoft Edge", "msedge", "13") with { Id = "edge-13" };
+        var github = TestData.Window("GitHub Copilot", "github", "12") with { Id = "github-12" };
+        var explorer = TestData.Window(@"C:\Users\someone\.copilot\session-state\abc\files\screenshots - File Explorer", "explorer", "13")
+            with { Id = "explorer-13" };
+        var wm = new WmSnapshot([TestData.Monitor(0, focus: true)],
+            [TestData.Workspace("11"), TestData.Workspace("12", focus: true), TestData.Workspace("13")], [edge, github, explorer]);
+        var tabs = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(), TestData.Actions(_dir))
+        {
+            Tabs = [new(edge, 4242, "1.1", "Copilot", IsActive: true, Url: "github.com/settings/copilot/features")],
+        };
+        var windows = new FakeProvider(ResultKind.Window, context => new[] { edge, explorer, github }.Select(w =>
+            new ProviderResult(TestData.Item(w.Title, "win:" + w.Id), context.Match(w.Title), w)), priority: 24);
+        var apps = new FakeProvider(ResultKind.App, context => new[]
+        {
+            new ProviderResult(new ResultItem { Id = "app:copilot", Title = "Copilot", UsageKey = "app:copilot", Actions = _ => [] },
+                context.Match("Copilot")),
+            new ProviderResult(new ResultItem { Id = "app:copyq", Title = "CopyQ", UsageKey = "app:copyq", Actions = _ => [] },
+                context.Match("CopyQ")),
+            new ProviderResult(new ResultItem { Id = "app:github", Title = "GitHub Copilot", UsageKey = "app:github", Running = true,
+                Actions = _ => [] }, context.Match("GitHub Copilot")),
+        }, priority: 12);
+        var engine = Engine(tabs, windows, apps);
+        const string Tab = "tab:edge-13:1.1", Window = "win:github-12";
+        var tab = Selectable(engine.Search(Query.Parse("copilot"), wm)).Single(r => r.Id == Tab);
+        // What the user picked: the tab for "co" twice, the window for "cop" four times (a latch).
+        for (int i = 0; i < 2; i++) _usage.Record(new Pick(tab.ItemKey, tab.GroupKey, ResultKind.Tab, "12"), new PickContext("co", SearchScope.All, 1, 9));
+        for (int i = 0; i < 4; i++) _usage.Record(new Pick(Window, null, ResultKind.Window, "12"), new PickContext("cop", SearchScope.All, 2, 9));
+
+        var steps = TypeOut(engine, wm, "copilot");
+
+        foreach (var step in steps)
+            Assert.True(new[] { step.Top, step.Second }.Order().SequenceEqual(new[] { Tab, Window }.Order()),
+                $"{step.Text}: {step.Top}, {step.Second}");
+        Assert.Equal(Window, steps.Single(s => s.Text == "cop").Top);   // the latch still decides the winner
+        Assert.Equal(Tab, steps.Single(s => s.Text == "co").Top);
+        // Typed in one go: still the running GitHub Copilot window, not the Copilot app that isn't running.
+        Assert.Equal(Window, Selectable(engine.Search(Query.Parse("copilot"), wm))[1].Id);
+        // A letter dropped ("coilot"): the tab, now shown in All like windows, and the window are the first two; the
+        // Edge window holding the tab isn't the tab's counterpart.
+        var loose = Selectable(engine.Search(Query.Parse("coilot"), wm));
+        Assert.Equal(new[] { Tab, Window }.Order(), new[] { loose[0].Id, loose[1].Id }.Order());
+    }
+
+    [Fact]
+    public void A_loose_winner_is_paired_only_with_a_match_at_least_as_good_in_the_same_word()
+    {
+        var github = TestData.Window("GitHub Copilot", "github", "12") with { Id = "github-12" };
+        var scattered = TestData.Window(@"C:\Users\someone\.copilot\x - File Explorer", "explorer", "12") with { Id = "explorer-12" };
+        var edge = TestData.Window("Microsoft Edge", "msedge", "13") with { Id = "edge-13" };
+        var wm = TestData.Snapshot(github, scattered, edge);
+        var tabs = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(), TestData.Actions(_dir))
+        {
+            Tabs = [new(edge, 4242, "1.1", "Copilot", IsActive: true)],
+        };
+        // Only the scattered Explorer window: its letters are spread over several words, so it isn't "Copilot".
+        var onlyScattered = Engine(tabs, new FakeProvider(ResultKind.Window, context =>
+            [new ProviderResult(TestData.Item(scattered.Title, "win:" + scattered.Id), context.Match(scattered.Title), scattered)], priority: 24));
+        onlyScattered.Search(Query.Parse("coilot"), wm);
+        Assert.Null(onlyScattered.LastAlternativeId);
+
+        var both = Engine(tabs, new FakeProvider(ResultKind.Window, context => new[] { scattered, github }.Select(w =>
+            new ProviderResult(TestData.Item(w.Title, "win:" + w.Id), context.Match(w.Title), w)), priority: 24));
+        both.Search(Query.Parse("coilot"), wm);
+        Assert.Equal("win:github-12", both.LastAlternativeId);
+    }
+
+    [Theory]
+    [InlineData("GitHub Copilot", "cop", "Copilot", 1)]
+    [InlineData("Copilot - chat", "co", "Copilot", 0)]
+    [InlineData(@"C:\x\.copilot\y", "cop", "copilot", 2)]
+    [InlineData("Copy of the plan", "cop", "Copy", 0)]
+    [InlineData("Notepad", "cop", null, 0)]
+    [InlineData("GitHub Copilot", "coilot", "Copilot", 1)]   // looser: every matched letter in one word
+    [InlineData(@"C:\Users\someone\.copilot", "coilot", null, 0)]   // spread over several words
+    public void The_word_the_query_starts(string title, string query, string? word, int index) =>
+        Assert.Equal(word is null ? null : (word, index), SearchEngine.MatchedWord(title, query));
+
+    [Fact]
     public void Only_the_same_leading_word_qualifies()
     {
         var notes = Enumerable.Range(1, 5).Select(i => TestData.Window($"Notes - Copilot {i}", "notes", "11") with { Id = $"n{i}" }).ToList();

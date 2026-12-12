@@ -243,12 +243,13 @@ public sealed class BrowserTabTests : IDisposable
     }
 
     [Fact]
-    public void Reversed_words_need_the_star()
+    public void Reversed_words_need_the_star_and_a_letter_by_letter_title_match_ranks_last()
     {
         var provider = Provider(null, new BrowserTabSearchProvider.BrowserTab(_edge, 2, "2.1", "TFS Contoso.Base - Repos"));
 
         Assert.Empty(provider.Search(Context("base tfs")));
-        Assert.Empty(provider.Search(Context("tfs bse")));
+        // Like a window's title (2026-12-12): shown in All, in the lowest tier.
+        Assert.Equal(MatchQuality.Subsequence, Assert.Single(provider.Search(Context("tfs bse"))).Match.Quality);
     }
 
     [Fact]

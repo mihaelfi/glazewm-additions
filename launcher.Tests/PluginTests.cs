@@ -783,6 +783,19 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task The_extensions_tabs_keep_a_letter_by_letter_title_match_in_all_like_windows()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(JoinedBrowser);
+        await plugin.PushAsync("tabs", """[{"id":"1","type":"tab","title":"Copilot","subtitle":"Edge tab · example.org"}]""");
+        await Until(() => _host.Rows("browser", "tabs").Count == 1);
+
+        var row = Assert.Single(Engine().Search(Query.Parse("coilot"), TestData.Snapshot()), r => !r.IsHeader);
+
+        Assert.Equal("Copilot", row.Title);
+    }
+
+    [Fact]
     public async Task A_keyword_already_in_the_subtitle_is_highlighted_there_not_repeated()
     {
         await using var plugin = await FakePlugin.ConnectAsync(_pipe);

@@ -209,7 +209,7 @@ internal static class Fuzzy
 
     /// <summary>A word starts at <paramref name="i"/>: the text's start, after a separator, a camelCase capital, or the
     /// capital that starts a word after an acronym (<c>TFS|Base</c>, <c>XML|Parser</c>).</summary>
-    private static bool IsWordStart(ReadOnlySpan<char> t, int i) =>
+    internal static bool IsWordStart(ReadOnlySpan<char> t, int i) =>
         i == 0 || !char.IsLetterOrDigit(t[i - 1])
         || (char.IsUpper(t[i]) && (char.IsLower(t[i - 1]) || (char.IsUpper(t[i - 1]) && i + 1 < t.Length && char.IsLower(t[i + 1]))));
 

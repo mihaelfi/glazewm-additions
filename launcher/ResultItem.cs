@@ -75,6 +75,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public bool LooseSuggestion { get; init; }
     /// <summary>Enter opens the action list instead of running the first action (the front window's "This window" row).</summary>
     public bool OpensActions { get; init; }
+
+    /// <summary>An app with an open (or hidden) window, for choosing the other strong match under Top matches.</summary>
+    public bool Running { get; init; }
     /// <summary>Never the first selection (the home screen's tip): the list selects the next row, so Enter runs what it
     /// did before the row was there.</summary>
     public bool NotDefault { get; init; }

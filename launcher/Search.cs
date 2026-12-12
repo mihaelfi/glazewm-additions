@@ -358,7 +358,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             var top = best.Values.Select(group => group.Top[0]).Aggregate((a, b) => Ranked.Compare(a, b) <= 0 ? a : b);
             if (Held(keyed, top, hold) is { } kept) top = kept;
             topId = top.Result.Item.Id;
-            var alternative = pinned.Count == 0 && PlainText(query, typed) ? Alternative(keyed, top, hold, caps) : null;
+            var alternative = pinned.Count == 0 && PlainText(query, typed) ? Alternative(keyed, top, hold, caps, query.Text) : null;
             LastAlternativeId = alternative?.Result.Item.Id;
             var sections = SectionRows(null);
             // Already first after the winner: nothing to move.
@@ -495,51 +495,88 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         _ => 0,
     };
 
-    /// <summary>A strong match on the row's own title: it starts with the query or the query is a whole word in it, not
-    /// through its subtitle or an alias.</summary>
-    private static bool StrongTitle(Ranked entry) =>
-        entry.Result.Match.Quality >= MatchQuality.Strong && entry.Result.Item.SubtitleMatchStart is null
+    /// <summary>A match on the row's own title of at least <paramref name="floor"/>, not through its subtitle or an alias.</summary>
+    private static bool TitleMatch(Ranked entry, MatchQuality floor) =>
+        entry.Result.Match.Quality >= floor && entry.Result.Match.Found && entry.Result.Item.SubtitleMatchStart is null
         && entry.Result.Item.MatchedAlias is null && !entry.Result.Item.IsHeader;
 
-    /// <summary>The title's first word (letters and digits), e.g. "Copilot" for "Copilot - chat".</summary>
-    internal static string? LeadingName(string title)
+    /// <summary>The title word (letters and digits) the query's first word starts, and how many words come before it:
+    /// ("Copilot", 1) for "cop" in "GitHub Copilot". Null when no word of the title starts with it.</summary>
+    internal static (string Word, int Index)? MatchedWord(string title, string query)
     {
-        int start = 0;
-        while (start < title.Length && !char.IsLetterOrDigit(title[start])) start++;
-        int end = start;
-        while (end < title.Length && char.IsLetterOrDigit(title[end])) end++;
-        return end > start ? title[start..end] : null;
+        var first = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (first is null) return null;
+        var t = title.AsSpan();
+        int words = 0;
+        for (int i = 0; i < t.Length; i++)
+        {
+            if (!char.IsLetterOrDigit(t[i])) continue;
+            if (i == 0 || !char.IsLetterOrDigit(t[i - 1])) words++;
+            if (!Fuzzy.IsWordStart(t, i) || !t[i..].StartsWith(first, StringComparison.OrdinalIgnoreCase)) continue;
+            int end = i;
+            while (end < t.Length && char.IsLetterOrDigit(t[end])) end++;
+            return (title[i..end], words - 1);
+        }
+        // A looser match ("coilot", "pilot"): the word holding every matched letter, when they're all in one word.
+        if (Fuzzy.FindPositions(query, title) is not { Length: > 0 } at) return null;
+        int start = at[0], stop = at[0];
+        while (start > 0 && char.IsLetterOrDigit(t[start - 1])) start--;
+        while (stop < t.Length && char.IsLetterOrDigit(t[stop])) stop++;
+        if (at[^1] >= stop || !char.IsLetterOrDigit(t[at[0]])) return null;
+        int index = 0;
+        for (int i = 0; i < start; i++)
+            if (char.IsLetterOrDigit(t[i]) && (i == 0 || !char.IsLetterOrDigit(t[i - 1]))) index++;
+        return (title[start..stop], index);
     }
+
+    /// <summary>A desktop row that's running: a window, or an app with an open window.</summary>
+    private static bool Running(Ranked entry) => entry.Result.TargetWindow is not null || entry.Result.Item.Running;
 
     /// <summary>
     /// The other strong match to show second under Top matches, or null. When the winner is a browser tab or a desktop
-    /// app or window matched strongly by its title, a row of the other family qualifies when its own title matches
-    /// strongly too and starts with the same whole word ("Copilot" and "Copilot - chat", not "Copy"); never the tab's own
-    /// browser window, and never from a section kept out of All. Among those: the winner just displaced (the hold's
-    /// previous top), then the alternative shown before (both only while typing on), else the best by the usual order.
-    /// No score changes, nothing stored: it's worked out from this search's rows each time.
+    /// app or window matched by its own title at a word start, a row of the other family qualifies when its own title
+    /// matches the same way and the query starts the same whole word in both ("Copilot" in "Copilot" and "GitHub
+    /// Copilot", not "Copy"); never a window of the tab's own browser (or a tab of the winning browser window), and never
+    /// from a section kept out of All. Among those: the winner just displaced (the hold's previous top), then the one
+    /// shown second before (both only while typing on); then a running window or an app with an open window before one
+    /// that isn't running, the word nearer the start of the title, and the usual order. No score changes, nothing stored:
+    /// it's worked out from this search's rows each time.
     /// </summary>
-    private static Ranked? Alternative(List<Ranked> keyed, Ranked top, TopHold hold, Dictionary<ResultKind, int> caps)
+    private static Ranked? Alternative(List<Ranked> keyed, Ranked top, TopHold hold, Dictionary<ResultKind, int> caps, string text)
     {
         int family = FamilyOf(top.Kind);
-        if (family == 0 || !StrongTitle(top) || LeadingName(top.Result.Item.Title) is not { } lead) return null;
-        var host = top.Result.TargetWindow?.Handle ?? 0;
+        // A strong winner (the query starts a word) needs a counterpart as strong; a looser one ("coilot") one at least as good.
+        var floor = top.Result.Match.Quality < MatchQuality.Words ? top.Result.Match.Quality : MatchQuality.Words;
+        if (family == 0 || !TitleMatch(top, floor) || MatchedWord(top.Result.Item.Title, text) is not { } lead) return null;
+        var host = top.Result.TargetWindow;
         Ranked? best = null, displaced = null, previous = null;
+        (bool Running, int Index) bestKey = default;
         foreach (var entry in keyed)
         {
             int other = FamilyOf(entry.Kind);
-            if (other == 0 || other == family || caps.GetValueOrDefault(entry.Kind) == 0 || !StrongTitle(entry)) continue;
-            if (!string.Equals(LeadingName(entry.Result.Item.Title), lead, StringComparison.OrdinalIgnoreCase)) continue;
-            // A tab and the browser window it's in are one place, not two.
-            if (host != 0 && entry.Result.TargetWindow?.Handle == host) continue;
+            if (other == 0 || other == family || caps.GetValueOrDefault(entry.Kind) == 0 || !TitleMatch(entry, floor)) continue;
+            if (MatchedWord(entry.Result.Item.Title, text) is not { } word
+                || !string.Equals(word.Word, lead.Word, StringComparison.OrdinalIgnoreCase)) continue;
+            // A tab and its browser's windows are one place, not two.
+            if (host is not null && entry.Result.TargetWindow is { } window
+                && (window.Handle == host.Handle || string.Equals(window.ProcessName, host.ProcessName, StringComparison.OrdinalIgnoreCase)))
+                continue;
             var id = entry.Result.Item.Id;
             if (hold.Id == id) displaced = entry;
             else if (hold.Alternative == id) previous = entry;
-            if (best is null || Ranked.Compare(entry, best.Value) < 0) best = entry;
+            var key = (Running(entry), word.Index);
+            if (best is null || Better(key, entry, bestKey, best.Value))
+            {
+                best = entry;
+                bestKey = key;
+            }
         }
         return displaced ?? previous ?? best;
-    }
 
+        // Running first, then the word nearer the title's start, then the usual order.
+        static bool Better((bool Running, int Index) a, Ranked entry, (bool Running, int Index) b, Ranked current) =>
+            a.Running != b.Running ? a.Running : a.Index != b.Index ? a.Index < b.Index : Ranked.Compare(entry, current) < 0;
+    }
     /// <summary>The previous top result when <paramref name="hold"/> keeps it first over <paramref name="challenger"/>
     /// (<see cref="TopHold.Keeps"/>); null to let the challenger lead.</summary>
     private static Ranked? Held(List<Ranked> keyed, Ranked challenger, TopHold hold)

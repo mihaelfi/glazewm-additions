@@ -35,6 +35,7 @@ and the calculator's pinned row on ordinary names.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
+    Also `coilot` (a letter dropped) and `pilot`. Watch whether tab titles matched letter by letter now add noise to All.
     Also with the browser extension connected, and with the launcher on a narrow screen.
   - R1: in Files, `*.zip sort:modified` on a cold start: no "Try *…" row; with two ordinary words that find little in
     All, the hint row gives way to a late file result (Enter runs the file), and stays when you arrowed onto it.
