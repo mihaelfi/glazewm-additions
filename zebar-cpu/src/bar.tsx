@@ -17,6 +17,7 @@ import { useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
 import { clearTimer, elapsedPercent, isOverdue, timerChanged, timerLabel } from './timer';
 import { appsInWorkspace, watchWorkspaceApps, type WorkspaceApp } from './workspace-apps';
+import { clippedEdges, revealOffset, wheelScroll, type StripMetrics } from './workspace-strip';
 import './widget.css';
 import './bar.css';
 import './workspace-icons.css';
@@ -27,6 +28,71 @@ function LiveWeather() {
   weather.onOutput(setForecast);
   onCleanup(() => { void weather.stop().catch(() => {}); });
   return <Show when={forecast()}>{value => <WeatherCard forecast={value()} />}</Show>;
+}
+
+/** Room kept beside the revealed workspace, so the clipped-edge fade never covers it. */
+const STRIP_MARGIN = 16;
+
+/**
+ * Keeps this monitor's displayed workspace in view when the workspace strip overflows (roadmap W9). It reveals it
+ * by the smallest scroll when the displayed workspace, the list or a size changes (the strip or a button: a display
+ * resize, icons arriving), never on metric updates, so a manual scroll stays until something on the strip changes.
+ * Marks clipped edges for the fade, and turns the vertical wheel sideways while there's room.
+ */
+function useWorkspaceStrip(options: { enabled: () => boolean; displayed: () => string | undefined; workspaces: () => string }) {
+  let strip: HTMLElement | undefined;
+  const metrics = (element: HTMLElement): StripMetrics =>
+    ({ scrollLeft: element.scrollLeft, width: element.clientWidth, contentWidth: element.scrollWidth });
+
+  function markEdges() {
+    if (!strip) return;
+    const edges = enabled() ? clippedEdges(metrics(strip)) : { start: false, end: false };
+    strip.toggleAttribute('data-clip-start', edges.start);
+    strip.toggleAttribute('data-clip-end', edges.end);
+  }
+
+  function reveal() {
+    const button = strip?.querySelector<HTMLElement>('.workspace.displayed');
+    if (strip && button && enabled()) {
+      const box = button.getBoundingClientRect();
+      const start = box.left - strip.getBoundingClientRect().left + strip.scrollLeft;
+      const next = revealOffset(metrics(strip), start, start + box.width, STRIP_MARGIN);
+      if (Math.abs(next - strip.scrollLeft) > 0.5) strip.scrollLeft = next;
+    }
+    markEdges();
+  }
+
+  const resizes = new ResizeObserver(reveal);
+  onCleanup(() => resizes.disconnect());
+  // Memos, so the effect runs only when one of these really changes, not on every GlazeWM update.
+  const enabled = createMemo(options.enabled);
+  const displayed = createMemo(options.displayed);
+  const workspaces = createMemo(options.workspaces);
+  createEffect(() => {
+    enabled();
+    displayed();
+    workspaces();
+    reveal();
+  });
+
+  return {
+    /** The strip itself. */
+    ref(element: HTMLElement) {
+      strip = element;
+      resizes.observe(element);
+    },
+    /** Each workspace button, so a button that grows or shrinks keeps the displayed one in view. */
+    button(element: HTMLElement) {
+      resizes.observe(element);
+      onCleanup(() => resizes.unobserve(element));
+    },
+    onScroll: markEdges,
+    onWheel(event: WheelEvent) {
+      if (!strip || !enabled()) return;
+      const next = wheelScroll(metrics(strip), event);
+      if (next !== null) strip.scrollLeft = next;
+    },
+  };
 }
 
 function Bar() {
@@ -56,6 +122,11 @@ function Bar() {
   const compact = (item: MetricItem) => isCompact(settings(), item);
   const shows = (item: BarItem) => settings().bar[item];
   const windowLabel = () => `last ${formatWindow(historySeconds())}`;
+  const strip = useWorkspaceStrip({
+    enabled: () => settings().keepWorkspaceInView,
+    displayed: () => wm()?.currentWorkspaces.find(workspace => workspace.isDisplayed)?.id,
+    workspaces: () => wm()?.currentWorkspaces.map(workspace => workspace.id).join(' ') ?? '',
+  });
 
   glazewm.onOutput(setWm);
   onCleanup(watchWorkspaceApps(setWorkspaceApps));
@@ -214,7 +285,7 @@ function Bar() {
 
   return (
     <main class="bar" aria-label="Desktop status bar">
-      <nav class="workspaces" aria-label="Workspaces">
+      <nav class="workspaces" aria-label="Workspaces" ref={strip.ref} onScroll={strip.onScroll} onWheel={strip.onWheel}>
         <span class="brand" aria-hidden="true"><i /><i /><i /><i /></span>
         <For each={wm()?.currentWorkspaces}>
           {workspace => {
@@ -224,6 +295,7 @@ function Bar() {
 
             return (
               <button
+                ref={strip.button}
                 class="workspace"
                 classList={{ displayed: workspace.isDisplayed, focused: workspace.hasFocus }}
                 aria-current={workspace.isDisplayed ? 'true' : undefined}

@@ -267,6 +267,15 @@ function SettingsPanel() {
           </ol>
         </section>
 
+        <section class="settings-section popup-frame" aria-labelledby="workspaces-setting">
+          <h2 id="workspaces-setting">Workspaces</h2>
+          <label class="check-row">
+            <input type="checkbox" checked={settings().keepWorkspaceInView}
+              onChange={event => void update({ keepWorkspaceInView: event.currentTarget.checked })} />
+            Keep the shown workspace in view when they don’t all fit
+          </label>
+        </section>
+
         <section class="settings-section popup-frame" aria-labelledby="network-setting">
           <h2 id="network-setting">Network</h2>
           <label class="check-row">

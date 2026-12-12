@@ -23,6 +23,12 @@
 }
 .bar-status { justify-content: flex-end; }
 :is(.workspaces, .bar-metrics) { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* A faint fade where the workspace strip is clipped (keepWorkspaceInView); buttons there stay readable. */
+.workspaces[data-clip-start] { mask-image: linear-gradient(to right, rgb(0 0 0 / .3), #000 16px); }
+.workspaces[data-clip-end] { mask-image: linear-gradient(to left, rgb(0 0 0 / .3), #000 16px); }
+.workspaces[data-clip-start][data-clip-end] {
+  mask-image: linear-gradient(to right, rgb(0 0 0 / .3), #000 16px, #000 calc(100% - 16px), rgb(0 0 0 / .3));
+}
 .bar-metrics > * { flex-shrink: 0; }
 .brand {
   display: grid;

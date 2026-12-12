@@ -44,6 +44,8 @@ export interface Settings {
   clockFormat: string;
   repeatTimerChime: boolean;
   showInternetStatus: boolean;
+  /** Scroll the workspace strip to keep this monitor's displayed workspace in view (and wheel it sideways). */
+  keepWorkspaceInView: boolean;
 }
 
 // The defaults and limits come from `settings-schema.json`, which a collector test checks against
@@ -146,12 +148,18 @@ export function gpuIndex(settings: Settings, adapters: { name: string }[]) {
   return Math.max(0, index);
 }
 
+/** On/off settings: a value that isn't a boolean (an older collector, a damaged cache) is the default. */
+const SWITCHES = ['showInternetStatus', 'keepWorkspaceInView'] as const;
+
 /** Settings as the collector sent them (or an older collector, or the cache), with every value usable. */
 export function normalizeSettings(saved: Partial<Settings>): Settings {
   const format = saved.clockFormat ?? '';
+  const switches = Object.fromEntries(SWITCHES.map(key =>
+    [key, typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_SETTINGS[key]]));
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
+    ...switches,
     barHeight: Math.max(MIN_BAR_HEIGHT, Math.min(MAX_BAR_HEIGHT, saved.barHeight ?? DEFAULT_BAR_HEIGHT)),
     bar: { ...DEFAULT_SETTINGS.bar, ...saved.bar },
     barOrder: normalizeBarOrder(saved.barOrder),
@@ -161,8 +169,6 @@ export function normalizeSettings(saved: Partial<Settings>): Settings {
       ? saved.batteryDisplay : DEFAULT_SETTINGS.batteryDisplay,
     metricDisplay: normalizeMetricDisplay(saved.metricDisplay),
     clockFormat: validClockFormat(format) ? format : DEFAULT_CLOCK_FORMAT,
-    showInternetStatus: typeof saved.showInternetStatus === 'boolean'
-      ? saved.showInternetStatus : DEFAULT_SETTINGS.showInternetStatus,
   };
 }
 

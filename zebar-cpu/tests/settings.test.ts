@@ -63,6 +63,7 @@ test('settings from the collector, an older one or the cache come out usable', (
     clockFormat: "HH:mm 'open",
     bar: { gpu: false } as Settings['bar'],
     showInternetStatus: false,
+    keepWorkspaceInView: 'yes' as unknown as boolean,
   });
   assert.equal(settings.barHeight, MAX_BAR_HEIGHT);
   assert.deepEqual(settings.barOrder.slice(0, 3), ['battery', 'gpu', 'ram'], 'older layouts keep the battery at the left');
@@ -73,5 +74,7 @@ test('settings from the collector, an older one or the cache come out usable', (
   assert.ok(!settings.bar.gpu && settings.bar.cpu);
   assert.equal(settings.showInternetStatus, false);
   assert.equal(normalizeSettings({}).showInternetStatus, true);
+  assert.equal(settings.keepWorkspaceInView, true, 'a value that is not a boolean is the default');
+  assert.equal(normalizeSettings({ keepWorkspaceInView: false }).keepWorkspaceInView, false);
   assert.deepEqual(normalizeSettings({}), DEFAULT_SETTINGS);
 });

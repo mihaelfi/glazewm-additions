@@ -53,6 +53,8 @@ pub struct Settings {
     pub clock_format: String,
     pub repeat_timer_chime: bool,
     pub show_internet_status: bool,
+    /// The bar keeps each monitor's displayed workspace in view when its workspace strip overflows.
+    pub keep_workspace_in_view: bool,
 }
 
 /// What a screen profile keeps for its screen setup; everything else in `Settings` is shared.
@@ -145,6 +147,7 @@ impl Default for Settings {
             clock_format: DEFAULT_CLOCK_FORMAT.into(),
             repeat_timer_chime: true,
             show_internet_status: true,
+            keep_workspace_in_view: true,
         }
     }
 }
