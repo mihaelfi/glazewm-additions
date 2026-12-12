@@ -192,6 +192,7 @@ public sealed class JourneyTests : IDisposable
     [InlineData("go back to the window i was using before the call", "window.recent")]   // W2
     [InlineData("list the windows on a workspace from the bar", "bar.workspace")]          // W10, steps in the bar
     [InlineData("find the window of a busy process", "bar.process")]                // W11
+    [InlineData("go from the pull request to my local checkout", "tab.review")]       // W6
     public void Help_finds_the_feature_and_only_prepares_it(string text, string expected)
     {
         var (rows, top) = Help(text);

@@ -110,6 +110,10 @@ internal sealed class LauncherSettings
     /// entry is on, with its own defaults.</summary>
     public Dictionary<string, PluginSettings> Plugins { get; set; } = [];
 
+    /// <summary>Review links (roadmap W6): a review page's address prefix and the local checkout it belongs to. The <c>#</c>
+    /// list over the review offers Focus local checkout, and over that checkout's editor Back to review. Empty by default.</summary>
+    public List<ReviewLink> ReviewLinks { get; set; } = [];
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

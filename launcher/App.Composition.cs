@@ -148,6 +148,9 @@ public partial class App
             if (a.Cause != ActivationCause.Other && a.Instance.ProcessId is { } pid)
                 history.ItemActivated(new ItemRef(a.PluginId, a.Instance.Order, a.SearchId, a.Item.Id, a.Item.Profile), pid);
         };
+        // W6: the # list's review rows, from the user's review links.
+        ReviewLinkActions.Shared = new ReviewLinkActions(() => settingsStore.Current, plugins, actions,
+            hwnd => browserTabs.Tabs.Where(t => t.Host.Handle == hwnd && t.IsActive && !t.IsPrivate && t.Url is { Length: > 0 }).Select(t => t.Url!));
         var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
             captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin),
             supersedingPages: () => plugins.SupersedingPages(PluginParser.BrowserTabsBuiltin));

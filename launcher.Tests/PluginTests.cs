@@ -1160,6 +1160,57 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task Review_links_offer_the_checkout_over_a_review_and_the_review_over_its_checkout()
+    {
+        var edge = TestData.Window("Fix the parser - Edge", "msedge");
+        var code = TestData.Window("main.ts - repo - Visual Studio Code", "Code");
+        var notes = TestData.Window("Notes", "notepad");
+        var wm = TestData.Snapshot(edge, code, notes);
+        await using var browser = await FakePlugin.ConnectAsync(_pipe);
+        await browser.InitializeAsync(Browser.Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"capabilities\":" + AllCapabilities + ","));
+        await browser.PushAsync("tabs", "[" +
+            $$"""{"id":"t1","type":"tab","title":"Fix the parser","url":"https://github.com/owner/repo/pull/42/files","window":{"hwnd":{{edge.Handle}}},"preview":{"front":true},"profile":"p1"},""" +
+            $$"""{"id":"t2","type":"tab","title":"Another repo","url":"https://github.com/owner/repo2/pull/7","window":{"hwnd":{{edge.Handle}}},"preview":{"front":false},"profile":"p1"}""" + "]");
+        await using var editor = await FakePlugin.ConnectAsync(_pipe);
+        await editor.InitializeAsync(WithCapabilities("""{"project":1}""", """{"folders":["C:\\src\\repo"]}"""));
+        await editor.PushAsync("tabs", "[{\"id\":\"main.ts\",\"type\":\"tab\",\"title\":\"main.ts\",\"path\":\"C:\\\\src\\\\repo\\\\main.ts\",\"window\":{\"hwnd\":"
+            + code.Handle + "}}]");
+        await Until(() => _host.Rows("browser", "tabs").Count == 2 && _host.Rows("vscode", "tabs").Count == 1);
+
+        var settings = new LauncherSettings { ReviewLinks = [new ReviewLink { Url = "https://github.com/owner/repo/pull/", Folder = @"C:\src\repo" }] };
+        var review = new ReviewLinkActions(() => settings, _host, TestData.Actions(_dir), folderExists: _ => true);
+        FrontWindow Front(WmWindow w) => new(new IntPtr(w.Handle), w.Title, w.ProcessName, null, false);
+        var ctx = new ActionContext(wm, null);
+
+        // Over the review: its checkout, in the one editor window that has it open.
+        var checkout = Assert.Single(review.For(Front(edge), ctx));
+        Assert.Equal(("review.checkout", "Focus local checkout", @"C:\src\repo"), (checkout.Id, checkout.Title, checkout.Detail));
+        Assert.NotNull(checkout.Run);
+
+        // Over that editor: back to the review tab (not the other repository's).
+        var back = Assert.Single(review.For(Front(code), ctx));
+        Assert.Equal(("review.back", "Fix the parser"), (back.Id, back.Detail));
+        Assert.True(back.Flags.HasFlag(ActionFlags.WaitForReply));
+        JsonElement? asked = null;
+        browser.OnRequest = request => { asked = request; return new JsonObject { ["outcome"] = "focused" }; };
+        browser.AnswerRequests();
+        // The plugin action reads the keyboard's Shift, which needs an STA thread.
+        await await TestData.Sta.Invoke(() => back.Run!());
+        Assert.Equal("t1", asked!.Value.GetProperty("params").GetProperty("item").GetProperty("id").GetString());
+
+        // Elsewhere, without links, with the folder gone, or with no editor on it: nothing, a reason, or Open with.
+        Assert.Empty(review.For(Front(notes), ctx));
+        Assert.Empty(new ReviewLinkActions(() => new LauncherSettings(), _host, TestData.Actions(_dir)).For(Front(edge), ctx));
+        var gone = Assert.Single(new ReviewLinkActions(() => settings, _host, TestData.Actions(_dir), folderExists: _ => false).For(Front(edge), ctx));
+        Assert.True(gone.IsInert);
+        settings.ReviewLinks[0].Folder = @"C:\src\elsewhere";
+        var open = Assert.Single(review.For(Front(edge), ctx));
+        Assert.Equal("review.checkout", open.Id);
+        Assert.StartsWith("Open local checkout", open.Title);
+        Assert.Empty(review.For(Front(code), ctx));       // the editor's folder isn't that checkout any more
+    }
+
+    [Fact]
     public async Task Project_folders_come_with_initialize_and_follow_project_set()
     {
         await using var plugin = await FakePlugin.ConnectAsync(_pipe);

@@ -249,6 +249,12 @@ internal static class ActionKits
                     (ws, follow) => actions.MoveWindow(window, ws, follow))));
 
         if (front.Explorer is { } explorer) list.AddRange(ExplorerFront(explorer));
+        // A review page and its local checkout, both ways (W6; only with the user's review links).
+        if (ReviewLinkActions.Shared is { } review)
+        {
+            try { list.AddRange(review.For(front, ctx)); }
+            catch (Exception e) { Log.Error("review links", e); }
+        }
 
         if (window is not null)
         {

@@ -319,6 +319,13 @@ internal static class FeatureCatalog
         {
             Intent = I("find add", "favorite browser folder", "", "favorite folder|browser favorite|add favorite"),
         },
+        F("tab.review", "Link a review page to its local checkout", "From a review in the browser to its checkout in your editor, and back",
+            FeatureCategory.Browser, "review pull request pr code checkout local repository repo folder editor back link",
+            "# over a review page › Focus local checkout", "syntax.front", new FeatureRoute.LauncherSetting("ReviewLinksBox")) with
+        {
+            Intent = I("go link open switch focus", "review checkout repository repo editor code", "local back pull request",
+                "pull request|code review|local checkout|back to review|review page|open the repo"),
+        },
         F("web.search", "Search the web", "Open a web search for the text", FeatureCategory.Browser,
             "web internet google bing search online", "??how to", "syntax.web", new FeatureRoute.Scope(SearchScope.All, "??"),
             availability: c => Needs(c.WebSearch, "Web search is turned off (Settings › Search & ranking)")) with

@@ -629,6 +629,13 @@
                        Text="Detect open favorites. The badge says where a favorite is already open (from the active tabs' addresses, and page titles in a private copy of the browser history, deleted when the launcher exits), and Enter goes to that tab, briefly trying tabs with a matching title. Off: Enter always opens a new tab."/>
           </CheckBox>
           <TextBlock x:Name="BrowserStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+          <ContentControl Style="{StaticResource Section}" Content="REVIEW LINKS"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" TextWrapping="Wrap"
+                     Text="A review page's address and the local checkout it belongs to, one per line: https://github.com/owner/repo/pull/ =&gt; C:\src\repo. Then # over such a page offers Focus local checkout (the editor that has the folder open, or Open local checkout with ›), and # over that editor offers Back to review for its open review tabs (needs the browser extension, and for the editor the VS Code extension 0.2.0). Saved when you leave the box."/>
+          <TextBox x:Name="ReviewLinksBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="60" VerticalContentAlignment="Top"
+                   FontFamily="Cascadia Mono, Consolas" LostKeyboardFocus="ReviewLinks_LostFocus"
+                   HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Review links, one per line: address =&gt; folder"/>
+          <TextBlock x:Name="ReviewLinksStatus" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/>
         </StackPanel>
 
         <!-- ======================= Files and folders ======================= -->

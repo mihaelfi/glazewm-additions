@@ -66,6 +66,7 @@ public partial class SettingsWindow
         FeatureSuggestions.IsChecked = s.Search.FeatureSuggestions;
         CombineDuplicates.IsChecked = s.Search.CombineDuplicates;
         if (!BuildFoldersBox.IsKeyboardFocusWithin) BuildFoldersBox.Text = string.Join(", ", s.Search.BuildFolders);
+        if (!ReviewLinksBox.IsKeyboardFocusWithin) ReviewLinksBox.Text = ReviewLink.Format(s.ReviewLinks);
         FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
         FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
         FocusBorderRadiusBox.Text = s.FocusBorder.CornerRadius.ToString();
@@ -329,6 +330,21 @@ public partial class SettingsWindow
     private void BuildFoldersDefault_Click(object sender, RoutedEventArgs e) => SaveBuildFolders([.. BuildFolderRule.Defaults]);
 
     /// <summary>Saves the folder names (an empty box ranks nothing lower) and shows them as saved.</summary>
+    /// <summary>Review links (W6): the box's lines that are valid are saved; the others are named and left in the box.</summary>
+    private void ReviewLinks_LostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        var problems = new List<string>();
+        var links = ReviewLink.Parse(ReviewLinksBox.Text, problems);
+        var missing = links.Where(l => !l.Folder.StartsWith(@"\\", StringComparison.Ordinal) && !Directory.Exists(l.Folder)).Select(l => l.Folder).ToList();
+        bool same = ReviewLink.Format(links) == ReviewLink.Format(_settings.Current.ReviewLinks);
+        bool saved = same || _settings.Update(s => s.ReviewLinks = links);
+        if (problems.Count == 0) ReviewLinksBox.Text = ReviewLink.Format(links);
+        ReviewLinksStatus.Text = !saved ? NotSaved
+            : (links.Count == 0 ? "No review links." : $"{links.Count} review link{(links.Count == 1 ? "" : "s")}.")
+              + (problems.Count > 0 ? " Not saved: " + string.Join("; ", problems.Take(3)) + "." : "")
+              + (missing.Count > 0 ? $" Folder not found (yet): {string.Join(", ", missing.Take(2))}." : "");
+    }
+
     private void SaveBuildFolders(List<string> names)
     {
         BuildFoldersBox.Text = string.Join(", ", names);

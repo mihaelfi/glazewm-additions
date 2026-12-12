@@ -119,6 +119,8 @@ internal static class SettingsIndex
         // Browser & tabs
         new("MatchTabUrls", ["browserTabs.matchUrls"], "tabs url address match chrome edge"),
         new("InferTabUrls", ["browserTabs.inferUrls"], "tabs url history background guess"),
+        new("ReviewLinksBox", ["reviewLinks"],
+            "review pull request pr code review checkout local folder repository repo link editor back to review", "Review links"),
         new("TabSiteIcons", ["browserTabs.siteIcons"], "favicon site icons tabs favorites"),
         new("FavoriteFolderList", ["favorites.folders"], "bookmarks favourites folders launcher favorites", "Favorites folders"),
         new("DetectOpenFavorites", ["favorites.detectOpen"], "bookmarks favourites open already tab badge"),

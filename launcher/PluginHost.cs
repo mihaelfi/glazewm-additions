@@ -482,6 +482,39 @@ internal sealed partial class PluginHost : IDisposable
         lock (_gate) instance.ProjectFolders = folders;
     }
 
+    /// <summary>A plugin's url and path items, from every connected, switched-on instance, with the search they're in
+    /// (private items left out): for review links (W6).</summary>
+    public IReadOnlyList<(PluginRow Row, string SearchId)> ItemsWithUrl()
+    {
+        var found = new List<(PluginRow, string)>();
+        lock (_gate)
+            foreach (var entry in _entries.Values)
+                if (IsEnabled(entry.Id))
+                    foreach (var instance in entry.Instances)
+                        if (!instance.Rpc.IsClosed)
+                            foreach (var (searchId, list) in instance.Lists)
+                                foreach (var item in list)
+                                    if (item.Url is not null && !item.Private && instance.Declaration.TypeFor(item.Type) is { } type)
+                                        found.Add((new PluginRow(item, instance, type, false), searchId));
+        return found;
+    }
+
+    /// <summary>The window an instance's items live in, when they all name one window that resolves uniquely (a VS Code
+    /// window); null otherwise.</summary>
+    public WmWindow? InstanceWindow(PluginInstance instance, WmSnapshot wm)
+    {
+        List<WindowRef> refs;
+        lock (_gate) refs = instance.Lists.Values.SelectMany(l => l).Select(i => i.Window).OfType<WindowRef>().Distinct().Take(4).ToList();
+        WmWindow? found = null;
+        foreach (var reference in refs)
+        {
+            if (PluginWindows.Resolve(reference, wm, requireUnique: true) is not { } window) continue;
+            if (found is not null && found.Handle != window.Handle) return null;
+            found = window;
+        }
+        return found;
+    }
+
     /// <summary>The folders each connected, switched-on instance has open (<c>project</c>), in connection order.</summary>
     public IReadOnlyList<(string PluginId, PluginInstance Instance, IReadOnlyList<string> Folders)> Projects()
     {
