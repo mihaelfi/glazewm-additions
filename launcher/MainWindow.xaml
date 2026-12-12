@@ -254,6 +254,23 @@
             <local:ChamferBorder x:Name="Crumb" Visibility="Collapsed" Cut="4" Background="{StaticResource FaceRaisedBrush}"
                                  BorderBrush="{StaticResource KeycapEdgeBrush}" Padding="6,3,9,3" VerticalAlignment="Center" MaxWidth="330">
               <DockPanel>
+                <!-- While browsing: drop the folder and search the same text in all files (Ctrl+F). -->
+                <Button x:Name="CrumbClear" DockPanel.Dock="Right" Visibility="Collapsed" Focusable="False" IsTabStop="False"
+                        Cursor="Hand" Margin="6,0,-3,0" Padding="2,0" Background="Transparent" BorderThickness="0"
+                        Click="CrumbClear_Click" ToolTip="Search all files for this text (Ctrl+F)"
+                        AutomationProperties.Name="Search all files instead (Ctrl+F)">
+                  <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                      <TextBlock x:Name="X" Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                 Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Background="Transparent"/>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="X" Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Button.Template>
+                </Button>
                 <Grid Width="18" Height="18" Margin="0,0,6,0" VerticalAlignment="Center">
                   <Image x:Name="CrumbIcon" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
                   <TextBlock x:Name="CrumbGlyph" FontFamily="{StaticResource IconFont}" FontSize="13"

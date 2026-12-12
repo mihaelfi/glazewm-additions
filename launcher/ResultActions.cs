@@ -113,6 +113,8 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 /// <paramref name="Shortcut"/>; the action list shows both.</param>
 /// <param name="Id">A stable name for what it does ("window.close"), independent of its wording: code that looks for an
 /// action (plugins' built-ins, the <c>#</c> list, the footer, the feature catalog) uses it, never the title.</param>
+/// <param name="BrowseFolder">Enter opens this folder for browsing inside the launcher instead of running anything (the
+/// <c>#</c> list's Search inside this folder); Esc comes back to the list.</param>
 internal sealed record ResultAction(
     string Title,
     string Glyph,
@@ -131,12 +133,13 @@ internal sealed record ResultAction(
     string? Glance = null,
     Func<Task>? Then = null,
     string? Id = null,
-    KeyChord? AlsoShortcut = null)
+    KeyChord? AlsoShortcut = null,
+    string? BrowseFolder = null)
 {
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
     /// <summary>Does nothing on Enter: an informational row.</summary>
-    public bool IsInert => Flags.HasFlag(ActionFlags.Disabled) || (Run is null && !IsSubmenu);
+    public bool IsInert => Flags.HasFlag(ActionFlags.Disabled) || (Run is null && !IsSubmenu && BrowseFolder is null);
 
     /// <summary>Finds the action for a chord in a list and its submenus. With Shift held, an action whose
     /// shortcut lacks Shift runs its <see cref="Shifted"/> variant (or itself when it has none).</summary>

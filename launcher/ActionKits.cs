@@ -324,6 +324,10 @@ internal static class ActionKits
 
         var folder = explorer.Folder;
         bool fileSystem = !explorer.IsShellOnly && Path.IsPathFullyQualified(folder);
+        // Browsing needs GlazeIndex, which indexes local drives only: not for a share or a shell location.
+        if (fileSystem && !explorer.IsNetwork)
+            yield return new ResultAction("Search inside this folder", Glyphs.Search, null, Detail: folder,
+                Glance: "Search inside this folder", Flags: ActionFlags.NoUsage, Id: "explorer.searchIn", BrowseFolder: folder);
         if (fileSystem && !explorer.IsNetwork) yield return ShellMenu(folder, "Open shell here", mainShortcuts: true);
         if (!explorer.IsShellOnly) yield return CopyPath(folder) with { Title = "Copy folder path", Id = "explorer.copyFolder" };
         // A second window on the same folder; with focus back on the first, GlazeWM tiles it next to it.

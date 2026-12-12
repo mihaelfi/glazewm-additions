@@ -27,6 +27,7 @@ internal static class Glyphs
     public const string VsCode = "\uE943";
     public const string OpenWith = "\uE7AC";
     public const string Run = "\uE768";
+    public const string Search = "\uE721";
 }
 
 /// <summary>The second-Enter texts: one wording everywhere ("Press ↵ again to …"; screen readers say "Enter").</summary>

@@ -317,6 +317,10 @@ public sealed class KeyCatalogTests : IDisposable
         Assert.Equal(KeyCommand.BackToAll, LauncherKeys.Match(Key.Back, ModifierKeys.None, Results with { InScope = true, QueryEmpty = true }));
         Assert.Equal(KeyCommand.BrowseUp, LauncherKeys.Match(Key.Back, ModifierKeys.None, Results with { Browsing = true, QueryEmpty = true }));
         Assert.Equal(KeyCommand.BrowseSortReverse, LauncherKeys.Match(Key.S, ModifierKeys.Control | ModifierKeys.Shift, Results with { Browsing = true }));
+        // Ctrl+F widens a folder search to all files, only while browsing (elsewhere it stays the result's chord).
+        Assert.Equal(KeyCommand.BrowseWiden, LauncherKeys.Match(Key.F, ModifierKeys.Control, Results with { Browsing = true }));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.F, ModifierKeys.Control, Results));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.F, ModifierKeys.Control, Results with { Browsing = true, InActions = true }));
         Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.Right, ModifierKeys.None, Results with { CaretAtEnd = false }));
         Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.J, ModifierKeys.Control, Results with { EmacsKeys = false }));
     }

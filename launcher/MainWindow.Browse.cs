@@ -19,6 +19,44 @@ public partial class MainWindow
     private string? _browseSavedId;
     /// <summary>The row to select after the next render (the folder we just came up from).</summary>
     private string? _browseSelectId;
+    /// <summary>The action list a "Search inside this folder" row came from (the <c>#</c> list): Esc goes back to it.</summary>
+    private (ResultItem Item, string Filter, string SavedQuery, string? ReturnSelection, string? ActionId)? _browseFromActions;
+
+    /// <summary>Enter on an action that browses a folder (<see cref="ResultAction.BrowseFolder"/>): browse it here, with the
+    /// action list to come back to. Nothing runs; a folder that's gone says so and stays in the list.</summary>
+    private void BrowseFromActions(ResultAction action, string folder)
+    {
+        if (_actionItem is not { } item) return;
+        if (!Directory.Exists(folder))
+        {
+            Footer.Text = "That folder isn't there any more   " + LauncherKeys.BackHint;
+            return;
+        }
+        var origin = (item, QueryBox.Text, _savedQuery, _returnSelection, action.Id);
+        _returnSelection = null;
+        CloseActions();
+        OpenFolder(folder);
+        _browseSavedQuery = origin.Item3;
+        _browseSavedId = null;
+        _browseFromActions = origin;
+        Placeholder.Text = "Search inside this folder…";
+    }
+
+    /// <summary>Ctrl+F while browsing (or the crumb's ✕): the same text in Files, everywhere; the folder is dropped.</summary>
+    private void WidenBrowse()
+    {
+        if (!Browsing) return;
+        var text = QueryBox.Text;
+        _browseFromActions = null;
+        CloseBrowse(restore: false);
+        SetScope(_available.Contains(SearchScope.Files) ? SearchScope.Files : SearchScope.All, text);
+    }
+
+    private void CrumbClear_Click(object sender, RoutedEventArgs e)
+    {
+        WidenBrowse();
+        QueryBox.Focus();
+    }
 
     /// <summary>→ on a folder: list its items in place of the results; the search box filters them.</summary>
     private void OpenFolder(string path)
@@ -62,16 +100,33 @@ public partial class MainWindow
         Refresh(keepSelection: false);
     }
 
-    /// <summary>Leaves browsing; with <paramref name="restore"/>, back to the search and result it started from.</summary>
+    /// <summary>Leaves browsing; with <paramref name="restore"/>, back to the search and result it started from (or the
+    /// action list it came from).</summary>
     private void CloseBrowse(bool restore)
     {
         if (!Browsing) return;
         _browser.Close();
+        var origin = _browseFromActions;
+        _browseFromActions = null;
         Crumb.Visibility = Visibility.Collapsed;
+        CrumbClear.Visibility = Visibility.Collapsed;
+        Crumb.ToolTip = null;
         SearchGlyph.Visibility = Visibility.Visible;
         Placeholder.Text = PlaceholderText;
         UpdateScopeStrip();
         if (!restore) return;
+        if (origin is { } from)
+        {
+            _returnSelection = from.ReturnSelection;
+            OpenActionsFor(from.Item, new ActionContext(_wm, null), from.SavedQuery, from.Filter);
+            if (from.ActionId is { } actionId && ActionList.Items.OfType<ActionRow>().FirstOrDefault(r => r.Action.Id == actionId) is { } row)
+            {
+                ActionList.SelectedItem = row;
+                ActionList.ScrollIntoView(row);
+                UpdateFooter();
+            }
+            return;
+        }
         SetQueryText(_browseSavedQuery);
         Refresh(keepSelection: false);
         if (_browseSavedId is { } id && Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == id) is >= 0 and var index)
@@ -87,10 +142,12 @@ public partial class MainWindow
         if (_browser.Path is not { } path) return;
         SearchGlyph.Visibility = Visibility.Collapsed;
         Crumb.Visibility = Visibility.Visible;
+        CrumbClear.Visibility = Visibility.Visible;
+        Crumb.ToolTip = path;
         CrumbIcon.Source = null;
         CrumbGlyph.Text = "";
         CrumbText.Text = ShortPath(path);
-        Placeholder.Text = "Filter this folder…";
+        Placeholder.Text = _browseFromActions is null ? "Filter this folder…" : "Search inside this folder…";
         UpdateScopeStrip();
     }
 
@@ -142,6 +199,7 @@ public partial class MainWindow
         if (QueryBox.Text.Length == 0) parts.Add("← up");
         parts.Add("Ctrl+S sort");
         parts.Add("Ctrl+Shift+S reverse");
+        if (QueryBox.Text.Length > 0) parts.Add(LauncherKeys.Footer(LauncherKeys.BrowseWiden));
         if (actions.Count > 1 && !DiscoveryButtonsOn) parts.Add(LauncherKeys.ActionsHint);
         parts.Add(LauncherKeys.BackHint);
         Footer.Text = string.Join("   ", parts);

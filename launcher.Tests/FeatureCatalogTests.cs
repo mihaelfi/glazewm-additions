@@ -64,6 +64,8 @@ public sealed class FeatureCatalogTests : IDisposable
                 ActionKits.Window(actions, window, @"C:\e.exe", new ActionContext(wm, null)),
                 ActionKits.File(@"D:\x.txt"), ActionKits.Folder(@"D:\x"),
                 ActionKits.Tab(actions, window, new ActionContext(wm, null), "", () => Task.CompletedTask, () => Task.CompletedTask),
+                ActionKits.FrontWindow(actions, new FrontWindow(new IntPtr(window.Handle), "Tools", "explorer", @"C:\Windows\explorer.exe", true)
+                    { Explorer = new ExplorerContext(@"D:\Tools", "Tools", [], 0) }, new ActionContext(wm, null)),
             }
             .SelectMany(Flatten).Select(a => a.Id).OfType<string>()
             // Added by the engine, the front window's monitor and state rows (with GlazeWM), and Open with (with its rules).

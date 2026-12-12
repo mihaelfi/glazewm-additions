@@ -203,11 +203,21 @@ public sealed class FrontWindowTests : IDisposable
             new ActionContext(TestData.Snapshot(window), null));
 
         Assert.Equal(["Move to workspace", "Copy selected path", "Run as administrator", "Open selected in VS Code",
-            "Open shell here", "Copy folder path", "Duplicate this folder", "Open folder in VS Code"], Titles(list.Take(8)));
+            "Search inside this folder", "Open shell here", "Copy folder path", "Duplicate this folder", "Open folder in VS Code"], Titles(list.Take(9)));
         Assert.Equal(@"D:\Tools\setup.exe", list[1].Detail);
         Assert.Equal(KeyChord.CtrlShiftEnter, list[2].Shortcut);
         Assert.NotNull(ResultAction.Find(list, KeyChord.CtrlEnter, allowConfirm: false)); // a shell in the folder
-        Assert.True(list[6].Flags.HasFlag(ActionFlags.RestoreFocus));
+        Assert.True(list[7].Flags.HasFlag(ActionFlags.RestoreFocus));
+
+        // Search inside this folder only prepares browsing there: nothing to run, no shortcut, not counted as a use.
+        var searchIn = list[4];
+        Assert.Equal(("explorer.searchIn", @"D:\Tools", @"D:\Tools"), (searchIn.Id, searchIn.BrowseFolder, searchIn.Detail));
+        Assert.Null(searchIn.Run);
+        Assert.Null(searchIn.Shortcut);
+        Assert.False(searchIn.IsInert);
+        Assert.False(searchIn.IsSubmenu);
+        Assert.True(searchIn.Flags.HasFlag(ActionFlags.NoUsage));
+        Assert.Equal("Move to workspace", list[0].Title);   // Enter on the unfiltered # list is unchanged
     }
 
     [Fact]
@@ -221,9 +231,9 @@ public sealed class FrontWindowTests : IDisposable
         var network = ActionKits.FrontWindow(NewActions(), Front(window, null, new(@"\\server\share", "share", many, 812)),
             new ActionContext(TestData.Snapshot(window), null));
 
-        Assert.DoesNotContain(thisPc, a => a.Title is "Open shell here" or "Copy folder path");
+        Assert.DoesNotContain(thisPc, a => a.Title is "Open shell here" or "Copy folder path" or "Search inside this folder");
         Assert.Contains(thisPc, a => a.Title == "Duplicate this folder");
-        Assert.DoesNotContain(network, a => a.Title == "Open shell here" || a.Title.Contains("VS Code"));
+        Assert.DoesNotContain(network, a => a.Title == "Open shell here" || a.Title.Contains("VS Code") || a.Id == "explorer.searchIn");
         var copy = network.Single(a => a.Title == $"Copy {FrontWindowSource.SelectionCap} selected paths");
         Assert.Equal($"the first {FrontWindowSource.SelectionCap} of 812, one per line", copy.Detail);
         Assert.Contains(network, a => a.Title == "Copy folder path");

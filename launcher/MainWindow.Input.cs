@@ -61,6 +61,9 @@ public partial class MainWindow
             case KeyCommand.BrowseUp:
                 BrowseUp();
                 return true;
+            case KeyCommand.BrowseWiden:
+                WidenBrowse();
+                return true;
             case KeyCommand.SelectNext: Move(1, wrap: true); return true;
             case KeyCommand.SelectPrevious: Move(-1, wrap: true); return true;
             case KeyCommand.NextScope or KeyCommand.PreviousScope:

@@ -12,6 +12,7 @@ internal enum KeyCommand
     BrowseSort,
     BrowseSortReverse,
     BrowseUp,
+    BrowseWiden,
     SelectNext,
     SelectPrevious,
     NextScope,
@@ -143,6 +144,8 @@ internal static class LauncherKeys
     public static readonly LauncherKey BrowseUp = new("browse.up", "Up a folder while browsing",
         [Any(Key.Left, KeyCommand.BrowseUp, s => Browsing(s) && s.QueryEmpty), Any(Key.Back, KeyCommand.BrowseUp, s => Browsing(s) && s.QueryEmpty)],
         Shown: ["←", "Bksp"]);
+    public static readonly LauncherKey BrowseWiden = new("browse.widen", "Search all files for the text instead of this folder (while browsing)",
+        [Ctrl(Key.F, KeyCommand.BrowseWiden, Browsing)], Footer: "Ctrl+F all files");
     public static readonly LauncherKey Select = new("selection.move", "Move the selection",
         [Any(Key.Down, KeyCommand.SelectNext), Any(Key.Up, KeyCommand.SelectPrevious)], Shown: ["↑", "↓", "Tab", "Shift+Tab"]);
     public static readonly LauncherKey Scope = new("scope.cycle", "Next / previous scope",
@@ -174,7 +177,7 @@ internal static class LauncherKeys
 
     /// <summary>The order <c>HandleKey</c> tries them in (the first match wins).</summary>
     internal static readonly LauncherKey[] Handled =
-        [EmacsDown, EmacsUp, Escape, Settings, Help, BrowseSort, BrowseUp, Select, Scope, Tab, BackToAll, Page, Run, Actions, Right,
+        [EmacsDown, EmacsUp, Escape, Settings, Help, BrowseSort, BrowseUp, BrowseWiden, Select, Scope, Tab, BackToAll, Page, Run, Actions, Right,
             ActionsBack, RunRow];
 
     /// <summary>What <paramref name="key"/> does in <paramref name="state"/>; <see cref="KeyCommand.None"/> when the
@@ -256,6 +259,7 @@ internal static class LauncherKeys
         yield return ActionsBack;
         yield return BrowseUp;
         yield return BrowseSort;
+        yield return BrowseWiden;
         yield return Settings;
         yield return Help;
         yield return Escape;

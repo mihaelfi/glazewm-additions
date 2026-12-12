@@ -188,6 +188,7 @@ public sealed class JourneyTests : IDisposable
     [InlineData("send this program to another desktop", "window.move")]   // a paraphrase
     [InlineData("transfre this window to another workspace", "window.move")] // a misspelling
     [InlineData("clipbaord history", "clipboard.find")]
+    [InlineData("search inside this folder", "file.inside")]                 // W1: the # row, from Help
     public void Help_finds_the_feature_and_only_prepares_it(string text, string expected)
     {
         var (rows, top) = Help(text);

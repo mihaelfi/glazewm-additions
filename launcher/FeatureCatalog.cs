@@ -259,9 +259,17 @@ internal static class FeatureCatalog
         },
         F("file.browse", "Browse inside a folder", "Look through a folder without opening Explorer", FeatureCategory.Files,
             "browse inside folder contents list explore", "→ on a folder", "right",
-            new FeatureRoute.Instructions(["Select a folder", "Press → to look inside; ← goes up, Ctrl+S sorts"])) with
+            new FeatureRoute.Instructions(["Select a folder", "Press → to look inside; ← goes up, Ctrl+S sorts, Ctrl+F searches all files instead"])) with
         {
             Intent = I("browse navigate list go explore show", "folder content", "inside", "inside folder|folder content|go into"),
+        },
+        F("file.inside", "Search inside this Explorer folder", "Find files in and below the folder open in Explorer",
+            FeatureCategory.Files, "search find inside within subfolders below files explorer",
+            "# then Search inside this folder", "syntax.front", new FeatureRoute.FrontActions("explorer.searchIn"), "explorer.searchIn",
+            availability: Front) with
+        {
+            Intent = I("search find locate", "file", "inside within below subfolder",
+                "search inside this folder|search this folder|find in this folder|search in the current folder|files in this folder|search explorer folder"),
         },
         F("file.location", "Open a file's or app's location", "Show the file, or the app's program, selected in Explorer", FeatureCategory.Files,
             "location folder explorer show where containing reveal installed program exe executable", "Ctrl+Shift+E", "chord.location",
@@ -406,6 +414,7 @@ internal static class FeatureCatalog
         ["actions.back"] = "← back: the action list's footer shows it",
         ["browse.up"] = "part of file.browse (its steps say ← goes up)",
         ["browse.sort"] = "part of file.browse (its steps say Ctrl+S sorts)",
+        ["browse.widen"] = "part of file.browse and file.inside (the steps and the footer say Ctrl+F searches all files)",
         ["help"] = "F1 is Help itself",
         ["escape"] = "Esc: every footer shows it",
         // Action families (the part of an action id before the dot).

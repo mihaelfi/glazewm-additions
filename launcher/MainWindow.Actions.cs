@@ -96,6 +96,8 @@ public partial class MainWindow
         ActionList.Visibility = Visibility.Visible;
         SearchGlyph.Visibility = Visibility.Collapsed;
         Crumb.Visibility = Visibility.Visible;
+        CrumbClear.Visibility = Visibility.Collapsed;
+        Crumb.ToolTip = null;
         CrumbIcon.Source = item.Icon;
         CrumbGlyph.Text = item.Icon is null ? item.Glyph : "";
         if (item.Icon is null && item.IconPath is not null)
@@ -293,6 +295,11 @@ public partial class MainWindow
     private async Task Execute(ResultItem item, ResultAction action, ActionRow? row, bool confirmed = false)
     {
         if (action.IsInert) return;
+        if (action.BrowseFolder is { } folder)
+        {
+            BrowseFromActions(action, folder);
+            return;
+        }
         if (action.IsSubmenu)
         {
             if (!InActionMode) return;
