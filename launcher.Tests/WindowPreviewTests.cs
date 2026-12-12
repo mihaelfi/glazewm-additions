@@ -284,4 +284,68 @@ public sealed class WindowPreviewTests : IDisposable
         odd.Clean();
         Assert.Equal((PreviewSettings.MinWidth, "auto"), (odd.Width, odd.Position));
     }
+
+    // ---- an app's windows in turn (roadmap R4) ----
+
+    /// <summary>A snapshot where <paramref name="focused"/> (or none) has the focus and its workspace (or
+    /// <paramref name="workspace"/>) is the focused one.</summary>
+    private static (WmSnapshot Wm, List<WmWindow> Running) FocusedOn(WmWindow? focused, IEnumerable<WmWindow> all, string workspace = "11")
+    {
+        var windows = all.Select(w => w with { HasFocus = focused is not null && w.Id == focused.Id }).ToList();
+        var ws = focused?.WorkspaceName ?? workspace;
+        var names = new[] { "11", "12", "13", "14", "15", "web" };
+        return (new WmSnapshot([TestData.Monitor(0, focus: true)], names.Select(n => TestData.Workspace(n, focus: n == ws)).ToList(), windows),
+            windows);
+    }
+
+    private static WmWindow AppWindow(string id, string workspace) => TestData.Window(id, "app", workspace) with { Id = id };
+
+    private static List<string> Cycle(WmWindow start, IReadOnlyList<WmWindow> windows, int presses)
+    {
+        var seen = new List<string>();
+        var current = start;
+        for (int i = 0; i < presses; i++)
+        {
+            var (wm, running) = FocusedOn(current, windows);
+            current = Actions.NextAppWindow(running, wm);
+            // A preview of the same state shows that window and doesn't move the cycle on.
+            Assert.Equal(current.Handle, PreviewTargets.ForApp(running, wm)!.Handle);
+            seen.Add(current.Id);
+        }
+        return seen;
+    }
+
+    [Fact]
+    public void Repeated_use_visits_every_window_of_the_app_in_turn()
+    {
+        var windows = new[] { AppWindow("A", "11"), AppWindow("B", "12"), AppWindow("C", "13") };
+
+        Assert.Equal(["B", "C", "A", "B", "C", "A"], Cycle(windows[0], windows, 6));
+        // The order GlazeWM lists them in doesn't matter.
+        Assert.Equal(["B", "C", "A", "B", "C", "A"], Cycle(windows[0], [windows[2], windows[0], windows[1]], 6));
+        Assert.Equal(["A", "B", "C"], Cycle(windows[2], [windows[1], windows[2], windows[0]], 3));
+    }
+
+    [Fact]
+    public void Two_windows_on_one_workspace_and_names_that_arent_numbers_each_come_once_per_round()
+    {
+        var windows = new[] { AppWindow("w2", "11"), AppWindow("w1", "11"), AppWindow("web", "web"), AppWindow("w3", "13") };
+
+        var round = Cycle(windows[1], windows, 8);
+
+        Assert.Equal(["w2", "w3", "web", "w1", "w2", "w3", "web", "w1"], round);
+    }
+
+    [Fact]
+    public void Without_a_focused_window_of_the_app_one_here_comes_first()
+    {
+        var windows = new[] { AppWindow("A", "11"), AppWindow("B", "12"), AppWindow("C", "13") };
+
+        var (here, running) = FocusedOn(null, windows, workspace: "12");
+        Assert.Equal("B", Actions.NextAppWindow(running, here).Id);
+        var (elsewhere, others) = FocusedOn(null, windows, workspace: "15");
+        Assert.Equal("A", Actions.NextAppWindow(others, elsewhere).Id);
+        var (one, single) = FocusedOn(windows[1], [windows[1]]);
+        Assert.Equal("B", Actions.NextAppWindow(single, one).Id);
+    }
 }

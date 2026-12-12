@@ -102,20 +102,33 @@ internal sealed class Actions
         _usage.Record(new Pick(item.ItemKey, item.GroupKey, item.Kind ?? Ranking.KindOf(item.UsageKey),
             action.UsageWorkspace ?? wm.FocusedWorkspace?.Name), where);
 
-    /// <summary>Focuses an app's open window; repeated use cycles through its windows,
-    /// starting with the ones on the current workspace.</summary>
+    /// <summary>Focuses an app's open window; repeated use cycles through its windows (<see cref="NextAppWindow"/>).</summary>
     public Task FocusOrCycle(IReadOnlyList<WmWindow> runningWindows, WmSnapshot wm) =>
         FocusWindow(NextAppWindow(runningWindows, wm));
 
+    /// <summary>
+    /// The app's window Enter focuses: its windows form a fixed ring (workspace number, then workspace name, then GlazeWM's
+    /// window id and handle), so whatever order GlazeWM lists them in and wherever the focus moved, repeated use visits each
+    /// once per round. With one of them focused, the next in the ring (wrapping); with none, the first one on the current
+    /// workspace, else the first in the ring. Pure: previewing it doesn't move the cycle on.
+    /// </summary>
     internal static WmWindow NextAppWindow(IReadOnlyList<WmWindow> runningWindows, WmSnapshot wm)
     {
         if (runningWindows.Count == 1) return runningWindows[0];
-        var windows = runningWindows
-            .OrderBy(w => w.WorkspaceName == wm.FocusedWorkspace?.Name ? 0 : 1)
+        var ring = runningWindows
+            .OrderBy(w => WorkspaceNumber(w.WorkspaceName))
+            .ThenBy(w => w.WorkspaceName ?? "\uFFFF", StringComparer.OrdinalIgnoreCase)
+            .ThenBy(w => w.Id, StringComparer.Ordinal)
+            .ThenBy(w => w.Handle)
             .ToList();
-        int focused = windows.FindIndex(w => w.HasFocus);
-        return windows[(focused + 1) % windows.Count];
+        int focused = ring.FindIndex(w => w.HasFocus);
+        if (focused >= 0) return ring[(focused + 1) % ring.Count];
+        var here = wm.FocusedWorkspace?.Name;
+        return ring.FirstOrDefault(w => here is not null && w.WorkspaceName == here) ?? ring[0];
     }
+
+    /// <summary>A workspace's number for ordering; names that aren't numbers come after every number.</summary>
+    private static long WorkspaceNumber(string? name) => long.TryParse(name, out long n) ? n : long.MaxValue;
 
     /// <summary>Starts the app and sends its next new window to a workspace.</summary>
     public async Task LaunchOn(AppEntry app, string workspace, bool follow)
