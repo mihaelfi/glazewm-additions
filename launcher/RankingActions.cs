@@ -16,7 +16,7 @@ internal static class RankingActions
         if (Ranking.IsPrivate(kind)) return null;
         var text = Ranking.QueryKey(Query.Parse(rawQuery ?? "").Text);
         var key = item.ItemKey;
-        var why = usage.Explain(key, item.GroupKey, text, learn);
+        var why = item.WithRankNote(usage.Explain(key, item.GroupKey, text, learn));
         var then = rawQuery ?? "";
         return new ResultAction(Title, "\uE8CB", null, Children: () => Children(usage, item, kind, text, key, why, then),
             Flags: ActionFlags.NoShortcuts, Detail: why);

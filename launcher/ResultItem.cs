@@ -54,6 +54,12 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public int? SubtitleMatchStart { get; init; }
     /// <summary>The user's alias that found this result; shown as a tag after the title, which isn't highlighted then.</summary>
     public string? MatchedAlias { get; init; }
+    /// <summary>The dependency or build folder (<c>node_modules</c>) this file index result is in, which ranks it after
+    /// everything else that matches (<see cref="BuildFolderRule"/>); null for every other result.</summary>
+    public string? RankedLowerIn { get; init; }
+    /// <summary><paramref name="why"/> (the learned part of <see cref="Why"/>) with the build-folder note added.</summary>
+    public string? WithRankNote(string? why) => RankedLowerIn is not { } folder ? why
+        : (why is null ? "" : why + " · ") + $"In a {folder} folder: ranked lower";
     /// <summary>The key the result's aliases are saved under (<see cref="AliasKinds"/>); null when it can't have aliases.
     /// <see cref="SearchEngine.ActionsFor"/> adds "Add alias…" and "Aliases ›" for it.</summary>
     public string? AliasKey { get; init; }

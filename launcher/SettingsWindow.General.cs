@@ -45,6 +45,8 @@ public partial class SettingsWindow
         HomeKeysTip.IsChecked = s.Home.KeysTip;
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
         LearnFromPicks.IsChecked = s.Search.LearnFromPicks;
+        DemoteBuildFolders.IsChecked = s.Search.DemoteBuildFolders;
+        if (!BuildFoldersBox.IsKeyboardFocusWithin) BuildFoldersBox.Text = string.Join(", ", s.Search.BuildFolders);
         FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
         FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
         FocusBorderRadiusBox.Text = s.FocusBorder.CornerRadius.ToString();
@@ -282,6 +284,24 @@ public partial class SettingsWindow
 
     private void LearnFromPicks_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(LearnFromPicks, (s, on) => s.Search.LearnFromPicks = on);
+
+    private void DemoteBuildFolders_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(DemoteBuildFolders, (s, on) => s.Search.DemoteBuildFolders = on, BuildFoldersStatus, clearOnSave: true);
+
+    private void BuildFolders_LostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) =>
+        SaveBuildFolders(BuildFolderRule.Parse(BuildFoldersBox.Text));
+
+    private void BuildFoldersDefault_Click(object sender, RoutedEventArgs e) => SaveBuildFolders([.. BuildFolderRule.Defaults]);
+
+    /// <summary>Saves the folder names (an empty box ranks nothing lower) and shows them as saved.</summary>
+    private void SaveBuildFolders(List<string> names)
+    {
+        BuildFoldersBox.Text = string.Join(", ", names);
+        if (names.SequenceEqual(_settings.Current.Search.BuildFolders, StringComparer.Ordinal)) return;
+        BuildFoldersStatus.Text = _settings.Update(s => s.Search.BuildFolders = names)
+            ? names.Count == 0 ? "Saved: no folder is ranked lower." : $"Saved: {names.Count} folder names."
+            : NotSaved;
+    }
 
     private System.Windows.Threading.DispatcherTimer? _resetRankingTimer;
 

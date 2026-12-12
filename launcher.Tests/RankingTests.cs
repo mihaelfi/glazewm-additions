@@ -19,6 +19,104 @@ public sealed class RankingTests : IDisposable
 
     private static string[] Titles(IEnumerable<ResultItem> rows) => rows.Select(r => r.Title).ToArray();
 
+    // ---- files in dependency and build folders rank lower (BuildFolderRule) ----
+
+    private const string Cottage = @"C:\w\FE\node_modules\@mui\icons-material\Cottage.js";
+
+    private static IndexHit FileHit(string path, int score = 800) => new(path, Path.GetFileName(path), false, 1, 1, score, (0, 3));
+
+    /// <summary>The real file provider with a fake GlazeIndex answering <paramref name="hits"/>, a desktop "GitHub Copilot"
+    /// window and a "Copilot" app (both match <c>cot</c> only letter by letter).</summary>
+    private (SearchEngine Engine, FileSearchProvider Files) BuildFolderCase(SettingsStore? settings, params IndexHit[] hits)
+    {
+        var files = new FileSearchProvider(new IndexClient("GlazeLauncher.Tests.unused"), TestData.Shell(), settings)
+        {
+            Searcher = (_, _) => Task.FromResult<IndexReply?>(new IndexReply("", hits, true)),
+        };
+        var window = TestData.Window("GitHub Copilot", "copilot", "12");
+        var windows = new FakeProvider(ResultKind.Window, context =>
+            [new ProviderResult(TestData.Item("GitHub Copilot", "win:copilot"), context.Match("GitHub Copilot"), window)], priority: 24);
+        var apps = new FakeProvider(ResultKind.App, context =>
+        [
+            new ProviderResult(new ResultItem
+            {
+                Id = "app:copilot", Title = "Copilot", UsageKey = "app:copilot", IconPath = @"C:\tools\bin\copilot.exe", Actions = _ => [],
+            }, context.Match("Copilot")),
+        ], priority: 12);
+        return (Engine(files, windows, apps), files);
+    }
+
+    /// <summary>Searches until the file answer is in (the first search only sends the request).</summary>
+    private static List<ResultItem> Settled(SearchEngine engine, FileSearchProvider files, string text, SearchScope scope = SearchScope.All)
+    {
+        engine.Search(Query.Parse(text), TestData.Snapshot(), scope);
+        Assert.True(SpinWait.SpinUntil(() => !files.Busy, TimeSpan.FromSeconds(5)));
+        return engine.Search(Query.Parse(text), TestData.Snapshot(), scope);
+    }
+
+    [Fact]
+    public void A_file_in_node_modules_is_never_the_top_hit_over_a_window_or_app()
+    {
+        var (engine, files) = BuildFolderCase(null, FileHit(Cottage));
+
+        var rows = Settled(engine, files, "cot");
+
+        Assert.Equal("Top hit", rows[0].Title);
+        Assert.Equal("GitHub Copilot", rows[1].Title);
+        var cottage = Assert.Single(rows, r => r.Title == "Cottage.js"); // still in its section
+        Assert.Equal("node_modules", cottage.RankedLowerIn);
+        Assert.Contains("In a node_modules folder: ranked lower", cottage.Why);
+        Assert.Null(rows.Single(r => r.Title == "Copilot").RankedLowerIn); // an app in a bin folder isn't a file result
+    }
+
+    [Fact]
+    public void An_ordinary_file_still_wins_and_comes_before_build_folder_files_under_Files()
+    {
+        var (engine, files) = BuildFolderCase(null, FileHit(Cottage, 1000), FileHit(@"C:\docs\Cottage plan.txt", 600),
+            FileHit(@"C:\src\app\bin\Debug\cot.dll", 900));
+
+        Assert.Equal("Cottage plan.txt", Settled(engine, files, "cot")[1].Title);
+        var scoped = Settled(engine, files, "cot", SearchScope.Files);
+        Assert.Equal(["Cottage plan.txt", "Cottage.js", "cot.dll"], Titles(scoped));
+    }
+
+    [Theory]
+    [InlineData("cot", "node_modules")]
+    [InlineData("node_modules cot", null)]
+    [InlineData("node cot", null)]           // 4 letters that start the folder's name
+    [InlineData("nod cot", "node_modules")]  // fewer don't
+    [InlineData(@"in:C:\w cot", null)]
+    [InlineData(@"icons-material\cot", null)] // a typed path
+    [InlineData("cot sort:size", null)]       // GlazeIndex's order stands
+    public void Naming_the_folder_or_asking_for_a_place_keeps_its_files_as_usual(string text, string? lowerIn)
+    {
+        var (engine, files) = BuildFolderCase(null, FileHit(Cottage));
+
+        var rows = Settled(engine, files, text, SearchScope.Files);
+
+        Assert.Equal(lowerIn, Assert.Single(rows, r => r.Title == "Cottage.js").RankedLowerIn);
+    }
+
+    [Fact]
+    public void Turned_off_files_in_build_folders_rank_as_before()
+    {
+        var settings = TestData.Settings(_dir, """{ "search": { "demoteBuildFolders": false } }""");
+        var (engine, files) = BuildFolderCase(settings, FileHit(Cottage));
+
+        var rows = Settled(engine, files, "cot");
+
+        Assert.Equal("Cottage.js", rows[1].Title);
+        Assert.Null(rows[1].RankedLowerIn);
+    }
+
+    [Fact]
+    public void Build_folder_names_are_cleaned_and_a_missing_list_is_the_default()
+    {
+        Assert.Equal(["node_modules", "bin", "my build"], BuildFolderRule.Parse(" node_modules , \\bin\\; BIN, a\\b,,\n my build "));
+        Assert.Equal(BuildFolderRule.Defaults, BuildFolderRule.Clean(null));
+        Assert.Equal(["out"], TestData.Settings(_dir, """{ "search": { "buildFolders": [" out ", "OUT"] } }""").Current.Search.BuildFolders);
+    }
+
     // ---- the other strong match stays in reach while typing (roadmap R7) ----
 
     private static readonly WmWindow EdgeOn12 = TestData.Window("Microsoft Edge", "msedge", "12") with { Id = "edge-12" };

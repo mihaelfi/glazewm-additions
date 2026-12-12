@@ -358,6 +358,9 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   200+ picks, and only within ±30 of the Stage 1 score. Only if the report shows room left.
 - **Tuning from the log** · `idea` · S. Replay the log to tune the half-lives, the 1.5 credit and the latch count; a
   hidden "ranking lab" settings page to look at the numbers.
+- **Files in dependency and build folders rank lower** · `done 2026-12-12` · S. `cot` made `node_modules\…\Cottage.js`
+  the top hit above the Copilot window; such files now come after everything else (Search & ranking, on by default, with
+  an editable folder list). Watch whether `bin`/`dist`/`build` hide a file you wanted (type the folder's name or turn it off).
 
 ### Actions on results
 

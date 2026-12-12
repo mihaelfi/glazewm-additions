@@ -457,6 +457,17 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Learn from what I pick: what you pick for what you type comes first next time among equally good matches; picked 3 times for the same text, it comes first for that text. Off: only how often and how lately you used it"/>
           </CheckBox>
+          <CheckBox x:Name="DemoteBuildFolders" Click="DemoteBuildFolders_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Rank files in dependency and build folders lower: file index results inside these folders come after everything else that matches (they still show under Files). Typing the folder's name or in: keeps them as usual"/>
+          </CheckBox>
+          <DockPanel Margin="24,4,0,0">
+            <Button DockPanel.Dock="Right" Content="Default" Margin="8,0,0,0" Click="BuildFoldersDefault_Click"/>
+            <TextBox x:Name="BuildFoldersBox" TextWrapping="Wrap" AcceptsReturn="False" MinHeight="40" VerticalContentAlignment="Top"
+                     LostKeyboardFocus="BuildFolders_LostFocus" KeyDown="Field_KeyDown"
+                     AutomationProperties.Name="Dependency and build folder names, separated by commas"/>
+          </DockPanel>
+          <TextBlock x:Name="BuildFoldersStatus" Style="{StaticResource Muted}" Margin="24,4,0,6"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,6"
                      Text="Ctrl+K › Ranking on a result says why it's there, and pins it first for the typed text or forgets what was learned about it. Reset forgets what was learned for typed text and every pin; how often you open things (the home screen's Recent) stays."/>
           <StackPanel Orientation="Horizontal">

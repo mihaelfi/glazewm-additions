@@ -123,11 +123,15 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
         var known = shell.Folders.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shortcutRoots = ShortcutRoots(settings?.Current);
+        // Sorted by size or date, GlazeIndex's order stands; by relevance, hits in node_modules, bin … come last.
+        var buildFolders = sort == FileQuery.ByScore ? BuildFolderRule.For(settings?.Current.Search ?? DefaultSearch, text) : null;
         var list = new List<ProviderResult>(hits.Count);
         foreach (var hit in hits)
-            if (!known.Contains(hit.Path) && !IsInside(hit.Path, shortcutRoots)) list.Add(ToResult(hit, context, sort, list.Count));
+            if (!known.Contains(hit.Path) && !IsInside(hit.Path, shortcutRoots)) list.Add(ToResult(hit, context, sort, list.Count, buildFolders));
         return list;
     }
+
+    private static readonly SearchSettings DefaultSearch = new();
 
     /// <summary>The shortcut folders (<c>indexedFolders</c>), each ending in a backslash, while the shortcuts provider is
     /// on: what's inside them shows as shortcut results, not again as plain index hits.</summary>
@@ -245,7 +249,9 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
 
     /// <param name="sort">How GlazeIndex sorted the hits: by size or date, each row carries its place
     /// (<see cref="ProviderResult.SortedAt"/>), except one an alias found (the alias decides its place).</param>
-    private static ProviderResult ToResult(IndexHit hit, SearchContext context, string sort = FileQuery.ByScore, int at = 0)
+    /// <param name="buildFolders">Marks a hit inside a dependency or build folder to rank last (not one an alias found).</param>
+    private static ProviderResult ToResult(IndexHit hit, SearchContext context, string sort = FileQuery.ByScore, int at = 0,
+        BuildFolderRule? buildFolders = null)
     {
         var terms = context.Terms;
         // Below every app that matches by name or word start; above loose (subsequence) matches. GlazeIndex matches words
@@ -263,7 +269,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             subtitle = $"{(hit.Folder ? "Folder" : "File")} · modified {modified:yyyy-MM-dd HH:mm} · {Format.Size(hit.Size)} · "
                 + (Path.GetDirectoryName(hit.Path) ?? hit.Path);
         }
-        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, subtitle, matches: matches, alias: alias), match,
+        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, subtitle, matches: matches, alias: alias,
+                rankedLowerIn: alias is null ? buildFolders?.FolderOf(hit.Path) : null), match,
             SortedAt: sort != FileQuery.ByScore && alias is null ? at : null);
     }
 
@@ -287,7 +294,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     /// in the search box instead.</summary>
     internal static ResultItem Item(string path, string name, bool folder, long? size, (int Start, int Length)? highlight,
         string? subtitle = null, int[]? matches = null, bool excluded = false, string? alias = null, bool browsable = true,
-        string? completePath = null)
+        string? completePath = null, string? rankedLowerIn = null)
     {
         var parent = Path.GetDirectoryName(path) ?? path;
         var sizeText = size is { } bytes ? Format.Size(bytes) + " · " : "";
@@ -301,6 +308,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             UsageKey = KeyPrefix + path,
             AliasKey = KeyPrefix + path,
             MatchedAlias = alias,
+            RankedLowerIn = rankedLowerIn,
             BrowsePath = folder && browsable ? path : null,
             CompletePath = completePath,
             FixedTitleMatches = matches ?? (highlight is { Length: > 0 } h && h.Start + h.Length <= name.Length

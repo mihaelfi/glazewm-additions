@@ -84,6 +84,10 @@ internal static class SettingsIndex
         new("SectionOrderList", ["search.sectionOrder"], "section order sort arrange move up down", "Order of the sections in All"),
         new("OpenWindowsFirst", ["search.openWindowsFirst"], "ranking rank windows first order"),
         new("LearnFromPicks", ["search.learnFromPicks"], "learn learned picks ranking order adapt smart frecency latch typed text first"),
+        new("DemoteBuildFolders", ["search.demoteBuildFolders"],
+            "rank lower demote dependency build folders node_modules bin obj dist target packages noise files ranking"),
+        new("BuildFoldersBox", ["search.buildFolders"],
+            "dependency build folder names node_modules bin obj dist target packages .git noise list", "Dependency and build folder names"),
         new("ResetRanking", [], "reset forget clear learned ordering ranking picks pins unpin", "Reset learned ordering"),
         new("WebSearchUrlBox", ["search.webSearchUrl"], "web search engine bing google duckduckgo ?? address url"),
         // Windows & preview

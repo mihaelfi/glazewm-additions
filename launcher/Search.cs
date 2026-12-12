@@ -443,7 +443,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         LastCandidates = candidates;
         foreach (var item in rows)
             if (!item.IsHeader && item.UsageKey.Length > 0 && !(item.Kind is { } kind && Ranking.IsPrivate(kind)))
-                item.Explain = () => usage.Explain(item.ItemKey, item.GroupKey, text, learn);
+                item.Explain = () => item.WithRankNote(usage.Explain(item.ItemKey, item.GroupKey, text, learn));
         return rows;
     }
 
@@ -610,10 +610,13 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             return c != 0 ? c : StringComparer.Ordinal.Compare(a.Result.Item.Id, b.Result.Item.Id);
         }
 
-        /// <summary>The keys that come before the score: 0 when only the score (and below) tells them apart.</summary>
+        /// <summary>The keys that come before the score: 0 when only the score (and below) tells them apart. A file in a
+        /// dependency or build folder (<see cref="ResultItem.RankedLowerIn"/>) comes after everything else of its lead.</summary>
         public static int CompareGroup(Ranked a, Ranked b)
         {
             int c = b.Lead.CompareTo(a.Lead);
+            if (c != 0) return c;
+            c = (a.Result.Item.RankedLowerIn is not null).CompareTo(b.Result.Item.RankedLowerIn is not null);
             if (c != 0) return c;
             c = b.Result.Match.Quality.CompareTo(a.Result.Match.Quality);
             if (c != 0) return c;

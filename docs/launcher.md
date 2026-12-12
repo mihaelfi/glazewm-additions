@@ -515,6 +515,13 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   tier a **title match comes before a subtitle match**. The case of the text doesn't matter (matched without copying it).
   Within one match tier, a title that starts with the query comes first (`app-notes` finds `app-notes.txt` before
   `my-app-notes.txt`, which matches as whole words too), then a concrete open window on another workspace, then open windows on the current workspace, then app and command results. Provider priority and a bounded usage boost refine the order within each group.
+  **Files in dependency and build folders come last** (Search & ranking › "Rank files in dependency and build folders
+  lower", on by default; `BuildFolderRule.cs`): a file index result with `node_modules`, `bin`, `obj`, `.git`, `dist`,
+  `build` … above it ranks after everything else that matches, before the tier, so `cot` gives the GitHub Copilot window
+  as the top hit, not `node_modules\…\Cottage.js`; it still shows under Files, after the ordinary files. Only a pin or a
+  latch for the typed text beats it. Typing the folder's name (`node_modules`, or 4+ letters it starts with: `node`), an
+  `in:` filter, a typed path, an alias or a `sort:` order keep them as usual. Apps, windows, shortcuts and favorites are
+  never affected (an app in a `bin` folder ranks as before); Ctrl+K › Ranking says "In a node_modules folder: ranked lower".
   **The order learns from what you pick** (Search & ranking › "Learn from what I pick", on by default; `UsageStore.cs`).
   Only an action that worked counts: one that fails, is cancelled, finds its window or tab gone, or whose UAC prompt is
   declined adds nothing to the scores, the typed-text picks or the pick log; an action the launcher waits for (a plugin's)
@@ -883,6 +890,9 @@ is the launcher's behaviour from before the key existed.
   "search": {
     "openWindowsFirst": true,
     "learnFromPicks": true,
+    "demoteBuildFolders": true,
+    "buildFolders": ["node_modules", "bin", "obj", ".git", ".vs", "packages", "dist", "build", "target", "__pycache__",
+      ".venv", ".gradle", ".idea"],
     "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true,
       "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true, "clipboard": true,
       "settingsPages": true, "calculator": true, "paths": true, "env": true, "webSearch": true },
@@ -1025,6 +1035,10 @@ described below.
   below the first row counts 1.5. On by default because it only reorders matches that are about equally good (at most 30
   points inside one tier) or after three identical picks, says why on every row, and can be undone (Forget, Reset). Off:
   the older boost (`min(4·use, 12) + min(8·workspace use, 24)`); pins still apply, the pick log is still kept.
+- `search.demoteBuildFolders` (default `true`) and `search.buildFolders` (folder names, any case; a missing list is the
+  default above, `[]` demotes nothing): file index results inside one of those folders rank after everything else that
+  matches (Using it, the order paragraph). Off: exactly the order before 2026-12-12. GlazeIndex's own `demoted` names
+  (File index page) only order files among themselves and are a separate list.
 - `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
   off is hidden, and its prefix types as a normal character (`folders` and `files` both stand behind `?`; `windows`,
   `tabs` and `explorerTabs` behind `<`; `tabs`, `explorerTabs` and `favorites` behind `^`). Go to workspace (`@N`) has no switch.
@@ -1136,7 +1150,9 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   and Web search share the Files row, Windows actions the Commands row) and its prefix (`??` for Web search). Order in All (`search.sectionOrder`): every section in its current order (built-in ones, then each plugin search with its
   plugin's name), each with its rows in All, "0 rows: not in All", "off", "plugin off" or "not connected", and its prefix as
   a tag; Move up / Move down (or Alt+↑ / Alt+↓ in the list) save at once, Reset to default clears the setting.
-  Ranking: "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), a line on
+  Ranking: "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), "Rank
+  files in dependency and build folders lower" (`search.demoteBuildFolders`) with its folder names (`search.buildFolders`;
+  comma-separated, saved on leaving the field or Enter; Default puts the list back), a line on
   Ctrl+K › Ranking, **Reset learned ordering** (click again within 4 s; forgets every learned text and pin, keeps use and
   the pick log) and a count of what was learned. Web search's address (`search.webSearchUrl`; saved on leaving
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
@@ -1689,6 +1705,13 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
+  `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
+  `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made
+  `…\node_modules\@mui\icons-material\Cottage.js` the top hit above the open GitHub Copilot window. Such file index
+  results now come after everything else of their lead (pins and latches still win), also under Files; the folder's name,
+  `in:`, a typed path, an alias or `sort:` keep them as usual. Setting `search.demoteBuildFolders` (on) and
+  `search.buildFolders`. Tests in `RankingTests.cs` (top hit, Files order, the exceptions, off = old order, list cleaning).
 - **R7 follow-up after the live check** (`Search.cs` `Alternative`/`MatchedWord`, `ResultItem.Running`,
   `BrowserTabSearchProvider.cs`, `PluginSearchProvider.cs`): on the live launcher the pair was the Edge tab "Copilot" and
   the consumer Copilot app that wasn't open, because "GitHub Copilot" didn't start with "Copilot"; at "cop" the window

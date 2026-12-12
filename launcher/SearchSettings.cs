@@ -14,6 +14,14 @@ internal sealed class SearchSettings
     /// user had to move down to counts more. Off: the older frecency boost only. Pins work either way.</summary>
     public bool LearnFromPicks { get; set; } = true;
 
+    /// <summary>File index results inside a dependency or build folder (<see cref="BuildFolders"/>) come after everything
+    /// else that matches, so <c>node_modules\…\Cottage.js</c> never beats an app or window for <c>cot</c>
+    /// (<see cref="BuildFolderRule"/>). Off: they rank like any other file.</summary>
+    public bool DemoteBuildFolders { get; set; } = true;
+
+    /// <summary>The folder names <see cref="DemoteBuildFolders"/> looks for in a file's path (any level, any case).</summary>
+    public List<string> BuildFolders { get; set; } = [.. BuildFolderRule.Defaults];
+
     public ProviderSwitches Providers { get; set; } = new();
 
     public SectionSizes SectionSizes { get; set; } = new();

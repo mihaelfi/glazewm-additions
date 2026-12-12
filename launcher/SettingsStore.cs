@@ -220,6 +220,7 @@ internal sealed class SettingsStore : IDisposable
         var sizes = search.SectionSizes ??= new();
         foreach (var (get, set) in SectionSizes.ByKind.Values) set(sizes, Math.Clamp(get(sizes), 0, SectionSizes.Max));
         search.SectionOrder = SectionOrder.Clean(search.SectionOrder);
+        search.BuildFolders = BuildFolderRule.Clean(search.BuildFolders);
         // A template that isn't usable is kept as written (the user can fix it); the search falls back to the default.
         search.WebSearchUrl = search.WebSearchUrl?.Trim() is { Length: > 0 } webUrl ? webUrl : WebSearchProvider.DefaultUrl;
         var folders = s.Folders ??= new();
