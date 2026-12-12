@@ -33,7 +33,7 @@ internal static class Scopes
             [ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite], LooseHint: true,
             Empty: "No tabs: open Chrome, Edge or Explorer tabs, or add a favorites folder in Settings › Browser & tabs"),
         new(SearchScope.Files, "Files", '?', "Search files and folders…", "files", [ResultKind.File, ResultKind.Shortcut, ResultKind.Path],
-            Empty: "Type 3 letters to search files, *.zip for a type"),
+            Empty: "Type a few letters to search files, *.zip for a type"),
         new(SearchScope.Env, "Env", '%', "Search environment variables and folders…", "env", [ResultKind.Env]),
         new(SearchScope.Commands, "Commands", '>', "Search commands…", "commands", [ResultKind.Command], LooseHint: true),
         new(SearchScope.Settings, "Windows settings", '$', "Search Windows settings and Control Panel…", "Windows settings", [ResultKind.Setting], LooseHint: true),

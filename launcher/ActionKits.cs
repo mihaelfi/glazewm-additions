@@ -349,6 +349,19 @@ internal static class ActionKits
         if (Actions.HasWindowsTerminal) shells.Add(("Terminal", Actions.ShellKind.Terminal));
         shells.Add((Actions.PowerShellName, Actions.ShellKind.PowerShell));
         shells.Add(("Command Prompt", Actions.ShellKind.Cmd));
+        // shell.default: the chosen one first, so its row gets Ctrl+↵ and Ctrl+Shift+C.
+        var first = PreferredShell() switch
+        {
+            ShellSettings.PowerShell => Actions.ShellKind.PowerShell,
+            ShellSettings.Cmd => Actions.ShellKind.Cmd,
+            _ => (Actions.ShellKind?)null,
+        };
+        if (first is { } preferred && shells.FindIndex(s => s.Kind == preferred) is > 0 and var at)
+        {
+            var chosen = shells[at];
+            shells.RemoveAt(at);
+            shells.Insert(0, chosen);
+        }
 
         var rows = new List<ResultAction>(shells.Count * 2);
         for (int i = 0; i < shells.Count; i++)
@@ -365,6 +378,9 @@ internal static class ActionKits
         return new ResultAction(title, TerminalGlyph, null, Children: () => rows,
             Detail: mainShortcuts ? null : folder, Id: "shell.menu");
     }
+
+    /// <summary><c>shell.default</c> (set by the app; tests leave the default order).</summary>
+    internal static Func<string> PreferredShell { get; set; } = () => ShellSettings.Auto;
 
     /// <summary>Actions for a folder from the file index: open, a shell in it (Ctrl+Enter, elevated with Ctrl+Shift+Enter).</summary>
     public static IReadOnlyList<ResultAction> Folder(string path, bool excluded = false) =>

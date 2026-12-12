@@ -14,7 +14,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     public const string KeyPrefix = "path:";
     private const int MinLimit = 12;
     private const int ScopedLimit = 60; // the Files scope (?)
-    private const int MinLetters = 3;
+    private int MinLetters => settings?.Current.Search.FileMinLetters ?? SearchSettings.DefaultFileMinLetters;
     private const int MaxRecents = 8;
 
     /// <summary>How soon an answer GlazeIndex gave while still indexing is asked for again.</summary>

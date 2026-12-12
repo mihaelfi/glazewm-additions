@@ -960,6 +960,7 @@ is the launcher's behaviour from before the key existed.
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true, "wordStartActionFilter": true },
   "actions": { "consistent": false },
+  "shell": { "default": "" },
   "accessibility": { "announceResults": true, "reduceMotion": false },
   "fileIndex": { "autoStart": true, "exePath": null },
   "clipboard": { "keepAfterRestart": true, "maxSizeMB": 1024, "keepEntries": 0, "keepDays": 0, "images": true, "files": true,
@@ -1154,7 +1155,13 @@ described below.
   means every file. Rules without `exe` are dropped on load.
 - `workspaceOrder`: `"primaryFirst"` (the default: group 1, `11`–`19`, is the Windows primary monitor, the others follow
   left to right) or `"leftToRight"` (every monitor by position, the primary too), for a GlazeWM config that binds
-  `11`–`19` to the leftmost monitor. A change re-syncs the workspaces at once. See Workspace manager.
+  `11`–`19` to the leftmost monitor. A change re-syncs the workspaces at once. See Workspace manager. Settings › General ›
+  Workspaces, "Number the monitors left to right".
+- `shell.default` (default `""`): the shell Open shell › lists first, which Ctrl+↵ on a folder and Ctrl+Shift+C open:
+  `terminal`, `powershell` (7 when on PATH) or `cmd`; empty means Terminal when installed, else PowerShell (as before).
+  Settings › Files & folders › Shell listed first.
+- `search.fileMinLetters` (default `3`, 1–6): file search asks GlazeIndex from this many letters on. Settings › Files &
+  folders › File search.
 
 - Alias targets are a result's alias key (`AliasKinds`): its usage key for apps, folders, favorites, shortcuts, commands,
   Settings pages and plugin items (the same IDs `usage.json` uses), and `path:`, `url:`, `win:`, `clip:` and `key:` for the
@@ -1294,7 +1301,7 @@ in the list ends the search.
 - **Tests** (`SettingsIndexTests.cs`) read `SettingsWindow.xaml`: every indexed control is on exactly one page and in the
   index once, every named check box, field, list and button on a page is indexed or listed as part of another
   (`SettingsIndex.NotSettings`), every leaf key of a default `settings.json` is behind a control (except
-  `SettingsIndex.KeysWithoutControl`: `version`, `workspaceOrder`, `fileIndex.exePath`) and every index key exists, old and
+  `SettingsIndex.KeysWithoutControl`: `version`, `fileIndex.exePath`) and every index key exists, old and
   new page names resolve, and the matching.
 
 ## Workspace manager
@@ -1839,6 +1846,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     starts it (whatever `fileIndex.autoStart` says); folder browsing's note no longer points at a developer doc; an empty
     Windows, Tabs, Files or Calculator scope says why and how to fill it, as Clipboard did; the footer counts the actions
     without a key; the action list's footer has one back hint.
+  - **Settings that had no control** (`Settings.cs` `ShellSettings`, `SearchSettings.FileMinLetters`, `SettingsStore.cs`,
+    `ActionKits.ShellMenu`/`PreferredShell`, `FileSearchProvider.MinLetters`, General and Files & folders pages,
+    `SettingsIndex.cs`): `workspaceOrder` (General › Workspaces), a new `shell.default` (which shell comes first, so
+    Ctrl+↵ and Ctrl+Shift+C open it) and a new `search.fileMinLetters` (3 by default). Not done: a "Recent memory"
+    setting; the half-lives are kept per row in `ranking.db` by kind, and the backlog's "Tuning from the log" is to set them
+    from data first.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

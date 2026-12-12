@@ -9,6 +9,11 @@ internal sealed class SearchSettings
     /// Off: the tier, then the score (match, provider and frecency) decide alone.</summary>
     public bool OpenWindowsFirst { get; set; } = true;
 
+    public const int DefaultFileMinLetters = 3, MaxFileMinLetters = 6;
+
+    /// <summary>File search asks GlazeIndex from this many letters on (1–6); fewer letters find too much to be useful.</summary>
+    public int FileMinLetters { get; set; } = DefaultFileMinLetters;
+
     /// <summary>"Learn from what I pick" (<see cref="UsageStore"/>): the text typed when a result was picked lifts it the
     /// next time, inside its match tier (a pick made 3 times for the same text puts it first for that text), and a pick the
     /// user had to move down to counts more. Off: the older frecency boost only. Pins work either way.</summary>

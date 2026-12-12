@@ -26,6 +26,7 @@ public partial class App
         var learningSettings = _settings;
         _usage.Learning = () => learningSettings.Current.Search.LearnFromPicks;
         WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
+        ActionKits.PreferredShell = () => _settings.Current.Shell.Default;
         _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
         // An alias's target is described by the provider that has it (IAliasTargets), or by its plugin.
         SearchEngine? search = null;

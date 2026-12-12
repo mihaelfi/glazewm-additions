@@ -295,6 +295,11 @@
           </Grid>
           <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="When a GlazeWM keybinding turns this binding mode on, the launcher opens or closes at once, like its hotkey. That lets GlazeWM own the key without starting a process per press. The launcher's own hotkey still works while GlazeWM is paused or not running."/>
+          <ContentControl Style="{StaticResource Section}" Content="WORKSPACES"/>
+          <CheckBox x:Name="WorkspaceOrderLeftToRight" Click="WorkspaceOrderLeftToRight_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Number the monitors left to right: workspaces 11–19 on the leftmost, 21–29 on the next. Off: the Windows primary monitor gets 11–19, the others follow left to right. Changing it syncs the workspaces at once."/>
+          </CheckBox>
           <TextBlock x:Name="GeneralStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 
@@ -610,6 +615,25 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Open folders in an Explorer tab. Enter on a folder switches to a tab already showing it (on any workspace), or opens it in a new tab of an Explorer window, one on this workspace first; Shift+Enter opens a new window. Off: every folder opens in a new window."/>
           </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="SHELL LISTED FIRST"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
+                     Text="Open shell › on folders and files lists this one first: Ctrl+Enter on a folder and Ctrl+Shift+C open it."/>
+          <WrapPanel>
+            <CheckBox x:Name="ShellAuto" Tag="" Click="ShellDefault_Click" Margin="0,0,16,0" Content="Terminal when installed (default)"/>
+            <CheckBox x:Name="ShellTerminal" Tag="terminal" Click="ShellDefault_Click" Margin="0,0,16,0" Content="Windows Terminal"/>
+            <CheckBox x:Name="ShellPowerShell" Tag="powershell" Click="ShellDefault_Click" Margin="0,0,16,0" Content="PowerShell"/>
+            <CheckBox x:Name="ShellCmd" Tag="cmd" Click="ShellDefault_Click" Content="Command Prompt"/>
+          </WrapPanel>
+          <ContentControl Style="{StaticResource Section}" Content="FILE SEARCH"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="FileMinLettersBox" Width="80" Tag="search.fileMinLetters" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       Text="Letters before file search starts (1–6; 3 by default). Fewer find more, and sooner."/>
+          </Grid>
           <ContentControl Style="{StaticResource Section}" Content="SHORTCUT FOLDERS"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6"
                      Text="Everything in these folders becomes a result (type ? for files and shortcuts): shortcuts to folders, network shares, files and apps, web links, and plain files. Subfolders show as groups. Network targets are never contacted until you open one. Changes in the folders show up by themselves."/>

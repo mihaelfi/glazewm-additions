@@ -225,6 +225,7 @@ internal sealed class SettingsStore : IDisposable
         var sizes = search.SectionSizes ??= new();
         foreach (var (get, set) in SectionSizes.ByKind.Values) set(sizes, Math.Clamp(get(sizes), 0, SectionSizes.Max));
         search.SectionOrder = SectionOrder.Clean(search.SectionOrder);
+        search.FileMinLetters = Math.Clamp(search.FileMinLetters, 1, SearchSettings.MaxFileMinLetters);
         search.BuildFolders = BuildFolderRule.Clean(search.BuildFolders);
         // A template that isn't usable is kept as written (the user can fix it); the search falls back to the default.
         search.WebSearchUrl = search.WebSearchUrl?.Trim() is { Length: > 0 } webUrl ? webUrl : WebSearchProvider.DefaultUrl;
@@ -237,6 +238,8 @@ internal sealed class SettingsStore : IDisposable
         s.Navigation ??= new();
         s.Accessibility ??= new();
         s.Actions ??= new();
+        var shell = s.Shell ??= new();
+        shell.Default = ShellSettings.All.FirstOrDefault(v => string.Equals(v, shell.Default?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? ShellSettings.Auto;
         var windowActions = s.WindowActions ??= new();
         windowActions.RestartTimeoutSeconds = Math.Clamp(windowActions.RestartTimeoutSeconds,
             WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds);

@@ -29,6 +29,9 @@ public partial class SettingsWindow
         AnnounceResults.IsChecked = s.Accessibility.AnnounceResults;
         ReduceMotion.IsChecked = s.Accessibility.ReduceMotion;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
+        WorkspaceOrderLeftToRight.IsChecked = s.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
+        ShowShellDefault(s.Shell.Default);
+        FileMinLettersBox.Text = s.Search.FileMinLetters.ToString();
         WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
         FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
@@ -192,6 +195,7 @@ public partial class SettingsWindow
         ["width"] = (LauncherSettings.MinWindowWidth, LauncherSettings.MaxWindowWidth, s => s.WindowWidth, (s, v) => s.WindowWidth = v),
         ["preview.width"] = (PreviewSettings.MinWidth, PreviewSettings.MaxWidth, s => s.Preview.Width, (s, v) => s.Preview.Width = v),
         ["home.recent"] = (0, HomeSettings.MaxRows, s => s.Home.Recent, (s, v) => s.Home.Recent = v),
+        ["search.fileMinLetters"] = (1, GlazeLauncher.SearchSettings.MaxFileMinLetters, s => s.Search.FileMinLetters, (s, v) => s.Search.FileMinLetters = v),
         ["home.recentlyOpened"] = (0, HomeSettings.MaxRows, s => s.Home.RecentlyOpened, (s, v) => s.Home.RecentlyOpened = v),
         ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
         ["clipboard.keepEntries"] = (0, ClipboardSettings.KeepEntriesLimit, s => s.Clipboard.KeepEntries, (s, v) => s.Clipboard.KeepEntries = v),
@@ -353,6 +357,24 @@ public partial class SettingsWindow
 
     private void HomeFavorites_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(HomeFavorites, (s, on) => s.Home.Favorites = on);
+
+    private void WorkspaceOrderLeftToRight_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(WorkspaceOrderLeftToRight, (s, on) => s.WorkspaceOrder = on ? WorkspaceGroups.LeftToRightOrder : WorkspaceGroups.PrimaryFirst);
+
+    private void ShellDefault_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string shell }) return;
+        if (shell != _settings.Current.Shell.Default && !_settings.Update(s => s.Shell.Default = shell)) FilesStatus.Text = NotSaved;
+        ShowShellDefault(_settings.Current.Shell.Default);
+    }
+
+    private void ShowShellDefault(string shell)
+    {
+        ShellAuto.IsChecked = shell == ShellSettings.Auto;
+        ShellTerminal.IsChecked = shell == ShellSettings.Terminal;
+        ShellPowerShell.IsChecked = shell == ShellSettings.PowerShell;
+        ShellCmd.IsChecked = shell == ShellSettings.Cmd;
+    }
 
     private void HomePinsClear_Click(object sender, RoutedEventArgs e)
     {

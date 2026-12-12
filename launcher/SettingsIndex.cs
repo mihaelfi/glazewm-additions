@@ -62,6 +62,7 @@ internal static class SettingsIndex
         // General
         new("HotkeyBox", ["hotkey"], "shortcut key alt+space open launcher change"),
         new("GlazeSignalBox", ["glazeSignalMode"], "glazewm binding mode signal keybinding open"),
+        new("WorkspaceOrderLeftToRight", ["workspaceOrder"], "workspaces monitors order left to right primary 11 21 groups numbering"),
         // Home screen
         new("HomeRecentBox", ["home.recent"], "rows recent frecency most used empty"),
         new("HomeOpenedBox", ["home.recentlyOpened"], "rows recent files recently opened documents"),
@@ -112,6 +113,8 @@ internal static class SettingsIndex
         new("DetectOpenFavorites", ["favorites.detectOpen"], "bookmarks favourites open already tab badge"),
         // Files & folders
         new("OpenFoldersInTab", ["folders.openIn"], "explorer tab folder window open"),
+        new("ShellAuto", ["shell.default"], "shell terminal powershell pwsh cmd command prompt console default open shell here", "Shell listed first"),
+        new("FileMinLettersBox", ["search.fileMinLetters"], "file search letters characters minimum start glazeindex"),
         new("ShortcutFolderList", ["indexedFolders"], "shortcut folders links lnk network shares ?", "Shortcut folders"),
         new("ShortcutBadge", ["indexedFolders"], "shortcut folder badge label tag"),
         // Open with
@@ -168,13 +171,13 @@ internal static class SettingsIndex
     {
         "HotkeyChange", "PreviewRight", "PreviewLeft", "PreviewBelow", "FavoriteFolderName", "ClipboardSizeUnit",
         "ClipboardAppName", "ClipboardClearDay", "ClipboardClearAll", "RemoveRule", "RuleUp", "RuleDown",
-        "AliasFilter", "AliasName", "RemoveMissingAliases", "RemoveAlias",
+        "AliasFilter", "AliasName", "RemoveMissingAliases", "RemoveAlias", "ShellTerminal", "ShellPowerShell", "ShellCmd",
     };
 
     /// <summary><c>settings.json</c> keys with no control in the window (hand edits only).</summary>
     public static readonly IReadOnlySet<string> KeysWithoutControl = new HashSet<string>(StringComparer.Ordinal)
     {
-        "version", "workspaceOrder", "fileIndex.exePath",
+        "version", "fileIndex.exePath",
     };
 
     /// <summary>A section label as written in the XAML ("THE WINDOW IN FRONT") in sentence case.</summary>

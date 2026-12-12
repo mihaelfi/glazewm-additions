@@ -181,6 +181,16 @@ public sealed class SearchOptionsTests : IDisposable
     }
 
     [Fact]
+    public void Shell_and_file_search_settings_are_cleaned_on_load()
+    {
+        var store = TestData.Settings(_dir, """{ "shell": { "default": "PowerShell" }, "search": { "fileMinLetters": 0 } }""");
+        Assert.Equal(("powershell", 1), (store.Current.Shell.Default, store.Current.Search.FileMinLetters));
+        store = TestData.Settings(_dir, """{ "shell": { "default": "bash" }, "search": { "fileMinLetters": 40 } }""");
+        Assert.Equal(("", 6), (store.Current.Shell.Default, store.Current.Search.FileMinLetters));
+        Assert.Equal(("", 3), (new LauncherSettings().Shell.Default, new LauncherSettings().Search.FileMinLetters));
+    }
+
+    [Fact]
     public void An_empty_scope_says_why_and_the_footer_counts_the_actions_without_a_key()
     {
         Assert.StartsWith("No tabs: open Chrome, Edge or Explorer tabs", Scopes.EmptyFooter(SearchScope.Tabs));

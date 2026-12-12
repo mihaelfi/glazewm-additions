@@ -255,6 +255,18 @@ public class IndexClientTests
     }
 
     [Fact]
+    public void File_search_starts_at_the_letters_the_settings_ask_for()
+    {
+        using var dir = new TempDir();
+        var index = new FakeIndex(TestData.Settings(dir, """{ "search": { "fileMinLetters": 2 } }"""));
+        index.Search("ab");
+        Assert.Equal("ab", Assert.Single(index.Asked).Text);
+        index = new FakeIndex();
+        index.Search("ab");
+        Assert.Empty(index.Asked);   // 3 by default
+    }
+
+    [Fact]
     public void While_GlazeIndex_is_down_it_is_asked_again_only_after_its_back_off()
     {
         var index = new FakeIndex { Answer = _ => null, RetryAfter = new DateTime(2026, 12, 12, 10, 0, 15, DateTimeKind.Utc) };

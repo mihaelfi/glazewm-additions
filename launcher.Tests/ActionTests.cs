@@ -210,6 +210,22 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public void The_chosen_shell_comes_first_and_takes_the_folders_keys()
+    {
+        try
+        {
+            ActionKits.PreferredShell = () => ShellSettings.Cmd;
+            var rows = ActionKits.ShellMenu(@"D:\Projects", "Open shell here", mainShortcuts: true).Children!();
+            Assert.Equal("Command Prompt", rows[0].Title);
+            Assert.Equal((KeyChord.CtrlEnter, Chords.Shell), (rows[0].Shortcut!.Value, rows[0].AlsoShortcut!.Value));
+            Assert.Equal("Command Prompt as administrator", rows[1].Title);
+            Assert.Equal(KeyChord.CtrlShiftEnter, rows[1].Shortcut);
+        }
+        finally { ActionKits.PreferredShell = () => ShellSettings.Auto; }
+        Assert.NotEqual("Command Prompt", ActionKits.ShellMenu(@"D:\Projects", "Open shell here", mainShortcuts: true).Children!()[0].Title);
+    }
+
+    [Fact]
     public void A_known_folder_gets_what_an_indexed_folder_has_where_its_path_allows()
     {
         Assert.Equal(["folder.open", "shell.menu", "path.location", "path.copy"], ActionKits.KnownFolder(@"C:\Users\me\Downloads").Select(a => a.Id));

@@ -55,6 +55,8 @@ and the calculator's pinned row on ordinary names.
     to workspace › in Ctrl+K, and Ctrl+3 moves its window.
   - Stop GlazeIndex (`GlazeIndex.exe --stop`), type `report` in All: "File search isn't running" under Files; Enter starts
     it and the files come back. `^` with no browser open says why it's empty. A window's footer reads `Ctrl+K +N actions`.
+  - Settings › General › Workspaces left to right re-syncs the workspaces; Files & folders › Shell listed first: Command
+    Prompt makes Ctrl+↵ on a folder open cmd; File search from 2 letters finds files at `ab`.
   - Search & ranking › Open windows first off: the home screen's Open windows go by workspace, this one's first.
   - The chips read Open windows and Windows settings and still fit (scrolling) at 560 px; the home footer with `$ Windows
     settings`.

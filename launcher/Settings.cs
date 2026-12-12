@@ -82,6 +82,9 @@ internal sealed class LauncherSettings
     /// <summary>What the chords on results mean (<see cref="ActionContract"/>).</summary>
     public ActionSettings Actions { get; set; } = new();
 
+    /// <summary>Which shell Open shell › lists first (Ctrl+↵ on a folder, Ctrl+Shift+C everywhere).</summary>
+    public ShellSettings Shell { get; set; } = new();
+
     /// <summary>Starting the GlazeIndex file index when it isn't running.</summary>
     public FileIndexSettings FileIndex { get; set; } = new();
 
@@ -398,6 +401,20 @@ internal sealed class NavigationSettings
     /// to looser matches when there are none (<see cref="ActionFilter"/>). Off: any match counts, as before
     /// ("end" also lists Close window).</summary>
     public bool WordStartActionFilter { get; set; } = true;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>Open shell › on folders and files.</summary>
+internal sealed class ShellSettings
+{
+    public const string Auto = "", Terminal = "terminal", PowerShell = "powershell", Cmd = "cmd";
+    public static readonly string[] All = [Auto, Terminal, PowerShell, Cmd];
+
+    /// <summary>The shell listed first, which Ctrl+↵ (folders) and Ctrl+Shift+C open: <c>terminal</c> (Windows Terminal; when
+    /// it isn't installed, PowerShell), <c>powershell</c> (7 when on PATH), <c>cmd</c>. Empty (the default): Terminal when
+    /// installed, else PowerShell, as before.</summary>
+    public string Default { get; set; } = Auto;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
