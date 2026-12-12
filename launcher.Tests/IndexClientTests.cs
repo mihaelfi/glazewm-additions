@@ -341,4 +341,106 @@ public class IndexClientTests
 
         Assert.Equal([@"C:\a\report.txt"], Paths(provider, "report"));
     }
+
+    // ---- GlazeIndex's sort kept (roadmap R3) ----
+
+    [Theory]
+    [InlineData("report", "score")]
+    [InlineData("*.zip", "size")]                  // filters only: the biggest first
+    [InlineData("ext:zip,rar folder:", "size")]
+    [InlineData("*.zip sort:size", "size")]
+    [InlineData("*.zip sort:modified", "modified")]
+    [InlineData("report sort:date", "modified")]
+    [InlineData("report sort:size sort:modified", "modified")] // the last one wins, as in GlazeIndex
+    [InlineData("*.zip sort:name", "size")]        // unknown: relevance, and without words that's size
+    [InlineData("report sort:name", "score")]
+    [InlineData("in:\"D:\\My Mods\" sort:size", "size")]
+    [InlineData("docs\\notes", "score")]           // a pasted relative path is a name search
+    public void The_sort_rule_matches_GlazeIndex(string text, string sort) => Assert.Equal(sort, FileQuery.EffectiveSort(text));
+
+    [Fact]
+    public void A_newer_GlazeIndex_says_how_it_sorted_and_an_older_one_is_worked_out()
+    {
+        Assert.Equal("modified", new IndexReply("", [], true, "modified").SortFor("report"));
+        Assert.Equal("size", new IndexReply("", [], true).SortFor("*.zip"));
+        Assert.Equal("score", new IndexReply("", [], true, "sideways").SortFor("report"));
+    }
+
+    private static IndexHit Sized(string path, long size, long modified, int score = 0) =>
+        new(path, Path.GetFileName(path), false, size, modified, score, (0, 1));
+
+    /// <summary>Z.zip (bigger, newer) then A.zip, both with relevance 0, in GlazeIndex's order; A.zip used a lot.</summary>
+    private static (SearchEngine Engine, FakeIndex Index) SortedFiles(TempDir dir, string? effectiveSort, params IndexHit[] hits)
+    {
+        var index = new FakeIndex { Answer = _ => new IndexReply("", hits, true, effectiveSort) };
+        var usage = TestData.Usage(dir);
+        for (int i = 0; i < 20; i++) usage.Record(@"path:C:\x\A.zip", "11");
+        return (new SearchEngine([index.Provider], usage, TestData.Aliases(TestData.Settings(dir))), index);
+    }
+
+    private static List<string> FileTitles(SearchEngine engine, FakeIndex index, string text, SearchScope scope)
+    {
+        engine.Search(Query.Parse(text), TestData.Snapshot(), scope);
+        Assert.True(SpinWait.SpinUntil(() => !index.Provider.Busy, TimeSpan.FromSeconds(5)));
+        return engine.Search(Query.Parse(text), TestData.Snapshot(), scope)
+            .Where(r => !r.IsHeader && r.ScopeLink is null).Select(r => r.Title).ToList();
+    }
+
+    [Theory]
+    [InlineData("*.zip", null)]
+    [InlineData("*.zip sort:size", null)]
+    [InlineData("*.zip sort:modified", null)]
+    [InlineData("*.zip", "size")]
+    [InlineData("*.zip sort:modified", "modified")]
+    public void Files_sorted_by_size_or_date_keep_GlazeIndexs_order(string text, string? effectiveSort)
+    {
+        using var dir = new TempDir();
+        var hits = new[] { Sized(@"C:\x\Z.zip", 9000, 2_000_000), Sized(@"C:\x\A.zip", 10, 1_000_000) };
+        foreach (var scope in new[] { SearchScope.Files, SearchScope.All })
+        {
+            var (engine, index) = SortedFiles(dir, effectiveSort, hits);
+            Assert.Equal(["Z.zip", "A.zip"], FileTitles(engine, index, text, scope));
+        }
+    }
+
+    [Fact]
+    public void A_name_search_still_ranks_by_use()
+    {
+        using var dir = new TempDir();
+        var (engine, index) = SortedFiles(dir, "score", Sized(@"C:\x\Z.zip", 9000, 2), Sized(@"C:\x\A.zip", 10, 1));
+
+        Assert.Equal(["A.zip", "Z.zip"], FileTitles(engine, index, "zip", SearchScope.Files));
+    }
+
+    [Fact]
+    public void In_All_a_sorted_section_shows_the_first_rows_in_order_and_the_top_hit_is_the_first()
+    {
+        using var dir = new TempDir();
+        var hits = Enumerable.Range(0, 8).Select(i => Sized($@"C:\x\f{i}.zip", 1000 - i, 1, score: i * 100)).ToArray();
+        var (engine, index) = SortedFiles(dir, "size", hits);
+
+        var titles = FileTitles(engine, index, "*.zip sort:size", SearchScope.All);
+
+        Assert.Equal(hits.Select(h => h.Name).Take(titles.Count), titles);
+        Assert.True(titles.Count < hits.Length);
+        Assert.Equal(hits.Select(h => h.Name), FileTitles(engine, index, "*.zip sort:size", SearchScope.Files));
+    }
+
+    [Fact]
+    public void A_date_sort_shows_the_date_and_the_Files_footer_says_how_it_is_sorted()
+    {
+        using var dir = new TempDir();
+        var modified = new DateTimeOffset(2026, 12, 1, 14, 3, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var (engine, index) = SortedFiles(dir, "modified", Sized(@"C:\x\Z.zip", 2048, modified));
+
+        FileTitles(engine, index, "*.zip sort:modified", SearchScope.Files);
+        var row = engine.Search(Query.Parse("*.zip sort:modified"), TestData.Snapshot(), SearchScope.Files).Single();
+
+        var local = DateTimeOffset.FromUnixTimeMilliseconds(modified).LocalDateTime;
+        Assert.Equal($@"File · modified {local:yyyy-MM-dd HH:mm} · 2 KB · C:\x", row.Subtitle);
+        Assert.Equal("Sorted by date modified", index.Provider.StatusFor("*.zip sort:modified"));
+        index.Answer = _ => new IndexReply("", [], true, "score");
+        FileTitles(engine, index, "report", SearchScope.Files);
+        Assert.Null(index.Provider.StatusFor("report"));
+    }
 }

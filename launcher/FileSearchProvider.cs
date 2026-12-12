@@ -29,6 +29,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     private Request? _cachedQuery;
     private IReadOnlyList<IndexHit> _cached = [];
     private FileIndexState _cachedState = FileIndexState.Ready;
+    private string _cachedSort = FileQuery.ByScore;
     private DateTime _cachedAt;
     private Request? _recheckFor;
     private int _generation;
@@ -59,19 +60,26 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         return Task.CompletedTask;
     }
 
-    /// <summary>The Files footer's note when the answer for <paramref name="text"/> is incomplete: GlazeIndex still indexing
-    /// or not reachable. Null when it's complete or not asked yet.</summary>
+    /// <summary>The Files footer's note about the answer for <paramref name="text"/>: how it's sorted when that isn't by
+    /// relevance, and whether it's incomplete (GlazeIndex still indexing, or not reachable). Null when there's nothing to say.</summary>
     public string? StatusFor(string text)
     {
         lock (_gate)
         {
             if (_cachedQuery is not { } cached || cached.Text != text.ToLowerInvariant()) return null;
-            return _cachedState switch
+            var sorted = _cachedSort switch
+            {
+                FileQuery.BySize => "Sorted by size",
+                FileQuery.ByModified => "Sorted by date modified",
+                _ => null,
+            };
+            var state = _cachedState switch
             {
                 FileIndexState.Indexing => "Indexing… file results may be incomplete",
                 FileIndexState.Unreachable => "File index not reachable; retrying shortly",
                 _ => null,
             };
+            return sorted is null ? state : state is null ? sorted : sorted + "   " + state;
         }
     }
 
@@ -96,12 +104,14 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         if (text.Count(c => !char.IsWhiteSpace(c)) < MinLetters) { Forget(); return []; }
 
         IReadOnlyList<IndexHit> hits;
+        string sort = FileQuery.ByScore;
         lock (_gate)
         {
             var key = new Request(text, context.Scope == SearchScope.Files ? ScopedLimit : Limit(context.Query.Loose), _generation);
             if (_cachedQuery == key)
             {
                 hits = _cached;
+                sort = _cachedSort;
                 // Incomplete (indexing, or GlazeIndex was down): asked again once that's worth it, showing what there is.
                 if (Stale()) Ask(key);
             }
@@ -113,7 +123,10 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
         var known = shell.Folders.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shortcutRoots = ShortcutRoots(settings?.Current);
-        return hits.Where(h => !known.Contains(h.Path) && !IsInside(h.Path, shortcutRoots)).Select(h => ToResult(h, context)).ToList();
+        var list = new List<ProviderResult>(hits.Count);
+        foreach (var hit in hits)
+            if (!known.Contains(hit.Path) && !IsInside(hit.Path, shortcutRoots)) list.Add(ToResult(hit, context, sort, list.Count));
+        return list;
     }
 
     /// <summary>The shortcut folders (<c>indexedFolders</c>), each ending in a backslash, while the shortcuts provider is
@@ -184,6 +197,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             catch (Exception e) { Log.Error("file search", e); }
             var state = reply is null ? FileIndexState.Unreachable : reply.Ready ? FileIndexState.Ready : FileIndexState.Indexing;
             var hits = reply?.Hits ?? [];
+            var sort = reply?.SortFor(query.Text) ?? FileQuery.ByScore;
             bool latest, changed = false, recheck = false;
             lock (_gate)
             {
@@ -192,8 +206,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
                 // typing on, as the interim rows) without telling the window.
                 if (query.Generation == _generation)
                 {
-                    changed = _cachedQuery != query || state != _cachedState || !SameHits(hits, _cached);
-                    (_cachedQuery, _cached, _cachedState, _cachedAt) = (query, hits, state, Clock());
+                    changed = _cachedQuery != query || state != _cachedState || sort != _cachedSort || !SameHits(hits, _cached);
+                    (_cachedQuery, _cached, _cachedState, _cachedAt, _cachedSort) = (query, hits, state, Clock(), sort);
                 }
                 if (latest)
                 {
@@ -229,7 +243,9 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         return true;
     }
 
-    private static ProviderResult ToResult(IndexHit hit, SearchContext context)
+    /// <param name="sort">How GlazeIndex sorted the hits: by size or date, each row carries its place
+    /// (<see cref="ProviderResult.SortedAt"/>), except one an alias found (the alias decides its place).</param>
+    private static ProviderResult ToResult(IndexHit hit, SearchContext context, string sort = FileQuery.ByScore, int at = 0)
     {
         var terms = context.Terms;
         // Below every app that matches by name or word start; above loose (subsequence) matches. GlazeIndex matches words
@@ -240,7 +256,15 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         // GlazeIndex marks one word; with several, each one found in the name is marked here.
         var matches = terms.MultiWord ? Fuzzy.WordPositions(terms, hit.Name) : null;
         match = context.WithAlias(KeyPrefix + hit.Path, match, out var alias);
-        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, matches: matches, alias: alias), match);
+        string? subtitle = null;
+        if (sort == FileQuery.ByModified && hit.ModifiedUnixMs > 0)
+        {
+            var modified = DateTimeOffset.FromUnixTimeMilliseconds(hit.ModifiedUnixMs).LocalDateTime;
+            subtitle = $"{(hit.Folder ? "Folder" : "File")} · modified {modified:yyyy-MM-dd HH:mm} · {Format.Size(hit.Size)} · "
+                + (Path.GetDirectoryName(hit.Path) ?? hit.Path);
+        }
+        return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, subtitle, matches: matches, alias: alias), match,
+            SortedAt: sort != FileQuery.ByScore && alias is null ? at : null);
     }
 
     /// <summary>The query's words appear in <paramref name="path"/> in the typed order. Filters (<c>*.zip</c>, <c>ext:</c>,

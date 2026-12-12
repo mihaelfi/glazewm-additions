@@ -312,6 +312,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         foreach (var (result, score, kind, boost, lead) in results)
             keyed.Add(new Ranked(result, score, kind, result.Item.Title.StartsWith(query.Text, StringComparison.OrdinalIgnoreCase),
                 openFirst ? OpenPriority(result.TargetWindow, currentWs) : 0, boost, lead));
+        KeepSourceOrder(keyed);
         string? topId = null;
 
         bool answered = pinned.Count > 0;
@@ -410,6 +411,41 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             if (!item.IsHeader && item.UsageKey.Length > 0 && !(item.Kind is { } kind && Ranking.IsPrivate(kind)))
                 item.Explain = () => usage.Explain(item.ItemKey, item.GroupKey, text, learn);
         return rows;
+    }
+
+    /// <summary>
+    /// Rows a source sorted on purpose (<see cref="ProviderResult.SortedAt"/>: GlazeIndex by size or date) keep that order:
+    /// those of one kind all take the best of their ranking keys (tier, title start, open window, score) and differ only by
+    /// their place, without usage. So among themselves they stay in the source's order, the group sits where its best row
+    /// would, and the comparator stays one consistent order. A row pinned or latched for the query keeps its own keys.
+    /// </summary>
+    private static void KeepSourceOrder(List<Ranked> keyed)
+    {
+        Dictionary<ResultKind, (MatchQuality Quality, double Score, bool Starts, int Open)>? best = null;
+        foreach (var entry in keyed)
+        {
+            if (entry.Result.SortedAt is null || entry.Lead != 0) continue;
+            best ??= [];
+            var quality = entry.Result.Match.Quality;
+            best[entry.Kind] = best.TryGetValue(entry.Kind, out var b)
+                ? (quality > b.Quality ? quality : b.Quality, Math.Max(b.Score, entry.Score), b.Starts || entry.StartsWithQuery, Math.Max(b.Open, entry.Open))
+                : (quality, entry.Score, entry.StartsWithQuery, entry.Open);
+        }
+        if (best is null) return;
+        for (int i = 0; i < keyed.Count; i++)
+        {
+            var entry = keyed[i];
+            if (entry.Result.SortedAt is not { } at || entry.Lead != 0) continue;
+            var group = best[entry.Kind];
+            keyed[i] = entry with
+            {
+                Result = entry.Result with { Match = entry.Result.Match with { Quality = group.Quality } },
+                Score = group.Score - at * 1e-6,
+                StartsWithQuery = group.Starts,
+                Open = group.Open,
+                Usage = 0,
+            };
+        }
     }
 
     /// <summary>The previous top result when <paramref name="hold"/> keeps it first over <paramref name="challenger"/>

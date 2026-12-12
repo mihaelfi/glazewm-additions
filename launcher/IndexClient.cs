@@ -10,7 +10,14 @@ namespace GlazeLauncher;
 internal sealed record IndexHit(string Path, string Name, bool Folder, long Size, long ModifiedUnixMs, int Score,
     (int Start, int Length) Highlight, long Files = 0, bool Hidden = false, bool Excluded = false);
 
-internal sealed record IndexReply(string Query, IReadOnlyList<IndexHit> Hits, bool Ready);
+/// <param name="EffectiveSort">How GlazeIndex sorted <paramref name="Hits"/> ("score", "size" or "modified"); null from
+/// a GlazeIndex older than that field (<see cref="FileQuery.EffectiveSort"/> works it out then).</param>
+internal sealed record IndexReply(string Query, IReadOnlyList<IndexHit> Hits, bool Ready, string? EffectiveSort = null)
+{
+    /// <summary>The sort of the hits: GlazeIndex's word for it, else the same rule applied to <paramref name="text"/>.</summary>
+    public string SortFor(string text) => EffectiveSort is FileQuery.ByScore or FileQuery.BySize or FileQuery.ByModified
+        ? EffectiveSort : FileQuery.EffectiveSort(text);
+}
 
 /// <summary>A folder's contents (<paramref name="Count"/> is the full number; <paramref name="Items"/> may be fewer), or
 /// GlazeIndex's <paramref name="Error"/>.</summary>
@@ -142,7 +149,8 @@ internal sealed partial class IndexClient
     private static IndexReply ParseSearch(JsonElement root) =>
         new(root.TryGetProperty("query", out var q) ? q.GetString() ?? "" : "",
             root.TryGetProperty("results", out var results) ? results.EnumerateArray().Select(Hit).ToList() : [],
-            root.TryGetProperty("ready", out var ready) && ready.GetBoolean());
+            root.TryGetProperty("ready", out var ready) && ready.GetBoolean(),
+            root.TryGetProperty("effectiveSort", out var sort) && sort.ValueKind == JsonValueKind.String ? sort.GetString() : null);
 
     private static IndexHit Hit(JsonElement r)
     {

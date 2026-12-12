@@ -42,6 +42,13 @@ pub enum Kind { Any, File, Folder }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sort { Score, Size, Modified }
 
+impl Sort {
+    /// The name in a search reply's `effectiveSort`.
+    pub fn name(self) -> &'static str {
+        match self { Sort::Score => "score", Sort::Size => "size", Sort::Modified => "modified" }
+    }
+}
+
 struct PathParents {
     names: Vec<String>,
     /// A leading separator marks the start of the first folder name.
@@ -62,6 +69,13 @@ pub struct Request {
     pub scope: Option<String>,
     pub sort: Sort,
     pub hidden: bool,
+}
+
+impl Request {
+    /// What the results are really sorted by: without words there's no relevance, so the biggest come first.
+    pub fn effective_sort(&self) -> Sort {
+        if self.terms.is_empty() && self.sort == Sort::Score { Sort::Size } else { self.sort }
+    }
 }
 
 /// Splits query text into words and the filters written into it.
@@ -262,7 +276,7 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
         return Outcome { hits: Vec::new(), matches: 0 };
     }
     // Without words there's no relevance; list the biggest first.
-    let sort = if terms.is_empty() && request.sort == Sort::Score { Sort::Size } else { request.sort };
+    let sort = request.effective_sort();
 
     let results = parallel(indexes, || (Vec::<Hit>::with_capacity(limit + 1), 0usize, String::new(), String::new()),
         |(best, matches, name, path), v, index, i| {

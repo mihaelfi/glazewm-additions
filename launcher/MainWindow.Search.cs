@@ -203,7 +203,7 @@ public partial class MainWindow
     private void UpdateFooterText()
     {
         UpdateFooterParts();
-        // Files: say so when GlazeIndex's answer is incomplete (still indexing, or not reachable).
+        // Files: how the file results are sorted when not by relevance, and whether GlazeIndex's answer is incomplete.
         if (_scope == SearchScope.Files && !InActionMode && !Browsing && FileStatus?.Invoke(CurrentQuery.Text) is { } status)
             Footer.Text = status + "   " + Footer.Text;
     }

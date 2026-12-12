@@ -24,6 +24,7 @@ internal sealed class PathRows
     private readonly Lock _gate = new();
     private (string Folder, string Words)? _scopedFor, _scopedWanted;
     private IReadOnlyList<IndexHit> _scoped = [];
+    private string _scopedSort = FileQuery.ByScore;
 
     public PathRows(EnvironmentTable env, PathChildren children, PathExistence existence, IndexClient? index,
         Func<string?>? explorerFolder = null, Func<string, bool>? isNetwork = null, string? home = null)
@@ -173,6 +174,7 @@ internal sealed class PathRows
         folder = folder.Length > 3 ? folder.TrimEnd('\\') : folder;
         var key = (folder, words.ToLowerInvariant());
         IReadOnlyList<IndexHit> hits;
+        string sort;
         lock (_gate)
         {
             if (_scopedFor != key && _scopedWanted != key)
@@ -181,6 +183,7 @@ internal sealed class PathRows
                 _ = LoadInFolderAsync(key);
             }
             hits = _scopedFor == key ? _scoped : [];
+            sort = _scopedFor == key ? _scopedSort : FileQuery.ByScore;
         }
         var list = new List<ProviderResult>(hits.Count);
         foreach (var hit in hits)
@@ -190,7 +193,9 @@ internal sealed class PathRows
             var inside = parent.Length > folder.TrimEnd('\\').Length ? parent[(folder.TrimEnd('\\').Length + 1)..] : "";
             var subtitle = $"{(hit.Folder ? "Folder" : "File")} · in {token}{(inside.Length > 0 ? "\\" + inside : "")}";
             var item = FileSearchProvider.Item(hit.Path, hit.Name, hit.Folder, null, hit.Highlight, subtitle);
-            list.Add(new ProviderResult(item, new TextMatch(MatchQuality.Substring, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0)));
+            // Sorted by size or date (sort:size, or filters only): GlazeIndex's order stays.
+            list.Add(new ProviderResult(item, new TextMatch(MatchQuality.Substring, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0),
+                SortedAt: sort == FileQuery.ByScore ? null : list.Count));
         }
         return list;
     }
@@ -205,6 +210,7 @@ internal sealed class PathRows
             if (_scopedWanted != key) return; // the user moved on
             _scopedFor = key;
             _scoped = reply?.Hits ?? [];
+            _scopedSort = reply?.SortFor(key.Words) ?? FileQuery.ByScore;
             _scopedWanted = null;
         }
         Changed?.Invoke();

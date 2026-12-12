@@ -39,4 +39,30 @@ internal static class FileQuery
 
     /// <summary>The text has at least one filter.</summary>
     public static bool HasFilter(string text) => Tokens(text).Exists(IsFilter);
+
+    public const string ByScore = "score", BySize = "size", ByModified = "modified";
+
+    /// <summary>
+    /// How GlazeIndex sorts the results for <paramref name="text"/>: <see cref="ByScore"/> (relevance), <see cref="BySize"/>
+    /// or <see cref="ByModified"/>. A newer GlazeIndex says so in its reply (<c>effectiveSort</c>, see
+    /// <see cref="IndexReply.EffectiveSort"/>); this is the same rule for an older one: <c>sort:size</c>,
+    /// <c>sort:modified</c> / <c>sort:date</c> (the last one wins), and the biggest first when there are filters but no words.
+    /// A pasted relative path (<c>docs\notes</c>) is a name search.
+    /// </summary>
+    public static string EffectiveSort(string text)
+    {
+        var trimmed = text.Trim();
+        var unquoted = trimmed.Length > 1 && trimmed[0] == '"' && trimmed[^1] == '"' ? trimmed[1..^1] : trimmed;
+        if (unquoted.IndexOfAny(['\\', '/']) >= 0 && unquoted.IndexOfAny([':', '"', '<', '>', '|', '?', '*']) < 0) return ByScore;
+        string sort = ByScore;
+        bool words = false;
+        foreach (var token in Tokens(text))
+        {
+            var lower = token.ToLowerInvariant();
+            if (lower.StartsWith("sort:", StringComparison.Ordinal))
+                sort = lower[5..] switch { "size" => BySize, "modified" or "date" => ByModified, _ => ByScore };
+            else if (!IsFilter(token) && lower.TrimStart('*').Length > 0) words = true;
+        }
+        return !words && sort == ByScore ? BySize : sort;
+    }
 }

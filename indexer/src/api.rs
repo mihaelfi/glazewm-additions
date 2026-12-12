@@ -180,6 +180,7 @@ fn search_reply(engine: &Arc<Engine>, r: &Value) -> Value {
         }).collect();
         json!({
             "ok": true, "query": text, "matches": outcome.matches, "ready": ready,
+            "effectiveSort": request.effective_sort().name(),
             "ms": (started.elapsed().as_secs_f64() * 10_000.0).round() / 10.0,
             "results": results,
         })
@@ -226,6 +227,27 @@ mod tests {
         assert_eq!(reply["ok"], json!(true), "{reply}");
         assert_eq!(reply["query"], json!("anything"));
         assert_eq!(reply["results"], json!([]));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_search_reply_says_how_its_results_are_sorted_on_both_forms() {
+        let (engine, base) = engine("sort");
+        for (line, sort) in [
+            ("search\t5\treport", "score"),
+            ("search\t5\t*.zip", "size"),                       // filters only: biggest first
+            ("search\t5\t*.zip sort:modified", "modified"),
+            ("search\t5\treport sort:date", "modified"),
+            ("search\t5\treport sort:size", "size"),
+            (r#"{"op":"search","query":"report"}"#, "score"),
+            (r#"{"op":"search","query":"*.zip"}"#, "size"),
+            (r#"{"op":"search","query":"report","sort":"modified"}"#, "modified"),
+            (r#"{"op":"search","query":"report sort:size"}"#, "size"),
+        ] {
+            let reply = ask(&engine, line);
+            assert_eq!(reply["ok"], json!(true), "{line}: {reply}");
+            assert_eq!(reply["effectiveSort"], json!(sort), "{line}");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }
