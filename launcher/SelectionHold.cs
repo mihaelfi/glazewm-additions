@@ -48,7 +48,7 @@ internal sealed class SelectionTracker(Func<DateTime>? clock = null)
             Moved = false;
         }
         if (rows.Count == 0) return -1;
-        var keep = SelectionHold.KeepId(keepSelection, Moved, selected?.Id, selected?.LooseSuggestion == true, _now() - _started);
+        var keep = SelectionHold.KeepId(keepSelection, Moved, selected?.Id, selected?.IsHint == true, _now() - _started);
         if (keep is not null)
             for (int i = 0; i < rows.Count; i++)
                 if (!rows[i].IsHeader && rows[i].Id == keep) return i;

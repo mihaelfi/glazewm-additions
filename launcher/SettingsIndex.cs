@@ -97,6 +97,8 @@ internal static class SettingsIndex
         new("BuildFoldersBox", ["search.buildFolders"],
             "dependency build folder names node_modules bin obj dist target packages .git noise list", "Dependency and build folder names"),
         new("ResetRanking", [], "reset forget clear learned ordering ranking picks pins unpin", "Reset learned ordering"),
+        new("FeatureSuggestions", ["search.featureSuggestions"],
+            "help how to suggest suggestions questions everyday language task phrase offer", "Suggest Help for questions"),
         new("WebSearchUrlBox", ["search.webSearchUrl"], "web search engine bing google duckduckgo ?? address url"),
         // Windows & preview
         new("FrontWindowOn", ["frontWindow.enabled"], "# front window foreground current window actions move"),

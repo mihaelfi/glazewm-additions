@@ -237,7 +237,7 @@ internal sealed class OrdinaryAll : IDisposable
 
     /// <summary>The automatic help offers among <paramref name="rows"/> (roadmap S3).</summary>
     public static IEnumerable<ResultItem> Offers(IEnumerable<ResultItem>? rows) =>
-        rows?.Where(row => row.Id.StartsWith("help:offer:", StringComparison.Ordinal)) ?? [];
+        rows?.Where(row => row.FeatureOffer is not null) ?? [];
 
     public void Dispose() => _dir.Dispose();
 

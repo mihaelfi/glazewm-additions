@@ -80,14 +80,14 @@ public sealed class SearchPerfTests(ITestOutputHelper output) : IDisposable
     private static string Url(Random random) =>
         $"{Vocabulary[random.Next(Vocabulary.Length)]}.example.com/{Words(random, random.Next(1, 5)).Replace(' ', '/')}?id={random.Next(100000)}";
 
-    private SearchEngine Engine()
+    private SearchEngine Engine(bool helpOffers = false)
     {
         var random = new Random(42);
         var favorites = Enumerable.Range(0, 5000).Select(_ => (Title(random), Words(random, 2) + " · " + Url(random))).ToArray();
         var tabs = Enumerable.Range(0, 500).Select(_ => (Title(random), random.Next(4) == 0 ? Url(random) : "")).ToArray();
         var apps = Enumerable.Range(0, 300).Select(_ => (Title(random), "")).ToArray();
         var clips = Enumerable.Range(0, 100).Select(_ => Words(random, random.Next(5, 400))).ToArray();
-        var settings = TestData.Settings(_dir, """{ "search": { "sectionSizes": { "clipboard": 2 } } }""");
+        var settings = TestData.Settings(_dir, $$"""{ "search": { "sectionSizes": { "clipboard": 2 }, "featureSuggestions": {{(helpOffers ? "true" : "false")}} } }""");
         // Some frecency, as a real usage.json has (global and per workspace).
         var usage = TestData.Usage(_dir);
         for (int i = 0; i < 400; i++) usage.Record($"{(i % 2 == 0 ? ResultKind.Favorite : ResultKind.Tab)}:{i * 7 % 500}", (11 + i % 9).ToString());
@@ -105,10 +105,13 @@ public sealed class SearchPerfTests(ITestOutputHelper output) : IDisposable
         ], usage, TestData.Aliases(settings), settings);
     }
 
-    [Fact]
-    public void A_keystroke_in_All_takes_a_few_milliseconds()
+    /// <param name="helpOffers">With "How to…" offers on (roadmap S3): the same keystrokes, the matcher run on each plain one.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_keystroke_in_All_takes_a_few_milliseconds(bool helpOffers)
     {
-        var engine = Engine();
+        var engine = Engine(helpOffers);
         var wm = TestData.Snapshot();
         string[] queries = ["tfs base", "tfs repos", "visual studio code", "github pull", "*base tfs", "*repo tam", "mail", "*bse"];
         // Every keystroke of each query, as typed.
@@ -135,7 +138,7 @@ public sealed class SearchPerfTests(ITestOutputHelper output) : IDisposable
         }
         var (plainMedian, plainP95) = Stats(plain);
         var (looseMedian, looseP95) = Stats(loose);
-        output.WriteLine($"plain: median {plainMedian:0.00} ms, p95 {plainP95:0.00} ms over {plain.Count} keystrokes");
+        output.WriteLine($"help offers {(helpOffers ? "on" : "off")}: plain: median {plainMedian:0.00} ms, p95 {plainP95:0.00} ms over {plain.Count} keystrokes");
         Assert.True(found > keystrokes.Count * 5 / 2, "most keystrokes find something");
         output.WriteLine($"loose (*): median {looseMedian:0.00} ms, p95 {looseP95:0.00} ms over {loose.Count} keystrokes");
         // The target is under 5 ms; the bound is generous so a busy test machine doesn't fail it.

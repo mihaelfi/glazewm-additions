@@ -351,6 +351,12 @@ internal static class FeatureCatalog
         {
             Intent = I("show", "present demo mouse click", "key press", "press key|present mode|mouse click|during present"),
         },
+        F("settings.suggest", "Suggest Help for questions in All", "A How to… row when what you type reads like a task",
+            FeatureCategory.Settings, "suggest help questions how to everyday words", "Ctrl+, › Search & ranking", "settings",
+            new FeatureRoute.LauncherSetting("FeatureSuggestions")) with
+        {
+            Intent = I("suggest", "help question", "", "suggest help|how to row"),
+        },
 
         // ---- the bar ----
         F("bar.settings", "Customize the bar", "Graphs or compact cards, per screen setup", FeatureCategory.Bar,

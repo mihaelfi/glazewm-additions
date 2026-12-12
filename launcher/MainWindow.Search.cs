@@ -87,7 +87,7 @@ public partial class MainWindow
         if (index < 0) return null;
         int rank = 1;
         for (int i = 0; i < index; i++)
-            if (!rows[i].IsHeader && rows[i].ScopeLink is null && !rows[i].LooseSuggestion) rank++;
+            if (!rows[i].IsHeader && rows[i].ScopeLink is null && !rows[i].IsHint) rank++;
         var text = Query.Parse(InActionMode ? _savedQuery : QueryBox.Text).Text;
         var (topAt, changes) = _trace.For(text, item.Id);
         return new PickContext(text, _scope, rank, _search.LastCandidates, topAt, changes);
@@ -260,6 +260,13 @@ public partial class MainWindow
             ShowEnterHint(suggestion, null);
             suggestion.EnterHint = "↵ Search loosely";
             Footer.Text = $"↵ search with * (any order)   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}";
+            return;
+        }
+        if (Results.SelectedItem is ResultItem { FeatureOffer: not null } offer)
+        {
+            ShowEnterHint(offer, null);
+            offer.EnterHint = "↵ Show in Help";
+            Footer.Text = $"↵ show how in Help (nothing runs)   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}";
             return;
         }
         if (Results.SelectedItem is ResultItem { ScopeLink: not null } link)

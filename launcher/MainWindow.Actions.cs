@@ -456,6 +456,7 @@ public partial class MainWindow
 
         if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) { SetScope(link); return; }
         if (Results.SelectedItem is ResultItem { LooseSuggestion: true }) { ApplyLoose(); return; }
+        if (Results.SelectedItem is ResultItem { FeatureOffer: { } feature }) { ShowOfferInHelp(feature); return; }
         if (Results.SelectedItem is ResultItem { OpensActions: true } && modifiers == ModifierKeys.None) { OpenActions(); return; }
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;

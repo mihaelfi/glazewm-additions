@@ -40,6 +40,23 @@ public partial class MainWindow
     private FeatureContext HelpContext() => new(_available.ToHashSet(), _front?.Enabled == true, _glaze.IsConnected,
         _settings?.Current.Search.Providers.WebSearch ?? true);
 
+    /// <summary>The "How to…" row in All (roadmap S3): Help over the search, with the typed question in its box and that
+    /// feature selected. Esc or F1 puts the search back as it was; nothing is prepared until Enter in Help.</summary>
+    private void ShowOfferInHelp(string featureId)
+    {
+        var text = QueryBox.Text;
+        Log.Info($"help offer: {featureId}");
+        EnterHelp();
+        SetQueryText(text);
+        RenderHelp();
+        if (Results.ItemsSource is List<ResultItem> rows && rows.FindIndex(r => r.Id == HelpSearch.RowPrefix + featureId) is >= 0 and var index)
+        {
+            Results.SelectedIndex = index;
+            Results.ScrollIntoView(Results.SelectedItem);
+            UpdateFooter();
+        }
+    }
+
     private void EnterHelp()
     {
         KeysTipUsed();

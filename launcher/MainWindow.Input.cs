@@ -85,6 +85,7 @@ public partial class MainWindow
                     else if (Results.SelectedItem is ResultItem { CompletePath: { } complete }) CompletePath(complete);
                     else if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) SetScope(link);
                     else if (Results.SelectedItem is ResultItem { LooseSuggestion: true }) ApplyLoose();
+                    else if (Results.SelectedItem is ResultItem { FeatureOffer: { } feature }) ShowOfferInHelp(feature);
                     else OpenActions();
                 }
                 else if (ActionList.SelectedItem is ActionRow { Action.IsSubmenu: true } row) OpenSubmenu(row.Action);

@@ -86,6 +86,12 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public SearchScope? ScopeLink { get; init; }
     /// <summary>The "Try *… for a looser search" row: Enter or a click makes the query loose (<see cref="Query.WithLoose"/>).</summary>
     public bool LooseSuggestion { get; init; }
+    /// <summary>A "How to…" row (roadmap S3, <see cref="FeatureOffers"/>): the catalog feature it points at. Enter or a click
+    /// opens Help on it with the typed text; it runs and prepares nothing.</summary>
+    public string? FeatureOffer { get; init; }
+    /// <summary>An automatic hint row ("Try *…" or "How to…"): never counted as a result, and a real result arriving late
+    /// takes the selection from it (<see cref="SelectionHold"/>).</summary>
+    public bool IsHint => LooseSuggestion || FeatureOffer is not null;
     /// <summary>Enter opens the action list instead of running the first action (the front window's "This window" row).</summary>
     public bool OpensActions { get; init; }
 

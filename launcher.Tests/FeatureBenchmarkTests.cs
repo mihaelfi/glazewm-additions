@@ -88,19 +88,30 @@ public sealed class FeatureBenchmarkTests(ITestOutputHelper output)
     [Fact]
     public void All_never_offers_help_for_an_ordinary_search()
     {
-        using var all = new OrdinaryAll();
+        using var off = new OrdinaryAll();
+        Assert.All(Questions.Select(q => q.Text), text => Assert.Empty(OrdinaryAll.Offers(off.Search(text))));
+        using var all = new OrdinaryAll("""{ "search": { "featureSuggestions": true } }""");
         var ordinary = Questions.Where(q => q.Split == FeatureQuestions.Negative).Select(q => q.Text).Concat(MoreOrdinary).ToList();
         var intrusions = ordinary.Where(text => OrdinaryAll.Offers(all.Search(text)).Any()).ToList();
         var labeled = Questions.Where(q => q.Expected is not null).ToList();
-        int offered = 0, right = 0;
-        foreach (var q in labeled)
+        var lines = new List<string> { $"All: {intrusions.Count} offers on {ordinary.Count} ordinary searches" };
+        var wrong = new List<string>();
+        foreach (var split in new[] { FeatureQuestions.Dev, FeatureQuestions.Holdout })
         {
-            var offer = OrdinaryAll.Offers(all.Search(q.Text)).FirstOrDefault();
-            if (offer is null) continue;
-            offered++;
-            if (offer.Id == "help:offer:" + q.Expected) right++;
+            int count = 0, offered = 0, right = 0;
+            foreach (var q in labeled.Where(q => q.Split == split))
+            {
+                count++;
+                var offer = OrdinaryAll.Offers(all.Search(q.Text)).FirstOrDefault();
+                if (offer is null) continue;
+                offered++;
+                if (offer.FeatureOffer == q.Expected) right++;
+                else wrong.Add($"{q.Expected} → {offer.FeatureOffer}");
+            }
+            lines.Add($"All, {split}: offered on {offered} of {count}, right {right}");
         }
-        Write([$"All: {intrusions.Count} offers on {ordinary.Count} ordinary searches; {offered} offers on {labeled.Count} questions, {right} right"]);
+        lines.Add("Wrong offers (expected → offered): " + (wrong.Count == 0 ? "none" : string.Join(", ", wrong)));
+        Write(lines);
         Assert.Empty(intrusions);
     }
 

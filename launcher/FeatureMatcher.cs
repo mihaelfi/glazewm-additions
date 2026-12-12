@@ -390,7 +390,7 @@ internal sealed class FeatureMatcher
         {
             var c = _compiled[f];
             var feature = _features[f];
-            if (c.Literals.Contains(literal) || c.LiteralParts.Contains(literal) || (title.Length > 0 && title == c.TitleKey))
+            if (c.Literals.Contains(literal) || c.LiteralParts.Contains(literal))
             {
                 int score = c.LiteralParts.Contains(literal) && !c.Literals.Contains(literal) ? LiteralPart : Exact;
                 found.Add((new FeatureMatch(feature, score, 0, 0, 0, 0, 0, 0, 0, true, [new WordSpan(0, display.Length)]), int.MaxValue, f));
@@ -419,9 +419,12 @@ internal sealed class FeatureMatcher
             int coverage = distinct == 0 ? 0 : (int)Math.Round(CoveragePoints * (double)known / distinct, MidpointRounding.AwayFromZero);
             int penalty = (c.Qualifiers.Contains("here") && other && !here) || (c.Qualifiers.Contains("other") && here && !other) ? Contradiction : 0;
             int total = verb + obj + qualifier + phrase + coverage - penalty;
+            // The exact title (its words, any filler aside) scores full, keeping its parts for the explanation.
+            bool exactTitle = title.Length > 0 && title == c.TitleKey;
+            if (exactTitle) total = Exact;
             if (total <= 0 || (known == 0 && phrase == 0)) continue;
-            int context = Fits(feature, selected) ? ContextPoints : 0;
-            int titleHits = meaningful.Select(w => w.Key).Distinct(StringComparer.Ordinal).Count(c.TitleWords.Contains);
+            int context = exactTitle ? 0 : Fits(feature, selected) ? ContextPoints : 0;
+            int titleHits = exactTitle ? int.MaxValue - 1 : meaningful.Select(w => w.Key).Distinct(StringComparer.Ordinal).Count(c.TitleWords.Contains);
             found.Add((new FeatureMatch(feature, total + context, verb, obj, qualifier, phrase, coverage, context, penalty, false, spans), titleHits, f));
         }
         var ranked = found.OrderByDescending(h => h.Match.Score).ThenByDescending(h => h.TitleHits).ThenBy(h => h.Order)

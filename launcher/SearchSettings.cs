@@ -24,6 +24,11 @@ internal sealed class SearchSettings
     /// (<see cref="BuildFolderRule"/>). Off: they rank like any other file.</summary>
     public bool DemoteBuildFolders { get; set; } = true;
 
+    /// <summary>"How to…" in All (roadmap S3, <see cref="FeatureOffers"/>): a question or task phrase with no good ordinary
+    /// answer ("send this window to the other screen") gets one row at the end that opens Help on the feature it means.
+    /// Off by default (the offline benchmark's quality gate isn't met yet); Help (F1) works either way.</summary>
+    public bool FeatureSuggestions { get; set; }
+
     /// <summary>The folder names <see cref="DemoteBuildFolders"/> looks for in a file's path (any level, any case).</summary>
     public List<string> BuildFolders { get; set; } = [.. BuildFolderRule.Defaults];
 

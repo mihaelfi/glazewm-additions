@@ -124,7 +124,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// <summary>Pin to Home / Unpin from Home (Ctrl+K): the result keeps a row on top of the home screen, in pin order.</summary>
     private ResultAction? PinToHome(ResultItem item, ActionContext context)
     {
-        if (settings is null || item.IsHeader || item.ScopeLink is not null || item.LooseSuggestion || item.UsageKey.Length == 0) return null;
+        if (settings is null || item.IsHeader || item.ScopeLink is not null || item.IsHint || item.UsageKey.Length == 0) return null;
         bool pinned = Options.Home.Pinned.Any(p => p.Key == item.UsageKey);
         if (!pinned && (item.Kind is not { } kind || !Pinnable.Contains(kind) || Options.Home.Pinned.Count >= HomeSettings.MaxPinned)) return null;
         return PinAction(item.UsageKey, item.AliasTitle ?? item.Title, pinned, context.Query ?? "");
@@ -522,7 +522,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         }
         // A pinned row (a calculator result) already answers the query. Files never get it (GlazeIndex matches the words in
         // any order already), nor does a query with file filters (*.zip, sort:size), where "*" would only rewrite it.
-        if (searched && !answered && OffersLoose(query, scope) && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
+        // A clear task phrase with no good ordinary answer gets "How to…" instead (search.featureSuggestions; never both).
+        if (!answered && options.Search.FeatureSuggestions && Offer(query, typed, scope, aliasHits, keyed) is { } offer) ranked.Add(offer);
+        else if (searched && !answered && OffersLoose(query, scope) && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
         foreach (var item in ranked) if (!item.IsHeader) item.Highlight(terms);
         return Finish(ranked, topId, keyed.Count + pinned.Count, query.Text, learn);
     }
@@ -731,6 +733,18 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     /// <summary>At most this many weak results still offer the loose search (<see cref="SuggestsLoose"/>).</summary>
     public const int LooseSuggestionMaxResults = 2;
+
+    /// <summary>The "How to…" row for this search (<see cref="FeatureOffers"/>), or null: none when the text isn't a plain
+    /// question, when an ordinary result matches it well (every word in order, or pinned or latched for the text), or when the
+    /// matcher isn't clear. Built-in features only: plugin text is never read for it.</summary>
+    private static ResultItem? Offer(Query query, string typed, SearchScope scope, bool aliasHit, List<Ranked> found)
+    {
+        if (!FeatureOffers.Eligible(query, typed, scope, aliasHit)) return null;
+        foreach (var entry in found)
+            if (entry.Lead > 0 || entry.Result.Match.Quality >= MatchQuality.Words) return null;
+        var matches = FeatureMatcher.For(FeatureCatalog.BuiltIn).Match(typed, typos: true);
+        return FeatureOffers.Pick(matches) is { } top ? FeatureOffers.Row(top, matches.Text) : null;
+    }
 
     /// <summary>The scope and query can offer the loose search at all ("Try *…" and the footer's "* any order"): not in
     /// Files, and not for a query with file filters (<see cref="FileQuery.HasFilter"/>).</summary>

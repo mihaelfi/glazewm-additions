@@ -11,7 +11,7 @@ internal static class RankingActions
 
     public static ResultAction? Menu(UsageStore usage, ResultItem item, string? rawQuery, bool learn)
     {
-        if (item.IsHeader || item.UsageKey.Length == 0 || item.ScopeLink is not null || item.LooseSuggestion) return null;
+        if (item.IsHeader || item.UsageKey.Length == 0 || item.ScopeLink is not null || item.IsHint) return null;
         var kind = item.Kind ?? Ranking.KindOf(item.UsageKey);
         if (Ranking.IsPrivate(kind)) return null;
         var text = Ranking.QueryKey(Query.Parse(rawQuery ?? "").Text);

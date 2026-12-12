@@ -504,6 +504,11 @@
             <Button x:Name="ResetRanking" Content="Reset learned ordering" Click="ResetRanking_Click"/>
           </StackPanel>
           <TextBlock x:Name="RankingStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+          <ContentControl Style="{StaticResource Section}" Content="HELP IN ALL"/>
+          <CheckBox x:Name="FeatureSuggestions" Click="FeatureSuggestions_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Suggest Help for questions: when what you type reads like a question or task (&quot;send this window to the other screen&quot;) and nothing else matches it well, one &quot;How to…&quot; row at the end opens Help on that feature. It never comes before a result or runs anything. Off by default while it's being tried out; F1 is Help either way"/>
+          </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="WEB SEARCH"/>
           <TextBlock Style="{StaticResource Label}" Text="Search address ({query} is replaced by what you type after ??)"/>
           <DockPanel>

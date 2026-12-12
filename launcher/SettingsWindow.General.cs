@@ -61,6 +61,7 @@ public partial class SettingsWindow
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
         LearnFromPicks.IsChecked = s.Search.LearnFromPicks;
         DemoteBuildFolders.IsChecked = s.Search.DemoteBuildFolders;
+        FeatureSuggestions.IsChecked = s.Search.FeatureSuggestions;
         if (!BuildFoldersBox.IsKeyboardFocusWithin) BuildFoldersBox.Text = string.Join(", ", s.Search.BuildFolders);
         FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
         FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
@@ -303,6 +304,9 @@ public partial class SettingsWindow
 
     private void LearnFromPicks_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(LearnFromPicks, (s, on) => s.Search.LearnFromPicks = on);
+
+    private void FeatureSuggestions_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(FeatureSuggestions, (s, on) => s.Search.FeatureSuggestions = on);
 
     private void DemoteBuildFolders_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(DemoteBuildFolders, (s, on) => s.Search.DemoteBuildFolders = on, BuildFoldersStatus, clearOnSave: true);
