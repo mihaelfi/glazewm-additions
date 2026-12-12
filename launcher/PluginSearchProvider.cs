@@ -106,13 +106,38 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             var displayed = context.BetterSubtitle(row.Item.Title, subtitle, match);
             if (displayed.Found) { match = displayed; subtitleMatch = 0; keyword = null; }
             match = context.WithAlias(key, match, out var alias);
+            // A saved page alias (url:…) finds the tab showing that page, as it does the built-in tab rows.
+            string? pageAlias = null;
+            if (alias is null && config.Search.Scope == "tabs" && PageAlias(context, row.Item.Url) is { } page && page.Hit.Match.CompareTo(match) > 0)
+            {
+                match = page.Hit.Match;
+                alias = page.Hit.Alias;
+                pageAlias = page.Target;
+            }
             if (alias is not null) { keyword = null; subtitleMatch = null; }
             if (!match.Found || context.Hides(match, subtitleMatch is not null)) continue;
             var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
             results.Add(new ProviderResult(Item(row, key, context, config, alias, window, subtitle, subtitleMatch, keyword,
-                profile: profile), match, window));
+                profile: profile, aliasKey: pageAlias), match, window));
         }
         return results;
+    }
+
+    /// <summary>The address <paramref name="url"/> when it's a web page (http or https), else null.</summary>
+    internal static string? WebPage(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? url : null;
+
+    /// <summary>The query's saved page alias (<c>url:…</c>) for the web page <paramref name="url"/>, compared as
+    /// <see cref="UrlMatch.Normalize"/> does; null when there's none.</summary>
+    private static (string Target, AliasHit Hit)? PageAlias(SearchContext context, string? url)
+    {
+        if (context.AliasHits.Count == 0 || WebPage(url) is not { } page) return null;
+        var normalized = UrlMatch.Normalize(page);
+        foreach (var (target, hit) in context.AliasHits)
+            if (target.StartsWith(AliasKinds.Url, StringComparison.Ordinal)
+                && string.Equals(UrlMatch.Normalize(target[AliasKinds.Url.Length..]), normalized, StringComparison.OrdinalIgnoreCase))
+                return (target, hit);
+        return null;
     }
 
     // ---- query ----
@@ -243,7 +268,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
     }
 
     private ResultItem Item(PluginRow row, string key, SearchContext context, Config config, string? alias, WmWindow? window,
-        string subtitle, int? subtitleMatch = null, string? keyword = null, int[]? fixedMatches = null, BrowserProfileBadge? profile = null)
+        string subtitle, int? subtitleMatch = null, string? keyword = null, int[]? fixedMatches = null, BrowserProfileBadge? profile = null,
+        string? aliasKey = null)
     {
         var item = row.Item;
         if (keyword is not null)
@@ -288,7 +314,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             RankKey = rankKey,
             GroupKey = groupKey,
             MatchedAlias = alias,
-            AliasKey = key,
+            AliasKey = aliasKey ?? key,
             FixedTitleMatches = fixedMatches,
             BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
             Preview = PreviewTargets.ForPlugin(window, item.Window, Picture(row, search, window), item.Preview?.Front == true),

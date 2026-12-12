@@ -595,6 +595,22 @@ internal sealed partial class PluginHost : IDisposable
         return pids;
     }
 
+    /// <summary>The web pages (http or https) the items of the plugins that supersede <paramref name="builtin"/> point at
+    /// now: a page open in such a browser is open, whatever the built-in rows (left out for that browser) say.</summary>
+    public IReadOnlyList<string> SupersedingPages(string builtin)
+    {
+        var pages = new List<string>();
+        lock (_gate)
+            foreach (var entry in _entries.Values)
+                if (IsEnabled(entry.Id))
+                    foreach (var instance in entry.Instances)
+                        if (!instance.Rpc.IsClosed && instance.Declaration.Supersedes?.Contains(builtin) == true)
+                            foreach (var list in instance.Lists.Values)
+                                foreach (var item in list)
+                                    if (PluginSearchProvider.WebPage(item.Url) is { } page) pages.Add(page);
+        return pages;
+    }
+
     /// <summary>Hides an item the plugin says is gone, until its next list.</summary>
     public void ItemGone(PluginRow row, string searchId)
     {

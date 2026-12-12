@@ -732,6 +732,57 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task A_saved_page_alias_still_finds_the_tab_when_the_browser_extension_connects()
+    {
+        // The roadmap's R5 case: "qqzz" names https://example.org/docs, open in Edge (process 4242) as the active tab.
+        Assert.True(_settings.Update(s => s.Aliases["qqzz"] = "url:https://example.org/docs"));
+        var edge = TestData.Window("Docs - Microsoft Edge", "msedge", "12");
+        var wm = TestData.Snapshot(edge);
+        var builtin = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(), TestData.Actions(_dir), _settings,
+            superseded: () => _host.SupersededProcesses(PluginParser.BrowserTabsBuiltin),
+            supersedingPages: () => _host.SupersedingPages(PluginParser.BrowserTabsBuiltin))
+        {
+            Tabs = [new(edge, 4242, "1.1", "Docs", IsActive: true, Url: "example.org/docs")],
+        };
+        var engine = new SearchEngine([builtin], TestData.Usage(_dir), TestData.Aliases(_settings), _settings, () => _host.Providers);
+        List<ResultItem> Rows(string text, SearchScope scope = SearchScope.All) =>
+            engine.Search(Query.Parse(text), wm, scope).Where(r => !r.IsHeader && r.ScopeLink is null).ToList();
+
+        var before = Assert.Single(Rows("qqzz"));
+        Assert.Equal(("Docs", "qqzz"), (before.Title, before.MatchedAlias));
+        Assert.StartsWith("tab:", before.Id);
+
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(JoinedBrowser);
+        await plugin.PushAsync("tabs", """[{"id":"7","type":"tab","title":"Docs","url":"https://example.org/docs#intro"}]""");
+        await Until(() => _host.Rows("browser", "tabs").Count == 1);
+
+        // The extension's row (its own id and actions) answers the alias; no "not open" row opens a second copy.
+        foreach (var scope in new[] { SearchScope.All, SearchScope.Tabs })
+        {
+            var row = Assert.Single(Rows("qqzz", scope));
+            Assert.Equal(("Docs", "qqzz"), (row.Title, row.MatchedAlias));
+            Assert.DoesNotContain("tab:", row.Id);
+            Assert.Equal("url:https://example.org/docs", row.AliasKey);
+            Assert.Equal("Docs", Assert.Single(Rows("docs", scope)).Title);
+        }
+
+        // An extension row without the page's address can't be the alias's tab: the page row opens it instead.
+        await plugin.PushAsync("tabs", """[{"id":"7","type":"tab","title":"Docs"}]""");
+        await Until(() => _host.Rows("browser", "tabs").All(r => r.Item.Url is null));
+        var page = Assert.Single(Rows("qqzz"));
+        Assert.Equal("url:https://example.org/docs", page.Id);
+
+        // The page open in two profiles: one row each, both found.
+        await plugin.PushAsync("tabs", """
+            [{"id":"7","type":"tab","title":"Docs","url":"https://example.org/docs"},
+             {"id":"8","type":"tab","title":"Docs (work)","url":"https://example.org/docs/"}]
+            """);
+        await Until(() => _host.Rows("browser", "tabs").Count == 2 && _host.Rows("browser", "tabs").All(r => r.Item.Url is not null));
+        Assert.Equal(["Docs", "Docs (work)"], Titles(Rows("qqzz")).Order());
+    }
+
+    [Fact]
     public async Task A_keyword_already_in_the_subtitle_is_highlighted_there_not_repeated()
     {
         await using var plugin = await FakePlugin.ConnectAsync(_pipe);

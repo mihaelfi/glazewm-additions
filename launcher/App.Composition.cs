@@ -119,7 +119,8 @@ public partial class App
             new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity, browserTabs.CachedProfile),
             manifestDir: Paths.File("plugins"));
         var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
-            captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin));
+            captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin),
+            supersedingPages: () => plugins.SupersedingPages(PluginParser.BrowserTabsBuiltin));
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),

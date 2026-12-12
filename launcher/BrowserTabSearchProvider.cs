@@ -9,7 +9,7 @@ namespace GlazeLauncher;
 /// </summary>
 internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity identity, Actions actions, SettingsStore? settings = null,
     SiteIcons? siteIcons = null, IReadOnlyList<BrowserProfile>? browsers = null, BrowserTabReader? reader = null, TabUrls? tabUrls = null,
-    TabCaptures? captures = null, Func<IReadOnlySet<int>>? superseded = null)
+    TabCaptures? captures = null, Func<IReadOnlySet<int>>? superseded = null, Func<IReadOnlyList<string>>? supersedingPages = null)
     : IRefreshableSearchProvider, IAliasTargets
 {
     private const string PageGlyph = "\uE774";
@@ -239,13 +239,18 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
     public string? DescribeAlias(string key) =>
         key.StartsWith(AliasKinds.Url, StringComparison.Ordinal) ? UrlMatch.WithoutScheme(key[AliasKinds.Url.Length..]) : null;
 
-    /// <summary>A row that opens the page, for each page alias hit whose page isn't open in an active tab (that tab is
-    /// the result then).</summary>
+    /// <summary>A row that opens the page, for each page alias hit whose page no tab row can show: not in an active tab
+    /// read here, nor in a tab of a browser whose extension supersedes these rows (<c>supersedingPages</c>:
+    /// the extension's row is the result then).</summary>
     public IEnumerable<ProviderResult> AliasResults(SearchContext context)
     {
         if (context.Query.WorkspaceToken is not null) yield break;
-        var open = _reader.Tabs.Where(t => t.IsActive && t.Url is { Length: > 0 }).Select(t => UrlMatch.Normalize(t.Url!))
+        // Tabs of a browser whose extension took over aren't rows here: what the extension lists counts instead.
+        var replaced = superseded?.Invoke();
+        var open = _reader.Tabs.Where(t => t.IsActive && t.Url is { Length: > 0 } && !(replaced is { Count: > 0 } && replaced.Contains((int)t.ProcessId)))
+            .Select(t => UrlMatch.Normalize(t.Url!))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var page in supersedingPages?.Invoke() ?? []) open.Add(UrlMatch.Normalize(page));
         // A page in a background tab (History's guess) is found by that tab's row.
         if (Options.InferUrls)
             foreach (var guess in _inferred.Values) open.Add(UrlMatch.Normalize(guess.Url));
