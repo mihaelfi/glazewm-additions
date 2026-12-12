@@ -190,6 +190,8 @@ public sealed class JourneyTests : IDisposable
     [InlineData("clipbaord history", "clipboard.find")]
     [InlineData("search inside this folder", "file.inside")]                 // W1: the # row, from Help
     [InlineData("go back to the window i was using before the call", "window.recent")]   // W2
+    [InlineData("list the windows on a workspace from the bar", "bar.workspace")]          // W10, steps in the bar
+    [InlineData("find the window of a busy process", "bar.process")]                // W11
     public void Help_finds_the_feature_and_only_prepares_it(string text, string expected)
     {
         var (rows, top) = Help(text);

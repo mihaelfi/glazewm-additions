@@ -1945,6 +1945,9 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     `Is`, `ResultAction.CreditTo`, `Actions.Commit`, `Search.cs` `CombineDuplicates`, `Held`, `Alternative`,
     `SelectionTracker`, the tab, favorite, file and plugin providers, `SearchSettings.CombineDuplicates`, Search & ranking
     page, `SettingsIndex.cs`, `FeatureCatalog` `settings.combine`): see Using it › Combine duplicates.
+  - **Help for the bar's window picker** (`FeatureCatalog` `bar.workspace`, `bar.process`; `JourneyTests.cs`): F1 finds
+    "List a workspace's windows from the bar" and "Find the windows of a busy process" (roadmap W10, W11) and shows where
+    to click; nothing runs.
 - **Everyday language** (roadmap S1–S4, one commit each; decisions agreed 2026-12-12: the roadmap's fixture kept verbatim
   with test-side labels and a new `file.partial` feature, the everyday words on each catalog entry, the offer off by
   default and replacing "Try *…"):

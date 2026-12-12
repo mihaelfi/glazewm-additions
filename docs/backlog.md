@@ -729,9 +729,8 @@ Follow-ups from the 2026-12-07 review (each `idea`):
 - **Bar workflows W9–W11** (roadmap, `codex/launcher-design`) · `done 2026-12-12`, see Check by hand › Bar workflows ·
   M. The shown workspace stays in view on a narrow bar; a right-click on a workspace or Show windows on a process row
   opens the window picker (`zebar.md`, Window picker). Follow-ups, each `idea`:
-  - **Launcher Help for the bar's window picker** · S. F1 Help (`launcher/FeatureCatalog.cs`, "the bar") could list
-    "See a workspace's windows" (right-click a workspace) and "Find a busy process's windows" (Show windows on a process
-    row), with the S-track benchmark queries if its coverage tests ask for them. Left to the launcher's own session.
+  - **Launcher Help for the bar's window picker** · `done 2026-12-12` (`bar.workspace`, `bar.process` in
+    `FeatureCatalog.cs`; launcher.md's change log).
   - **Open the picker's list in the launcher** · M. The spec's launcher route (`GlazeLauncher.exe --windows-on N`, a
     "Windows on 12 ×" filter chip with Back and Help) would give window previews and Ctrl+K actions. Needs launcher work.
   - **Back to the popup it came from** · S. From a process row, Esc could reopen the CPU / RAM / … popup.

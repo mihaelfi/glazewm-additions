@@ -403,6 +403,22 @@ internal static class FeatureCatalog
         {
             Intent = I("eat use show", "memory process app usage", "most top hog", "memory usage|top process|eat memory"),
         },
+        F("bar.workspace", "List a workspace's windows from the bar", "See and pick the windows on a workspace without switching to it",
+            FeatureCategory.Bar, "workspace windows list picker right click bar which what open", "right-click a workspace on the bar", null,
+            new FeatureRoute.Instructions(["Right-click a workspace number on the bar (or Tab to it and press the Menu key or Shift+F10)",
+                "The list shows its windows without switching; type to filter, Enter focuses one, Esc closes it"])) with
+        {
+            Intent = I("list see show pick", "workspace window bar", "which what open other",
+                "which windows|windows are open|windows on a workspace|workspace windows|what is open on|windows on workspace #num|right click workspace"),
+        },
+        F("bar.process", "Find the windows of a busy process", "From a process row in the bar's popups, its windows",
+            FeatureCategory.Bar, "process busy cpu ram gpu windows find which belongs show hog", "a process row › Show windows", null,
+            new FeatureRoute.Instructions(["Click CPU, RAM, GPU, Storage or Network on the bar",
+                "Hover a process row (or Tab to it) and click Show windows: its windows (or its app's) are listed; Enter focuses one"])) with
+        {
+            Intent = I("find show see focus", "process window app cpu", "busy heavy slow which belong",
+                "windows of a process|busy process|which window is using|process window|find the window of"),
+        },
 
         // ---- keys ----
         F("keys.find", "Find keyboard shortcuts", "GlazeWM's keys and the launcher's, searchable", FeatureCategory.Keys,
