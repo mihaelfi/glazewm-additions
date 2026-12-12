@@ -536,7 +536,11 @@
                        Text="Show it as a &quot;This window&quot; row at the top of the home screen; Enter opens its actions. Off by default: then Enter on an empty box runs the first recent item, as before."/>
           </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="WINDOW RESULTS"/>
-          <CheckBox x:Name="WindowRunAsAdmin" Click="WindowRunAsAdmin_Click">
+          <CheckBox x:Name="WindowRecent" Click="WindowRecent_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Recent windows: remember the last ten windows you worked in (one you stayed in for a second or more) and list them first in Open windows (&lt; with nothing typed; also the &quot;Return to recent windows&quot; command). In memory only, never written; forgotten when you lock the PC, GlazeWM stops or this is off. InPrivate and Incognito windows are left out. Off by default."/>
+          </CheckBox>
+          <CheckBox x:Name="WindowRunAsAdmin" Click="WindowRunAsAdmin_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
                        Text="Ctrl+K on a window offers Open another as administrator and Restart as administrator, and a window running as administrator says so. Restart asks Windows for administrator rights first, then closes the app (it may ask to save) and starts it again elevated with the same arguments; nothing is ended by force."/>
           </CheckBox>

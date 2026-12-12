@@ -337,6 +337,10 @@ internal sealed class WindowActionSettings
     /// without relaunching it.</summary>
     public int RestartTimeoutSeconds { get; set; } = 60;
 
+    /// <summary>Recent windows (roadmap W2): remember the last windows you worked in (in memory only, never written) and list
+    /// them first in Open windows (<c>&lt;</c> with nothing typed). Off by default; off forgets them.</summary>
+    public bool RecentWindows { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 

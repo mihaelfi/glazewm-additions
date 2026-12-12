@@ -99,6 +99,27 @@ public partial class App
             if (glaze.Snapshot.Windows.FirstOrDefault(w => w.Handle == left) is { } window && BrowserProfile.For(window.ProcessName) is not null)
                 tabCaptures.FocusLeft(window, browserTabs.TabsOf);
         };
+        // Recent windows (W2): memory only; forgotten when GlazeWM goes away, the session is locked or the setting is off.
+        var history = new FocusHistory(handle => Native.GetWindowThreadProcessId((IntPtr)handle, out uint pid) == 0 ? 0 : (int)pid)
+        {
+            Enabled = _settings.Current.WindowActions.RecentWindows,
+            // A browser window is private, not, or not known yet (its profile is read when the launcher opens).
+            Privacy = window =>
+            {
+                if (BrowserProfile.For(window.ProcessName) is null) return false;
+                var profile = browserTabs.CachedProfile(window);
+                return profile.IsPrivate ? true : profile.Settled ? false : null;
+            },
+        };
+        _settings.Changed += s => history.Enabled = s.WindowActions.RecentWindows;
+        _glaze.FocusChanged += handle => history.Focused(handle, glaze.Snapshot);
+        _glaze.ConnectionChanged += connected => { if (!connected) history.Clear(); };
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
+        {
+            if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect
+                or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect or Microsoft.Win32.SessionSwitchReason.SessionLogoff)
+                history.Clear();
+        };
         var favorites = new FavoriteSearchProvider(_glaze, actions, _settings, browserTabs, siteIcons, favoriteHistory);
         // The window in front when the launcher opens (#, Alt+Shift+N while open, @N, the home row); Explorer's folder
         // and selection are read on the shell worker.
@@ -126,13 +147,13 @@ public partial class App
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),
-                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows),
+                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows, history),
                 tabProvider,
                 favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex),
                 shortcuts,
-                new CommandSearchProvider(actions, keyCatalog),
+                new CommandSearchProvider(actions, keyCatalog, () => settingsStore.Current.WindowActions.RecentWindows),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), _usage.Save),
                 new ClipboardCommandProvider(clipboard),

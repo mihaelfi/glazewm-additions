@@ -33,6 +33,7 @@ public partial class SettingsWindow
         ShowShellDefault(s.Shell.Default);
         FileMinLettersBox.Text = s.Search.FileMinLetters.ToString();
         WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
+        WindowRecent.IsChecked = s.WindowActions.RecentWindows;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
         FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
         FrontWindowHomeRow.IsChecked = s.FrontWindow.HomeRow;
@@ -286,6 +287,9 @@ public partial class SettingsWindow
 
     private void WindowRunAsAdmin_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRunAsAdmin, (s, on) => s.WindowActions.RunAsAdmin = on);
+
+    private void WindowRecent_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(WindowRecent, (s, on) => s.WindowActions.RecentWindows = on);
 
     private void FrontWindowOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(FrontWindowOn, (s, on) => s.FrontWindow.Enabled = on);

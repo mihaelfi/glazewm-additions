@@ -390,7 +390,19 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         if (home)
         {
             // One scope, nothing typed: list all of it (open things in workspace order, the rest recent first, then A–Z).
+            // A provider's own section (Recent windows) comes first, under its header, then the rest under the scope's.
             var listed = pinned;
+            var sectioned = results.Where(entry => entry.Result.ScopeSection is not null).ToList();
+            foreach (var group in sectioned.GroupBy(entry => entry.Result.ScopeSection!))
+            {
+                listed.Add(ResultItem.Header(group.Key));
+                listed.AddRange(group.OrderByDescending(entry => entry.Result.HomeRank).Select(entry => entry.Result.Item));
+            }
+            if (sectioned.Count > 0)
+            {
+                results.RemoveAll(entry => entry.Result.ScopeSection is not null);
+                listed.Add(ResultItem.Header(Scopes.List.FirstOrDefault(s => s.Scope == scope)?.Name ?? "Everything else"));
+            }
             listed.AddRange(results
                 .OrderByDescending(entry => openFirst ? OpenPriority(entry.Result.TargetWindow, currentWs) : 0)
                 .ThenByDescending(entry => entry.Score)

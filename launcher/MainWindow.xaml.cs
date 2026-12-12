@@ -150,6 +150,16 @@ public partial class MainWindow : Window
 
     /// <summary>The cheat-sheet hotkey and <c>--keys</c>: opens the launcher in the Keys scope (<c>!</c>), switches an open
     /// launcher to it, or closes it when it's already showing the keys.</summary>
+    /// <summary>Opens (or switches the open launcher to) <paramref name="scope"/> with nothing typed.</summary>
+    internal void ShowScope(SearchScope scope)
+    {
+        if (!IsVisible) { ShowLauncher(scope); return; }
+        if (InHelp) LeaveHelp(restore: false);
+        if (InActionMode) CloseActions();
+        if (Browsing) CloseBrowse(restore: false);
+        if (_available.Contains(scope)) SetScope(scope, "");
+    }
+
     public void ToggleKeys()
     {
         if (!IsVisible) { ShowLauncher(SearchScope.Keys); return; }

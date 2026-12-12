@@ -103,6 +103,8 @@ internal static class SettingsIndex
         // Windows & preview
         new("FrontWindowOn", ["frontWindow.enabled"], "# front window foreground current window actions move"),
         new("FrontWindowHomeRow", ["frontWindow.homeRow"], "this window row home screen"),
+        new("WindowRecent", ["windowActions.recentWindows"],
+            "recent windows return back previous last window history interruption used before go back"),
         new("WindowRunAsAdmin", ["windowActions.runAsAdmin"], "administrator admin elevated uac restart"),
         new("RestartTimeoutBox", ["windowActions.restartTimeoutSeconds"], "restart timeout wait seconds administrator"),
         new("PreviewOn", ["preview.enabled"], "preview thumbnail live alt+tab"),

@@ -357,6 +357,8 @@ public partial class App : Application
                 break;
             // Help (F1) on the launcher, also from the "help" command (Commands).
             case "help": _window?.ShowHelp(); break;
+            // Return to recent windows (Commands): Open windows with its Recent windows section.
+            case "recentWindows": _window?.ShowScope(SearchScope.Windows); break;
             // Present mode on or off (also present:on / present:off, pipe only, for scripts and tests).
             case "present": _present?.Toggle(); break;
             case "present:on" or "present:off": _present?.SetOn(command.EndsWith("on")); break;

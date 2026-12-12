@@ -76,8 +76,10 @@ internal readonly record struct SearchContext(
 /// launcher's own recents, ordered by <paramref name="HomeRank"/> (higher first).</param>
 /// <param name="SortedAt">Its place in a list its source already sorted on purpose (a file search sorted by size or date):
 /// such rows keep that order among themselves (<see cref="SearchEngine"/>).</param>
+/// <param name="ScopeSection">A scope's own list with nothing typed: shown first under this header, ordered by
+/// <paramref name="HomeRank"/> (higher first), above the rest of the list (Recent windows in Open windows).</param>
 internal readonly record struct ProviderResult(ResultItem Item, TextMatch Match, WmWindow? TargetWindow = null, bool Pinned = false,
-    string? HomeSection = null, double HomeRank = 0, int? SortedAt = null);
+    string? HomeSection = null, double HomeRank = 0, int? SortedAt = null, string? ScopeSection = null);
 
 /// <summary>Searches data already in memory. Each result supplies its own actions (see ResultActions.cs).</summary>
 internal interface ISearchProvider
@@ -195,12 +197,15 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
 }
 
 /// <summary>Open windows. A window's aliases are its app's (<c>app:…</c>, so an app alias finds the app and its windows),
-/// or <c>win:&lt;process&gt;</c> for a window of no known app; only while <see cref="AliasBook.Everywhere"/> is on.</summary>
+/// or <c>win:&lt;process&gt;</c> for a window of no known app; only while <see cref="AliasBook.Everywhere"/> is on.
+/// <paramref name="history"/>: with Recent windows on, <c>&lt;</c> alone starts with the windows used before this one.</summary>
 internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions, ShellIndex? index = null, AliasBook? aliases = null,
-    HiddenWindows? hidden = null)
+    HiddenWindows? hidden = null, FocusHistory? history = null)
     : ISearchProvider, IAliasTargets
 {
     private const string SubtitlePrefix = "Window · ";
+    public const string RecentSection = "Recent windows";
+    public const string RecentPrefix = "recent:";
 
     private readonly AppMatcher _matcher = new();
     private WmSnapshot? _aliasSnapshot;
@@ -238,6 +243,17 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         var targets = aliases?.Everywhere == true ? AliasTargets(context.Wm) : null;
+        // Recent windows (W2): the Open windows scope with nothing typed starts with the windows used before this one.
+        if (history is { Enabled: true } && context.ListAll && context.Scope == SearchScope.Windows)
+        {
+            var recent = history.Recent(context.Wm);
+            for (int i = 0; i < recent.Count; i++)
+            {
+                var window = recent[i];
+                var row = Row(window, context, null, default, false, null, RecentPrefix + window.Id, ctx => RecentActions(window, ctx));
+                yield return new ProviderResult(row, default, window, ScopeSection: RecentSection, HomeRank: recent.Count - i);
+            }
+        }
         // Windows their app hid (tray apps): searchable, and listed by "<" alone, but not among the home screen's open windows.
         IEnumerable<WmWindow> windows = context.Wm.Windows;
         if (hidden is not null && (!context.IsHome || context.ListAll)) windows = windows.Concat(hidden.Current());
@@ -276,30 +292,57 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
                 if (!match.Found) continue;
             }
 
-            yield return new ProviderResult(new ResultItem
-            {
-                Id = isHidden ? $"hidden:{window.Handle:X}" : "window:" + window.Id,
-                Title = title,
-                Subtitle = SubtitlePrefix + window.ProcessName
-                    + (actions.Elevation?.IsElevated(window) == true ? " · administrator" : "")
-                    + (isHidden ? " · hidden by its app" : ""),
-                SubtitleMatchStart = matchedProcess ? SubtitlePrefix.Length : null,
-                Badge = isHidden ? "hidden"
-                    : "ws " + context.Wm.LabelFor(window.WorkspaceName) + (window.State == "minimized" ? " · minimized" : ""),
-                BadgeHere = !isHidden && window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
-                UsageKey = "win:" + window.ProcessName,
-                // The window itself by its title; its app's score (the usage key) helps every window of the app.
-                RankKey = $"win:{window.ProcessName}|{title}",
-                GroupKey = "win:" + window.ProcessName,
-                MatchedAlias = alias,
-                AliasKey = target?.Key,
-                AliasTitle = target?.Title,
-                IconPath = identity.ExePath(window),
-                // A hidden window has nothing for DWM to show.
-                Preview = isHidden ? null : PreviewTargets.ForWindow(window),
-                Actions = ctx => ActionKits.Window(actions, window, identity.ExePath(window), ctx),
-            }, match, window);
+            yield return new ProviderResult(Row(window, context, target, match, matchedProcess, alias), match, window);
         }
+    }
+
+    /// <summary>A window's row (as <c>&lt;</c> and All show it).</summary>
+    private ResultItem Row(WmWindow window, SearchContext context, (string Key, string Title)? target, TextMatch match, bool matchedProcess,
+        string? alias, string? id = null, Func<ActionContext, IReadOnlyList<ResultAction>>? rowActions = null)
+    {
+        bool isHidden = window.State == HiddenWindows.HiddenState;
+        var title = string.IsNullOrWhiteSpace(window.Title) ? window.ProcessName : window.Title;
+        return new ResultItem
+        {
+            Id = id ?? (isHidden ? $"hidden:{window.Handle:X}" : "window:" + window.Id),
+            Title = title,
+            Subtitle = SubtitlePrefix + window.ProcessName
+                + (actions.Elevation?.IsElevated(window) == true ? " · administrator" : "")
+                + (isHidden ? " · hidden by its app" : ""),
+            SubtitleMatchStart = matchedProcess ? SubtitlePrefix.Length : null,
+            Badge = isHidden ? "hidden"
+                : "ws " + context.Wm.LabelFor(window.WorkspaceName) + (window.State == "minimized" ? " · minimized" : ""),
+            BadgeHere = !isHidden && window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
+            UsageKey = "win:" + window.ProcessName,
+            // The window itself by its title; its app's score (the usage key) helps every window of the app.
+            RankKey = $"win:{window.ProcessName}|{title}",
+            GroupKey = "win:" + window.ProcessName,
+            MatchedAlias = alias,
+            AliasKey = target?.Key,
+            AliasTitle = target?.Title,
+            IconPath = identity.ExePath(window),
+            // A hidden window has nothing for DWM to show.
+            Preview = isHidden ? null : PreviewTargets.ForWindow(window),
+            Actions = rowActions ?? (ctx => ActionKits.Window(actions, window, identity.ExePath(window), ctx)),
+        };
+    }
+
+    /// <summary>A recent row's actions: the window's own, with Enter first making sure it's still that window (a closed one
+    /// says so on its row, and is forgotten); nothing is reopened or guessed.</summary>
+    private IReadOnlyList<ResultAction> RecentActions(WmWindow window, ActionContext ctx)
+    {
+        var list = ActionKits.Window(actions, window, identity.ExePath(window), ctx).ToList();
+        if (list.Count == 0 || list[0].Run is not { } focus || history is null) return list;
+        var wm = ctx.Wm;
+        list[0] = list[0] with
+        {
+            Run = () => history.StillThere(window, wm) && Native.IsWindow((IntPtr)window.Handle)
+                ? Task.CompletedTask
+                : throw new ActionFailedException("That window was closed"),
+            Then = focus,
+            Flags = list[0].Flags | ActionFlags.WaitForReply,
+        };
+        return list;
     }
 }
 
@@ -384,8 +427,14 @@ internal sealed class WorkspaceSearchProvider(Actions actions) : ISearchProvider
 }
 
 /// <param name="keys">GlazeWM's keybindings (shared with the Keys scope): a GlazeWM command shows the key that runs it.</param>
-internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? keys = null) : ISearchProvider, IAliasTargets
+/// <param name="recentWindows">Whether Recent windows is on: its command is listed only then.</param>
+internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? keys = null, Func<bool>? recentWindows = null) : ISearchProvider, IAliasTargets
 {
+    /// <summary>Opens Open windows (<c>&lt;</c>) with its Recent windows section; listed only while that's on.</summary>
+    public static readonly LauncherCommand RecentWindowsCommand = new("Return to recent windows",
+        "Launcher · the windows you used before this one, in Open windows", "\uE81C", null, "recentWindows",
+        ["recent windows", "previous window", "last window", "go back", "return"]);
+
     public static readonly LauncherCommand[] Commands =
     [
         new("Toggle tiling direction", "GlazeWM", "", "toggle-tiling-direction"),
@@ -401,6 +450,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
         new("Aliases", "Launcher settings · every alias and its target", "\uE8EC", null, "aliases"),
         new("Re-index apps", "Launcher", "", null, "reindex"),
         new("Quit launcher", "Launcher", "", null, "quit"),
+        RecentWindowsCommand,
     ];
 
     public int Priority => 0;
@@ -415,6 +465,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
 
         foreach (var command in Commands)
         {
+            if (ReferenceEquals(command, RecentWindowsCommand) && recentWindows?.Invoke() != true) continue;
             var byName = context.Match(command.Title);
             if (command.Words?.Contains(context.Query.Text) == true) byName = new TextMatch(MatchQuality.Exact, 1000);
             var match = context.WithAlias(command.UsageKey, byName, out var alias);
@@ -437,10 +488,10 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
     /// <summary>Run, and for a GlazeWM command Copy command, as the Keys scope's rows have.</summary>
     private IReadOnlyList<ResultAction> CommandActions(LauncherCommand command)
     {
-        // Help stays in the launcher: it opens over the results instead of closing them.
-        var run = command.Internal == "help"
-            ? new ResultAction("Open Help", command.Glyph, () => actions.RunCommand(command), Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage,
-                Id: "command.run")
+        // Help and Recent windows stay in the launcher: they open over the results instead of closing them.
+        var run = command.Internal is "help" or "recentWindows"
+            ? new ResultAction(command.Internal == "help" ? "Open Help" : "Show recent windows", command.Glyph, () => actions.RunCommand(command),
+                Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage, Id: "command.run")
             : new ResultAction("Run", command.Glyph, () => actions.RunCommand(command), Id: "command.run");
         if (command.WmCommand is not { } wm) return [run];
         return

@@ -29,7 +29,8 @@ internal abstract record FeatureRoute
 }
 
 /// <summary>What a feature depends on right now.</summary>
-internal sealed record FeatureContext(IReadOnlySet<SearchScope> Scopes, bool FrontWindow, bool GlazeWm, bool WebSearch)
+internal sealed record FeatureContext(IReadOnlySet<SearchScope> Scopes, bool FrontWindow, bool GlazeWm, bool WebSearch,
+    bool RecentWindows = true)
 {
     public static readonly FeatureContext Everything = new(GlazeLauncher.Scopes.List.Select(s => s.Scope).ToHashSet(), true, true, true);
 }
@@ -131,6 +132,16 @@ internal static class FeatureCatalog
             "window.close", FeatureRisk.ChangesLayout) with
         {
             Intent = I("close", "window app task", "", "end task|close window"),
+        },
+        F("window.recent", "Return to recent windows", "The windows you used before this one, first in Open windows",
+            FeatureCategory.Windows, "recent return back previous last earlier before interrupted interruption history window",
+            "< with nothing typed", "scope.<", new FeatureRoute.Scope(SearchScope.Windows), "window.focus",
+            availability: c => !c.Scopes.Contains(SearchScope.Windows) ? (FeatureState.Disabled, "Open windows is turned off (Settings › Search & ranking)")
+                : !c.RecentWindows ? (FeatureState.Disabled, "Turn on Recent windows in Settings › Windows & preview")
+                : (FeatureState.Available, null)) with
+        {
+            Intent = I("return go get", "window app", "recent previous last earlier before back",
+                "go back to|was using|was working|before the call|previous window|last window|recent window|where i was"),
         },
 
         // ---- workspaces ----

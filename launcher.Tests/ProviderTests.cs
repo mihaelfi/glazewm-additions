@@ -27,6 +27,7 @@ public sealed class ProviderTests : IDisposable
         Assert.Equal([
             "Toggle tiling direction", "Toggle floating", "Toggle fullscreen", "Redraw windows", "Reload GlazeWM config",
             "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Help", "Aliases", "Re-index apps", "Quit launcher",
+            "Return to recent windows",   // listed only while Recent windows is on (FocusHistoryTests)
         ], CommandSearchProvider.Commands.Select(c => c.Title));
         Assert.Equal("cmd:Launcher settings", CommandSearchProvider.Commands[7].UsageKey);
     }
