@@ -8,7 +8,8 @@ namespace GlazeLauncher;
 /// An alias on a file or folder (<c>path:…</c>, any file result, also Explorer tabs and folder browsing) finds it
 /// whatever its name, while it exists (<see cref="Existence"/>, checked in the background).
 /// </summary>
-internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, SettingsStore? settings = null) : ISearchProvider, IAliasTargets
+internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, SettingsStore? settings = null)
+    : IRefreshableSearchProvider, IAliasTargets
 {
     public const string KeyPrefix = "path:";
     private const int MinLimit = 12;
@@ -16,18 +17,66 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     private const int MinLetters = 3;
     private const int MaxRecents = 8;
 
-    private readonly Lock _gate = new();
-    private (string Text, int Limit)? _wanted;
-    private bool _running;
-    private (string Text, int Limit)? _cachedQuery;
-    private IReadOnlyList<IndexHit> _cached = [];
+    /// <summary>How soon an answer GlazeIndex gave while still indexing is asked for again.</summary>
+    internal static readonly TimeSpan IndexingRetry = TimeSpan.FromSeconds(1);
 
-    /// <summary>Raised on a background thread when results for the latest query arrived.</summary>
+    /// <summary>One request: the text, how many results, and the launcher open it belongs to (a new open asks again).</summary>
+    private readonly record struct Request(string Text, int Limit, int Generation);
+
+    private readonly Lock _gate = new();
+    private Request? _wanted;
+    private bool _running;
+    private Request? _cachedQuery;
+    private IReadOnlyList<IndexHit> _cached = [];
+    private FileIndexState _cachedState = FileIndexState.Ready;
+    private DateTime _cachedAt;
+    private Request? _recheckFor;
+    private int _generation;
+
+    /// <summary>Raised on a background thread when what the latest query shows changed (results arrived, or none did).</summary>
     public event Action? Changed;
+
+    /// <summary>The pipe search (tests answer it themselves).</summary>
+    internal Func<string, int, Task<IndexReply?>> Searcher { get; init; } = (text, limit) => client.SearchAsync(text, limit);
+
+    internal Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>Until when GlazeIndex isn't asked again after it was down (<see cref="IndexClient.RetryAfter"/>).</summary>
+    internal Func<DateTime> RetryAfter { get; init; } = () => client.RetryAfter;
+
+    /// <summary>Runs the action once after the delay (tests run it themselves).</summary>
+    internal Action<TimeSpan, Action> Later { get; init; } = (delay, action) =>
+        _ = Task.Delay(delay).ContinueWith(_ => action(), TaskScheduler.Default);
 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.File;
     public string SettingKey => ProviderSwitches.FilesKey;
+
+    /// <summary>A new launcher open: each text is asked again once, so a file deleted or created since shows as it is now.</summary>
+    public Task RefreshAsync(WmSnapshot snapshot)
+    {
+        lock (_gate) _generation++;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The Files footer's note when the answer for <paramref name="text"/> is incomplete: GlazeIndex still indexing
+    /// or not reachable. Null when it's complete or not asked yet.</summary>
+    public string? StatusFor(string text)
+    {
+        lock (_gate)
+        {
+            if (_cachedQuery is not { } cached || cached.Text != text.ToLowerInvariant()) return null;
+            return _cachedState switch
+            {
+                FileIndexState.Indexing => "Indexing… file results may be incomplete",
+                FileIndexState.Unreachable => "File index not reachable; retrying shortly",
+                _ => null,
+            };
+        }
+    }
+
+    /// <summary>A request is on its way (tests wait for it to settle).</summary>
+    internal bool Busy { get { lock (_gate) return _running; } }
 
     /// <summary>Results asked for in the All scope: 12, or one more than a larger section shows (so "Show more" still appears;
     /// a loose query's section is larger).</summary>
@@ -35,7 +84,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if (context.IsHome) return Recents(context);
+        if (context.IsHome) { Forget(); return Recents(context); }
         if (context.Query.WorkspaceToken is not null) return [];
         // "%appdata% code" is a search inside that folder (PathRows), not words for the whole index.
         if (TypedPath.SplitScoped(context.TypedText, out _, out _)) return [];
@@ -44,18 +93,22 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         // A loose query's * is already off the text (Query.Parse); "*.zip" stays GlazeIndex's extension filter. Files stay
         // strict either way: GlazeIndex matches whole words in any order, never letter by letter.
         var text = context.Query.Text;
-        if (text.Count(c => !char.IsWhiteSpace(c)) < MinLetters) return [];
+        if (text.Count(c => !char.IsWhiteSpace(c)) < MinLetters) { Forget(); return []; }
 
         IReadOnlyList<IndexHit> hits;
         lock (_gate)
         {
-            var key = (text, context.Scope == SearchScope.Files ? ScopedLimit : Limit(context.Query.Loose));
-            if (_cachedQuery == key) hits = _cached;
+            var key = new Request(text, context.Scope == SearchScope.Files ? ScopedLimit : Limit(context.Query.Loose), _generation);
+            if (_cachedQuery == key)
+            {
+                hits = _cached;
+                // Incomplete (indexing, or GlazeIndex was down): asked again once that's worth it, showing what there is.
+                if (Stale()) Ask(key);
+            }
             else
             {
-                Request(key);
-                var terms = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                hits = _cached.Where(h => terms.All(t => h.Path.Contains(t, StringComparison.OrdinalIgnoreCase))).ToList();
+                Ask(key);
+                hits = Interim(text);
             }
         }
         var known = shell.Folders.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -78,9 +131,41 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         return false;
     }
 
-    private void Request((string Text, int Limit) key)
+    /// <summary>The text no longer asks GlazeIndex (too short, or the home screen): an answer on its way is dropped, and
+    /// typing the same text again asks again instead of reusing the old answer.</summary>
+    private void Forget()
     {
-        if (_wanted == key) return;
+        lock (_gate)
+        {
+            if (_cachedQuery is null && !_running) return;
+            _cachedQuery = null;
+            _generation++;
+        }
+    }
+
+    /// <summary>While the answer for a new text is on its way: the previous answer's hits that GlazeIndex would also return
+    /// (every word in the path, at least one in the name), so the list doesn't flicker. None when the text has filters
+    /// (<c>*.zip</c>, <c>sort:</c>…), which the previous hits weren't checked against. Called under the lock.</summary>
+    private IReadOnlyList<IndexHit> Interim(string text)
+    {
+        if (_cached.Count == 0 || FileQuery.HasFilter(text)) return [];
+        var words = FileQuery.Tokens(text);
+        return _cached.Where(h => words.TrueForAll(w => h.Path.Contains(w, StringComparison.OrdinalIgnoreCase))
+            && words.Exists(w => h.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    /// <summary>The cached answer is incomplete and worth asking for again now. Called under the lock.</summary>
+    private bool Stale() => _cachedState switch
+    {
+        FileIndexState.Indexing => Clock() - _cachedAt >= IndexingRetry,
+        FileIndexState.Unreachable => Clock() >= RetryAfter(),
+        _ => false,
+    };
+
+    /// <summary>Asks for <paramref name="key"/>: only the newest request is wanted; one pump sends them one at a time.
+    /// Called under the lock.</summary>
+    private void Ask(Request key)
+    {
         _wanted = key;
         if (_running) return;
         _running = true;
@@ -91,27 +176,57 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     {
         while (true)
         {
-            (string Text, int Limit) query;
+            Request query;
             lock (_gate) query = _wanted!.Value;
             IndexReply? reply = null;
             // Never leave the pump marked running: a failure would stop file search until a restart.
-            try { reply = await client.SearchAsync(query.Text, query.Limit); }
+            try { reply = await Searcher(query.Text, query.Limit); }
             catch (Exception e) { Log.Error("file search", e); }
-            bool latest;
+            var state = reply is null ? FileIndexState.Unreachable : reply.Ready ? FileIndexState.Ready : FileIndexState.Indexing;
+            var hits = reply?.Hits ?? [];
+            bool latest, changed = false, recheck = false;
             lock (_gate)
             {
-                // Unreachable: cache "nothing" for this query, so the re-search doesn't ask again.
-                _cachedQuery = query;
-                _cached = reply?.Hits ?? [];
                 latest = _wanted == query;
-                if (latest) _running = false;
+                // An answer for an earlier open is dropped; one for an earlier text of this open is kept (shown while
+                // typing on, as the interim rows) without telling the window.
+                if (query.Generation == _generation)
+                {
+                    changed = _cachedQuery != query || state != _cachedState || !SameHits(hits, _cached);
+                    (_cachedQuery, _cached, _cachedState, _cachedAt) = (query, hits, state, Clock());
+                }
+                if (latest)
+                {
+                    _running = false;
+                    // Incomplete: one more look while the launcher is open (the next render asks again, see Stale).
+                    if (state != FileIndexState.Ready && _recheckFor != query && query.Generation == _generation)
+                    {
+                        _recheckFor = query;
+                        recheck = true;
+                    }
+                }
             }
-            if (latest)
+            if (!latest) continue;
+            // Outside the lock: the window searches again, which takes it.
+            if (changed) Changed?.Invoke();
+            if (recheck)
             {
-                if (reply is { Hits.Count: > 0 }) Changed?.Invoke();
-                return;
+                var delay = state == FileIndexState.Unreachable ? RetryAfter() - Clock() : IndexingRetry;
+                Later(delay < IndexingRetry ? IndexingRetry : delay, () =>
+                {
+                    lock (_gate) if (_wanted != query) return;
+                    Changed?.Invoke();
+                });
             }
+            return;
         }
+    }
+
+    private static bool SameHits(IReadOnlyList<IndexHit> a, IReadOnlyList<IndexHit> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
+        return true;
     }
 
     private static ProviderResult ToResult(IndexHit hit, SearchContext context)
@@ -260,6 +375,9 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         return time.ToString(time.Year == today.Year ? "d MMM" : "d MMM yyyy");
     }
 }
+
+/// <summary>What GlazeIndex's latest answer was: complete, partial while it's still indexing, or none (not reachable).</summary>
+internal enum FileIndexState { Ready, Indexing, Unreachable }
 
 internal static class Format
 {

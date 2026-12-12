@@ -202,6 +202,17 @@ public partial class MainWindow
 
     private void UpdateFooterText()
     {
+        UpdateFooterParts();
+        // Files: say so when GlazeIndex's answer is incomplete (still indexing, or not reachable).
+        if (_scope == SearchScope.Files && !InActionMode && !Browsing && FileStatus?.Invoke(CurrentQuery.Text) is { } status)
+            Footer.Text = status + "   " + Footer.Text;
+    }
+
+    /// <summary>The file index's note for a text (<see cref="FileSearchProvider.StatusFor"/>); set by the app.</summary>
+    internal Func<string, string?>? FileStatus { get; set; }
+
+    private void UpdateFooterParts()
+    {
         if (InActionMode) { UpdateActionFooter(); return; }
         if (Browsing) { UpdateBrowseFooter(); return; }
 

@@ -36,6 +36,9 @@ internal sealed partial class IndexClient
 
     public IndexClient(string? pipeName = null) => _pipeName = pipeName ?? DefaultPipeName;
 
+    /// <summary>Until when requests aren't sent after GlazeIndex was down or didn't answer (UTC); in the past when it's up.</summary>
+    internal DateTime RetryAfter => _retryAfter;
+
     /// <summary>See <see cref="DefaultRequestTimeout"/> (tests shorten it).</summary>
     internal TimeSpan RequestTimeout { get; init; } = DefaultRequestTimeout;
 

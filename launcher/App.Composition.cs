@@ -162,6 +162,7 @@ public partial class App
         _window = new MainWindow(_glaze, shellIndex, search, actions, icons, new FolderBrowser(index) { TypedPaths = pathRows.BrowseRows },
             _settings, front);
         files.Changed += _window.RefreshResults;
+        _window.FileStatus = files.StatusFor;
         pathRows.Changed += _window.RefreshResults;
         environment.Changed += _window.RefreshResults;
         favorites.Changed += _window.RefreshResults;

@@ -107,4 +107,238 @@ public class IndexClientTests
         Assert.Equal(@"C:\a.txt", Assert.Single(reply!.Hits).Path);
         await server;
     }
+
+    // ---- the file provider's cache (roadmap R2) ----
+
+    /// <summary>A fake GlazeIndex answering every connection from <paramref name="answer"/> (by the request's text);
+    /// <paramref name="asked"/> collects the texts.</summary>
+    private static Task ServeMany(string name, Func<string, string> answer, List<string> asked, CancellationToken stop) => Task.Run(async () =>
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            try { await server.WaitForConnectionAsync(stop); }
+            catch (OperationCanceledException) { return; }
+            using var reader = new StreamReader(server, leaveOpen: true);
+            var line = await reader.ReadLineAsync(stop) ?? "";
+            var text = line.Split('\t')[^1];
+            lock (asked) asked.Add(text);
+            await server.WriteAsync(Encoding.UTF8.GetBytes(answer(text)), stop);
+            server.Disconnect();
+        }
+    });
+
+    private static string Reply(bool ready, params string[] paths) =>
+        $$"""{"query":"x","ready":{{(ready ? "true" : "false")}},"results":[{{string.Join(",", paths.Select(p =>
+            $$"""{"path":"{{p.Replace("\\", "\\\\")}}","name":"{{Path.GetFileName(p)}}","folder":false,"size":1,"modified":1,"highlight":[0,1]}"""))}}]}""";
+
+    private static SearchContext Context(string text, SearchScope scope = SearchScope.All) =>
+        new(Query.Parse(text), TestData.Snapshot(), new Dictionary<string, double>(), AliasBook.NoHits, scope);
+
+    private static List<string> Paths(FileSearchProvider provider, string text, SearchScope scope = SearchScope.All) =>
+        provider.Search(Context(text, scope)).Select(r => r.Item.Id["path:".Length..]).ToList();
+
+    [Fact]
+    public async Task An_empty_answer_replaces_a_path_only_interim_hit_and_tells_the_window()
+    {
+        var name = PipeName();
+        using var stop = new CancellationTokenSource();
+        var asked = new List<string>();
+        var server = ServeMany(name, text => text == "rep" ? Reply(true, @"C:\report\rep.txt") : Reply(true), asked, stop.Token);
+        var provider = new FileSearchProvider(new IndexClient(name), TestData.Shell());
+        using var changed = new SemaphoreSlim(0);
+        provider.Changed += () => changed.Release();
+
+        Assert.Empty(Paths(provider, "rep"));
+        Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal([@"C:\report\rep.txt"], Paths(provider, "rep"));
+
+        // GlazeIndex needs a word in the name: "report" only in the folder isn't a hit, so it isn't shown meanwhile either.
+        Assert.Empty(Paths(provider, "report"));
+        Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)), "a ready answer with no hits must re-render");
+        Assert.Empty(Paths(provider, "report"));
+        stop.Cancel();
+        await server;
+    }
+
+    [Fact]
+    public async Task Typing_the_same_text_again_after_going_short_asks_again()
+    {
+        var name = PipeName();
+        using var stop = new CancellationTokenSource();
+        var asked = new List<string>();
+        var answer = Reply(true, @"C:\docs\notes.txt");
+        var server = ServeMany(name, _ => answer, asked, stop.Token);
+        var provider = new FileSearchProvider(new IndexClient(name), TestData.Shell());
+        using var changed = new SemaphoreSlim(0);
+        provider.Changed += () => changed.Release();
+
+        Paths(provider, "notes");
+        Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Single(Paths(provider, "notes"));
+
+        // The file is deleted; the user backspaces to "no" and types "notes" again.
+        answer = Reply(true);
+        Assert.Empty(Paths(provider, "no"));
+        Paths(provider, "notes");
+        Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)), "the same text must be asked again");
+        Assert.Empty(Paths(provider, "notes"));
+        lock (asked) Assert.Equal(["notes", "notes"], asked);
+        stop.Cancel();
+        await server;
+    }
+
+    /// <summary>A file provider with a fake GlazeIndex, clock and timer: <c>Asked</c> counts requests.</summary>
+    private sealed class FakeIndex
+    {
+        public readonly List<(string Text, int Limit)> Asked = [];
+        public Func<string, IndexReply?> Answer = _ => new IndexReply("", [], true);
+        public DateTime Now = new(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
+        public DateTime RetryAfter = DateTime.MinValue;
+        public readonly List<(TimeSpan Delay, Action Run)> Timers = [];
+        public readonly FileSearchProvider Provider;
+        public int Changes;
+
+        public FakeIndex(SettingsStore? settings = null)
+        {
+            Provider = new FileSearchProvider(new IndexClient("GlazeLauncher.Tests.unused"), TestData.Shell(), settings)
+            {
+                Searcher = (text, limit) =>
+                {
+                    lock (Asked) Asked.Add((text, limit));
+                    return Task.FromResult(Answer(text));
+                },
+                Clock = () => Now,
+                RetryAfter = () => RetryAfter,
+                Later = (delay, run) => { lock (Timers) Timers.Add((delay, run)); },
+            };
+            Provider.Changed += () => Interlocked.Increment(ref Changes);
+        }
+
+        /// <summary>Searches, then waits for the request it sent (if any) to be answered.</summary>
+        public List<string> Search(string text, SearchScope scope = SearchScope.All)
+        {
+            Paths(Provider, text, scope);
+            Assert.True(SpinWait.SpinUntil(() => !Provider.Busy, TimeSpan.FromSeconds(5)));
+            return Paths(Provider, text, scope);
+        }
+
+        public static IndexHit Hit(string path) => new(path, Path.GetFileName(path), false, 1, 1, 0, (0, 1));
+    }
+
+    [Fact]
+    public void A_ready_answer_is_drawn_again_without_asking()
+    {
+        var index = new FakeIndex { Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt")], true) };
+
+        Assert.Single(index.Search("report"));
+        for (int i = 0; i < 5; i++) Paths(index.Provider, "report");
+
+        Assert.Single(index.Asked);
+        Assert.Null(index.Provider.StatusFor("report"));
+    }
+
+    [Fact]
+    public void A_new_launcher_open_asks_again_and_a_redraw_doesnt()
+    {
+        var index = new FakeIndex { Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt")], true) };
+        index.Search("report");
+
+        index.Answer = _ => new IndexReply("", [], true); // deleted since
+        index.Provider.RefreshAsync(TestData.Snapshot());
+        Assert.Empty(index.Search("report"));
+        Paths(index.Provider, "report");
+
+        Assert.Equal(2, index.Asked.Count);
+    }
+
+    [Fact]
+    public void While_GlazeIndex_is_down_it_is_asked_again_only_after_its_back_off()
+    {
+        var index = new FakeIndex { Answer = _ => null, RetryAfter = new DateTime(2026, 12, 12, 10, 0, 15, DateTimeKind.Utc) };
+
+        Assert.Empty(index.Search("report"));
+        Assert.Equal("File index not reachable; retrying shortly", index.Provider.StatusFor("report"));
+        Paths(index.Provider, "report"); // a redraw before the back-off ends: no request
+        Assert.Single(index.Asked);
+        // One look later, when the back-off ends (not a loop).
+        var timer = Assert.Single(index.Timers);
+        Assert.Equal(TimeSpan.FromSeconds(15), timer.Delay);
+
+        index.Now = index.RetryAfter;
+        index.Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt")], true);
+        int before = index.Changes;
+        timer.Run();
+        Assert.Equal(before + 1, index.Changes); // the window draws again, which asks
+        Assert.Single(index.Search("report"));
+        Assert.Equal(2, index.Asked.Count);
+        Assert.Null(index.Provider.StatusFor("report"));
+        Assert.Single(index.Timers);
+    }
+
+    [Fact]
+    public void A_partial_answer_while_indexing_shows_and_is_asked_again_a_second_later()
+    {
+        var index = new FakeIndex { Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt")], false) };
+
+        Assert.Single(index.Search("report"));
+        Assert.Equal("Indexing… file results may be incomplete", index.Provider.StatusFor("report"));
+        Assert.Equal("Indexing… file results may be incomplete", index.Provider.StatusFor("Report"));
+        index.Now = index.Now.AddMilliseconds(999);
+        Paths(index.Provider, "report");
+        Assert.Single(index.Asked);
+
+        index.Now = index.Now.AddMilliseconds(1);
+        index.Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt"), FakeIndex.Hit(@"C:\b\report.md")], true);
+        Paths(index.Provider, "report");
+        Assert.True(SpinWait.SpinUntil(() => !index.Provider.Busy, TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, Paths(index.Provider, "report").Count);
+        Assert.Null(index.Provider.StatusFor("report"));
+    }
+
+    [Fact]
+    public void A_failing_request_doesnt_stop_file_search()
+    {
+        var index = new FakeIndex { Answer = _ => throw new InvalidOperationException("boom") };
+        Assert.Empty(index.Search("report"));
+
+        index.Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\notes.txt")], true);
+        Assert.Single(index.Search("notes"));
+    }
+
+    [Fact]
+    public void Filters_get_no_interim_rows_and_Files_asks_for_more()
+    {
+        var index = new FakeIndex { Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt")], true) };
+        index.Search("report");
+        index.Answer = _ => new IndexReply("", [], true);
+
+        // "report *.zip": the previous hits weren't checked against the filter, so none is shown meanwhile.
+        Assert.Empty(Paths(index.Provider, "report *.zip"));
+        Assert.True(SpinWait.SpinUntil(() => !index.Provider.Busy, TimeSpan.FromSeconds(5)));
+
+        index.Search("report", SearchScope.Files);
+        Assert.Equal([12, 12, 60], index.Asked.Select(a => a.Limit));
+    }
+
+    [Fact]
+    public async Task An_answer_for_an_earlier_text_doesnt_replace_the_latest()
+    {
+        var slow = new TaskCompletionSource<IndexReply?>();
+        var provider = new FileSearchProvider(new IndexClient("GlazeLauncher.Tests.unused"), TestData.Shell())
+        {
+            Searcher = (text, _) => text == "repo" ? slow.Task
+                : Task.FromResult<IndexReply?>(new IndexReply("", [FakeIndex.Hit(@"C:\a\report.txt")], true)),
+        };
+        using var changed = new SemaphoreSlim(0);
+        provider.Changed += () => changed.Release();
+
+        Paths(provider, "repo");
+        Paths(provider, "report");   // typed on while "repo" is on its way
+        slow.SetResult(new IndexReply("", [FakeIndex.Hit(@"C:\a\repository.txt")], true));
+        Assert.True(await changed.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(SpinWait.SpinUntil(() => !provider.Busy, TimeSpan.FromSeconds(5)));
+
+        Assert.Equal([@"C:\a\report.txt"], Paths(provider, "report"));
+    }
 }
