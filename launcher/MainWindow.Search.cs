@@ -251,6 +251,8 @@ public partial class MainWindow
             {
                 (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes(), _front?.Enabled == true,
                     _settings?.Current.Search.Providers.WebSearch == true),
+                (SearchScope.All, _) when CurrentQuery.WorkspaceToken is { } ws =>
+                    $"Nothing here opens on ws {_wm.LabelFor(_wm.ResolveWorkspace(ws) ?? ws)}: apps, windows, tabs, files, folders, favorites and settings pages can   {LauncherKeys.CloseHint}",
                 (SearchScope.All, _) => $"No matches   {LooseHint}{LauncherKeys.CloseHint}",
                 (SearchScope.Clipboard, 0) => $"Nothing copied yet: text, images and files you copy show here   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
                 (_, 0) => $"Type to search   {LauncherKeys.AllHint}   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",

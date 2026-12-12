@@ -12,7 +12,8 @@ internal sealed class Actions
     private readonly WindowIdentity _identity;
     private readonly List<PendingLaunch> _pending = [];
 
-    private sealed record PendingLaunch(AppEntry App, string Workspace, bool Follow, DateTime Deadline);
+    /// <summary>A launch whose next new window goes to <paramref name="Workspace"/>: the first one <paramref name="Matches"/>.</summary>
+    private sealed record PendingLaunch(Func<WmWindow, bool> Matches, string What, string Workspace, bool Follow, DateTime Deadline);
 
     public Actions(GlazeClient glaze, UsageStore usage, WindowIdentity identity)
     {
@@ -156,11 +157,29 @@ internal sealed class Actions
     /// <summary>Starts the app and sends its next new window to a workspace.</summary>
     public async Task LaunchOn(AppEntry app, string workspace, bool follow)
     {
-        lock (_pending) _pending.Add(new PendingLaunch(app, workspace, follow, DateTime.UtcNow + PendingTimeout));
+        bool IsApp(WmWindow w) =>
+            app.MatchIds.Overlaps(_identity.For(w)) || (TerminalShells.For(w)?.Ids is { } shell && app.MatchIds.Overlaps(shell));
+        lock (_pending) _pending.Add(new PendingLaunch(IsApp, app.Name, workspace, follow, DateTime.UtcNow + PendingTimeout));
         // Following: switch first so the window opens in place; the pending move is a fallback for
         // apps that take long to start, or if focus wandered off in the meantime.
         if (follow && _glaze.IsConnected) await TryCommand($"focus --workspace {workspace}");
         Launch(app);
+    }
+
+    /// <summary>
+    /// Opens anything else on a workspace (a file, a folder, a favorite): following, switches there first so its window
+    /// opens in place; staying, opens it here and sends its new window there. The new window is the next one from
+    /// <paramref name="process"/> (the program that opens it; null: the next new window, so only when staying).
+    /// </summary>
+    public async Task OpenOn(string workspace, bool follow, Func<Task> open, string? process)
+    {
+        if (!follow || process is not null)
+        {
+            bool Matches(WmWindow w) => process is null || string.Equals(w.ProcessName, process, StringComparison.OrdinalIgnoreCase);
+            lock (_pending) _pending.Add(new PendingLaunch(Matches, process ?? "the next window", workspace, follow, DateTime.UtcNow + PendingTimeout));
+        }
+        if (follow && _glaze.IsConnected) await TryCommand($"focus --workspace {workspace}");
+        await open();
     }
 
     public void Launch(AppEntry app)
@@ -513,14 +532,12 @@ internal sealed class Actions
             var now = DateTime.UtcNow;
             _pending.RemoveAll(p => p.Deadline < now);
             if (_pending.Count == 0) return;
-            var ids = _identity.For(w);
-            var shell = TerminalShells.For(w)?.Ids;
-            match = _pending.FirstOrDefault(p => p.App.MatchIds.Overlaps(ids) || (shell is not null && p.App.MatchIds.Overlaps(shell)));
+            match = _pending.FirstOrDefault(p => p.Matches(w));
             if (match is not null) _pending.Remove(match);
         }
         if (match is null) return;
 
-        Log.Info($"routing new {w.ProcessName} window to workspace {match.Workspace}");
+        Log.Info($"routing new {w.ProcessName} window ({match.What}) to workspace {match.Workspace}");
         Background.Run("move window to workspace", async () =>
         {
             bool moved = await TryCommand($"move --workspace {match.Workspace}", w.Id);

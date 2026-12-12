@@ -388,7 +388,7 @@ public sealed class ShortcutFolderTests : IDisposable
         Assert.Empty(provider.Search(Context("")));
         Assert.Equal(["Wiki"], Titles(provider.Search(Context("", recents: new Dictionary<string, double> { [wiki.Key] = 1 }))));
         Assert.Equal(["Wiki", "Notes"], Titles(provider.Search(Context("", SearchScope.Files))));
-        Assert.Empty(provider.Search(Context("wiki @3")));
+        Assert.Equal("https://wiki.example.com", Assert.Single(provider.Search(Context("wiki @3"))).Item.LaunchTarget);
     }
 
     [Fact]

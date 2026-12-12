@@ -137,7 +137,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
         var favorites = _favorites;
         // The home screen (All, nothing typed): only with home.favorites, and only favorites in Recent's frecency.
         bool recent = context.IsHome && !context.ListAll;
-        if (recent && !(_settings?.Current.Home.Favorites ?? false) || context.Query.WorkspaceToken is not null || favorites.Count == 0) yield break;
+        if (recent && !(_settings?.Current.Home.Favorites ?? false) || context.Query.WorkspaceToken is not null && context.IsHome
+            || favorites.Count == 0) yield break;
 
         bool detect = Options.DetectOpen;
         var icons = SiteIconsOn ? _siteIcons : null;
@@ -221,6 +222,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
                         loaded => icons.Request(favorite.Browser, favorite.Url, null, loaded))
                     : null,
                 Actions = ctx => FavoriteActions(favorite, certain ? host : null, ctx),
+                // "@N" opens it in a new window of its browser there.
+                LaunchTarget = exe ?? favorite.Url,
                 // Open: its browser window (a tab shows only when it's the one in front).
                 Preview = certain ? PreviewTargets.ForTab(host!, status.Active) : null,
             }, match);

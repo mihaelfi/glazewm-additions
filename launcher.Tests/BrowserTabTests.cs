@@ -293,10 +293,13 @@ public sealed class BrowserTabTests : IDisposable
         Assert.Equal("11", remote[1].UsageWorkspace);
         var destination = Assert.Single(remote[2].Children!(), action => action.UsageWorkspace == "23");
         Assert.Equal("Move window to workspace 23", destination.Title);
-        Assert.Null(destination.Shifted);
+        Assert.NotNull(destination.Shifted);   // Shift stays here, as on a window
+        Assert.Equal(KeyChord.CtrlDigit(3), remote[2].Children!().First(a => a.UsageWorkspace == "13").Shortcut);
         Assert.Empty(provider.Search(Context("")));
         Assert.Equal(3, provider.Search(Context("", SearchScope.Tabs)).Count());
-        Assert.Empty(provider.Search(Context("inbox @3")));
+        // "@3": the tab is found, and its first action moves its window there.
+        var targeted = Assert.Single(provider.Search(Context("inbox @3"))).Item.Actions(new(wm, "13"));
+        Assert.Equal("tab.moveToTarget", targeted[0].Id);
     }
 
     // ---- settings --------------------------------------------------------------------------

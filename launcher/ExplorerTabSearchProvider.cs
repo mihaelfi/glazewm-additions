@@ -41,7 +41,7 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if ((context.IsHome && !context.ListAll) || context.Query.WorkspaceToken is not null || _tabs.Count == 0) yield break;
+        if ((context.IsHome && !context.ListAll) || _tabs.Count == 0) yield break;
 
         foreach (var (tab, host) in ExplorerTabs.Managed(_tabs, context.Wm))
         {

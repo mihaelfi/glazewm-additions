@@ -219,6 +219,65 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public void At_N_opens_any_result_that_opens_something_on_that_workspace()
+    {
+        var settings = TestData.Settings(_dir);
+        var engine = new SearchEngine([], TestData.Usage(_dir, "at-n.json"), TestData.Aliases(settings), settings) { Launcher = _actions };
+        var file = new ResultItem { Id = "f", Title = "notes.md", UsageKey = @"path:D:\notes.md", LaunchTarget = @"D:\notes.md",
+            Actions = _ => ActionKits.File(@"D:\notes.md") };
+        var target = new ActionContext(TestData.Snapshot(), "13");
+
+        var actions = engine.ActionsFor(file, target);
+        Assert.Equal(("open.onTarget", "Open on workspace 13", "13"), (actions[0].Id, actions[0].Title, actions[0].UsageWorkspace));
+        Assert.Equal("open.onTarget.stay", actions[0].Shifted?.Id);
+        Assert.Equal("file.open", actions[1].Id);
+        // Without "@N", or for a result that opens nothing, nothing changes.
+        Assert.Equal("file.open", engine.ActionsFor(file, Context())[0].Id);
+        var command = new ResultItem { Id = "c", Title = "Run", UsageKey = "cmd:Run", Actions = _ => [new ResultAction("Run", "", () => Task.CompletedTask)] };
+        Assert.Equal("Run", engine.ActionsFor(command, target)[0].Title);
+
+        // A favorite or a folder in tab mode opens a new window, which lands there (its Enter may use a window elsewhere).
+        var newWindow = new ResultAction("Open in new window", "", () => Task.CompletedTask, Id: "favorite.newWindow");
+        Assert.Same(newWindow, ActionKits.OpenTarget([new ResultAction("Open", "", () => Task.CompletedTask, Shifted: newWindow), newWindow]));
+        Assert.Same(newWindow, ActionKits.OpenTarget([new ResultAction("Open", "", () => Task.CompletedTask, Shifted: newWindow)]));
+    }
+
+    [Fact]
+    public async Task Opening_on_a_workspace_and_staying_sends_the_next_window_of_its_program_there()
+    {
+        var commands = new List<string>();
+        var glaze = new GlazeClient { SendOverride = m => { lock (commands) commands.Add(m); return Task.FromResult(default(JsonElement)); } };
+        var actions = TestData.Actions(_dir, glaze);
+        void Managed(string id, string process) => glaze.Dispatch(System.Text.Encoding.UTF8.GetBytes(
+            "{\"messageType\":\"event_subscription\",\"data\":{\"eventType\":\"window_managed\",\"managedWindow\":{\"type\":\"window\","
+            + $"\"id\":\"{id}\",\"handle\":77,\"processName\":\"{process}\",\"state\":{{\"type\":\"tiling\"}}}}}}}}"));
+
+        await actions.OpenOn("13", follow: false, () => { Managed("other", "notepad"); Managed("ours", "explorer"); return Task.CompletedTask; },
+            "explorer");
+
+        for (int i = 0; i < 100 && !Moved(); i++) await Task.Delay(20);
+        Assert.True(Moved(), string.Join(" | ", commands));
+        lock (commands) Assert.DoesNotContain(commands, c => c.Contains("focus --workspace", StringComparison.Ordinal)); // stayed
+        lock (commands) Assert.DoesNotContain(commands, c => c.Contains("other", StringComparison.Ordinal));
+        bool Moved() { lock (commands) return commands.Any(c => c.Contains("move --workspace 13", StringComparison.Ordinal) && c.Contains("ours")); }
+    }
+
+    [Fact]
+    public void A_tab_moves_its_window_with_At_N_and_Ctrl_digits()
+    {
+        var host = TestData.Window("Docs", "msedge", "12");
+        var wm = TestData.Snapshot(host);
+        var targeted = ActionKits.Tab(_actions, host, new ActionContext(wm, "13"), "", () => Task.CompletedTask, () => Task.CompletedTask);
+        Assert.Equal(("tab.moveToTarget", "Move window to workspace 13"), (targeted[0].Id, targeted[0].Title));
+        Assert.Equal("tab.moveToTarget.stay", targeted[0].Shifted?.Id);
+
+        var plain = ActionKits.Tab(_actions, host, new ActionContext(wm, null), "", () => Task.CompletedTask, () => Task.CompletedTask);
+        var three = ResultAction.Find(plain, KeyChord.CtrlDigit(3), allowConfirm: false);
+        Assert.Equal("Move window to workspace 13", three?.Title);
+        Assert.NotNull(three?.Shifted);   // Ctrl+Shift+3 stays here
+    }
+
+    [Fact]
     public void Every_kit_action_has_a_stable_id_so_nothing_finds_it_by_its_wording()
     {
         var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));

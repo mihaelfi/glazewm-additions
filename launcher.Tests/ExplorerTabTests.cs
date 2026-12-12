@@ -130,14 +130,15 @@ public sealed class ExplorerTabTests : IDisposable
     }
 
     [Fact]
-    public void Tabs_list_only_in_a_scope_on_an_empty_query_and_never_with_a_workspace_number()
+    public void Tabs_list_only_in_a_scope_on_an_empty_query_and_move_with_a_workspace_number()
     {
         var provider = Provider(Tab(_work, @"C:\Work\launcher", "launcher"), Tab(_home, @"C:\Users\me\Downloads", "Downloads"));
         var wm = TestData.Snapshot(_work, _home);
 
         Assert.Empty(provider.Search(Context("", wm)));
         Assert.Equal(2, provider.Search(Context("", wm, SearchScope.Tabs)).Count());
-        Assert.Empty(provider.Search(Context("down @3", wm)));
+        var down = Assert.Single(provider.Search(Context("down @3", wm))).Item;
+        Assert.Equal("tab.moveToTarget", down.Actions(new ActionContext(wm, "13"))[0].Id);
     }
 
     [Fact]

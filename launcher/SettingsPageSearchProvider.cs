@@ -71,7 +71,7 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider, I
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if (context.Query.WorkspaceToken is not null) yield break;
+        if (context.Query.WorkspaceToken is not null && context.IsHome) yield break;
         bool all = context.Scope == SearchScope.All;
 
         foreach (var entry in _entries ?? [])
@@ -108,6 +108,8 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider, I
                 MatchedAlias = alias,
                 AliasKey = page.UsageKey,
                 Actions = _ => ActionsFor(page),
+                // "@N": open it there (its window is the next new one, whichever program shows it).
+                LaunchTarget = page.UsageKey,
             }, match);
         }
     }

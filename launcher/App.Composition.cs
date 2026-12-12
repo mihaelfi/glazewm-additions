@@ -157,7 +157,7 @@ public partial class App
                 new KeysTipSearchProvider(() => settingsStore.Current is { Home.KeysTip: true, Search.Providers.Keys: true },
                     () => _window?.KeysTipUsed()),
             ],
-            _usage, aliases, _settings, () => plugins.Providers);
+            _usage, aliases, _settings, () => plugins.Providers) { Launcher = actions };
 
         _workspaces = new WorkspaceManager(_glaze);
         _ = new WindowRescue(_glaze, Dispatcher);

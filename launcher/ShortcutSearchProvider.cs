@@ -29,7 +29,7 @@ internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index) : IRefre
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         var items = index.Items;
-        if (context.Query.WorkspaceToken is not null || items.Count == 0) yield break;
+        if (context.Query.WorkspaceToken is not null && context.IsHome || items.Count == 0) yield break;
 
         foreach (var shortcut in items)
         {
@@ -97,6 +97,7 @@ internal sealed class ShortcutSearchProvider(ShortcutFolderIndex index) : IRefre
                 AliasKey = key,
                 BrowsePath = localFolder ? shortcut.Target : null,
                 Actions = _ => ShortcutActions.For(shortcut),
+                LaunchTarget = target ?? shortcut.File,
             }, match);
         }
     }

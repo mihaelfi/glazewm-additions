@@ -88,12 +88,24 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// (<see cref="ResultItem.AliasKey"/>, and its kind allowed by <see cref="AliasBook.Allows"/>).</summary>
     public IReadOnlyList<ResultAction> ActionsFor(ResultItem item, ActionContext context)
     {
-        var own = Chords.WithShared(item.Actions(context));
+        var own = Chords.WithShared(WithWorkspaceTarget(item, item.Actions(context), context));
         var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
         IReadOnlyList<ResultAction> all = item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)
             ? ranking is null ? own : [.. own, ranking]
             : [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title), .. ranking is null ? [] : new[] { ranking }];
         return Options.Actions.Consistent ? ActionContract.Apply(all) : all;
+    }
+
+    /// <summary>Opens results on a workspace (<see cref="OpenOn"/>); set by the app, null in tests that don't need it.</summary>
+    public Actions? Launcher { get; set; }
+
+    /// <summary>"@N" in the query and a result that opens something (<see cref="ResultItem.LaunchTarget"/>): first Open on
+    /// workspace N (Shift: open it here and send its window there). Apps, windows and tabs handle "@N" themselves.</summary>
+    private IReadOnlyList<ResultAction> WithWorkspaceTarget(ResultItem item, IReadOnlyList<ResultAction> own, ActionContext context)
+    {
+        if (context.TargetWorkspace is not { } target || item.LaunchTarget is not { } launch || Launcher is not { } actions) return own;
+        if (ActionKits.OpenTarget(own) is not { Run: { } open }) return own;
+        return [ActionKits.OpenOnWorkspace(actions, context.Wm, target, open, Associations.ProcessFor(launch)), .. own];
     }
 
     /// <summary>The rows a provider gives for the query's alias hits (<see cref="IAliasTargets.AliasResults"/>).</summary>

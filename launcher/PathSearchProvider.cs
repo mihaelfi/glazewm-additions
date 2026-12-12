@@ -229,7 +229,7 @@ internal sealed class PathSearchProvider(PathRows rows, EnvironmentTable env) : 
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if (context.IsHome || context.Query.WorkspaceToken is not null || !PathRows.Wants(context.TypedText)) return [];
+        if (context.IsHome || !PathRows.Wants(context.TypedText)) return [];
         return rows.Search(context.TypedText);
     }
 }
@@ -270,7 +270,7 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if (context.Query.WorkspaceToken is not null) return [];
+        if (context.Query.WorkspaceToken is not null && context.IsHome) return [];
         bool scope = context.Scope == SearchScope.Env;
         var text = context.TypedText.Trim();
         if (scope)
@@ -369,6 +369,7 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
             BrowsePath = state == PathState.Folder && !network ? value : null,
             CompletePath = state == PathState.Folder && network ? value.TrimEnd('\\') + "\\" : null,
             Actions = _ => EnvActions.For(v, value, state, network),
+            LaunchTarget = state is PathState.Folder or PathState.File ? value : null,
         };
     }
 
@@ -390,6 +391,7 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
             FixedTitleMatches = byValue ? null : positions,
             BrowsePath = state == PathState.Folder && !network ? folder.Path : null,
             Actions = _ => EnvActions.ForFolder(folder.Path, network),
+            LaunchTarget = folder.Path,
         };
     }
 }

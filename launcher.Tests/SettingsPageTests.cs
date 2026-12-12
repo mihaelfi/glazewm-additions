@@ -294,7 +294,8 @@ public sealed class SettingsPageTests : IDisposable
 
         Assert.DoesNotContain(provider.Search(Context("dsply", SearchScope.All)), r => r.Item.Title == "Display");
         Assert.Contains(provider.Search(Context("dsply")), r => r.Item.Title == "Display");
-        Assert.Empty(provider.Search(Context("display @3", SearchScope.All)));
+        // "@3": still found, so it can open there (SearchEngine adds Open on workspace 3 for its LaunchTarget).
+        Assert.NotNull(Assert.Single(provider.Search(Context("display @3", SearchScope.All)), r => r.Item.Title == "Display").Item.LaunchTarget);
     }
 
     [Fact]

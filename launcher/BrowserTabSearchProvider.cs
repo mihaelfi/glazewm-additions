@@ -86,7 +86,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         var tabs = _reader.Tabs;
-        if ((context.IsHome && !context.ListAll) || context.Query.WorkspaceToken is not null || tabs.Count == 0) yield break;
+        if ((context.IsHome && !context.ListAll) || tabs.Count == 0) yield break;
 
         bool matchUrls = Options.MatchUrls;
         var icons = Options.SiteIcons ? siteIcons : null;

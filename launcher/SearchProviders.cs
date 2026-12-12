@@ -316,7 +316,7 @@ internal sealed class FolderSearchProvider(ShellIndex index) : ISearchProvider, 
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if (context.Query.WorkspaceToken is not null) yield break;
+        if (context.Query.WorkspaceToken is not null && context.IsHome) yield break;
 
         foreach (var folder in index.Folders)
         {
@@ -350,6 +350,7 @@ internal sealed class FolderSearchProvider(ShellIndex index) : ISearchProvider, 
                 AliasKey = id,
                 BrowsePath = Path.IsPathFullyQualified(folder.Path) ? folder.Path : null,
                 Actions = _ => ActionKits.KnownFolder(folder.Path),
+                LaunchTarget = folder.Path,
             }, match);
         }
     }

@@ -763,7 +763,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 |---|---|
 | App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
 | Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · while GlazeWM runs, as the `#` list has them: Move to monitor › (2+ monitors), Toggle floating, Toggle fullscreen, Minimize, Keep on top / Stop keeping on top · Copy title (Ctrl+C) · Copy exe path · Close window (Ctrl+W) · End task |
-| With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
+| With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay); browser or Explorer tab: Move window to workspace N (↵, selects the tab there; Shift+↵ stay); file, `.exe`, shortcut, known or indexed folder, typed path, environment variable with a path, favorite (a new browser window) and Windows Settings page: Open on workspace N (↵ switches there first; Shift+↵ opens it here and sends its new window there). Commands, keys, the calculator, the clipboard, web search and plugin items don't take `@N`; with nothing else matching, the footer says which kinds do |
 | The window in front (`#`, the home row) | Move to workspace › (↵ on the unfiltered list opens it; Ctrl+1–9 on the home row, +Shift stay) · Explorer only: its selection (Copy selected path / Copy N selected paths, one per line; one file: Open with ›, Run as administrator Ctrl+Shift+↵ for programs; Open selected in VS Code) and its folder (Open shell here › with Terminal Ctrl+↵, Copy folder path, Duplicate this folder, Open folder in VS Code) · Move to monitor › (with 2+ monitors: the workspace shown there; Shift+↵ stay) · Toggle floating · Toggle fullscreen · Minimize · Keep on top / Stop keeping on top · Copy title · Copy exe path · Open file location · Open another / Restart as administrator · Close window (Ctrl+W) · End task. A window GlazeWM doesn't manage (or GlazeWM not running) gets only Copy title, Copy exe path, Open file location, the administrator rows, Close (`WM_CLOSE`) and End task |
 | Known folder (Downloads, Documents…) | Open in File Explorer (↵; with `folders.openIn = tab` Shift+↵ Open in new window) · for a real path: Open shell here › (Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; not on a network share) · Open file location · Copy path · aliases |
 | Command | Run (↵) |
@@ -800,6 +800,14 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
+- **Open on workspace N for anything that opens a window** (`SearchEngine.ActionsFor` with `ResultItem.LaunchTarget`,
+  `ActionKits.OpenOnWorkspace`/`OpenTarget`, `Actions.OpenOn`, `Associations.cs`): a result that opens a path or address
+  gets Open on workspace N first. Enter switches to workspace N, then opens it. Shift+Enter opens it here and sends its
+  new window to N: the next window GlazeWM manages from the program that opens it (Explorer for folders, the default
+  browser for addresses, the program Windows associates with the file's extension; within 15 s). A favorite or a folder in
+  Explorer-tab mode opens a new window, since its Enter may reuse a window on another workspace. A file that opens in a
+  program already running may reuse that window, which then stays where it is; with Shift a later window of that program
+  could be the one moved, and for a program Windows doesn't name (a Settings page) the next new window is.
 - **Move / Open on workspace ›** lists the slots on all connected monitors, including empty workspaces. The monitor
   you're on comes first, in slot order 1–9 and then 0. Rows show what is on each workspace (`chrome, Signal`, `empty`,
   `current`) and can be filtered by workspace label. Enter follows the window, and Shift+Enter stays on this workspace.
@@ -808,7 +816,8 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   **Bring to this workspace** uses that window if it is elsewhere, or the first open window elsewhere in the snapshot.
   The two action rows show the chosen window's title. To move a particular window, select its **Window** result.
 - On a **browser or Explorer tab**, **Bring window to this workspace** and **Move window to workspace ›** move the
-  entire containing window, follow it, and select the tab from the result. The picker includes all connected monitors.
+  entire containing window, follow it, and select the tab from the result. The picker includes all connected monitors;
+  Ctrl+1–9 run it from the results as on a window, and Shift moves the window without following.
   Enter on the tab result still switches to the tab in place, and Explorer keeps Ctrl+Enter for its shell action.
 - **Close window** asks the window to close (GlazeWM `close`, or `WM_CLOSE` without GlazeWM), so the app may ask to save.
 - **End task** kills the window's process. It has no shortcut: the first Enter in the list turns the row into "Press ↵
@@ -1774,6 +1783,13 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     path; the `#` list now reuses them); files have Copy name; environment variables and their folders take aliases
     (`env:` keys, an extended kind); GlazeWM commands show their key and have Copy command (one `KeyCatalogCache` shared
     with the Keys scope). New rows come after the existing ones, before Close and End task.
+  - **`@N` for every kind that opens a window** (`ResultItem.LaunchTarget`, `Search.cs` `WithWorkspaceTarget`, new
+    `Associations.cs`, `Actions.OpenOn` and a pending launch matched by any rule, `ActionKits.Tab`/`OpenOnWorkspace`, the
+    providers for files, typed paths, known folders, shortcuts, favorites, Settings pages, env paths, browser and Explorer
+    tabs; `MainWindow.Search.cs` footer): `@3 report.xlsx` and the like showed "No matches"; now they open there, with
+    Shift to stay. Tabs move their window with `@N` and Ctrl+1–9 (+Shift stay). `@3` alone still shows just Go to
+    workspace 3. Left out: commands, keys, calculator, clipboard, web search (a URL opens in the browser's existing
+    window) and plugin items.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

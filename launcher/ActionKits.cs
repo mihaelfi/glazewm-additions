@@ -376,6 +376,26 @@ internal static class ActionKits
         IndexExclusion(path, excluded),
     ];
 
+    /// <summary>What "@N" opens for a result that isn't an app: a new window where the result has that variant (a favorite,
+    /// a folder in Explorer-tab mode, whose own Enter would use a window that may be elsewhere), else its Enter.</summary>
+    internal static ResultAction? OpenTarget(IReadOnlyList<ResultAction> own)
+    {
+        string[] newWindow = ["favorite.newWindow", "folder.newWindow"];
+        return own.FirstOrDefault(a => a.Id is { } id && newWindow.Contains(id) && a.Run is not null)
+            ?? (own.Count > 0 && own[0].Shifted is { Id: { } shifted, Run: not null } variant && newWindow.Contains(shifted) ? variant : null)
+            ?? (own.Count > 0 && !own[0].IsInert && own[0].Run is not null ? own[0] : null);
+    }
+
+    /// <summary>Open on workspace N (Enter follows it there; Shift+Enter stays here and sends its window there).</summary>
+    internal static ResultAction OpenOnWorkspace(Actions actions, WmSnapshot wm, string target, Func<Task> open, string? process)
+    {
+        var label = wm.LabelFor(target);
+        return new ResultAction($"Open on workspace {label}", Glyphs.Move, () => actions.OpenOn(target, follow: true, open, process),
+            UsageWorkspace: target, Glance: $"Open on ws {label}", Id: "open.onTarget",
+            Shifted: new ResultAction($"Open on workspace {label}{StayHere}", Glyphs.Move, () => actions.OpenOn(target, follow: false, open, process),
+                UsageWorkspace: target, Id: "open.onTarget.stay"));
+    }
+
     /// <summary>A known folder (Downloads, Documents…): opened as a shell item (it may be redirected), plus what an
     /// indexed folder has when it's a real path: a shell in it (not on a network share), its location and Copy path.</summary>
     public static IReadOnlyList<ResultAction> KnownFolder(string path)
@@ -415,17 +435,26 @@ internal static class ActionKits
         const string detail = "Switch to this tab after moving the window";
         var here = ctx.Wm.FocusedWorkspace?.Name;
         var bringHere = host.WorkspaceName is { } ws && ws != here ? here : null;
-        var list = new List<ResultAction>(3)
+        Task MoveTo(string workspace, bool follow) =>
+            follow ? actions.MoveTab(host, workspace, selectTab) : actions.MoveWindow(host, workspace, follow: false);
+        var list = new List<ResultAction>(5);
+        if (ctx.TargetWorkspace is { } target)
         {
-            new("Switch to tab", glyph, switchTo,
-                Glance: bringHere is not null ? $"Switch to tab · ws {ctx.Wm.LabelFor(host.WorkspaceName)}" : null, Id: "tab.switch"),
-        };
+            // "@N": its window goes to workspace N and the tab is selected there; Shift stays here.
+            var label = ctx.Wm.LabelFor(target);
+            list.Add(new ResultAction($"{moveTitle} {label}", Glyphs.Move, () => MoveTo(target, true), Detail: detail,
+                UsageWorkspace: target, Glance: $"Move to ws {label}", Id: "tab.moveToTarget",
+                Shifted: new ResultAction($"{moveTitle} {label}{StayHere}", Glyphs.Move, () => MoveTo(target, false), UsageWorkspace: target,
+                    Id: "tab.moveToTarget.stay")));
+        }
+        list.Add(new("Switch to tab", glyph, switchTo,
+            Glance: bringHere is not null ? $"Switch to tab · ws {ctx.Wm.LabelFor(host.WorkspaceName)}" : null, Id: "tab.switch"));
         if (bringHere is not null)
             list.Add(new ResultAction("Bring window to this workspace", Glyphs.Bring, () => actions.MoveTab(host, bringHere, selectTab),
                 Detail: detail, UsageWorkspace: bringHere, Id: "tab.bringHere"));
-        list.Add(new ResultAction(moveTitle, Glyphs.Move, null, Detail: detail, Flags: ActionFlags.NoShortcuts, Id: "tab.moveTo",
-            Children: () => WorkspaceSlots(ctx.Wm, moveTitle, host.WorkspaceName,
-                (workspace, _) => actions.MoveTab(host, workspace, selectTab), shortcuts: false, allowStay: false)));
+        // Ctrl+1‒9 move its window as on a window result (and select the tab there); Shift stays here.
+        list.Add(new ResultAction(moveTitle, Glyphs.Move, null, Detail: detail, Hint: "Ctrl+1‒9", Id: "tab.moveTo",
+            Children: () => WorkspaceSlots(ctx.Wm, moveTitle, host.WorkspaceName, MoveTo)));
         if (url is not null)
             list.Add(new ResultAction(inferredUrl ? "Copy URL (guessed from History)" : "Copy URL", Glyphs.Copy,
                 () => { Actions.CopyText(url); return Task.CompletedTask; }, Detail: url, Flags: ActionFlags.NoUsage, Id: "tab.copyUrl"));

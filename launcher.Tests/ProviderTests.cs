@@ -209,7 +209,8 @@ public sealed class ProviderTests : IDisposable
         Assert.Equal($"folder:{id:D}", result.Item.Id);
         Assert.Equal(@"Folder · C:\Users\someone\Downloads", result.Item.Subtitle);
         Assert.Equal(@"C:\Users\someone\Downloads", result.Item.BrowsePath);
-        Assert.Empty(provider.Search(Context("down @3")));
+        Assert.Equal(@"C:\Users\someone\Downloads", Assert.Single(provider.Search(Context("down @3"))).Item.LaunchTarget);
+        Assert.Empty(provider.Search(Context("@3")));   // "@3" alone: Go to workspace 3, not every folder
     }
 
     [Fact]

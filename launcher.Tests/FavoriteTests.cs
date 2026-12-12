@@ -510,12 +510,12 @@ public sealed class FavoriteTests : IDisposable
     }
 
     [Fact]
-    public void Favorites_stay_off_the_home_screen_and_workspace_queries_but_list_in_the_tabs_scope()
+    public void Favorites_stay_off_the_home_screen_but_list_in_the_tabs_scope_and_open_on_a_workspace()
     {
         var provider = Provider();
 
         Assert.Empty(provider.Search(Context("")));
-        Assert.Empty(provider.Search(Context("team @3")));
+        Assert.NotNull(Assert.Single(provider.Search(Context("team @3"))).Item.LaunchTarget);
         Assert.Equal(2, provider.Search(Context("", SearchScope.Tabs)).Count());
     }
 
@@ -543,7 +543,7 @@ public sealed class FavoriteTests : IDisposable
         Assert.Equal("Recent", rows[0]);
         Assert.Equal(["Notepad", "Team board"], rows[1..].Order());
         Assert.Equal("★ favorite", on.Search(Query.Parse(""), TestData.Snapshot(_edgeHere)).Single(r => r.Title == "Team board").Badge);
-        Assert.Empty(provider.Search(Context("team @3")));
+        Assert.Single(provider.Search(Context("team @3")));
 
         // Off (the default): the home screen as before.
         var off = Rows(Home("{}", out _).Search(Query.Parse(""), TestData.Snapshot(_edgeHere)));

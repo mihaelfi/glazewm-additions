@@ -92,8 +92,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
-        if (context.IsHome) { Forget(); return Recents(context); }
-        if (context.Query.WorkspaceToken is not null) return [];
+        if (context.IsHome) { Forget(); return context.Query.WorkspaceToken is null ? Recents(context) : []; }
         // "%appdata% code" is a search inside that folder (PathRows), not words for the whole index.
         if (TypedPath.SplitScoped(context.TypedText, out _, out _)) return [];
         // "??words" is a web search (WebSearchProvider), not a file name with a ?.
@@ -307,6 +306,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             IconPath = path,
             UsageKey = KeyPrefix + path,
             AliasKey = KeyPrefix + path,
+            LaunchTarget = path,
             MatchedAlias = alias,
             RankedLowerIn = rankedLowerIn,
             BrowsePath = folder && browsable ? path : null,
@@ -378,7 +378,6 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     /// the background check finds it (<see cref="Changed"/>).</summary>
     public IEnumerable<ProviderResult> AliasResults(SearchContext context)
     {
-        if (context.Query.WorkspaceToken is not null) yield break;
         Hook();
         foreach (var (target, hit) in context.AliasHits)
         {
