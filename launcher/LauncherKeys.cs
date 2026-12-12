@@ -80,6 +80,32 @@ internal static class Chords
     public static readonly KeyChord Close = new(Key.W, ModifierKeys.Control);
     /// <summary>Ctrl+Delete: remove it from a list (a clipboard entry, Recent).</summary>
     public static readonly KeyChord Remove = new(Key.Delete, ModifierKeys.Control);
+
+    private static readonly HashSet<string> LocationIds = ["path.location", "app.location", "window.location"];
+
+    /// <summary>Gives a result's actions the chords every kind shares, where nothing there uses them already: Ctrl+C on
+    /// the first copy row, Ctrl+Shift+E on Open file location. Added as <see cref="ResultAction.AlsoShortcut"/>, so the
+    /// footer stays as it was.</summary>
+    public static IReadOnlyList<ResultAction> WithShared(IReadOnlyList<ResultAction> actions)
+    {
+        int copy = Uses(actions, Copy) ? -1 : IndexOf(actions, a => a.Glyph == Glyphs.Copy && !a.Flags.HasFlag(ActionFlags.Confirm));
+        int location = Uses(actions, Location) ? -1 : IndexOf(actions, a => a.Id is { } id && LocationIds.Contains(id));
+        if (copy < 0 && location < 0) return actions;
+        var list = actions.ToList();
+        if (copy >= 0) list[copy] = list[copy] with { AlsoShortcut = Copy };
+        if (location >= 0) list[location] = list[location] with { AlsoShortcut = Location };
+        return list;
+    }
+
+    private static bool Uses(IReadOnlyList<ResultAction> actions, KeyChord chord) =>
+        actions.Any(a => a.Shortcut == chord || a.AlsoShortcut == chord);
+
+    private static int IndexOf(IReadOnlyList<ResultAction> actions, Func<ResultAction, bool> match)
+    {
+        for (int i = 0; i < actions.Count; i++)
+            if (!actions[i].IsInert && actions[i].Run is not null && match(actions[i])) return i;
+        return -1;
+    }
 }
 
 /// <summary>
@@ -170,6 +196,12 @@ internal static class LauncherKeys
     public static readonly LauncherKey Workspace = new("chord.workspace", "Send to workspace N (Shift: stay here)", [], Shown: ["Ctrl+0–9"]);
     public static readonly LauncherKey Close = new("chord.close", "Close the selected window", [], Shown: [Words(Chords.Close)]);
     public static readonly LauncherKey Remove = new("chord.remove", "Forget the selected clipboard entry", [], Shown: ["Ctrl+Del"]);
+    public static readonly LauncherKey CopyMain = new("chord.copy", "Copy the result's path, address or value (no text selected in the box)", [],
+        Shown: [Words(Chords.Copy)]);
+    public static readonly LauncherKey LocationKey = new("chord.location", "Open its file location in Explorer", [], Shown: [Words(Chords.Location)]);
+    public static readonly LauncherKey ShellKey = new("chord.shell", "Open a shell (terminal) in its folder", [], Shown: [Words(Chords.Shell)]);
+    public static readonly LauncherKey PlainPaste = new("chord.plainPaste", "Paste a clipboard entry as plain text", [],
+        Shown: [Words(Chords.PlainPaste)]);
 
     // ---- things to type ----
 
@@ -196,6 +228,10 @@ internal static class LauncherKeys
         yield return RunRow;
         yield return Close;
         yield return Remove;
+        yield return CopyMain;
+        yield return LocationKey;
+        yield return ShellKey;
+        yield return PlainPaste;
         yield return Select;
         if (emacsKeys)
         {

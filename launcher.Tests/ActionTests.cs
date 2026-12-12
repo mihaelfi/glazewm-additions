@@ -124,6 +124,30 @@ public sealed class ActionTests : IDisposable
             ? [a, .. Flatten(children(), depth + 1)] : new[] { a });
 
     [Fact]
+    public void Ctrl_C_copies_Ctrl_Shift_E_opens_the_location_and_Ctrl_Shift_C_a_shell_on_every_kind()
+    {
+        var file = Chords.WithShared(ActionKits.File(@"D:\Projects\notes.md"));
+        Assert.Equal("path.copy", ResultAction.Find(file, Chords.Copy, allowConfirm: false)?.Id);
+        Assert.Equal("path.location", ResultAction.Find(file, Chords.Location, allowConfirm: false)?.Id);
+        Assert.Equal("shell.open", ResultAction.Find(file, Chords.Shell, allowConfirm: false)?.Id);
+        // The footer's chords are unchanged: Ctrl+Enter still opens the file location.
+        Assert.Equal("path.location", ResultAction.Find(file, KeyChord.CtrlEnter, allowConfirm: false)?.Id);
+
+        var folder = Chords.WithShared(ActionKits.Folder(@"D:\Projects"));
+        Assert.Equal("path.copy", ResultAction.Find(folder, Chords.Copy, allowConfirm: false)?.Id);
+        Assert.Equal("shell.open", ResultAction.Find(folder, Chords.Shell, allowConfirm: false)?.Id);
+
+        var window = TestData.Window("e", "editor", "12");
+        var windowActions = Chords.WithShared(ActionKits.Window(_actions, window, @"C:\Program Files\Editor\editor.exe", Context()));
+        Assert.Equal("window.location", ResultAction.Find(windowActions, Chords.Location, allowConfirm: false)?.Id);
+        Assert.Null(ResultAction.Find(windowActions, Chords.Copy, allowConfirm: false));   // nothing to copy there (yet)
+
+        // A kind that already uses a chord for something else keeps it.
+        var own = new ResultAction("Mine", "", () => Task.CompletedTask, Shortcut: Chords.Copy);
+        Assert.Same(own, ResultAction.Find(Chords.WithShared([own, ActionKits.CopyPath(@"C:\x")]), Chords.Copy, allowConfirm: false));
+    }
+
+    [Fact]
     public void Every_kit_action_has_a_stable_id_so_nothing_finds_it_by_its_wording()
     {
         var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));

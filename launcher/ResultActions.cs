@@ -108,6 +108,9 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 /// <param name="ThenQuery">With <see cref="ActionFlags.KeepOpen"/>: the query the launcher shows afterwards.</param>
 /// <param name="Glance">What Enter does, said short for the selected row's hint ("Switch to ws 31"); null uses the title.</param>
 /// <param name="Then">With <see cref="ActionFlags.WaitForReply"/>: runs after the launcher has closed (focus a window).</param>
+/// <param name="AlsoShortcut">A second chord that runs it, the one its kind of action has on every result
+/// (<see cref="Chords"/>: Ctrl+C copies, Ctrl+Shift+E opens the file location). The footer shows only
+/// <paramref name="Shortcut"/>; the action list shows both.</param>
 /// <param name="Id">A stable name for what it does ("window.close"), independent of its wording: code that looks for an
 /// action (plugins' built-ins, the <c>#</c> list, the footer, the feature catalog) uses it, never the title.</param>
 internal sealed record ResultAction(
@@ -127,7 +130,8 @@ internal sealed record ResultAction(
     string? ThenQuery = null,
     string? Glance = null,
     Func<Task>? Then = null,
-    string? Id = null)
+    string? Id = null,
+    KeyChord? AlsoShortcut = null)
 {
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
@@ -159,7 +163,8 @@ internal sealed record ResultAction(
     {
         foreach (var action in actions)
         {
-            if (action.Shortcut == chord && (allowConfirm || !action.Flags.HasFlag(ActionFlags.Confirm))) return action;
+            if ((action.Shortcut == chord || action.AlsoShortcut == chord) && (allowConfirm || !action.Flags.HasFlag(ActionFlags.Confirm)))
+                return action;
         }
         if (depth >= 2) return null;
         foreach (var action in actions)

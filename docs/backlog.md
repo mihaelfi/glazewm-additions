@@ -32,6 +32,11 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Consistency and discovery (2026-12-12)** · `verify`. With the real keyboard, mouse and apps:
+  - Ctrl+C on a file, a folder, a tab and a calculator result copies its path, URL or result (paste it somewhere); with
+    text selected in the search box Ctrl+C copies that text instead. Ctrl+Shift+E on a file, app or window opens its
+    location; Ctrl+Shift+C on a folder or file opens Terminal there; Ctrl+Shift+V on a rich clipboard entry pastes plain.
+  - F1 lists `??`, `@N`, the path starts and the plugins' own keys under "Inside the launcher".
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -368,7 +373,7 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
-  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer.
+  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.

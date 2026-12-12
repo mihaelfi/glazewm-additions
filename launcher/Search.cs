@@ -88,7 +88,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// (<see cref="ResultItem.AliasKey"/>, and its kind allowed by <see cref="AliasBook.Allows"/>).</summary>
     public IReadOnlyList<ResultAction> ActionsFor(ResultItem item, ActionContext context)
     {
-        var own = item.Actions(context);
+        var own = Chords.WithShared(item.Actions(context));
         var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
         if (item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key))
             return ranking is null ? own : [.. own, ranking];

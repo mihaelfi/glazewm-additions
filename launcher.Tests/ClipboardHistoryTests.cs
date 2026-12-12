@@ -1024,6 +1024,7 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.Equal(["Paste", "Copy only", "Paste as plain text", "Copy as plain text"], actions.Take(4).Select(a => a.Title));
         var plain = ResultAction.Find(actions, KeyChord.CtrlShiftEnter, allowConfirm: false)!;
         Assert.Equal("Paste as plain text", plain.Title);
+        Assert.Same(plain, ResultAction.Find(actions, Chords.PlainPaste, allowConfirm: false));   // Ctrl+Shift+V too
         Assert.True(plain.Flags.HasFlag(ActionFlags.NoUsage));
         await plain.Run!();
         Assert.Equal(["set:bold words", "ctrl+v"], log);
@@ -1060,6 +1061,7 @@ public sealed class ClipboardHistoryTests : IDisposable
         log.Clear();
         await ResultAction.Find(actions, KeyChord.CtrlShiftEnter, allowConfirm: false)!.Run!();
         Assert.Equal([richLog, "ctrl+v"], log);
+        Assert.Same(actions[0], ResultAction.Find(actions, Chords.PlainPaste, allowConfirm: false));   // plain is Enter now
         Assert.Equal(["Paste", "Copy only"], provider.ActionsFor(plainEntry).Take(2).Select(a => a.Title));
     }
 }

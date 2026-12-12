@@ -307,7 +307,7 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         if (!entry.IsRich)
         {
             var copy = Copy("Copy only", plain: false, "Shift+↵");
-            pastes = [Paste("Paste", plain: false, copy, null, "Paste"), copy];
+            pastes = [Paste("Paste", plain: false, copy, null, "Paste") with { AlsoShortcut = Chords.PlainPaste }, copy];
         }
         else
         {
@@ -316,11 +316,14 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
             bool plainFirst = history.Options.PastePlainByDefault;
             var copyFirst = Copy(plainFirst ? "Copy as plain text" : "Copy only", plainFirst, "Shift+↵");
             var copyOther = Copy(plainFirst ? "Copy with formatting" : "Copy as plain text", !plainFirst, null);
+            // Ctrl+Shift+V pastes as plain text whichever of the two that is.
+            var first = Paste(plainFirst ? "Paste as plain text" : "Paste", plainFirst, copyFirst, null, plainFirst ? "Paste plain" : "Paste");
+            var other = Paste(plainFirst ? "Paste with formatting" : "Paste as plain text", !plainFirst, copyOther, KeyChord.CtrlShiftEnter, null);
             pastes =
             [
-                Paste(plainFirst ? "Paste as plain text" : "Paste", plainFirst, copyFirst, null, plainFirst ? "Paste plain" : "Paste"),
+                plainFirst ? first with { AlsoShortcut = Chords.PlainPaste } : first,
                 copyFirst,
-                Paste(plainFirst ? "Paste with formatting" : "Paste as plain text", !plainFirst, copyOther, KeyChord.CtrlShiftEnter, null),
+                plainFirst ? other : other with { AlsoShortcut = Chords.PlainPaste },
                 copyOther,
             ];
         }

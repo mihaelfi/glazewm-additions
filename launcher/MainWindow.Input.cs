@@ -97,6 +97,8 @@ public partial class MainWindow
                 return true;
         }
 
+        // Ctrl+C with text selected in the search box copies that text, as in any text box; without, the result's copy.
+        if (key == Key.C && (mods & ~ModifierKeys.Alt) == ModifierKeys.Control && QueryBox.SelectionLength > 0) return false;
         return ctrl && TryShortcut(key, mods);
     }
 

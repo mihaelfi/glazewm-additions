@@ -779,6 +779,11 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · for a Rich entry: Paste as plain text (Ctrl+Shift+↵; Shift: Copy as plain text) and Copy as plain text, swapped with Paste / Copy (as "Paste with formatting" / "Copy with formatting") by `clipboard.pastePlainByDefault` · Pin / Unpin · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history: last hour / last day / all (↵ twice; pinned entries stay) |
 | Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
 
+- **Chords every kind shares** (`Chords`, added by `SearchEngine.ActionsFor` where the result doesn't use the chord
+  already): **Ctrl+C** runs the first copy row (Copy path, Copy URL, Copy value, Copy result…) when no text is selected
+  in the search box (with a selection it copies that text, as before); **Ctrl+Shift+E** runs Open file location;
+  **Ctrl+Shift+C** opens the first shell of Open shell › (Terminal); **Ctrl+Shift+V** pastes a clipboard entry as plain
+  text. These are an action's `AlsoShortcut`: the action list shows them next to its own shortcut, the footer doesn't.
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
@@ -1731,6 +1736,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     a key can't be handled without being listed, or listed without being handled. The list gained `??` (web search),
     `@N`, the path starts and ← in Ctrl+K, and each plugin's declared shortcuts ("VS Code: Close editor"). AltGr (Ctrl+Alt)
     still never moves the selection. Tests: every handled key is listed, the table's answers per state, plugin keys.
+  - **Chords every kind shares, on keys that did nothing** (`LauncherKeys.cs` `Chords.WithShared`, `ResultAction.AlsoShortcut`,
+    `SearchEngine.ActionsFor`, `ActionKits.ShellMenu`, `ClipboardSearchProvider.cs`, `MainWindow.Input.cs`): Ctrl+C copies
+    the result's main text (its first copy row: path, URL, value, title, result) when no text is selected in the search
+    box; Ctrl+Shift+E opens the file location; Ctrl+Shift+C opens the first shell in the folder; Ctrl+Shift+V pastes a
+    clipboard entry as plain text. They come as a second chord on the action, so every existing chord works as before and
+    the footer is unchanged; Ctrl+K rows show both, and the Keys list names them.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

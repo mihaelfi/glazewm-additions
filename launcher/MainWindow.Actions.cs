@@ -477,7 +477,11 @@ internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matc
         ? (action.Hint is { } hint ? hint + "  ›" : "›")
         : action.IsInert ? ""
         // Ctrl+digit labels are left out: in this list Ctrl+N runs row N, shown by the number on the left.
-        : (action.Shortcut is { } chord && !IsCtrlDigit(chord) ? chord.Label : null) ?? action.Hint ?? (isDefault ? "↵" : "");
+        : Join(action.Shortcut is { } chord && !IsCtrlDigit(chord) ? chord.Label : null, action.AlsoShortcut?.Label)
+            ?? action.Hint ?? (isDefault ? "↵" : "");
+
+    private static string? Join(string? first, string? second) =>
+        first is null ? second : second is null ? first : first + "   " + second;
 
     private static bool IsCtrlDigit(KeyChord chord) =>
         chord.Key is >= Key.D0 and <= Key.D9 && chord.Modifiers == ModifierKeys.Control;

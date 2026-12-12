@@ -338,7 +338,8 @@ internal static class ActionKits
             var admin = new ResultAction($"{name} as administrator", AdminGlyph,
                 () => Actions.OpenShell(folder, kind, admin: true), Shortcut: main ? KeyChord.CtrlShiftEnter : null, Id: "shell.admin");
             rows.Add(new ResultAction(name, TerminalGlyph, () => Actions.OpenShell(folder, kind, admin: false),
-                Shortcut: main ? KeyChord.CtrlEnter : null, Shifted: admin with { Shortcut = null }, Id: "shell.open"));
+                Shortcut: main ? KeyChord.CtrlEnter : null, Shifted: admin with { Shortcut = null }, Id: "shell.open",
+                AlsoShortcut: i == 0 ? Chords.Shell : null));
             rows.Add(admin);
         }
         return new ResultAction(title, TerminalGlyph, null, Children: () => rows,
