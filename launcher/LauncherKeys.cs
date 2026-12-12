@@ -274,6 +274,9 @@ internal static class LauncherKeys
     public static string RowHint => Footer(RunRow);
     public static string AllHint => Footer(BackToAll);
 
+    /// <summary>An entry by its id (any state, every scope prefix), or null.</summary>
+    public static LauncherKey? ById(string id) => All(emacsKeys: true).Concat(Handled).FirstOrDefault(k => k.Id == id);
+
     /// <summary>An entry's footer text ("Ctrl+Tab scope"), or its first keycap and title.</summary>
     public static string Footer(LauncherKey entry) => entry.Footer ?? $"{entry.Combos[0]} {entry.Title}";
 
