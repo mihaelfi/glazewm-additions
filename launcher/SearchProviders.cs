@@ -198,9 +198,10 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
 
 /// <summary>Open windows. A window's aliases are its app's (<c>app:…</c>, so an app alias finds the app and its windows),
 /// or <c>win:&lt;process&gt;</c> for a window of no known app; only while <see cref="AliasBook.Everywhere"/> is on.
-/// <paramref name="history"/>: with Recent windows on, <c>&lt;</c> alone starts with the windows used before this one.</summary>
+/// <paramref name="history"/>: with Recent windows on, <c>&lt;</c> alone starts with the windows used before this one;
+/// <paramref name="recentItems"/> builds the rows of their exact tabs and documents (W4).</summary>
 internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions, ShellIndex? index = null, AliasBook? aliases = null,
-    HiddenWindows? hidden = null, FocusHistory? history = null)
+    HiddenWindows? hidden = null, FocusHistory? history = null, RecentItemRows? recentItems = null)
     : ISearchProvider, IAliasTargets
 {
     private const string SubtitlePrefix = "Window · ";
@@ -243,14 +244,19 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
         var targets = aliases?.Everywhere == true ? AliasTargets(context.Wm) : null;
-        // Recent windows (W2): the Open windows scope with nothing typed starts with the windows used before this one.
+        // Recent windows (W2): the Open windows scope with nothing typed starts with the windows used before this one, and
+        // with their exact tabs or documents when known (W4).
         if (history is { Enabled: true } && context.ListAll && context.Scope == SearchScope.Windows)
         {
-            var recent = history.Recent(context.Wm);
+            var recent = history.Entries(context.Wm);
+            var shown = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < recent.Count; i++)
             {
-                var window = recent[i];
-                var row = Row(window, context, null, default, false, null, RecentPrefix + window.Id, ctx => RecentActions(window, ctx));
+                var (window, item) = recent[i];
+                var row = item is not null ? recentItems?.Row(recent[i], context) : null;
+                // An item its plugin no longer lists shows as its window (once).
+                if (row is null && !shown.Add(window.Id)) continue;
+                row ??= Row(window, context, null, default, false, null, RecentPrefix + window.Id, ctx => RecentActions(window, ctx));
                 yield return new ProviderResult(row, default, window, ScopeSection: RecentSection, HomeRank: recent.Count - i);
             }
         }

@@ -1113,6 +1113,53 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task A_remembered_tab_shows_its_live_title_comes_back_through_its_plugin_and_is_forgotten_when_closed()
+    {
+        await using var browser = await FakePlugin.ConnectAsync(_pipe);
+        await browser.InitializeAsync(Browser.Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"capabilities\":" + AllCapabilities + ","));
+        const string Both = """
+            [{"id":"t1","type":"tab","title":"Docs","subtitle":"Edge tab · docs.example/a","url":"https://docs.example/a","profile":"p1"},
+             {"id":"t2","type":"tab","title":"Mail","url":"https://mail.example/","profile":"p1"}]
+            """;
+        await browser.PushAsync("tabs", Both);
+        await Until(() => _host.Rows("browser", "tabs").Count == 2);
+        long instance = _host.Rows("browser", "tabs")[0].Instance.Order;
+        var window = TestData.Window("Docs - Edge", "msedge");
+        var wm = TestData.Snapshot(window);
+        var history = new FocusHistory(_ => 4242) { Enabled = true, ItemsEnabled = true };
+        var rows = new RecentItemRows(_host, history);
+        var context = new SearchContext(Query.Parse(""), wm, new Dictionary<string, double>(), AliasBook.NoHits, SearchScope.Windows);
+        var docs = new RecentEntry(window, new ItemRef("browser", instance, "tabs", "t1", "p1"));
+
+        var row = rows.Row(docs, context)!;
+        Assert.Equal(("Docs", "Edge tab · docs.example/a"), (row.Title, row.Subtitle));
+        JsonElement? last = null;
+        browser.OnRequest = request =>
+        {
+            last = request;
+            return request.GetProperty("params").GetProperty("item").GetProperty("id").GetString() == "t2"
+                ? new JsonObject { ["outcome"] = "closed" } : new JsonObject { ["outcome"] = "focused" };
+        };
+        browser.AnswerRequests();
+        var enter = row.Actions(new ActionContext(wm, null))[0];
+        Assert.True(enter.Flags.HasFlag(ActionFlags.WaitForReply));
+        await enter.Run!();
+        Assert.Equal(("switch", "t1"), (last!.Value.GetProperty("params").GetProperty("action").GetString(),
+            last.Value.GetProperty("params").GetProperty("item").GetProperty("id").GetString()));
+
+        // Closed meanwhile (the plugin says so): the row says it and the item is forgotten.
+        var mail = rows.Row(docs with { Item = new ItemRef("browser", instance, "tabs", "t2", "p1") }, context)!;
+        await Assert.ThrowsAsync<ActionFailedException>(() => mail.Actions(new ActionContext(wm, null))[0].Run!());
+
+        // No longer listed, or from an earlier connection: no row (Recent windows shows the window instead).
+        Assert.Equal(["t1"], _host.Rows("browser", "tabs").Select(r => r.Item.Id));   // the closed one went with its answer
+        await browser.PushAsync("tabs", "[" + Both.Split("},")[1].Trim());
+        await Until(() => _host.Rows("browser", "tabs") is [{ Item.Id: "t2" }]);
+        Assert.Null(rows.Row(docs, context));
+        Assert.Null(rows.Row(docs with { Item = new ItemRef("browser", instance + 100, "tabs", "t2", "p1") }, context));
+    }
+
+    [Fact]
     public async Task Project_folders_come_with_initialize_and_follow_project_set()
     {
         await using var plugin = await FakePlugin.ConnectAsync(_pipe);

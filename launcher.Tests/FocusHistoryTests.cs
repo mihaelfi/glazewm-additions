@@ -132,6 +132,87 @@ public sealed class FocusHistoryTests : IDisposable
         Assert.Empty(history.Recent(wm));                      // off forgot C and recorded nothing
     }
 
+    // ---- exact tabs and documents (W4) ----
+
+    private static ItemRef Tab(string id, long instance = 1, string? profile = "p1") => new("browser", instance, "tabs", id, profile);
+
+    private static List<string> Visits(IEnumerable<RecentEntry> entries) =>
+        entries.Select(e => e.Window.Title + (e.Item is { } i ? "/" + i.Item : "")).ToList();
+
+    [Fact]
+    public void A_tab_switch_in_one_window_is_a_visit_and_each_tab_replaces_its_windows_plain_entry()
+    {
+        var (editor, browser, call) = (Window("Code"), Window("Edge", "msedge", 200), Window("Meeting"));
+        var wm = TestData.Snapshot(editor, browser, call);
+        var history = History();
+        history.ItemsEnabled = true;
+        Focus(history, editor, wm, 0);
+        Focus(history, browser, wm, 10);
+        history.ItemActivated(Tab("a"), 200);
+        _now = _now.AddSeconds(30);
+        history.ItemActivated(Tab("b"), 200);          // same window, another tab: A's visit ends
+        history.ItemActivated(Tab("b"), 200);          // a repeat
+        Focus(history, call, wm, 20);
+        Assert.Equal(["Edge/b", "Edge/a", "Code"], Visits(history.Entries(wm)));
+
+        Focus(history, browser, wm, 30);               // back in the browser on tab b: b is where you are, a isn't
+        history.ItemActivated(Tab("b"), 200);
+        Assert.Equal(["Meeting", "Edge/a", "Code"], Visits(history.Entries(wm)));
+
+        // The same page in another profile (or another connection) is another item.
+        Assert.NotEqual(Tab("a").Key, Tab("a", profile: "p2").Key);
+        Assert.NotEqual(Tab("a").Key, Tab("a", instance: 2).Key);
+    }
+
+    [Fact]
+    public void An_item_named_just_before_its_window_gets_the_focus_joins_it_and_a_late_or_foreign_one_doesnt()
+    {
+        var (editor, browser, other) = (Window("Code"), Window("Edge", "msedge", 200), Window("Notes"));
+        var wm = TestData.Snapshot(editor, browser, other);
+        var history = History();
+        history.ItemsEnabled = true;
+        Focus(history, editor, wm, 0);
+        _now = _now.AddSeconds(5);
+        history.ItemActivated(Tab("a"), 200);          // the browser's event came first
+        Focus(history, browser, wm, 0.1);
+        Focus(history, other, wm, 5);
+        Assert.Equal(["Edge/a", "Code"], Visits(history.Entries(wm)));
+
+        history.ItemActivated(Tab("b"), 200);          // named while Notes has the focus, and the browser never follows in time
+        Focus(history, browser, wm, 0.5);
+        Focus(history, editor, wm, 5);
+        Assert.Equal(["Edge/a"], Visits(history.Entries(wm)));   // the browser's visit had no new item; Notes was a hop; Code is current
+        history.ItemActivated(Tab("c"), 999);          // another process's item never joins the editor
+        Focus(history, other, wm, 5);
+        Assert.Equal(["Code", "Edge/a"], Visits(history.Entries(wm)));
+    }
+
+    [Fact]
+    public void Items_off_are_ignored_and_turning_them_off_forgets_them_and_a_gone_item_leaves_its_window()
+    {
+        var (browser, call) = (Window("Edge", "msedge", 200), Window("Meeting"));
+        var wm = TestData.Snapshot(browser, call);
+        var history = History();
+        Focus(history, browser, wm, 0);
+        history.ItemActivated(Tab("a"), 200);          // items off: just the window
+        Focus(history, call, wm, 5);
+        Assert.Equal(["Edge"], Visits(history.Entries(wm)));
+
+        history.ItemsEnabled = true;
+        Focus(history, browser, wm, 5);
+        history.ItemActivated(Tab("a"), 200);
+        Focus(history, call, wm, 5);
+        Assert.Equal(["Edge/a"], Visits(history.Entries(wm)));
+        history.ForgetItem(Tab("a"));
+        Assert.Equal(["Edge"], Visits(history.Entries(wm)));
+
+        Focus(history, browser, wm, 5);
+        history.ItemActivated(Tab("b"), 200);
+        Focus(history, call, wm, 5);
+        history.ItemsEnabled = false;
+        Assert.Empty(history.Entries(wm));             // the item visit is gone with the setting; nothing is guessed back
+    }
+
     // ---- in the launcher ----
 
     private SearchEngine Engine(FocusHistory history, SettingsStore settings) =>

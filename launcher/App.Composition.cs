@@ -112,6 +112,8 @@ public partial class App
             },
         };
         _settings.Changed += s => history.Enabled = s.WindowActions.RecentWindows;
+        history.ItemsEnabled = _settings.Current.WindowActions.RecentItems;
+        _settings.Changed += s => history.ItemsEnabled = s.WindowActions.RecentItems;
         _glaze.FocusChanged += handle => history.Focused(handle, glaze.Snapshot);
         _glaze.ConnectionChanged += connected => { if (!connected) history.Clear(); };
         Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
@@ -140,6 +142,12 @@ public partial class App
         var plugins = _plugins = new PluginHost(_settings,
             new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity, browserTabs.CachedProfile),
             manifestDir: Paths.File("plugins"));
+        // W4: a tab or document the user brought to the front joins the window visit it belongs to (never a private one).
+        plugins.ItemActivated += a =>
+        {
+            if (a.Cause != ActivationCause.Other && a.Instance.ProcessId is { } pid)
+                history.ItemActivated(new ItemRef(a.PluginId, a.Instance.Order, a.SearchId, a.Item.Id, a.Item.Profile), pid);
+        };
         var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
             captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin),
             supersedingPages: () => plugins.SupersedingPages(PluginParser.BrowserTabsBuiltin));
@@ -147,7 +155,7 @@ public partial class App
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),
-                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows, history),
+                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows, history, new RecentItemRows(plugins, history)),
                 tabProvider,
                 favorites,
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),

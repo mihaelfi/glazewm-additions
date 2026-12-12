@@ -341,6 +341,11 @@ internal sealed class WindowActionSettings
     /// them first in Open windows (<c>&lt;</c> with nothing typed). Off by default; off forgets them.</summary>
     public bool RecentWindows { get; set; }
 
+    /// <summary>Recent windows also remember which tab or document was in front (roadmap W4), from plugins that say so
+    /// (the browser extension and the VS Code extension, 0.2.0): a tab switch in one window is a visit too, and Enter
+    /// brings back that exact tab. In memory only; off by default and only with <see cref="RecentWindows"/>.</summary>
+    public bool RecentItems { get; set; }
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 

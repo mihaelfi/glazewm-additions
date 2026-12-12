@@ -133,8 +133,8 @@ internal static class FeatureCatalog
         {
             Intent = I("close", "window app task", "", "end task|close window"),
         },
-        F("window.recent", "Return to recent windows", "The windows you used before this one, first in Open windows",
-            FeatureCategory.Windows, "recent return back previous last earlier before interrupted interruption history window",
+        F("window.recent", "Return to recent windows", "The windows (and tabs or documents) you used before this one, first in Open windows",
+            FeatureCategory.Windows, "recent return back previous last earlier before interrupted interruption history window tab document",
             "< with nothing typed", "scope.<", new FeatureRoute.Scope(SearchScope.Windows), "window.focus",
             availability: c => !c.Scopes.Contains(SearchScope.Windows) ? (FeatureState.Disabled, "Open windows is turned off (Settings › Search & ranking)")
                 : !c.RecentWindows ? (FeatureState.Disabled, "Turn on Recent windows in Settings › Windows & preview")

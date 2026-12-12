@@ -544,6 +544,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Recent windows: remember the last ten windows you worked in (one you stayed in for a second or more) and list them first in Open windows (&lt; with nothing typed; also the &quot;Return to recent windows&quot; command). In memory only, never written; forgotten when you lock the PC, GlazeWM stops or this is off. InPrivate and Incognito windows are left out. Off by default."/>
           </CheckBox>
+          <CheckBox x:Name="WindowRecentItems" Click="WindowRecentItems_Click" Margin="24,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Also remember which tab or document was in front, so Enter brings back that exact browser tab or VS Code editor (needs the browser extension or the VS Code extension 0.2.0; a tab switch in one window counts as a visit too). Never private tabs; in memory only. Off by default."/>
+          </CheckBox>
           <CheckBox x:Name="WindowRunAsAdmin" Click="WindowRunAsAdmin_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
                        Text="Ctrl+K on a window offers Open another as administrator and Restart as administrator, and a window running as administrator says so. Restart asks Windows for administrator rights first, then closes the app (it may ask to save) and starts it again elevated with the same arguments; nothing is ended by force."/>

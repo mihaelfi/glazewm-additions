@@ -34,6 +34,7 @@ public partial class SettingsWindow
         FileMinLettersBox.Text = s.Search.FileMinLetters.ToString();
         WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
         WindowRecent.IsChecked = s.WindowActions.RecentWindows;
+        WindowRecentItems.IsChecked = s.WindowActions.RecentItems;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
         FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
         FrontWindowHomeRow.IsChecked = s.FrontWindow.HomeRow;
@@ -291,6 +292,9 @@ public partial class SettingsWindow
 
     private void WindowRecent_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRecent, (s, on) => s.WindowActions.RecentWindows = on);
+
+    private void WindowRecentItems_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(WindowRecentItems, (s, on) => s.WindowActions.RecentItems = on);
 
     private void FrontWindowOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(FrontWindowOn, (s, on) => s.FrontWindow.Enabled = on);

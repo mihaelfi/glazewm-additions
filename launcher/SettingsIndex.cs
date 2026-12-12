@@ -107,6 +107,8 @@ internal static class SettingsIndex
         new("FrontWindowHomeRow", ["frontWindow.homeRow"], "this window row home screen"),
         new("WindowRecent", ["windowActions.recentWindows"],
             "recent windows return back previous last window history interruption used before go back"),
+        new("WindowRecentItems", ["windowActions.recentItems"],
+            "recent tab document editor exact return back previous last tab file history"),
         new("WindowRunAsAdmin", ["windowActions.runAsAdmin"], "administrator admin elevated uac restart"),
         new("RestartTimeoutBox", ["windowActions.restartTimeoutSeconds"], "restart timeout wait seconds administrator"),
         new("PreviewOn", ["preview.enabled"], "preview thumbnail live alt+tab"),
