@@ -349,7 +349,7 @@ internal sealed class FolderSearchProvider(ShellIndex index) : ISearchProvider, 
                 MatchedAlias = alias,
                 AliasKey = id,
                 BrowsePath = Path.IsPathFullyQualified(folder.Path) ? folder.Path : null,
-                Actions = _ => [ActionKits.OpenFolder("Open in File Explorer", folder.Path, () => Actions.OpenShellItem(folder.Path))],
+                Actions = _ => ActionKits.KnownFolder(folder.Path),
             }, match);
         }
     }

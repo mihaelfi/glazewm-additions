@@ -356,6 +356,18 @@ internal static class ActionKits
         IndexExclusion(path, excluded),
     ];
 
+    /// <summary>A known folder (Downloads, Documents…): opened as a shell item (it may be redirected), plus what an
+    /// indexed folder has when it's a real path: a shell in it (not on a network share), its location and Copy path.</summary>
+    public static IReadOnlyList<ResultAction> KnownFolder(string path)
+    {
+        var list = new List<ResultAction>(4) { OpenFolder("Open in File Explorer", path, () => Actions.OpenShellItem(path)) };
+        if (!Path.IsPathFullyQualified(path)) return list;
+        if (!path.StartsWith(@"\\", StringComparison.Ordinal)) list.Add(ShellMenu(path, "Open shell here", mainShortcuts: true));
+        list.Add(ShowInFolder(path));
+        list.Add(CopyPath(path));
+        return list;
+    }
+
     /// <summary>
     /// A folder result's Enter. With <c>folders.openIn = tab</c> (<see cref="ExplorerFolders"/>) it switches to an Explorer
     /// tab showing the folder or opens a new tab, and Shift+Enter runs <paramref name="openWindow"/>; otherwise it is

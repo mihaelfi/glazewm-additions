@@ -195,6 +195,15 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public void A_known_folder_gets_what_an_indexed_folder_has_where_its_path_allows()
+    {
+        Assert.Equal(["folder.open", "shell.menu", "path.location", "path.copy"], ActionKits.KnownFolder(@"C:\Users\me\Downloads").Select(a => a.Id));
+        Assert.Equal(["folder.open", "path.location", "path.copy"], ActionKits.KnownFolder(@"\\server\home\me\Documents").Select(a => a.Id));
+        Assert.Equal(["folder.open"], ActionKits.KnownFolder("::{645FF040-5081-101B-9F08-00AA002F954E}").Select(a => a.Id));
+        Assert.Equal("Open in File Explorer", ActionKits.KnownFolder(@"C:\Users\me\Downloads")[0].Title);
+    }
+
+    [Fact]
     public void Every_kit_action_has_a_stable_id_so_nothing_finds_it_by_its_wording()
     {
         var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));
