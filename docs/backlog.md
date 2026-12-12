@@ -100,6 +100,12 @@ and the calculator's pinned row on ordinary names.
   - W5 (Settings › Search & ranking › Combine duplicates on): a favorite whose page is open in a tab of the same profile
     shows once in All (★ in the chip), Enter switches to the tab, Ctrl+K has Open in new tab · favorite; a file open in
     VS Code and found by file search shows once. Off: both rows as before; `co`, `outlook`, `cot` unchanged either way.
+  - W4 (Recent windows and "Also remember which tab or document" on): read tab A, then tab B of one Edge window, then a
+    call app; `<` lists B and A of that window; Enter on A switches to tab A and its window. Close tab B and Enter on its
+    row: "closed", and the window stays. With VS Code 0.2.0: two editors, then Enter brings back the first.
+  - W6 (Settings › Browser & tabs › Review links: `https://github.com/<owner>/<repo>/pull/ => <your checkout>`): `#` over
+    a pull request tab has Focus local checkout (with VS Code 0.2.0 on that folder: focuses it; without: Open local
+    checkout with ›); `#` over that VS Code window has Back to review, which switches to the pull request tab.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -440,11 +446,10 @@ and actions around it.
     for Help and for a prepared `?*.xlsx` filter.
   - **Benchmark live from the pick log** · `idea` · M. With the user's consent, count how often Help's first row was
     the one opened (ids only), as the roadmap's P-track wants; nothing leaves the PC.
-- **Desktop workflows** (roadmap W1–W8, `codex/launcher-design`) · W1, W2, W3, W5 `done 2026-12-12`, see Check by hand ›
-  Desktop workflows. Next, in this order: **W4** return to the exact tab or editor document (uses W2's list and W3's
-  activations) · `ready` · M; **W6** a configurable review-URL → local checkout link (generic pattern, no hosts built
-  in) · `ready` · M; **W7** saved projects with a dry-run resume · `idea` · L; **W8** a feasibility record for Visual
-  Studio, Rider and Windows Terminal adapters · `idea` · M.
+- **Desktop workflows** (roadmap W1–W8, `codex/launcher-design`) · W1, W2, W3, W5, W4, W6 `done 2026-12-12`, see Check by
+  hand › Desktop workflows. Next: **W7** saved projects with a dry-run resume · `idea` · L; **W8** a feasibility record
+  for Visual Studio, Rider and Windows Terminal adapters · `idea` · M; W6's **Open changed file** (the editor checks the
+  file stays inside the checkout) · `idea` · M.
 ### Result order
 
 Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand

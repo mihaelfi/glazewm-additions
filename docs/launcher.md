@@ -248,6 +248,15 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   everything below it (see Folder browsing); a folder deleted meanwhile says so in the footer. Esc comes back to the `#`
   list on that row. Ctrl+F (or the crumb's ✕) searches the same text in all files instead. Not offered for a share or a
   shell location (This PC), which GlazeIndex doesn't index. Help finds it (`search inside this folder`).
+  **Review links** (`reviewLinks`, Settings › Browser & tabs, empty by default; roadmap W6): each line pairs a review
+  page's address prefix with its local checkout (`https://github.com/owner/repo/pull/ => C:\src\repo`). Over a browser
+  whose tab in front is under such an address (the extension's tab in front, or the address bar the launcher read),
+  the `#` list has **Focus local checkout**: the editor window whose plugin says it has that folder open (VS Code
+  extension 0.2.0, `project` capability), a list when several do, **Open local checkout with ›** when none does, or a
+  muted "not found" when the folder is gone. Over that editor's window, **Back to review** switches to each live tab
+  under the address (the extension's own Switch to tab). Addresses match by scheme, host (any case), port and whole path
+  segments; folders when equal or one holds the other. Only the user's own links are used: nothing is guessed from names
+  and a page's content is never read (`ReviewLinks.cs`). Help: `go from the pull request to my local checkout`.
 - **Window preview** (`preview`, on by default): while a row that stands for a window is selected, a live preview of that
   window shows beside the launcher, like Alt+Tab's (a DWM thumbnail, so it's the window's real, current content). Its
   caption is the window's title, then the program and a note. Which window: a **window** result its own (on any
@@ -654,6 +663,15 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   Incognito window is never listed, and a browser window only once its profile is known. The command **Return to recent
   windows** (only while on) and Help (`go back to the window I was using`) open `<`. Typing, All, Enter on an empty box
   and Alt+D (GlazeWM's previous workspace) are unchanged.
+  **Exact tabs and documents** (`windowActions.recentItems`, off by default, under Recent windows; roadmap W4): with the
+  browser extension or the VS Code extension 0.2.0, a tab or editor the user brings to the front (their `item/activated`,
+  plugins.md › Capabilities) joins the window visit it belongs to: the window in front when it's the plugin's process,
+  or the next one within 300 ms. A tab switch in one window ends the visit of the tab before, so after reading tab A,
+  then tab B, then a call, the list has B and A of that browser window; an exact tab replaces its window's plain row.
+  The row shows the tab's or editor's live title (`RecentItems.cs`); Enter checks it's still listed, asks the plugin to
+  bring it to the front, waits for its answer and focuses the window; Ctrl+K also has Switch to its window. A tab that
+  was closed (or that the plugin refuses) says so on its row and is forgotten, leaving its window. Items are kept by
+  plugin, connection, id and profile only, in memory; private tabs never; nothing is reopened.
 - **Go to a workspace:** a query that is only `@N` shows **Go to workspace N** at the top; Enter switches to it. The same one-digit/two-digit rule as below applies. The usual list stays below it, so ↓ still picks a window or app to send there.
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
   bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
@@ -1100,6 +1118,9 @@ described below.
   are exactly as before. `windowActions.restartTimeoutSeconds` (5–600, default 60): how long Restart waits for the app
   to close before giving up without relaunching it. Both are read when a window's actions are built.
   `windowActions.recentWindows` (default `false`): Recent windows (Using it); off forgets the list at once.
+  `windowActions.recentItems` (default `false`): Recent windows also keep the exact tab or document (Using it).
+- `reviewLinks` (default `[]`): `{ "url": "https://github.com/owner/repo/pull/", "folder": "C:\\src\\repo" }` objects,
+  at most 50; an address must be http(s) without a user name, a folder a full path (Using it › Review links).
 - `frontWindow.enabled` (default `true`): `#` opens the actions of the window that was in front, Alt+Shift+0–9 with the
   launcher open moves it, and `@N` adds its "Move … to workspace N" row (see Using it). `false`: `#` is searched as text
   (it stays one of the launcher's own prefixes, so no plugin takes it) and Alt+Shift+0–9 with the launcher open only
@@ -1303,6 +1324,7 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
 - **Windows & preview:** The window in front: "Act on the window that was in front…" (`frontWindow.enabled`) and "Show it
   as a This window row…" (`frontWindow.homeRow`). Window results: "Recent windows…" (`windowActions.recentWindows`, off),
+  "Also remember which tab or document was in front…" (`windowActions.recentItems`, off),
   the Run as administrator switch
   (`windowActions.runAsAdmin`) and Restart's wait in seconds (`windowActions.restartTimeoutSeconds`). Window preview: "Show
   a live preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
@@ -1311,7 +1333,8 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
 - **Browser & tabs:** Browser tabs: "Match tabs by URL" (`browserTabs.matchUrls`), "Guess background tabs' URLs from History"
   (`browserTabs.inferUrls`) and "Show site icons" (`browserTabs.siteIcons`, tabs and
   favorites). Favorites: the folder names (`favorites.folders`) as a list with a name box, Add (or Enter) and Remove, and
-  "Detect open favorites" (`favorites.detectOpen`).
+  "Detect open favorites" (`favorites.detectOpen`). Review links (`reviewLinks`): a box with one `address => folder` per
+  line, saved on leaving it; lines it can't use are named and not saved, and a folder that doesn't exist (yet) is named.
 - **Files & folders:** Folders: "Open folders in an Explorer tab" (`folders.openIn`, off = `window`). Shortcut folders:
   the folders (`indexedFolders`) as a list with each
   one's badge as a tag, Add folder… (a folder picker; a network folder is refused with the reason) and Remove, and the
@@ -1710,7 +1733,8 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `KeysTipTests.cs` | The first-run tip: on top of All's home screen but not the first selection (`ResultItem.FirstSelectable`), Enter opens Keys, not with text, `@N` or in a scope, the setting off and on again, Hide this tip |
 | `OpenWithTests.cs` | Choose an app…: `ExeRank` (Program Files, the user's programs, Windows and System32 themselves first; WinSxS and other copies later), copies of one program grouped under the best-placed one with "N more copies", copies of an app's program under the app, the row limit; the solution IDEs for `.sln` / `.slnx` (Visual Studio, Rider, VS Code in that order, one row per program, VS Code with the folder, none for other files) |
 | `WebSearchTests.cs` | `??`: the pinned row with the words as typed and its address, only after two `?` (not in All, not with `@N`), the empty row inert, the switch off; URL encoding, the user's address, unusable addresses falling back to Bing, an empty setting; the home footer's `?? web` |
-| `FocusHistoryTests.cs` | Recent windows (W2) replayed with a fake clock and fake processes: most recent first without the current window, a hop under a second, a repeat and the launcher's own window never count, two same-title windows stay two, ten at most, a closed window, a reused handle (another process or GlazeWM id) and an empty workspace, Clear, off and privacy (unknown: kept, not listed; private: not remembered); `<` with nothing typed starts with the section, typing and All unchanged, Enter on a closed one fails with its message, the command only while on |
+| `FocusHistoryTests.cs` | Recent windows (W2) replayed with a fake clock and fake processes: most recent first without the current window, a hop under a second, a repeat and the launcher's own window never count, two same-title windows stay two, ten at most, a closed window, a reused handle (another process or GlazeWM id) and an empty workspace, Clear, off and privacy (unknown: kept, not listed; private: not remembered); `<` with nothing typed starts with the section, typing and All unchanged, Enter on a closed one fails with its message, the command only while on. Exact items (W4): a tab switch in one window is a visit, an exact tab replaces its window's plain entry, the tab in front isn't listed but the window's other tab is, another profile or connection is another item, an item named just before its window's focus joins it (not after 300 ms, not another process's), items off ignored and forgotten, a gone item leaves its window |
+| `ReviewLinkTests.cs` | Review links (W6): the settings box's lines (valid, no `=>`, no scheme, a relative folder, credentials, once each), address matching (whole segments, any case, scheme, port, host, a prefix without a slash) and folder relations (equal, inside either way, `repo` vs `repo2`, another drive) |
 | `DestinationTests.cs` | Combine duplicates (W5): page keys (scheme and host case aside; query order, fragment, port, path case, profile and browser kept apart; other schemes, credentials, an unknown profile refused) and file keys; off both rows; on one row in either order, its Enter, the other's actions said whose and counted for it; two tabs, two favorites, another profile, an alias and a scope leave the rows alone; a selection and a held top on the favorite stay when its tab arrives; 10,000 rows paired in one pass |
 | `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
 | `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
@@ -1866,8 +1890,12 @@ change was checked with is in the git history of this file. The limits and behav
   never counts, and a browser window shows only after the launcher has read its profile (the next open). Combine
   duplicates pairs a favorite only with a tab whose URL is exactly the favorite's (Chrome's address bar may hide `www.`,
   so such a page stays two rows), and a file only with an editor tab from a plugin with the identity capability (VS Code
-  extension 0.2.0). Activations from the extensions are accepted and counted (`plugins` pipe command) but nothing uses
-  them yet (W4).
+  extension 0.2.0). An exact tab in Recent windows (W4) needs the extension's activation to reach the launcher within
+  300 ms of the window's focus, and a visit that never named an item stays a plain window row; VS Code's side was
+  checked with fixtures only. Review links (W6): Focus local checkout and Back to review need the VS Code extension 0.2.0
+  for the editor's folders (without it, the review side offers Open local checkout with ›); Back to review switches only
+  to the extension's live tabs, not the launcher's own tab rows; the address in front comes from the extension's tab in
+  front or the address bar read at the launcher's open.
 - **Typed paths:** a share listed directly is capped at 2,000 items and kept 30 s.
 - **Aliases:** a page alias is the exact address, so a page whose address changes as you use it (a mail inbox) is found
   only at that address.
@@ -1926,6 +1954,15 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **Desktop workflows, second batch** (roadmap W4, W6; one commit each; W6 kept generic: the user's own address prefixes,
+  no hosts built in):
+  - **W4, exact tabs and documents in Recent windows** (`FocusHistory.cs` `ItemActivated`/`Entries`/`ForgetItem`, `ItemRef`,
+    new `RecentItems.cs`, `WindowSearchProvider`, `App.Composition.cs`, `WindowActionSettings.RecentItems`, Windows &
+    preview page, `SettingsIndex.cs`, `FeatureCatalog` `window.recent`): see Using it › Recent windows.
+  - **W6, review links** (new `ReviewLinks.cs`, `PluginHost.ItemsWithUrl`/`InstanceWindow`, `ActionKits.FrontWindow`,
+    `LauncherSettings.ReviewLinks`, `SettingsStore.cs`, Browser & tabs page, `SettingsIndex.cs`, `FeatureCatalog`
+    `tab.review`): see Using it › The window in front. "Open changed file" from the brief isn't built (it needs the
+    editor to check the file stays inside the checkout).
 - **Desktop workflows, first batch** (roadmap W1, W2, W3, W5; specs on `codex/launcher-design`; decisions agreed with the
   user 2026-12-12: W1 reuses folder browsing with Ctrl+F to widen and no setting, W2's list is a section in `<`, the
   extensions updated in the same batch; one commit each). W4, W6, W7 and W8 come next.

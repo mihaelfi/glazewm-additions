@@ -606,9 +606,9 @@ capability the launcher doesn't know is left out silently, and a value that isn'
 | Capability | What the plugin does | What the launcher does with it |
 |---|---|---|
 | `identity` | Its items' `url` and `path` are exact (the page's full URL, the file's full local path), with a `profile` key on pages and `private: true` on private items. The profile key is opaque: a random value the plugin keeps per browser profile, not the profile's name. | Tells duplicate destinations apart (a page open in two profiles, a file open in two editors) and pairs a tab with a favorite or an editor tab with a file. In memory only; never logged or stored. |
-| `activeItem` | Sends `item/activated` when the user brings one of its listed items to the front. | Keeps the newest one per connection for features that return to the exact tab or document. |
+| `activeItem` | Sends `item/activated` when the user brings one of its listed items to the front. | Recent windows remember that exact tab or document with the window it was in front of, and bring it back on Enter (launcher.md › Recent windows). |
 | `focusAck` | Answers a focus request with how it ended: `{"outcome":"focused"}`, `"closed"` (the item is gone), `"refused"` (the app can't now; optional `message` for the user) or `"unknown"`. | `closed` and `refused` fail the action (nothing is counted as used; a closed item is hidden until the next list). Without the capability the field is ignored, as before. |
-| `project` | Says which folders its window has open: `project` in `initialize`, then `project/set` when they change. | Matches the window to a local checkout. Fully qualified local paths only, at most 32. |
+| `project` | Says which folders its window has open: `project` in `initialize`, then `project/set` when they change. | Matches the window to a local checkout (review links: Focus local checkout, Back to review). Fully qualified local paths only, at most 32. |
 
 **`item/activated`** (plugin → launcher, notification):
 
