@@ -87,7 +87,7 @@ and the calculator's pinned row on ordinary names.
   - Narrator or NVDA on the "How to…" row and on Help's rows: each read once, the row's matched words included, nothing
     read twice on a refresh. The row and Help's text at 560 px and 150 %: nothing overlaps.
   - The human trial (roadmap D5) with a few people's own questions: how often Help's first three have the feature.
-- **Desktop workflows W1, W2, W3, W5 (2026-12-12)** · `verify`. With the real keyboard, Explorer, Edge and VS Code:
+- **Desktop workflows W1–W7 (2026-12-12)** · `verify`. With the real keyboard, Explorer, Edge and VS Code:
   - W1: Explorer on a local folder, Alt+Space, `#` → Search inside this folder: the crumb shows the folder (full path on
     hover), typing finds files in it and below; Esc is back on the `#` row; Ctrl+F and the crumb's ✕ search all files
     with the same text. Not offered on This PC or a share.
@@ -106,6 +106,11 @@ and the calculator's pinned row on ordinary names.
   - W6 (Settings › Browser & tabs › Review links: `https://github.com/<owner>/<repo>/pull/ => <your checkout>`): `#` over
     a pull request tab has Focus local checkout (with VS Code 0.2.0 on that folder: focuses it; without: Open local
     checkout with ›); `#` over that VS Code window has Back to review, which switches to the pull request tab.
+  - W7 (Settings › Windows & preview › Projects on): with folders open in Explorer and pages in Edge, Alt+Space `save project`,
+    Enter: the checklist lists them unchecked; Enter checks one (the row stays selected), Ctrl+Enter asks for a name, Enter
+    saves and shows `Project: <name>`. Close one folder window and a tab; Enter on the project: they say not open, the rest
+    open; Enter twice on Open missing reopens exactly those; again: Nothing missing. Rename keeps its pin and alias; Delete
+    project only removes the row. With VS Code 0.2.0: its folders are offered and say open or not open.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -446,10 +451,11 @@ and actions around it.
     for Help and for a prepared `?*.xlsx` filter.
   - **Benchmark live from the pick log** · `idea` · M. With the user's consent, count how often Help's first row was
     the one opened (ids only), as the roadmap's P-track wants; nothing leaves the PC.
-- **Desktop workflows** (roadmap W1–W8, `codex/launcher-design`) · W1, W2, W3, W5, W4, W6 `done 2026-12-12`, see Check by
-  hand › Desktop workflows. Next: **W7** saved projects with a dry-run resume · `idea` · L; **W8** a feasibility record
-  for Visual Studio, Rider and Windows Terminal adapters · `idea` · M; W6's **Open changed file** (the editor checks the
-  file stays inside the checkout) · `idea` · M.
+- **Desktop workflows** (roadmap W1–W8, `codex/launcher-design`) · W1–W7 `done 2026-12-12`, see Check by hand ›
+  Desktop workflows; W8's decision record `done 2026-12-12` (plugins repository `docs/adapters.md`). Next: a **Visual
+  Studio adapter** (VSIX with solution folders, documents and focus) · `idea` · L, then a **JetBrains plugin** · `idea` · L,
+  as the record orders them; W6's **Open changed file** (the editor checks the file stays inside the checkout) · `idea` · M;
+  W7: pages from the launcher's own tab reading once it can tell a tab's profile · `idea` · M.
 ### Result order
 
 Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand

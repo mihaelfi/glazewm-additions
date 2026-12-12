@@ -608,7 +608,7 @@ capability the launcher doesn't know is left out silently, and a value that isn'
 | `identity` | Its items' `url` and `path` are exact (the page's full URL, the file's full local path), with a `profile` key on pages and `private: true` on private items. The profile key is opaque: a random value the plugin keeps per browser profile, not the profile's name. | Tells duplicate destinations apart (a page open in two profiles, a file open in two editors) and pairs a tab with a favorite or an editor tab with a file. In memory only; never logged or stored. |
 | `activeItem` | Sends `item/activated` when the user brings one of its listed items to the front. | Recent windows remember that exact tab or document with the window it was in front of, and bring it back on Enter (launcher.md › Recent windows). |
 | `focusAck` | Answers a focus request with how it ended: `{"outcome":"focused"}`, `"closed"` (the item is gone), `"refused"` (the app can't now; optional `message` for the user) or `"unknown"`. | `closed` and `refused` fail the action (nothing is counted as used; a closed item is hidden until the next list). Without the capability the field is ignored, as before. |
-| `project` | Says which folders its window has open: `project` in `initialize`, then `project/set` when they change. | Matches the window to a local checkout (review links: Focus local checkout, Back to review). Fully qualified local paths only, at most 32. |
+| `project` | Says which folders its window has open: `project` in `initialize`, then `project/set` when they change. | Matches the window to a local checkout (review links: Focus local checkout, Back to review), and offers and checks those folders as project members (launcher.md › Projects). Fully qualified local paths only, at most 32. |
 
 **`item/activated`** (plugin → launcher, notification):
 
@@ -630,6 +630,10 @@ capability the launcher doesn't know is left out silently, and a value that isn'
 The launcher accepts it only for an item in the connection's current list. One that names an item not listed yet waits for
 that search's next list, once, and is dropped otherwise. More than 20 a second per connection are dropped. A disconnect
 forgets everything about the connection. The launcher never asks the plugin to focus something it doesn't list now.
+
+Projects (launcher.md › Projects) also use what a browser extension's tabs already say (their `url`, window and the
+window's profile) to offer pages and to tell whether a saved page is open; no new message. Adapters for other editors and
+terminals: the plugins repository's `docs/adapters.md`.
 
 ## Errors
 

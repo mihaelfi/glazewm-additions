@@ -672,6 +672,31 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   bring it to the front, waits for its answer and focuses the window; Ctrl+K also has Switch to its window. A tab that
   was closed (or that the plugin refuses) says so on its row and is forgotten, leaving its window. Items are kept by
   plugin, connection, id and profile only, in memory; private tabs never; nothing is reopened.
+- **Projects** (`projects.enabled`, off by default; Settings › Windows & preview › Projects; roadmap W7): a named set of
+  folders, VS Code folders and web pages to come back to (`Projects.cs`, `ProjectService.cs`). **Save project…** (in
+  Commands `>` and All, and in the `#` list over any window) opens a checklist of what's open now: the folders in
+  Explorer tabs, the folders VS Code windows have open (VS Code extension 0.2.0, `project` capability) and the pages in
+  the browser's tabs (with its extension; each page with its browser and profile). Every row starts unchecked and shows
+  exactly what would be stored (a path, or address · browser · profile; never a title). Enter checks or unchecks a row
+  and the list stays put (filter and row kept); **Ctrl+Enter** (or the top row, **Save checked (N)…**) asks for a name and
+  saves; Esc goes back. Refused, with the reason on a muted row: a private window, an address that isn't http(s), one
+  with a user name or password, one with a token-like key in its query or fragment (`token`, `code`, `key`, `sig`,
+  `password`, `session`, …), a page whose profile isn't known. A saved project is a **Project: name** row (subtitle
+  "Project · 2 folders, 1 page"); Enter opens its dry run: **Open missing (N)** (Enter twice), then a row per member that
+  says whether it's **open** (Enter switches to it: the Explorer tab, the VS Code window, the extension's own Switch to
+  tab), **missing** (Enter opens just that one), open in several places (› pick one), **unavailable** (the folder is
+  gone, VS Code or the browser isn't installed, the profile no longer exists) or **unknown** (the extension that would
+  tell isn't connected; not opened by Open missing, but Enter opens it on its own), then **Rename…** and **Delete
+  project** (Enter twice; it only leaves the list). Open missing closes the launcher and opens the missing members one
+  at a time, checking each again just before, 300 ms apart: folders as folders open (an Explorer tab with
+  `folders.openIn = tab`), editor folders with `code`, pages in their browser and profile. A member that fails is named on
+  Open missing the next time ("last time: 2 opened, 1 failed: …") and the run isn't counted as a use (R6); one that
+  worked is. The project's usage key is `cmd:project:<id>`, so learned ordering, Pin to Home, aliases and Remove from
+  Recent work as on any command, and a rename keeps them. Stored in `%LOCALAPPDATA%\GlazeLauncher\projects.json`
+  (version 1; at most 20 projects of 20 members; written whole through a temporary file and read again when it changes;
+  a file that isn't JSON is moved aside as `projects.json.bad-<time>` and Save project…'s subtitle says so; one from a
+  newer version is read but never written). Off: nothing shows and the file isn't read. Help: `save what's open so I can
+  come back later`, `reopen my project`.
 - **Go to a workspace:** a query that is only `@N` shows **Go to workspace N** at the top; Enter switches to it. The same one-digit/two-digit rule as below applies. The usual list stays below it, so ↓ still picks a window or app to send there.
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
   bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
@@ -1121,6 +1146,8 @@ described below.
   `windowActions.recentItems` (default `false`): Recent windows also keep the exact tab or document (Using it).
 - `reviewLinks` (default `[]`): `{ "url": "https://github.com/owner/repo/pull/", "folder": "C:\\src\\repo" }` objects,
   at most 50; an address must be http(s) without a user name, a folder a full path (Using it › Review links).
+- `projects.enabled` (default `false`): Save project… and the saved projects (Using it › Projects); the projects
+  themselves are in `projects.json`, not here.
 - `frontWindow.enabled` (default `true`): `#` opens the actions of the window that was in front, Alt+Shift+0–9 with the
   launcher open moves it, and `@N` adds its "Move … to workspace N" row (see Using it). `false`: `#` is searched as text
   (it stays one of the launcher's own prefixes, so no plugin takes it) and Alt+Shift+0–9 with the launcher open only
@@ -1324,7 +1351,8 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
 - **Windows & preview:** The window in front: "Act on the window that was in front…" (`frontWindow.enabled`) and "Show it
   as a This window row…" (`frontWindow.homeRow`). Window results: "Recent windows…" (`windowActions.recentWindows`, off),
-  "Also remember which tab or document was in front…" (`windowActions.recentItems`, off),
+  "Also remember which tab or document was in front…" (`windowActions.recentItems`, off), Projects: "Projects: Save
+  project…" (`projects.enabled`, off),
   the Run as administrator switch
   (`windowActions.runAsAdmin`) and Restart's wait in seconds (`windowActions.restartTimeoutSeconds`). Window preview: "Show
   a live preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
@@ -1735,6 +1763,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `WebSearchTests.cs` | `??`: the pinned row with the words as typed and its address, only after two `?` (not in All, not with `@N`), the empty row inert, the switch off; URL encoding, the user's address, unusable addresses falling back to Bing, an empty setting; the home footer's `?? web` |
 | `FocusHistoryTests.cs` | Recent windows (W2) replayed with a fake clock and fake processes: most recent first without the current window, a hop under a second, a repeat and the launcher's own window never count, two same-title windows stay two, ten at most, a closed window, a reused handle (another process or GlazeWM id) and an empty workspace, Clear, off and privacy (unknown: kept, not listed; private: not remembered); `<` with nothing typed starts with the section, typing and All unchanged, Enter on a closed one fails with its message, the command only while on. Exact items (W4): a tab switch in one window is a visit, an exact tab replaces its window's plain entry, the tab in front isn't listed but the window's other tab is, another profile or connection is another item, an item named just before its window's focus joins it (not after 300 ms, not another process's), items off ignored and forgotten, a gone item leaves its window |
 | `ReviewLinkTests.cs` | Review links (W6): the settings box's lines (valid, no `=>`, no scheme, a relative folder, credentials, once each), address matching (whole segments, any case, scheme, port, host, a prefix without a slash) and folder relations (equal, inside either way, `repo` vs `repo2`, another drive) |
+| `ProjectTests.cs` | Projects (W7) with a fake desktop and opener: the store's round trip, a rename keeping the id, limits, duplicates and bad members dropped, a corrupt file moved aside, a newer file never written; refused pages (not http(s), credentials, token keys in query or fragment); the checklist unchecked, Enter toggling, refused rows with reasons, Save checked storing only the checked rows, names empty or taken; Ctrl+Enter kept with consistent shortcuts and not reached from the `#` list; the dry run's states (open, missing, unavailable, unknown, several); Open missing opening only the missing ones and a second run none; a failure named and not counted as a use, a success counted; off: nothing listed; the stable usage key, Pin to Home and aliases |
 | `DestinationTests.cs` | Combine duplicates (W5): page keys (scheme and host case aside; query order, fragment, port, path case, profile and browser kept apart; other schemes, credentials, an unknown profile refused) and file keys; off both rows; on one row in either order, its Enter, the other's actions said whose and counted for it; two tabs, two favorites, another profile, an alias and a scope leave the rows alone; a selection and a held top on the favorite stay when its tab arrives; 10,000 rows paired in one pass |
 | `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
 | `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
@@ -1896,6 +1925,11 @@ change was checked with is in the git history of this file. The limits and behav
   for the editor's folders (without it, the review side offers Open local checkout with ›); Back to review switches only
   to the extension's live tabs, not the launcher's own tab rows; the address in front comes from the extension's tab in
   front or the address bar read at the launcher's open.
+  Projects (W7): pages are offered and checked only through the browser extension (the launcher's own tab reading
+  doesn't say which profile a tab is in), editor folders only through the VS Code extension 0.2.0 (checked with fixtures
+  only); without them those members are unknown. Open missing closes the launcher (opened windows take the focus), so
+  it can't be stopped halfway; it opens at most 20 members. A page is matched as Combine duplicates matches it (W5: the scheme left out, the host in
+  any case, path, query and fragment exact), so a tab that moved to another `#…` of the page counts as missing.
 - **Typed paths:** a share listed directly is capped at 2,000 items and kept 30 s.
 - **Aliases:** a page alias is the exact address, so a page whose address changes as you use it (a mail inbox) is found
   only at that address.
@@ -1954,6 +1988,16 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **Desktop workflows, third batch** (roadmap W7, W8):
+  - **W7, projects** (new `Projects.cs`, `ProjectService.cs`, `ProjectTests.cs`; `ActionFlags.Toggle` and
+    `MainWindow.Actions.cs` `AfterKeepOpen`/`UpdateActionFooter`, `LauncherKeys.Checklist`, `ActionContract` keeping Save
+    checked's Ctrl+Enter, `ActionKits.FrontWindow`, `PluginHost.AnyConnectedWith`, `ProjectSettings` and the Windows &
+    preview page, `SettingsIndex.cs`, `FeatureCatalog` `project.save`/`project.resume`, `App.Composition.cs`): see Using
+    it › Projects. Off by default. The checklist UI, its keys, the stable usage key and Open missing's R6 outcome were
+    agreed with the user before building. Open missing closes the launcher and runs to the end instead of stopping when
+    the launcher hides (the windows it opens take the focus).
+  - **W8, other editors and terminals**: a decision record only, `docs/adapters.md` in the plugins repository (Visual
+    Studio, JetBrains Rider, Windows Terminal and others; no prototypes).
 - **Desktop workflows, second batch** (roadmap W4, W6; one commit each; W6 kept generic: the user's own address prefixes,
   no hosts built in):
   - **W4, exact tabs and documents in Recent windows** (`FocusHistory.cs` `ItemActivated`/`Entries`/`ForgetItem`, `ItemRef`,
