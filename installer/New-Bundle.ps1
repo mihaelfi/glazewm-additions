@@ -171,8 +171,8 @@ try {
     $buildPaths = @(
         foreach ($path in @($repo, $PluginsRepository, $env:USERPROFILE, $env:CARGO_HOME)) {
             if (!$path) { continue }
-            $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
-            if ($full.Length -gt 3) { $full; $full.Replace('\', '/') }
+            $fullPath = [IO.Path]::GetFullPath($path).TrimEnd('\')
+            if ($fullPath.Length -gt 3) { $fullPath; $fullPath.Replace('\', '/') }
         }
     )
     foreach ($id in $sources.Keys) {

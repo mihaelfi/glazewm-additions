@@ -522,6 +522,12 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ## Change log
 
+### 2026-12-12 (component bundles)
+- **Component update bundles were written as full bundles** and failed their own check ("The full bundle is missing
+  'webview2'"): `New-Bundle.ps1` reused `$full` as the loop variable for the build-path list. Fixed (`$fullPath`);
+  checked by making a widgets + collector update bundle and running `Install.cmd -PlanOnly` on it. Full bundles were
+  not affected. The new `windows` widget entry in `zebar-cpu/zpack.json` passed `Test-Setup.ps1`'s widget entry check.
+
 ### 2026-12-08 (smoke check and more automated checks)
 - **`diagnostics\Smoke-Check.cmd`** (`Smoke-Check.ps1`): a live check of a running installation, see [Smoke check](#smoke-check).
   Ships in every full bundle with `diagnostics\`; setup doesn't run it (no new question, setup unchanged). Ran three
