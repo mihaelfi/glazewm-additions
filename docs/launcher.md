@@ -127,7 +127,12 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
 - **F1 is Help** (also the Help button, and the `help` command: `help`, `tips` or `shortcuts` in All or `>`; roadmap D3;
   `MainWindow.Help.cs`, `HelpSearch.cs`): a view over whatever is on screen, searched with everyday words ("move current
-  window", "nickname", "zip", "timer", "launcher width"). Its first row is **Keyboard shortcuts** (the `!` list); with an
+  window", "nickname", "zip", "timer", "launcher width"). It reads questions the way people ask them (roadmap S2,
+  `FeatureMatcher.cs`): "send this program to another desktop", "move to monitor two", "bring that window here",
+  "paste without formatting", "how do I keep a window above the others" find their feature first, in any word order and
+  form, with question filler ignored, a number as a number, "here" against "another", and one typo in a word of five or
+  more letters ("transfre", "clipbaord"). Those come first; what the plain-word search finds besides follows them.
+  Its first row is **Keyboard shortcuts** (the `!` list); with an
   empty box it lists a few features for what was selected, then every feature by area (Windows, Workspaces, Search and
   results, Files and folders, Browser, Clipboard, Settings, The bar, Keys, Plugins), each with its example and key.
   `#`, `??`, `@3` and `*` are just characters there. Enter only **prepares** a feature, never runs it: a scope with text
@@ -135,6 +140,15 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   the Keys list; for the bar it shows the steps. A feature that's off says why (and which setting). F1 again or Esc puts
   back exactly what Help came over: the scope, the text and caret, the selected row, an open action list with its
   submenus and filter, a folder being browsed. Nothing in Help changes a setting, runs an action or asks a plugin.
+- **"How to…" in All** (`search.featureSuggestions`, **off by default**; Settings › Search & ranking › Help in All;
+  roadmap S3, `FeatureOffers.cs`): when what you type reads like a task ("send this window to the other screen") and
+  nothing ordinary matches it well, one **How to: Move a window to another monitor** row comes last, saying what it
+  matched and showing today's syntax (`#monitor`). Enter, a click or → opens Help over the search with your text and that
+  feature selected; Esc or F1 brings the search back as it was. It never comes above a result, never takes Enter from one
+  (a result that arrives late takes the selection, and one that matches every word withdraws the row), runs nothing, and
+  replaces "Try *…" rather than joining it. Never for one word, `*`, `@N`, file filters, paths, URLs, math or other syntax,
+  your alias, a pinned or latched result, "don't …", or a question asking for both directions. Off by default until it
+  meets the benchmark's quality gate (Tests › Feature-search benchmark).
 - **This window, Actions and Help buttons** (`home.discoveryButtons`, on; Settings › Appearance; roadmap D2): a fixed
   **This window #** chip left of the scope chips (outside their scrolling and Ctrl+Tab) opens the `#` list of the window
   that was in front; Back returns to the query, scope and selected row you had. At the bottom, **Actions Ctrl+K** (left;
@@ -966,6 +980,7 @@ is the launcher's behaviour from before the key existed.
     "openWindowsFirst": true,
     "learnFromPicks": true,
     "demoteBuildFolders": true,
+    "featureSuggestions": false,
     "buildFolders": ["node_modules", "bin", "obj", ".git", ".vs", "packages", "dist", "build", "target", "__pycache__",
       ".venv", ".gradle", ".idea"],
     "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true,
@@ -1124,6 +1139,8 @@ described below.
   default above, `[]` demotes nothing): file index results inside one of those folders rank after everything else that
   matches (Using it, the order paragraph). Off: exactly the order before 2026-12-12. GlazeIndex's own `demoted` names
   (File index page) only order files among themselves and are a separate list.
+- `search.featureSuggestions` (default `false`): "How to…" in All (Using it). Off: All is exactly as before (including
+  "Try *…"); Help (F1) reads everyday questions either way.
 - `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
   off is hidden, and its prefix types as a normal character (`folders` and `files` both stand behind `?`; `windows`,
   `tabs` and `explorerTabs` behind `<`; `tabs`, `explorerTabs` and `favorites` behind `^`). Go to workspace (`@N`) has no switch.
@@ -1246,7 +1263,8 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   files in dependency and build folders lower" (`search.demoteBuildFolders`) with its folder names (`search.buildFolders`;
   comma-separated, saved on leaving the field or Enter; Default puts the list back), a line on
   Ctrl+K › Ranking, **Reset learned ordering** (click again within 4 s; forgets every learned text and pin, keeps use and
-  the pick log) and a count of what was learned. Web search's address (`search.webSearchUrl`; saved on leaving
+  the pick log) and a count of what was learned. Help in All: "Suggest Help for questions" (`search.featureSuggestions`,
+  off). Web search's address (`search.webSearchUrl`; saved on leaving
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
 - **Windows & preview:** The window in front: "Act on the window that was in front…" (`frontWindow.enabled`) and "Show it
   as a This window row…" (`frontWindow.homeRow`). Window results: the Run as administrator switch
@@ -1425,7 +1443,9 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `PluginSearchProvider.cs` | One provider per plugin search (`IScopedProvider`: its own scope chip and section; `PluginKinds` gives it a scope and kind number above 1000): pushed items matched by title and keywords (substring or better, below the title), home and own-scope listing in the plugin's order, query mode in the background like file search. `PluginActions` builds an item's actions (plugin actions with `WaitForReply` and `Then`, the base's built-ins through `ActionKits`); `PluginWindows` resolves window references among GlazeWM's windows or all visible ones |
 | `Settings.cs`, `SearchSettings.cs`, `SettingsStore.cs` | `LauncherSettings` and the per-area settings classes; `SearchSettings.cs`: `SearchSettings`, `SectionOrder`, `ProviderSwitches`, `SectionSizes` (the switches and sizes each read one table, `ByKey` / `ByKind`); `SettingsStore.cs`: load, normalize, watch, atomic save of `settings.json` (the move retried 3×; a save that still fails changes nothing and `Update` returns false). `Changed` always carries `Current`, one event at a time and in order |
 | `Hotkey.cs` | `LauncherHotkey` (parse, format and check the hotkey text), `HotkeySpec` (which setting a service owns and its texts: `Launcher` for `hotkey`, always set, Alt+Space as the fallback; `Keys` for `cheatSheetHotkey`, optional) and `HotkeyService` (registers it on the launcher window, retries every 5 s while another program holds it, applies changes from the settings window and hand edits, releases it while the settings window waits for new keys; `TryChange(null)` turns an optional key off; `Conflict` refuses the other service's key) |
-| `FeatureCatalog.cs` | The feature catalog (roadmap D1): `FeatureDefinition` (stable id, title, summary, category, words, examples, key id, route, action id, risk, availability), typed `FeatureRoute`s that only prepare a view, the built-in table and one entry per plugin scope. Help searches it |
+| `FeatureCatalog.cs` | The feature catalog (roadmap D1): `FeatureDefinition` (stable id, title, summary, category, words, examples, key id, route, action id, risk, availability, and its everyday words `Intent`: verbs, objects, qualifiers, phrases), typed `FeatureRoute`s that only prepare a view, the built-in table and one entry per plugin scope. Help searches it |
+| `FeatureMatcher.cs` | Everyday questions to features (roadmap S2): `FeatureWords` (how text is read: Unicode-normalized, split at punctuation, at most 256 characters and 24 words, a few compounds, light stems, shared meanings, numbers, filler, negation, "here"; `OneEdit` for typos) and `FeatureMatcher` (per catalog, the per-feature parts kept per feature: literal shortcuts and the exact title 100, else verb 30, object 25, qualifier 20, phrase 15, up to 10 for the words it knows, +5 for what's selected, −40 for the opposite direction; `FeatureMatch` keeps the parts and the typed words used). Pure: never runs or prepares anything |
+| `FeatureOffers.cs` | "How to…" in All (roadmap S3): `Eligible` (plain words in All, no syntax, no alias), `Pick` (score 60, lead 15, two signals, no negation or both directions) and the row. `SearchEngine.Offer` calls them after the ordinary rows |
 | `LauncherKeys.cs` | The one key table: `LauncherKeys` (every key inside the launcher with the state it needs; `Match` answers `HandleKey`, `All` lists them for the Keys list and Help, `Footer` the footer parts), `Chords` (the chords results share, `WithShared` adds Ctrl+C and Ctrl+Shift+E) |
 | `KeyCatalog.cs` | The cheat sheet's data (from the older launcher's `ShortcutCatalog`): `KeyEntry` (combinations, title, group, source, commands), `KeyCatalog.LoadGlazeConfig` (YamlDotNet over `config.yaml`: `keybindings` then each `binding_modes` entry, groups from the comment above, `Describe` titles, `KeyLabel` keycaps, skips what drives the launcher), `LauncherKeys` (the launcher's keys from its settings; `InLauncher` is the in-launcher key list, kept in step with `MainWindow.HandleKey` by hand) and `KeyCatalogCache` (time + size + signal-mode stamp; parses only when it changed; `Error` for a missing or invalid file) |
 | `KeySearchProvider.cs` | The Keys scope (`!`): the list order (global launcher keys, GlazeWM's, in-launcher keys) as a rank for the empty query, matching on title, keys, commands, group and source, a pinned error row, `ActionsFor` (Run with `RestoreFocus`, Copy keys, Copy command; an inert row for launcher keys) and `RunAsync` (each command as written, through `GlazeClient.RunCommand`, stopping at the first refusal). `RefreshAsync` checks the config on each open on a pool thread |
@@ -1630,7 +1650,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 |---|---|
 | `FuzzyTests.cs` | Match tiers (exact, prefix or whole word, word start, words in order, initials, substring, words in any order, subsequence), the user's examples (`tfs base`, `tfs repos`, `*base tfs`), camelCase and acronym word starts, words split between title and subtitle (loose only), score order within a tier, highlight positions (each word; ascending for loose matches) |
 | `QueryAndScopeTests.cs` | `@N` parsing, the loose `*` (`*base tfs`, `* base tfs`, with `@N`; `*.zip` isn't loose), making a query loose (`Query.WithLoose`, after `@N`), the placeholders that mention `*`, the scope prefixes `.` `<` `^` `?` `>` `!` (and that `@`, `=`, `*` … aren't; plugins can't take `*`), which kinds each scope shows (favorites in All and `^`, shortcuts in All and `?`, keys in All and `!`) |
-| `SearchPerfTests.cs` | Time per keystroke in All over 5,000 favorites (name, URL, folder), 500 tabs, 300 apps and 100 clipboard entries with some frecency and 600 learned text → result pairs, every keystroke of typical 1–3 word queries with and without `*`; prints the median and p95 (see How it works › Search speed); a generous bound so a busy machine doesn't fail it |
+| `SearchPerfTests.cs` | Time per keystroke in All over 5,000 favorites (name, URL, folder), 500 tabs, 300 apps and 100 clipboard entries with some frecency and 600 learned text → result pairs, every keystroke of typical 1–3 word queries with and without `*`, with "How to…" offers off and on (roadmap S3); prints the median and p95 (see How it works › Search speed); a generous bound so a busy machine doesn't fail it |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
 | `SmartRankingTests.cs` | The learned order with a fake clock: half-lives by kind (and the group's), the text weights and query key, credit by rank, picks for a text lifting it for that text and its neighbours, a better tier kept until the latch, the latch (3 picks, the strongest pair, fading), the cap of 30 inside a tier, Kp per kind, the group's half weight, tab keys, learning off (older boost, no text learned), pins (exact text, one per text, beat a latch, work with learning off), forget for a text and forget usage, reset, the why lines, Ctrl+K › Ranking, `TopHold` (≤ 3 points kept, a better tier or latch wins, hard after the arrows, in a scope and as the top hit), ties by usage; `ranking.db`: import of `usage.json` once (file untouched, faded rows dropped), a restart keeps pairs and pins; the pick log (private kinds and scopes never logged, hashed keys, 12 characters, the previous pick, 90 days and 50,000 rows); `TypingTrace`; the report's metrics |
@@ -1705,13 +1725,33 @@ vocabulary. Only ids are reported, never search text from a real machine.
 | Build | Scorer | dev first / top 3 (of 180) | holdout first / top 3 (of 36) | MRR dev / holdout | offers on 44 ordinary searches |
 |---|---|---|---|---|---|
 | `c87329b` (baseline) | D4 word search (Help as shipped) | 34 / 34 | 0 / 0 | 0.189 / 0.000 | — (no offers) |
-| + `file.partial`, app location | D4 word search (Help as shipped) | 35 / 35 | 0 / 0 | 0.194 / 0.000 | — (no offers) |
-| S2, first build (vocabulary from the dev split only; holdout untuned) | S2 matcher | 175 / 179 | 21 / 24 | 0.982 / 0.669 | — |
-| S2, after fixing dev-split misses (holdout not looked at for tuning) | S2 matcher (Help as shown, typos on) | 180 / 180 | 22 / 25 | 1.000 / 0.696 | — |
-| S3, `search.featureSuggestions` on | "How to…" offer in All | offered 131 of 180, all right | offered 8 of 36, 7 right | — | 0 |
+| `7871687` (+ `file.partial`, app location) | D4 word search (Help as shipped) | 35 / 35 | 0 / 0 | 0.194 / 0.000 | — (no offers) |
+| `8bdd351` S2, first build (vocabulary from the dev split and the feature titles; holdout untuned) | S2 matcher | 175 / 179 | 21 / 24 | 0.982 / 0.669 | — |
+| `8bdd351` S2, after fixing dev-split misses (holdout not used for tuning) | S2 matcher (Help as shown, typos on) | 180 / 180 | 22 / 25 | 1.000 / 0.696 | — |
+| `1e3e718` / `fc350b4` S3, `search.featureSuggestions` on | "How to…" offer in All | offered 131 of 180, all right | offered 8 of 36, 7 right | — | 0 |
 
-Baseline timing (Release, warmed, one PC): D4 word search 0.036 ms median per question over 46 features (0.21 ms
-with 546); `SearchPerfTests` plain median 1.02 / 1.20 / 1.26 ms, p95 8.3–9.2 ms (three runs).
+Timing (Release, warmed, one PC). Baseline: D4 word search 0.036 ms median per question over 46 features (0.21 ms with
+546); `SearchPerfTests` plain median 1.02 / 1.20 / 1.26 ms, p95 8.3–9.2 ms (three runs). Final: the S2 matcher with typos
+0.056 ms median, 0.09 ms p95 over 48 features (0.17 / 0.70 ms over 548); a new catalog after a plugin connects, built and
+matched once, 0.02 ms; Help's rows 0.08 ms. `SearchPerfTests` paired, offers off then on, three runs: plain median
+0.85 / 1.39 / 1.30 ms off and 0.62 / 0.63 / 0.63 ms on, p95 9.5–11.5 ms off and 6.4–8.7 ms on. The "on" run is the
+second (warmer) run of each pair, so it looks faster; there is no measurable cost.
+
+**S4 decision (2026-12-12).** Help reads everyday questions well enough to ship as is: every dev phrasing first, 25 of
+36 unseen holdout phrasings in the first three (from 0). The release gate for automatic offers is 33/36 holdout in the
+first three, no ordinary-search intrusion and no unrequested action: intrusions and actions are 0, but 25/36 misses the
+gate, so `search.featureSuggestions` stays **off** by default. With it on, an offer is rare and nearly always right (dev
+131/131, holdout 7/8; the wrong one read "get … on my left screen" as Bring here instead of Move to another monitor).
+The 11 holdout questions not in the first three, by what they need (none needs a missing provider):
+- **Vocabulary** (10): a running app as "already running" (`window.switch`), "saved web pages" (`tab.favorite`), "default
+  search engine" (`web.search`), file-type families such as "spreadsheets" (`file.extension`), "half the filename"
+  (`file.partial`), "look inside … without opening Explorer" (`file.browse`), "most recent … at the top" (`file.sort`),
+  "complete address … as text" (`file.copy`), "type fewer letters" (`search.alias`, close to needing meaning rather
+  than words) and "remind me when ten minutes are up" (`bar.timer`).
+- **A new route** (1): "which key combination moves the focused window" is a question about a feature's key; it would be
+  best answered by the Keys list filtered to that action (`keys.find` with the matched feature's words), not a feature.
+Growing the vocabulary needs new labeled dev phrasings (never the holdout lines), the human trial (D5) and the user's
+own words (P4); a meaning-based matcher is X1. The Check by hand list in the backlog has the live checks.
 
 ## Known issues
 
@@ -1725,6 +1765,12 @@ Profiles using a built-in Chrome avatar show initials when there is no selected 
 What is built but not yet checked by hand is listed in [`backlog.md`](backlog.md#check-by-hand) (Check by hand); what each
 change was checked with is in the git history of this file. The limits and behaviour to know about:
 
+- **Everyday questions** (roadmap S1–S4, 2026-12-12): Help's vocabulary is hand-written from the benchmark's dev
+  phrasings, so it knows those exactly and 25 of 36 unseen ones (Tests › Feature-search benchmark lists what the rest
+  need). "How to…" in All is off by default for that reason. It reads English only; other scripts are ignored, not
+  matched. The typo rule needs five letters and one known word one edit away, so a typo in a short word or between two
+  known words isn't read. Single words never get an offer; questions starting with a scope prefix (`?`, `.`, `<`…) go to
+  that scope as before. Not yet checked by hand: the backlog's Check by hand.
 - **The learned order** (`ranking.db`): the item keys in the query pairs and the pick log are salted hashes, but the
   salt is in the same file, so they only hide titles and paths from a casual look; the scores keep plain keys (as
   `usage.json` did) because the home screen's Recent rows need them. A window counts by its title, so a window whose title
@@ -1828,6 +1874,24 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **Everyday language** (roadmap S1–S4, one commit each; decisions agreed 2026-12-12: the roadmap's fixture kept verbatim
+  with test-side labels and a new `file.partial` feature, the everyday words on each catalog entry, the offer off by
+  default and replacing "Try *…"):
+  - **S1, the offline benchmark** (new `launcher.Tests\Fixtures\feature-queries.tsv`, `FeatureBenchmark.cs`,
+    `FeatureBenchmarkTests.cs`; `HelpSearch.WordSearch` split out of `Rows`, no change): Tests › Feature-search benchmark.
+    Baseline on `c87329b`: 34 of 180 dev and 0 of 36 holdout phrasings in Help's first three.
+  - **The catalog finds a file by part of its path, and an app's location** (`FeatureCatalog.cs`): a new `file.partial`
+    feature for GlazeIndex's partial-path search; `file.location` says it works for an app's program too.
+  - **S2, Help understands everyday questions** (new `FeatureMatcher.cs`, `FeatureCatalog.cs` `Intent` and `I(...)` on
+    every built-in feature, `HelpSearch.cs`, new `FeatureMatcherTests.cs`): Using it › F1 is Help. 180/180 dev first,
+    25/36 holdout in the first three, 0.06 ms per question.
+  - **S3, "How to…" in All** (new `FeatureOffers.cs`, `Search.cs` `Offer`, `ResultItem.FeatureOffer`/`IsHint`,
+    `SelectionHold.cs`, `RankingActions.cs`, `MainWindow.Help.cs` `ShowOfferInHelp`, `.Actions.cs`, `.Input.cs`,
+    `.Search.cs`, `SearchSettings.FeatureSuggestions`, the Search & ranking page, `SettingsIndex.cs`, a `settings.suggest`
+    feature, `SearchPerfTests.cs` with offers on and off, new `FeatureOfferTests.cs`): Using it › "How to…" in All. Off by
+    default.
+  - **S4, whole-journey checks** (new `JourneyTests.cs`): the decision and what each remaining miss needs are in Tests ›
+    Feature-search benchmark. Left: the live checks in the backlog (screen reader, narrow layouts, the human trial D5).
 - **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 plus roadmap D1–D4, one commit each; decisions
   agreed with the user 2026-12-12):
   - **Stable action IDs, one glyph per verb, one confirm wording** (`ResultActions.cs` `ResultAction.Id`, new `Glyphs.cs`

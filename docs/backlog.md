@@ -74,6 +74,19 @@ and the calculator's pinned row on ordinary names.
   - Ctrl+K › Open folder with › on an indexed folder, `downloads`, an Explorer tab and a folder shortcut: the installed
     VS Code / Rider / Visual Studio open that folder; an `openWith` rule with file type `folder` comes first. With none
     installed, one muted row says how to add one.
+- **Everyday language, roadmap S1–S4 (2026-12-12)** · `verify`. With the real keyboard, a screen reader and the live launcher:
+  - F1, then type `send this program to another desktop`, `move to monitor two`, `bring that window here`, `paste without
+    formatting`, `clipbaord history` (a typo): the right feature first, with its example; Enter only prepares it.
+    "Keyboard shortcuts" still comes first for `shortcuts`; `#`, `??`, `@3`, `*` stay literal.
+  - Settings › Search & ranking › Help in All › Suggest Help for questions on: `send this window to the other screen` in
+    All ends with **How to: Move a window to another monitor**; Enter opens Help on it with the text; Esc brings the
+    search back with the same text. `co`, `outlook`, `cot`, `open downloads`, `make text bigger`, `move window` and a
+    file or app you have: no such row, and Enter runs what it did before. Off again: rows as before ("Try *…" back).
+  - With file search on, type a question whose words are also in a file name of yours and wait: the file takes the
+    selection (and may remove the row); the row never moves above it.
+  - Narrator or NVDA on the "How to…" row and on Help's rows: each read once, the row's matched words included, nothing
+    read twice on a refresh. The row and Help's text at 560 px and 150 %: nothing overlaps.
+  - The human trial (roadmap D5) with a few people's own questions: how often Help's first three have the feature.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -385,6 +398,19 @@ and actions around it.
   Search page's prefix column in sync. (The provider order half was done 2026-12-07.)
 - **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request. (Browsing to a typed path
   was done 2026-12-07 with "Paths and environment variables".)
+- **Everyday language** (roadmap S1–S4) · `done 2026-12-12`, see Check by hand › Everyday language · L. Help reads
+  everyday questions (25/36 unseen phrasings in the first three, every dev one first); "How to…" in All is built but off
+  by default because the holdout gate (33/36) isn't met. Follow-ups (launcher.md, Tests › Feature-search benchmark):
+  - **More vocabulary from new labeled phrasings** · `idea` · S. Ten holdout misses need words the catalog doesn't have
+    ("saved web pages", "spreadsheets", "remind me", "half the filename", "at the top"…). Add new synthetic `dev`
+    phrasings for those meanings (never the holdout lines), extend the intents, rerun both baselines; turn the offer on
+    by default only once holdout reaches 33/36 with 0 intrusions.
+  - **"Which key does X?" goes to Keys** · `idea` · S. A question about a feature's shortcut ("which key combination
+    moves the focused window") opens the Keys list filtered to the matched feature's words, not the feature.
+  - **File-type families for `file.extension`** · `idea` · S. "spreadsheets", "images", "archives" → their extensions,
+    for Help and for a prepared `?*.xlsx` filter.
+  - **Benchmark live from the pick log** · `idea` · M. With the user's consent, count how often Help's first row was
+    the one opened (ids only), as the roadmap's P-track wants; nothing leaves the PC.
 ### Result order
 
 Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand

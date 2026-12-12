@@ -74,15 +74,19 @@ public sealed class FeatureBenchmarkTests(ITestOutputHelper output)
     {
         var features = FeatureCatalog.BuiltIn;
         var report = new List<string> { $"Fixture {FeatureQuestions.FileName}: {Questions.Count} questions" };
+        var shown = BenchmarkScore.Of(Questions, text => HelpRows(features, text));
         foreach (var (name, rank) in new (string, Func<string, IReadOnlyList<string>>)[]
         {
             ("D4 word search", text => WordSearch(features, text)),
             ("S2 matcher", text => Matcher(features, text, typos: false)),
             ("S2 matcher + typos", text => Matcher(features, text, typos: true)),
-            ("Help as shown", text => HelpRows(features, text)),
         })
             report.AddRange(BenchmarkScore.Of(Questions, rank).Report(name));
+        report.AddRange(shown.Report("Help as shown"));
         Write(report);
+        // Floors from the recorded result (docs/launcher.md, Tests): a change may raise them, never quietly lower them.
+        Assert.True(shown.Split(FeatureQuestions.Dev).First >= 180, $"dev first {shown.Split(FeatureQuestions.Dev).First}/180");
+        Assert.True(shown.Split(FeatureQuestions.Holdout).Three >= 25, $"holdout top 3 {shown.Split(FeatureQuestions.Holdout).Three}/36");
     }
 
     [Fact]
