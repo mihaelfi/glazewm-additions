@@ -211,6 +211,21 @@ public sealed class PathAndEnvTests : IDisposable
         return (Engine(settings, new EnvSearchProvider(env, rows, existence, _ => false)), existence);
     }
 
+    [Fact]
+    public void An_environment_variable_takes_an_alias_like_other_results()
+    {
+        var settings = TestData.Settings(_dir);
+        var (engine, _) = EnvEngine(settings: settings);
+        var temp = Rows(engine, "temp", SearchScope.Env).Single(r => r.Title == "%TEMP%");
+        Assert.Equal("env:TEMP", temp.AliasKey);
+        Assert.Contains(engine.ActionsFor(temp, new ActionContext(TestData.Snapshot(), null)), a => a.Id == "alias.add");
+        Assert.Equal("environment variable", AliasKinds.NameOf("env:TEMP"));
+
+        Assert.True(settings.Update(s => s.Aliases["scratch"] = "env:TEMP"));
+        var hit = Rows(engine, "scratch", SearchScope.Env).Single();
+        Assert.Equal(("%TEMP%", "scratch"), (hit.Title, hit.MatchedAlias));
+    }
+
     [Theory]
     [InlineData("user", new[] { "%USERDOMAIN%", "%USERNAME%", "%USERPROFILE%" })]
     [InlineData("appd", new[] { "%APPDATA%", "%LOCALAPPDATA%" })]

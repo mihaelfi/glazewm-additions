@@ -242,7 +242,7 @@ internal sealed class PathSearchProvider(PathRows rows, EnvironmentTable env) : 
 /// of clipboard history. <c>appdata%\Code</c> and <c>appdata% code</c> are typed paths (<see cref="PathRows"/>).
 /// </summary>
 internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, PathExistence existence, Func<string, bool>? isNetwork = null)
-    : IRefreshableSearchProvider
+    : IRefreshableSearchProvider, IAliasTargets
 {
     public const string KeyPrefix = "env:";
     private const string FolderGlyph = "\uE8B7";
@@ -257,6 +257,16 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
     public string SettingKey => ProviderSwitches.EnvKey;
 
     public Task RefreshAsync(WmSnapshot snapshot) => env.RefreshAsync();
+
+    /// <summary>An alias's target: <c>%NAME%</c>, or a well-known folder's name.</summary>
+    public string? DescribeAlias(string key)
+    {
+        if (!key.StartsWith(KeyPrefix, StringComparison.Ordinal)) return null;
+        var rest = key[KeyPrefix.Length..];
+        if (rest.StartsWith("folder:", StringComparison.Ordinal))
+            return env.Folders.FirstOrDefault(f => f.Name == rest["folder:".Length..])?.Name;
+        return env.Variables.FirstOrDefault(v => v.Name == rest) is { } v ? $"%{v.Name}%" : null;
+    }
 
     public IEnumerable<ProviderResult> Search(SearchContext context)
     {
@@ -284,29 +294,32 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
         foreach (var v in env.Variables)
         {
             var key = KeyPrefix + v.Name;
-            if (!Matches(context, terms, home, key, v.Name, v.Secret ? null : v.Value, scope, out var match, out var positions, out bool value))
+            if (!Matches(context, terms, home, key, v.Name, v.Secret ? null : v.Value, scope, out var match, out var positions, out bool value,
+                    out var alias))
                 continue;
-            (value ? byValue : byName).Add(new ProviderResult(Row(v, positions, value), match));
+            (value ? byValue : byName).Add(new ProviderResult(Row(v, positions, value, alias), match));
         }
         foreach (var folder in env.Folders)
         {
             var key = KeyPrefix + "folder:" + folder.Name;
-            if (!Matches(context, terms, home, key, folder.Name, scope ? folder.Path : null, scope, out var match, out var positions, out bool value))
+            if (!Matches(context, terms, home, key, folder.Name, scope ? folder.Path : null, scope, out var match, out var positions, out bool value,
+                    out var alias))
                 continue;
             var state = existence.Get(folder.Path);
             if (state == PathState.Missing) continue;
-            (value ? byValue : byName).Add(new ProviderResult(FolderRow(folder, key, state, positions, value), match));
+            (value ? byValue : byName).Add(new ProviderResult(FolderRow(folder, key, state, positions, value, alias), match));
         }
         // Values only when no name matches: "%user" would otherwise list every path under C:\Users; "%roaming" finds APPDATA.
         return byName.Count > 0 ? byName : byValue;
     }
 
     private static bool Matches(SearchContext context, SearchTerms terms, bool home, string key, string name, string? value, bool scope,
-        out TextMatch match, out int[] positions, out bool byValue)
+        out TextMatch match, out int[] positions, out bool byValue, out string? alias)
     {
         match = default;
         positions = [];
         byValue = false;
+        alias = null;
         if (home) return context.ListAll || context.Recents.ContainsKey(key);
         match = Fuzzy.Match(terms, name);
         if (match.Found && context.Hides(match)) match = default;
@@ -316,6 +329,8 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
             inValue = inValue with { Score = inValue.Score - 60 };
             if (inValue.Quality > MatchQuality.Subsequence) { match = inValue; byValue = true; }
         }
+        var named = context.WithAlias(key, match, out alias);
+        if (alias is not null) { match = named; byValue = false; positions = []; return true; }
         if (!match.Found) return false;
         if (!byValue) positions = Fuzzy.FindPositions(terms, name) ?? [];
         return true;
@@ -325,7 +340,7 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
     internal static bool IsPathValue(string value) =>
         !value.Contains(';') && value.IndexOfAny(['<', '>', '|', '"', '?', '*']) < 0 && Path.IsPathFullyQualified(value.Trim());
 
-    private ResultItem Row(EnvVar v, int[] positions, bool byValue)
+    private ResultItem Row(EnvVar v, int[] positions, bool byValue, string? alias)
     {
         var value = v.Value.Trim();
         bool pathLike = !v.Secret && IsPathValue(value);
@@ -348,6 +363,8 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
             Glyph = v.Secret ? SecretGlyph : state == PathState.Folder ? FolderGlyph : VariableGlyph,
             IconPath = state is PathState.Folder or PathState.File && !network ? value : null,
             UsageKey = KeyPrefix + v.Name,
+            AliasKey = KeyPrefix + v.Name,
+            MatchedAlias = alias,
             FixedTitleMatches = byValue ? null : positions.Select(p => p + 1).ToArray(),
             BrowsePath = state == PathState.Folder && !network ? value : null,
             CompletePath = state == PathState.Folder && network ? value.TrimEnd('\\') + "\\" : null,
@@ -355,7 +372,7 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
         };
     }
 
-    private ResultItem FolderRow(ShellFolder folder, string key, PathState? state, int[] positions, bool byValue)
+    private ResultItem FolderRow(ShellFolder folder, string key, PathState? state, int[] positions, bool byValue, string? alias)
     {
         bool network = _isNetwork(folder.Path);
         return new ResultItem
@@ -368,6 +385,8 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
             Glyph = FolderGlyph,
             IconPath = network ? null : folder.Path,
             UsageKey = key,
+            AliasKey = key,
+            MatchedAlias = alias,
             FixedTitleMatches = byValue ? null : positions,
             BrowsePath = state == PathState.Folder && !network ? folder.Path : null,
             Actions = _ => EnvActions.ForFolder(folder.Path, network),

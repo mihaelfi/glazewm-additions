@@ -382,7 +382,8 @@ internal sealed class WorkspaceSearchProvider(Actions actions) : ISearchProvider
     }
 }
 
-internal sealed class CommandSearchProvider(Actions actions) : ISearchProvider, IAliasTargets
+/// <param name="keys">GlazeWM's keybindings (shared with the Keys scope): a GlazeWM command shows the key that runs it.</param>
+internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? keys = null) : ISearchProvider, IAliasTargets
 {
     public static readonly LauncherCommand[] Commands =
     [
@@ -419,13 +420,32 @@ internal sealed class CommandSearchProvider(Actions actions) : ISearchProvider, 
             {
                 Id = command.UsageKey,
                 Title = command.Title,
-                Subtitle = command.Subtitle,
+                Subtitle = KeysFor(command) is { } bound ? $"{command.Subtitle} · {bound}" : command.Subtitle,
                 Glyph = command.Glyph,
                 UsageKey = command.UsageKey,
                 MatchedAlias = alias,
                 AliasKey = command.UsageKey,
-                Actions = ActionKits.Single("Run", command.Glyph, () => actions.RunCommand(command)),
+                Actions = _ => CommandActions(command),
             }, match);
         }
     }
+
+    /// <summary>Run, and for a GlazeWM command Copy command, as the Keys scope's rows have.</summary>
+    private IReadOnlyList<ResultAction> CommandActions(LauncherCommand command)
+    {
+        var run = new ResultAction("Run", command.Glyph, () => actions.RunCommand(command), Id: "command.run");
+        if (command.WmCommand is not { } wm) return [run];
+        return
+        [
+            run,
+            new ResultAction("Copy command", Glyphs.Copy, () => { Actions.CopyText(wm); return Task.CompletedTask; },
+                Detail: wm, Flags: ActionFlags.NoUsage, Id: "command.copy"),
+        ];
+    }
+
+    /// <summary>The key GlazeWM's config binds to exactly this command ("Alt+Shift+Space"), when the Keys scope has read it.</summary>
+    internal string? KeysFor(LauncherCommand command) =>
+        command.WmCommand is { } wm && keys?.Glaze.FirstOrDefault(e => e.Commands is [var only] && only == wm) is { } entry
+            ? string.Join("+", entry.Combos[0])
+            : null;
 }

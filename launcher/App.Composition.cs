@@ -121,6 +121,7 @@ public partial class App
         var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
             captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin),
             supersedingPages: () => plugins.SupersedingPages(PluginParser.BrowserTabsBuiltin));
+        var keyCatalog = new KeyCatalogCache();
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),
@@ -130,7 +131,7 @@ public partial class App
                 new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
                 new FolderSearchProvider(shellIndex),
                 shortcuts,
-                new CommandSearchProvider(actions),
+                new CommandSearchProvider(actions, keyCatalog),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), _usage.Save),
                 new ClipboardCommandProvider(clipboard),
@@ -144,7 +145,7 @@ public partial class App
                 new PathSearchProvider(pathRows, environment),
                 new EnvSearchProvider(environment, pathRows, files.Existence),
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
-                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text,
+                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text, keyCatalog,
                     pluginKeys: plugins.DeclaredShortcuts),
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
                 new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero) { Aliases = aliases },

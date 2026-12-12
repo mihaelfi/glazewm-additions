@@ -47,7 +47,7 @@ public sealed class WindowElevationTests : IDisposable
         var list = WindowActions();
 
         Assert.Equal(["Focus window", "Move to workspace", "Open file location", "Open another as administrator",
-            "Restart as administrator", "Close window", "End task"], list.Select(a => a.Title));
+            "Restart as administrator", "Copy title", "Copy exe path", "Close window", "End task"], list.Select(a => a.Title));
         var restart = list.Single(a => a.Title == "Restart as administrator");
         Assert.Null(restart.Shortcut);
         Assert.True(restart.Flags.HasFlag(ActionFlags.Confirm) && restart.Flags.HasFlag(ActionFlags.Destructive));
@@ -94,7 +94,7 @@ public sealed class WindowElevationTests : IDisposable
         _settings.RunAsAdmin = false;
         var window = TestData.Window("hosts", "notepad", "11");
 
-        Assert.Equal(["Focus window", "Move to workspace", "Open file location", "Close window", "End task"],
+        Assert.Equal(["Focus window", "Move to workspace", "Open file location", "Copy title", "Copy exe path", "Close window", "End task"],
             WindowActions(window).Select(a => a.Title));
         Assert.False(_elevation.IsElevated(window));
     }

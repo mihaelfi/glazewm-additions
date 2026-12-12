@@ -322,6 +322,20 @@ public sealed class KeyCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_glazewm_command_shows_its_key_and_can_be_copied()
+    {
+        var cache = new KeyCatalogCache(() => _path);
+        cache.Refresh(null);
+        var provider = new CommandSearchProvider(TestData.Actions(_dir), cache);
+        var row = provider.Search(new SearchContext(Query.Parse("fullscreen"), TestData.Snapshot(), new Dictionary<string, double>(),
+            AliasBook.NoHits, SearchScope.Commands)).Single().Item;
+
+        Assert.Equal("GlazeWM · focused window · Alt+F", row.Subtitle);
+        var copy = row.Actions(new ActionContext(TestData.Snapshot(), null)).Single(a => a.Id == "command.copy");
+        Assert.Equal("toggle-fullscreen", copy.Detail);
+    }
+
+    [Fact]
     public void Plugins_declared_shortcuts_are_listed_inside_the_launcher()
     {
         var keys = KeyCatalog.LauncherKeys(new LauncherSettings(), pluginKeys: [("VS Code: Close editor", "Ctrl+W")]);

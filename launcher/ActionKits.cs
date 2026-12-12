@@ -161,10 +161,46 @@ internal static class ActionKits
                     Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.NoUsage, Id: "window.restartAsAdmin"));
             }
         }
+        // What the # list has for the window in front, for any window: by its GlazeWM ID, so it needn't have focus.
+        if (actions.IsConnected)
+        {
+            if (MoveToMonitor(actions, window, ctx.Wm) is { } monitors) list.Add(monitors);
+            list.AddRange(WindowState(actions, window, window.Handle != 0 && Native.IsTopmost((IntPtr)window.Handle)));
+        }
+        list.AddRange(WindowCopies(window.Title, exePath));
         list.Add(new ResultAction("Close window", Glyphs.Close, () => actions.CloseWindow(window),
             Shortcut: new KeyChord(Key.W, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.RestoreFocus, Id: "window.close"));
         list.Add(EndTask(actions, window));
         return list;
+    }
+
+    /// <summary>GlazeWM's window toggles: floating, fullscreen, minimize, keep on top. <paramref name="topmost"/>: the window
+    /// has <c>WS_EX_TOPMOST</c> (GlazeWM 3.10.1 reports shownOnTop as false even when it keeps a window on top).</summary>
+    private static IEnumerable<ResultAction> WindowState(Actions actions, WmWindow window, bool topmost)
+    {
+        const ActionFlags toggle = ActionFlags.NoUsage | ActionFlags.RestoreFocus;
+        yield return new ResultAction("Toggle floating", "\uE8A7", () => actions.ToggleFloating(window),
+            Detail: window.State == "floating" ? "floating now" : null, Flags: toggle, Id: "window.float");
+        yield return new ResultAction("Toggle fullscreen", "\uE740", () => actions.ToggleFullscreen(window),
+            Detail: window.State == "fullscreen" ? "fullscreen now" : null, Flags: toggle, Id: "window.fullscreen");
+        yield return new ResultAction("Minimize", "\uE921", () => actions.Minimize(window), Flags: ActionFlags.NoUsage, Id: "window.minimize");
+        bool onTop = window.ShownOnTop || (topmost && window.State == "floating");
+        yield return onTop
+            ? new ResultAction("Stop keeping on top", Glyphs.Pin, () => actions.SetShownOnTop(window, false),
+                Detail: "stays floating", Flags: toggle, Id: "window.onTop")
+            : new ResultAction("Keep on top", Glyphs.Pin, () => actions.SetShownOnTop(window, true),
+                Detail: window.State == "floating" ? null : "floats it", Flags: toggle, Id: "window.onTop");
+    }
+
+    /// <summary>Copy title and Copy exe path.</summary>
+    private static IEnumerable<ResultAction> WindowCopies(string title, string? exe)
+    {
+        if (title.Length > 0)
+            yield return new ResultAction("Copy title", CopyGlyph, () => { Actions.CopyText(title); return Task.CompletedTask; },
+                Detail: title, Flags: ActionFlags.NoUsage, Id: "window.copyTitle");
+        if (exe is not null)
+            yield return new ResultAction("Copy exe path", CopyGlyph, () => { Actions.CopyText(exe); return Task.CompletedTask; },
+                Detail: exe, Flags: ActionFlags.NoUsage, Id: "window.copyExe");
     }
 
     private static ResultAction EndTask(Actions actions, WmWindow window) =>
@@ -217,28 +253,12 @@ internal static class ActionKits
         if (window is not null)
         {
             if (MoveToMonitor(actions, window, wm) is { } monitors) list.Add(monitors);
-            const ActionFlags toggle = ActionFlags.NoUsage | ActionFlags.RestoreFocus;
-            list.Add(new ResultAction("Toggle floating", "\uE8A7", () => actions.ToggleFloating(window),
-                Detail: window.State == "floating" ? "floating now" : null, Flags: toggle, Id: "window.float"));
-            list.Add(new ResultAction("Toggle fullscreen", "\uE740", () => actions.ToggleFullscreen(window),
-                Detail: window.State == "fullscreen" ? "fullscreen now" : null, Flags: toggle, Id: "window.fullscreen"));
-            list.Add(new ResultAction("Minimize", "\uE921", () => actions.Minimize(window), Flags: ActionFlags.NoUsage, Id: "window.minimize"));
-            // GlazeWM 3.10.1 reports shownOnTop as false even when it keeps the window on top; WS_EX_TOPMOST tells.
-            bool onTop = window.ShownOnTop || (front.IsTopmost && window.State == "floating");
-            list.Add(onTop
-                ? new ResultAction("Stop keeping on top", "\uE718", () => actions.SetShownOnTop(window, false),
-                    Detail: "stays floating", Flags: toggle, Id: "window.onTop")
-                : new ResultAction("Keep on top", "\uE718", () => actions.SetShownOnTop(window, true),
-                    Detail: window.State == "floating" ? null : "floats it", Flags: toggle, Id: "window.onTop"));
+            list.AddRange(WindowState(actions, window, front.IsTopmost));
         }
 
-        if (front.Title.Length > 0)
-            list.Add(new ResultAction("Copy title", CopyGlyph, () => { Actions.CopyText(front.Title); return Task.CompletedTask; },
-                Detail: front.Title, Flags: ActionFlags.NoUsage, Id: "window.copyTitle"));
+        list.AddRange(WindowCopies(front.Title, front.ExePath));
         if (front.ExePath is { } exe)
         {
-            list.Add(new ResultAction("Copy exe path", CopyGlyph, () => { Actions.CopyText(exe); return Task.CompletedTask; },
-                Detail: exe, Flags: ActionFlags.NoUsage, Id: "window.copyExe"));
             if (Actions.CanShowInExplorer(exe))
                 list.Add(new ResultAction("Open file location", Glyphs.Location, () => { Actions.ShowInExplorer(exe); return Task.CompletedTask; },
                     Detail: exe, Flags: ActionFlags.NoUsage, Id: "window.location"));
@@ -463,6 +483,7 @@ internal static class ActionKits
             list.Add(new("Run as administrator", AdminGlyph, () => Actions.RunFileAsAdmin(path), Shortcut: KeyChord.CtrlShiftEnter, Id: "file.runAsAdmin"));
         list.Add(ShellMenu(folder, "Open shell in its folder", mainShortcuts: false));
         list.Add(CopyPath(path));
+        list.Add(CopyName(path));
         return list;
     }
 
@@ -473,6 +494,14 @@ internal static class ActionKits
     internal static ResultAction CopyPath(string path) =>
         new("Copy path", CopyGlyph, () => { Actions.CopyText(path); return Task.CompletedTask; }, Detail: path, Flags: ActionFlags.NoUsage,
             Id: "path.copy");
+
+    /// <summary>Copy name: the file's name with its extension.</summary>
+    internal static ResultAction CopyName(string path)
+    {
+        var name = Path.GetFileName(path.TrimEnd('\\'));
+        return new("Copy name", CopyGlyph, () => { Actions.CopyText(name); return Task.CompletedTask; }, Detail: name, Flags: ActionFlags.NoUsage,
+            Id: "path.copyName");
+    }
 
     /// <summary>A result with one thing to do.</summary>
     public static Func<ActionContext, IReadOnlyList<ResultAction>> Single(string title, string glyph, Func<Task> run) =>

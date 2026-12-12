@@ -41,6 +41,8 @@ and the calculator's pinned row on ordinary names.
     app a new window, on a window brings it here; Ctrl+Shift+↵ on a rich clipboard entry does nothing (Ctrl+Shift+V
     pastes plain); Ctrl+K on a window, a file and a folder lists rows in the same order. Off: all as before.
   - `downloads` → Ctrl+K: Open shell here ›, Open file location, Copy path; Ctrl+↵ opens Terminal there.
+  - A window result's Ctrl+K: Toggle floating, Keep on top and Move to monitor › act on that window without focusing it.
+    `%temp%` → Ctrl+K › Add alias works and the alias finds it. `> fullscreen` shows GlazeWM's key in its subtitle.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -377,7 +379,7 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
-  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions.
+  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.

@@ -762,14 +762,16 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Result | Actions (shortcut) |
 |---|---|
 | App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
-| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · Close window (Ctrl+W) · End task |
+| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · while GlazeWM runs, as the `#` list has them: Move to monitor › (2+ monitors), Toggle floating, Toggle fullscreen, Minimize, Keep on top / Stop keeping on top · Copy title (Ctrl+C) · Copy exe path · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay) |
 | The window in front (`#`, the home row) | Move to workspace › (↵ on the unfiltered list opens it; Ctrl+1–9 on the home row, +Shift stay) · Explorer only: its selection (Copy selected path / Copy N selected paths, one per line; one file: Open with ›, Run as administrator Ctrl+Shift+↵ for programs; Open selected in VS Code) and its folder (Open shell here › with Terminal Ctrl+↵, Copy folder path, Duplicate this folder, Open folder in VS Code) · Move to monitor › (with 2+ monitors: the workspace shown there; Shift+↵ stay) · Toggle floating · Toggle fullscreen · Minimize · Keep on top / Stop keeping on top · Copy title · Copy exe path · Open file location · Open another / Restart as administrator · Close window (Ctrl+W) · End task. A window GlazeWM doesn't manage (or GlazeWM not running) gets only Copy title, Copy exe path, Open file location, the administrator rows, Close (`WM_CLOSE`) and End task |
 | Known folder (Downloads, Documents…) | Open in File Explorer (↵; with `folders.openIn = tab` Shift+↵ Open in new window) · for a real path: Open shell here › (Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; not on a network share) · Open file location · Copy path · aliases |
 | Command | Run (↵) |
 | Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
-| Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path |
+| Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path (Ctrl+C) · Copy name |
+| Environment variable (`%`) | A folder: Open · Copy value · Copy `%NAME%` · Open shell here › · Open file location. A file: as an indexed file, then Copy `%NAME%`. Other values: Copy value (↵) · Copy `%NAME%`. All: Edit environment variables · aliases (an extended kind, with `aliasesEverywhere`) |
+| Command (`>`) | Run (↵) · for a GlazeWM command, Copy command; its subtitle names the key GlazeWM's config binds to it (`GlazeWM · focused window · Alt+F`), once the Keys scope has read the config |
 | Every result that can have aliases (see Aliases) | Also, last: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it). Added by `SearchEngine.ActionsFor` from the result's `AliasKey` |
 | Browser tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Copy URL (when the URL is known; "Copy URL (guessed from History)" for a background tab) |
 | Explorer tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
@@ -1766,6 +1768,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
   - **Known folders have the folder actions** (`ActionKits.KnownFolder`, `FolderSearchProvider`): Downloads, Documents
     and the like had only "Open in File Explorer"; a real path now also has Open shell here › (Ctrl+↵, not on a network
     share), Open file location and Copy path, as indexed folders do. Shell-only folders keep the one row.
+  - **The same capability on close siblings** (`ActionKits.Window`/`WindowState`/`WindowCopies`/`CopyName`,
+    `SearchProviders.cs` `CommandSearchProvider`, `PathSearchProvider.cs` `EnvSearchProvider`, `Aliases.cs`,
+    `App.Composition.cs`): window results have the `#` list's rows (Move to monitor ›, the toggles, Copy title, Copy exe
+    path; the `#` list now reuses them); files have Copy name; environment variables and their folders take aliases
+    (`env:` keys, an extended kind); GlazeWM commands show their key and have Copy command (one `KeyCatalogCache` shared
+    with the Keys scope). New rows come after the existing ones, before Close and End task.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

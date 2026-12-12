@@ -40,6 +40,7 @@ internal static class AliasKinds
         ("set:", "setting", false),
         (PluginSearchProvider.KeyPrefix, "plugin", false),
         (FileSearchProvider.KeyPrefix, "file or folder", true),
+        (EnvSearchProvider.KeyPrefix, "environment variable", true),
         (Url, "page", true),
         (Window, "window", true),
         (Clip, "clipboard", true),

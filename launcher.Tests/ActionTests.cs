@@ -140,7 +140,7 @@ public sealed class ActionTests : IDisposable
         var window = TestData.Window("e", "editor", "12");
         var windowActions = Chords.WithShared(ActionKits.Window(_actions, window, @"C:\Program Files\Editor\editor.exe", Context()));
         Assert.Equal("window.location", ResultAction.Find(windowActions, Chords.Location, allowConfirm: false)?.Id);
-        Assert.Null(ResultAction.Find(windowActions, Chords.Copy, allowConfirm: false));   // nothing to copy there (yet)
+        Assert.Equal("window.copyTitle", ResultAction.Find(windowActions, Chords.Copy, allowConfirm: false)?.Id);
 
         // A kind that already uses a chord for something else keeps it.
         var own = new ResultAction("Mine", "", () => Task.CompletedTask, Shortcut: Chords.Copy);
@@ -187,11 +187,26 @@ public sealed class ActionTests : IDisposable
         var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));
         var window = ActionKits.Window(_actions, wm.Windows[0], @"C:\Program Files\Editor\editor.exe", new ActionContext(wm, null));
         var ordered = ActionContract.Apply([.. window, .. ActionKits.Aliases(TestData.Aliases(TestData.Settings(_dir)), "app:editor", "Editor")]);
-        Assert.Equal(["window.focus", "window.bringHere", "window.moveTo", "window.location", "alias.add", "window.close", "window.endTask"],
+        Assert.Equal(["window.focus", "window.bringHere", "window.moveTo", "window.location", "window.copyTitle", "window.copyExe",
+                "alias.add", "window.close", "window.endTask"],
             ordered.Select(a => a.Id));
 
         var file = ActionContract.Apply(ActionKits.File(@"D:\Projects\notes.md"));
-        Assert.Equal(["file.open", "path.location", "shell.menu", "path.copy"], file.Select(a => a.Id));
+        Assert.Equal(["file.open", "path.location", "shell.menu", "path.copy", "path.copyName"], file.Select(a => a.Id));
+    }
+
+    [Fact]
+    public void A_window_result_has_the_front_windows_rows_while_glazewm_runs()
+    {
+        var glaze = new GlazeClient { SendOverride = _ => Task.FromResult(default(JsonElement)) };
+        var connected = TestData.Actions(_dir, glaze);
+        var wm = TestData.TwoMonitors(TestData.Window("e", "editor", "12"));
+        var list = ActionKits.Window(connected, wm.Windows[0], @"C:\Program Files\Editor\editor.exe", new ActionContext(wm, null));
+        Assert.Equal(["window.focus", "window.bringHere", "window.moveTo", "window.location", "window.monitor", "window.float",
+            "window.fullscreen", "window.minimize", "window.onTop", "window.copyTitle", "window.copyExe", "window.close", "window.endTask"],
+            list.Select(a => a.Id));
+        Assert.Equal("Copy name", ActionKits.File(@"D:\x\report.txt").Last().Title);
+        Assert.Equal("report.txt", ActionKits.File(@"D:\x\report.txt").Last().Detail);
     }
 
     [Fact]
@@ -377,12 +392,13 @@ public sealed class ActionTests : IDisposable
 
         var list = ActionKits.Window(_actions, window, @"C:\Program Files\Editor\editor.exe", Context());
 
-        Assert.Equal(["Focus window", "Bring to this workspace", "Move to workspace", "Open file location", "Close window", "End task"], Titles(list));
+        Assert.Equal(["Focus window", "Bring to this workspace", "Move to workspace", "Open file location", "Copy title", "Copy exe path",
+            "Close window", "End task"], Titles(list));
         Assert.Equal("Switch to ws 12", list[0].Glance);
         Assert.Equal(KeyChord.CtrlEnter, list[1].Shortcut);
         Assert.Equal("11", list[1].UsageWorkspace);
-        Assert.Equal(new KeyChord(Key.W, ModifierKeys.Control), list[4].Shortcut);
-        var end = list[5];
+        Assert.Equal(new KeyChord(Key.W, ModifierKeys.Control), list[6].Shortcut);
+        var end = list[7];
         Assert.Null(end.Shortcut);
         Assert.True(end.Flags.HasFlag(ActionFlags.Confirm));
         Assert.Equal("Move to workspace 13", ResultAction.Find(list, KeyChord.CtrlDigit(3), allowConfirm: false)?.Title);
@@ -393,7 +409,7 @@ public sealed class ActionTests : IDisposable
     {
         var list = ActionKits.Window(_actions, TestData.Window("Doc", "editor", "11"), null, Context());
 
-        Assert.Equal(["Focus window", "Move to workspace", "Close window", "End task"], Titles(list));
+        Assert.Equal(["Focus window", "Move to workspace", "Copy title", "Close window", "End task"], Titles(list));
         Assert.Equal("Focus", list[0].Glance);
     }
 
@@ -490,7 +506,7 @@ public sealed class ActionTests : IDisposable
         var text = ActionKits.File(@"C:\Notes\todo.txt");
         var program = ActionKits.File(@"C:\Tools\setup.EXE");
 
-        Assert.Equal(["Open", "Open file location", "Open shell in its folder", "Copy path"], Titles(text));
+        Assert.Equal(["Open", "Open file location", "Open shell in its folder", "Copy path", "Copy name"], Titles(text));
         Assert.Equal(KeyChord.CtrlEnter, text[1].Shortcut);
         Assert.Equal("Run as administrator", ResultAction.Find(program, KeyChord.CtrlShiftEnter, allowConfirm: false)?.Title);
         // No admin row on a document: Shift falls back to Ctrl+Enter's action.
