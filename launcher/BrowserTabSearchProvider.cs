@@ -282,7 +282,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
     private async Task ActivateTabAsync(BrowserTab tab)
     {
         var host = glaze.Snapshot.Windows.FirstOrDefault(window => window.Id == tab.Host.Id && window.Handle == tab.Host.Handle);
-        if (host is null) return;
+        if (host is null) { Log.Info("browser tab: its window is gone"); ActionOutcome.Fail(); return; }
 
         await actions.FocusWindow(host);
         await SelectTabAsync(tab);
@@ -290,6 +290,6 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
 
     private async Task SelectTabAsync(BrowserTab tab)
     {
-        if (!await Task.Run(() => _reader.Select(tab))) Log.Info("browser tab is no longer available");
+        if (!await Task.Run(() => _reader.Select(tab))) { Log.Info("browser tab is no longer available"); ActionOutcome.Fail(); }
     }
 }

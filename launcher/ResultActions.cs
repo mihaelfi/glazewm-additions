@@ -31,6 +31,31 @@ internal enum ActionFlags
 /// <summary>An action couldn't be done; the message is shown to the user on the result's row.</summary>
 internal sealed class ActionFailedException(string message) : Exception(message);
 
+/// <summary>
+/// What a running action says about itself without throwing: a UAC prompt answered No (<see cref="Declined"/>), or a
+/// target that was gone (<see cref="Failed"/>). <see cref="Actions"/> starts a box for each run; it flows into the
+/// action's own tasks (also <c>Task.Run</c>), so the action marks it wherever it finds out, and the run isn't counted as a
+/// use. Outside a run (tests calling an action directly) the calls do nothing.
+/// </summary>
+internal sealed class ActionOutcome
+{
+    private static readonly AsyncLocal<ActionOutcome?> Current = new();
+
+    private volatile bool _declined, _failed;
+
+    public bool Declined => _declined;
+    public bool Failed => _failed;
+
+    /// <summary>A new box for the run starting on this async flow.</summary>
+    public static ActionOutcome Begin() => Current.Value = new ActionOutcome();
+
+    /// <summary>The user declined (a UAC prompt): nothing happened, and nothing is learned.</summary>
+    public static void Decline() { if (Current.Value is { } box) box._declined = true; }
+
+    /// <summary>The action couldn't do it (its window or tab is gone), though it didn't throw.</summary>
+    public static void Fail() { if (Current.Value is { } box) box._failed = true; }
+}
+
 /// <summary>A key with modifiers that runs an action without opening the action list.</summary>
 internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 {

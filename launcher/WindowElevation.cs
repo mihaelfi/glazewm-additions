@@ -131,7 +131,7 @@ internal sealed class WindowElevation(IElevationSystem system, Func<WindowAction
     {
         Log.Info($"open another as administrator: {target.File} ({ArgumentNote(target.Arguments)})");
         var start = system.RunAs(target.File, target.Arguments, target.WorkingDirectory);
-        if (start.Error == ErrorCancelled) Log.Info($"open another as administrator {target.Name}: UAC prompt cancelled");
+        if (start.Error == ErrorCancelled) { Log.Info($"open another as administrator {target.Name}: UAC prompt cancelled"); ActionOutcome.Decline(); }
         else if (start.Error != 0) throw new Win32Exception(start.Error);
     });
 
@@ -154,6 +154,7 @@ internal sealed class WindowElevation(IElevationSystem system, Func<WindowAction
         if (start.Error == ErrorCancelled)
         {
             Log.Info($"restart as administrator {target.Name}: UAC prompt cancelled; nothing was closed");
+            ActionOutcome.Decline();
             return;
         }
         if (start.Error != 0) throw new Win32Exception(start.Error);

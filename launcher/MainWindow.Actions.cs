@@ -307,7 +307,8 @@ public partial class MainWindow
 
     /// <summary>A plugin's action: the launcher stays open until the plugin answers (at most 1.5 s, see PluginHost). Then it
     /// closes and runs <see cref="ResultAction.Then"/> (focus the plugin's window), or stays open; a failure is shown on
-    /// the row for a few seconds. Closing the launcher meanwhile (Esc) stops waiting.</summary>
+    /// the row for a few seconds. Closing the launcher meanwhile (Esc) stops waiting. The pick is recorded once it all
+    /// worked: not for a failure, a wait the user closed, or a follow-up that failed.</summary>
     private async Task ExecuteWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
     {
         item.EnterHint = "working…";
@@ -321,6 +322,7 @@ public partial class MainWindow
         }
         if (action.Flags.HasFlag(ActionFlags.KeepOpen))
         {
+            _actions.Commit(item, action, wm, where);
             if (same) AfterKeepOpen(action);
             return;
         }
@@ -328,9 +330,16 @@ public partial class MainWindow
         HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), $"ran '{action.Title}'");
         if (action.Then is { } then)
         {
+            var outcome = ActionOutcome.Begin();
             try { await then(); }
-            catch (Exception e) { Log.Error($"after '{action.Title}'", e); }
+            catch (Exception e)
+            {
+                Log.Error($"after '{action.Title}'", e);
+                return;
+            }
+            if (outcome.Failed || outcome.Declined) return;
         }
+        _actions.Commit(item, action, wm, where);
     }
 
     private (string Id, string Text)? _rowError;

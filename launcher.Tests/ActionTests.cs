@@ -18,6 +18,93 @@ public sealed class ActionTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
+    // ---- only an action that worked counts as a use (roadmap R6) ----
+
+    private const string ReportKey = @"path:C:\docs\report.txt";
+
+    private (Actions Actions, UsageStore Usage) Counted()
+    {
+        var now = new DateTime(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
+        var usage = new UsageStore(_dir.File("counted.json"), clock: () => now);
+        return (new Actions(new GlazeClient(), usage, new WindowIdentity()), usage);
+    }
+
+    private static (double Global, double Here, int Pairs, int Picks) Use(UsageStore usage) =>
+        (usage.Global(ReportKey), usage.ForWorkspace("11", ReportKey), usage.LearnedCounts.Pairs, usage.PendingPicks.Count);
+
+    private static readonly PickContext PickedSecond = new("report", SearchScope.All, 2, 5);
+
+    public static TheoryData<string> NotWorking => ["throws", "throws later", "cancelled", "declined", "gone"];
+
+    private static Func<Task> Failing(string how) => how switch
+    {
+        "throws" => () => throw new IOException("locked"),
+        "throws later" => async () => { await Task.Yield(); throw new IOException("locked"); },
+        "cancelled" => () => throw new OperationCanceledException(),
+        "declined" => () => Task.Run(ActionOutcome.Decline),   // a UAC prompt answered No, on another thread
+        _ => () => { ActionOutcome.Fail(); return Task.CompletedTask; }, // its window or tab was gone
+    };
+
+    [Theory]
+    [MemberData(nameof(NotWorking))]
+    public async Task An_action_that_didnt_work_earns_no_use_no_query_credit_and_no_pick_log_line(string how)
+    {
+        var (actions, usage) = Counted();
+        var item = TestData.Item("report.txt", ReportKey);
+
+        await actions.Run(item, new ResultAction("Open", "", Failing(how)), TestData.Snapshot(), PickedSecond);
+
+        Assert.Equal((0, 0, 0, 0), Use(usage));
+    }
+
+    [Fact]
+    public async Task An_action_that_worked_counts_once_in_both_scopes_and_NoUsage_never()
+    {
+        var (actions, usage) = Counted();
+        var item = TestData.Item("report.txt", ReportKey);
+
+        await actions.Run(item, new ResultAction("Open", "", () => Task.CompletedTask), TestData.Snapshot(), PickedSecond);
+        var once = Use(usage);
+        Assert.True(once.Global > 0 && once.Here > 0);
+        Assert.Equal((1, 1), (once.Pairs, once.Picks));
+
+        await actions.Run(item, new ResultAction("Copy path", "", () => Task.CompletedTask, Flags: ActionFlags.NoUsage),
+            TestData.Snapshot(), PickedSecond);
+        Assert.Equal(once, Use(usage));
+    }
+
+    [Fact]
+    public async Task An_action_the_launcher_waits_for_counts_only_when_the_window_commits_it()
+    {
+        var (actions, usage) = Counted();
+        var item = TestData.Item("report.txt", ReportKey);
+        var reply = new ResultAction("Switch", "", () => Task.CompletedTask, Flags: ActionFlags.WaitForReply);
+
+        // The reply alone teaches nothing: the follow-up (focusing the window) may still fail, or the wait be closed.
+        Assert.Null(await actions.RunWaiting(item, reply, TestData.Snapshot(), PickedSecond));
+        Assert.Equal((0, 0, 0, 0), Use(usage));
+        actions.Commit(item, reply, TestData.Snapshot(), PickedSecond);
+        Assert.Equal(1, Use(usage).Picks);
+
+        var refused = new ResultAction("Switch", "", () => throw new ActionFailedException("The tab is gone"), Flags: ActionFlags.WaitForReply);
+        Assert.Equal("The tab is gone", await actions.RunWaiting(item, refused, TestData.Snapshot(), PickedSecond));
+        var gone = new ResultAction("Switch", "", Failing("gone"), Flags: ActionFlags.WaitForReply);
+        Assert.NotNull(await actions.RunWaiting(item, gone, TestData.Snapshot(), PickedSecond));
+        Assert.Equal(1, Use(usage).Picks);
+    }
+
+    [Fact]
+    public async Task Marking_an_outcome_outside_a_run_does_nothing()
+    {
+        // Outside a run, marking an outcome does nothing (an action called directly, as tests do).
+        ActionOutcome.Decline();
+        ActionOutcome.Fail();
+        var (actions, usage) = Counted();
+        await actions.Run(TestData.Item("report.txt", ReportKey), new ResultAction("Open", "", () => Task.CompletedTask),
+            TestData.Snapshot(), PickedSecond);
+        Assert.Equal(1, Use(usage).Picks);
+    }
+
     private static AppEntry App(bool packaged = false, bool elevate = true, string? target = @"C:\Program Files\Editor\editor.exe") => new()
     {
         Name = "Editor",

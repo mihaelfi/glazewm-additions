@@ -114,7 +114,7 @@ internal sealed class WindowsSession(Func<IntPtr> window) : IWindowsSession
     private static Task RestartToFirmware() => Task.Run(() =>
     {
         int error = Actions.TryRunAs(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /fw /t 0");
-        if (error == Actions.ErrorCancelled) Log.Info("windows action: restart to firmware: UAC prompt declined");
+        if (error == Actions.ErrorCancelled) { Log.Info("windows action: restart to firmware: UAC prompt declined"); ActionOutcome.Decline(); }
         else if (error != 0) throw new Win32Exception(error, "shutdown /r /fw failed");
     });
 

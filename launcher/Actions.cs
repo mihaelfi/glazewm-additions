@@ -40,7 +40,7 @@ internal sealed class Actions
     {
         var states = Hidden?.States ?? Win32WindowStates.Instance;
         Hidden?.Forget(w.Handle);
-        if (!states.Exists(w.Handle)) { Log.Info($"show window: {w.ProcessName} 0x{w.Handle:X} is gone"); return; }
+        if (!states.Exists(w.Handle)) { Log.Info($"show window: {w.ProcessName} 0x{w.Handle:X} is gone"); ActionOutcome.Fail(); return; }
 
         var managed = new TaskCompletionSource<WmWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnManaged(WmWindow window) { if (window.Handle == w.Handle) managed.TrySetResult(window); }
@@ -63,30 +63,47 @@ internal sealed class Actions
         Native.ForceForeground(new IntPtr(w.Handle));
     }
 
-    /// <summary>Runs one of a result's actions and records the pick (<paramref name="where"/>: the query, scope and rank it
-    /// was picked at, for the learned order and the pick log).</summary>
+    /// <summary>Runs one of a result's actions, then records the pick (<paramref name="where"/>: the query, scope and rank it
+    /// was picked at, for the learned order and the pick log) only when it worked: an action that throws, or that was
+    /// declined or found its target gone (<see cref="ActionOutcome"/>), teaches nothing.</summary>
     public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
         if (action.Run is null) return;
-        if (!action.Flags.HasFlag(ActionFlags.NoUsage)) Record(item, action, wm, where);
         Log.Info($"action '{action.Title}' on {item.UsageKey}");
+        if (await Attempt(item, action) == RunOutcome.Succeeded) Commit(item, action, wm, where);
+    }
 
+    internal enum RunOutcome { Succeeded, Cancelled, Failed }
+
+    private static async Task<RunOutcome> Attempt(ResultItem item, ResultAction action)
+    {
+        var outcome = ActionOutcome.Begin();
         try
         {
-            await action.Run();
+            await action.Run!();
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Info($"action '{action.Title}' on {item.UsageKey}: cancelled");
+            return RunOutcome.Cancelled;
         }
         catch (Exception e)
         {
             Log.Error($"action '{action.Title}' on {item.UsageKey}", e);
+            return RunOutcome.Failed;
         }
+        if (outcome.Declined) { Log.Info($"action '{action.Title}' on {item.UsageKey}: declined, not counted"); return RunOutcome.Cancelled; }
+        if (outcome.Failed) { Log.Info($"action '{action.Title}' on {item.UsageKey}: didn't work, not counted"); return RunOutcome.Failed; }
+        return RunOutcome.Succeeded;
     }
 
-    /// <summary>Runs an action the launcher waits for (<see cref="ActionFlags.WaitForReply"/>): its usage is recorded only
-    /// when it works. Returns the message to show when it failed, else null.</summary>
+    /// <summary>Runs an action the launcher waits for (<see cref="ActionFlags.WaitForReply"/>). Returns the message to show
+    /// when it failed, else null; the window records the pick (<see cref="Commit"/>) once its follow-up worked too.</summary>
     public async Task<string?> RunWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
         if (action.Run is null) return null;
         Log.Info($"action '{action.Title}' on {item.UsageKey}");
+        var outcome = ActionOutcome.Begin();
         try { await action.Run(); }
         catch (ActionFailedException e) { return e.Message; }
         catch (Exception e)
@@ -94,8 +111,14 @@ internal sealed class Actions
             Log.Error($"action '{action.Title}' on {item.UsageKey}", e);
             return "That didn't work (see launcher.log)";
         }
-        if (!action.Flags.HasFlag(ActionFlags.NoUsage)) Record(item, action, wm, where);
-        return null;
+        return outcome.Failed ? "That didn't work (see launcher.log)" : null;
+    }
+
+    /// <summary>Records a pick of an action that worked (not for <see cref="ActionFlags.NoUsage"/>).</summary>
+    public void Commit(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
+    {
+        if (action.Run is null || action.Flags.HasFlag(ActionFlags.NoUsage)) return;
+        Record(item, action, wm, where);
     }
 
     private void Record(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where) =>
@@ -164,7 +187,7 @@ internal sealed class Actions
             Log.Info($"run as administrator: AppsFolder item refused (error {error}); trying {target}");
             error = TryRunAs(target);
         }
-        if (error == ErrorCancelled) Log.Info($"run as administrator {app.Name}: UAC prompt cancelled");
+        if (error == ErrorCancelled) { Log.Info($"run as administrator {app.Name}: UAC prompt cancelled"); ActionOutcome.Decline(); }
         else if (error != 0) throw new System.ComponentModel.Win32Exception(error);
     });
 
@@ -232,7 +255,7 @@ internal sealed class Actions
     {
         Log.Info($"run as administrator {path}");
         int error = TryRunAs(path, "", Path.GetDirectoryName(path));
-        if (error == ErrorCancelled) Log.Info($"run as administrator {path}: UAC prompt cancelled");
+        if (error == ErrorCancelled) { Log.Info($"run as administrator {path}: UAC prompt cancelled"); ActionOutcome.Decline(); }
         else if (error != 0) throw new System.ComponentModel.Win32Exception(error);
     });
 
@@ -258,7 +281,7 @@ internal sealed class Actions
         return Task.Run(() =>
         {
             int error = TryRunAs(exe, arguments, folder);
-            if (error == ErrorCancelled) Log.Info($"open {kind} as administrator: UAC prompt cancelled");
+            if (error == ErrorCancelled) { Log.Info($"open {kind} as administrator: UAC prompt cancelled"); ActionOutcome.Decline(); }
             else if (error != 0) throw new System.ComponentModel.Win32Exception(error);
         });
     }
