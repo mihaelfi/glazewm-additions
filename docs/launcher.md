@@ -1703,6 +1703,8 @@ vocabulary. Only ids are reported, never search text from a real machine.
 |---|---|---|---|---|---|
 | `c87329b` (baseline) | D4 word search (Help as shipped) | 34 / 34 | 0 / 0 | 0.189 / 0.000 | — (no offers) |
 | + `file.partial`, app location | D4 word search (Help as shipped) | 35 / 35 | 0 / 0 | 0.194 / 0.000 | — (no offers) |
+| S2, first build (vocabulary from the dev split only; holdout untuned) | S2 matcher | 175 / 179 | 21 / 24 | 0.982 / 0.669 | — |
+| S2, after fixing dev-split misses (holdout not looked at for tuning) | S2 matcher (Help as shown, typos on) | 180 / 180 | 22 / 25 | 1.000 / 0.696 | — |
 
 Baseline timing (Release, warmed, one PC): D4 word search 0.036 ms median per question over 46 features (0.21 ms
 with 546); `SearchPerfTests` plain median 1.02 / 1.20 / 1.26 ms, p95 8.3–9.2 ms (three runs).

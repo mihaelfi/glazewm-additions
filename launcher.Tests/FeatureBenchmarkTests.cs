@@ -27,6 +27,10 @@ public sealed class FeatureBenchmarkTests(ITestOutputHelper output)
         return Distinct((keys ? ["keys.find"] : Enumerable.Empty<string>()).Concat(found.Select(f => f.Id)));
     }
 
+    /// <summary>The everyday-words matcher alone (roadmap S2), as feature ids.</summary>
+    internal static IReadOnlyList<string> Matcher(IReadOnlyList<FeatureDefinition> features, string text, bool typos) =>
+        [.. FeatureMatcher.For(features).Match(text, typos: typos).Ranked.Select(m => m.Feature.Id)];
+
     /// <summary>Help's rows as the window shows them for <paramref name="text"/>, as feature ids.</summary>
     internal static IReadOnlyList<string> HelpRows(IReadOnlyList<FeatureDefinition> features, string text) =>
         Distinct(HelpSearch.Rows(features, FeatureContext.Everything, text, null).Where(row => !row.IsHeader)
@@ -73,6 +77,8 @@ public sealed class FeatureBenchmarkTests(ITestOutputHelper output)
         foreach (var (name, rank) in new (string, Func<string, IReadOnlyList<string>>)[]
         {
             ("D4 word search", text => WordSearch(features, text)),
+            ("S2 matcher", text => Matcher(features, text, typos: false)),
+            ("S2 matcher + typos", text => Matcher(features, text, typos: true)),
             ("Help as shown", text => HelpRows(features, text)),
         })
             report.AddRange(BenchmarkScore.Of(Questions, rank).Report(name));
@@ -109,15 +115,25 @@ public sealed class FeatureBenchmarkTests(ITestOutputHelper output)
             new ScopeInfo((SearchScope)(PluginKinds.Base + 100 + i), $"Plugin {i} items", null, $"Search plugin {i} items…")));
         var (wordMedian, wordP95) = Timing.Of(texts, text => WordSearch(builtIn, text));
         var (largeMedian, largeP95) = Timing.Of(texts, text => WordSearch(large, text));
+        var (matchMedian, matchP95) = Timing.Of(texts, text => FeatureMatcher.For(builtIn).Match(text, typos: true));
+        var (largeMatchMedian, largeMatchP95) = Timing.Of(texts, text => FeatureMatcher.For(large).Match(text, typos: true));
+        // Plugin churn: a new catalog list each time (a plugin connected), so the matcher is built again for it.
+        var churn = Enumerable.Range(0, 20).Select(i => FeatureCatalog.For(Enumerable.Range(0, 5).Select(j =>
+            new ScopeInfo((SearchScope)(PluginKinds.Base + 900 + i * 5 + j), $"Churn {i} {j}", null, "Search…")))).ToList();
+        var (churnMedian, churnP95) = Timing.Of(churn, catalog => FeatureMatcher.For(catalog).Match("move this window to another monitor"), rounds: 1);
         var (rowsMedian, rowsP95) = Timing.Of(texts, text => HelpRows(builtIn, text));
         Write(
         [
             $"Timing over {texts.Count} questions (ms, median / p95):",
             $"- D4 word search, {builtIn.Count} features: {wordMedian:0.000} / {wordP95:0.000}",
             $"- D4 word search, {large.Count} features: {largeMedian:0.000} / {largeP95:0.000}",
+            $"- S2 matcher + typos, {builtIn.Count} features: {matchMedian:0.000} / {matchP95:0.000}",
+            $"- S2 matcher + typos, {large.Count} features: {largeMatchMedian:0.000} / {largeMatchP95:0.000}",
+            $"- S2 matcher on a new catalog (plugin churn, built + one match): {churnMedian:0.000} / {churnP95:0.000}",
             $"- Help rows, {builtIn.Count} features: {rowsMedian:0.000} / {rowsP95:0.000}",
         ]);
         Assert.True(rowsMedian < 5, $"Help rows median {rowsMedian:0.000} ms");
+        Assert.True(matchMedian < 1, $"matcher median {matchMedian:0.000} ms");
     }
 
     private void Write(IEnumerable<string> lines)

@@ -45,6 +45,9 @@ internal sealed record FeatureDefinition(string Id, string Title, string Summary
 {
     public (FeatureState State, string? Why) StateIn(FeatureContext context) => Availability?.Invoke(context) ?? (FeatureState.Available, null);
 
+    /// <summary>The everyday words for it (roadmap S2, <see cref="FeatureMatcher"/>); null: its title's words.</summary>
+    public FeatureIntent? Intent { get; init; }
+
     /// <summary>The key it's on, as keycaps ("Ctrl+K"), from the one key table; null when it has none.</summary>
     public string? Keys => ShortcutId is { } id && LauncherKeys.ById(id) is { } entry ? string.Join("   ", entry.Combos) : null;
 }
@@ -72,164 +75,310 @@ internal static class FeatureCatalog
         new(id, title, summary, category, terms.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             example.Split(" | ", StringSplitOptions.RemoveEmptyEntries), key, route, action, risk, availability);
 
+    /// <summary>A feature's everyday words: verbs, objects, qualifiers (space-separated) and phrases ("|"-separated).</summary>
+    private static FeatureIntent I(string verbs, string objects, string qualifiers = "", string phrases = "") =>
+        new(verbs.Split(' ', StringSplitOptions.RemoveEmptyEntries), objects.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            qualifiers.Split(' ', StringSplitOptions.RemoveEmptyEntries), phrases.Split('|', StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>The built-in features, in Help's order.</summary>
     public static readonly IReadOnlyList<FeatureDefinition> BuiltIn =
     [
         // ---- windows ----
         F("window.move", "Move this window", "Send the window behind the launcher to another workspace", FeatureCategory.Windows,
             "send move transfer put window workspace desktop current this", "#3 | # then Ctrl+3", "syntax.front",
-            new FeatureRoute.FrontActions("window.moveTo"), "window.moveTo", FeatureRisk.ChangesLayout, Front),
+            new FeatureRoute.FrontActions("window.moveTo"), "window.moveTo", FeatureRisk.ChangesLayout, Front) with
+        {
+            Intent = I("move switch", "window app", "workspace other #num", "move window|other workspace|switch the workspace|to workspace"),
+        },
         F("window.bring", "Bring an open window here", "Move a window from another workspace to this one", FeatureCategory.Windows,
             "bring here fetch pull get over window app other workspace", "Ctrl+Enter on a window that's elsewhere", "chord.alternate",
-            new FeatureRoute.Scope(SearchScope.Windows), "window.bringHere", FeatureRisk.ChangesLayout, Wm),
+            new FeatureRoute.Scope(SearchScope.Windows), "window.bringHere", FeatureRisk.ChangesLayout, Wm) with
+        {
+            Intent = I("bring get move", "window app browser", "here", "bring here|to me|onto this"),
+        },
         F("window.switch", "Switch to an open window", "Find any open window, tab or Explorer tab by its name", FeatureCategory.Windows,
             "switch go focus find open window alt tab running", "< then a name", "scope.<", new FeatureRoute.Scope(SearchScope.Windows),
-            "window.focus", availability: Scope(SearchScope.Windows, "Open windows")),
+            "window.focus", availability: Scope(SearchScope.Windows, "Open windows")) with
+        {
+            Intent = I("switch find focus show list go", "window app", "open", "switch window|open window|running window"),
+        },
         F("window.monitor", "Move a window to another monitor", "Send the window in front to the workspace shown on another screen",
             FeatureCategory.Windows, "monitor screen display other second", "#monitor", "syntax.front",
-            new FeatureRoute.FrontActions("window.monitor"), "window.monitor", FeatureRisk.ChangesLayout, Front),
+            new FeatureRoute.FrontActions("window.monitor"), "window.monitor", FeatureRisk.ChangesLayout, Front) with
+        {
+            Intent = I("move", "monitor window app browser", "other #num", "other monitor|between monitor|monitor #num"),
+        },
         F("window.top", "Keep a window on top", "Keep the window in front above the others (it floats)", FeatureCategory.Windows,
             "top pin always above float", "#top", "syntax.front", new FeatureRoute.FrontActions("window.onTop"), "window.onTop",
-            FeatureRisk.ChangesLayout, Front),
+            FeatureRisk.ChangesLayout, Front) with
+        {
+            Intent = I("keep pin stop", "window app", "top above visible sticky cover", "always on top|on top|above other|keep visible|stay on top"),
+        },
         F("window.float", "Float a window", "Take the window in front out of the tiling, or put it back", FeatureCategory.Windows,
             "float floating tile tiling free", "#float", "syntax.front", new FeatureRoute.FrontActions("window.float"), "window.float",
-            FeatureRisk.ChangesLayout, Front),
+            FeatureRisk.ChangesLayout, Front) with
+        {
+            Intent = I("float toggle remove untile", "window app", "float tile free", "from tile|toggle float"),
+        },
         F("window.fullscreen", "Make a window fullscreen", "Toggle fullscreen for the window in front", FeatureCategory.Windows,
             "fullscreen maximize big whole screen", "#full", "syntax.front", new FeatureRoute.FrontActions("window.fullscreen"),
-            "window.fullscreen", FeatureRisk.ChangesLayout, Front),
+            "window.fullscreen", FeatureRisk.ChangesLayout, Front) with
+        {
+            Intent = I("toggle fill maximize go", "fullscreen window app", "full whole entire", "entire screen|whole screen"),
+        },
         F("window.close", "Close a window", "Close the selected window (Ctrl+W), or end its task", FeatureCategory.Windows,
             "close quit kill end task exit", "Ctrl+W on a window", "chord.close", new FeatureRoute.Scope(SearchScope.Windows),
-            "window.close", FeatureRisk.ChangesLayout),
+            "window.close", FeatureRisk.ChangesLayout) with
+        {
+            Intent = I("close", "window app task", "", "end task|close window"),
+        },
 
         // ---- workspaces ----
         F("workspace.go", "Go to a workspace", "Type @ and its number", FeatureCategory.Workspaces,
             "go switch workspace desktop number", "@3", "syntax.workspace", new FeatureRoute.Scope(SearchScope.All, "@"),
-            availability: Wm),
+            availability: Wm) with
+        {
+            Intent = I("go switch jump change focus", "workspace", "other #num", "go to workspace|switch workspace|change workspace"),
+        },
         F("workspace.launch", "Open something on another workspace", "Open an app, file, folder or page on workspace N (Shift: stay here)",
             FeatureCategory.Workspaces, "open launch start on workspace other screen desktop there", "notepad @3 | report.xlsx @21",
-            "syntax.workspace", new FeatureRoute.Scope(SearchScope.All), "open.onTarget", availability: Wm),
+            "syntax.workspace", new FeatureRoute.Scope(SearchScope.All), "open.onTarget", availability: Wm) with
+        {
+            Intent = I("open", "app browser file", "workspace other #num", "open on workspace|on other workspace|app on workspace"),
+        },
         F("workspace.sync", "Sync workspaces to monitors", "Give each monitor its ten workspaces again", FeatureCategory.Workspaces,
             "sync monitors workspaces reset fix arrange", "Ctrl+Alt+R | > sync", null, new FeatureRoute.Scope(SearchScope.Commands, "sync"),
-            availability: Wm),
+            availability: Wm) with
+        {
+            Intent = I("sync resync fix repair reconnect reset arrange", "workspace monitor layout group", "dock undock", "after dock|after undock"),
+        },
 
         // ---- search and results ----
         F("app.find", "Find an app", "Start menu apps and programs, and their open windows", FeatureCategory.Search,
             "app application program start launch run open", ". then a name", "scope..", new FeatureRoute.Scope(SearchScope.Apps),
-            "app.open", availability: Scope(SearchScope.Apps, "Apps")),
+            "app.open", availability: Scope(SearchScope.Apps, "Apps")) with
+        {
+            Intent = I("find open", "app", "startmenu", "find app"),
+        },
         F("app.new", "Open another window of an app", "Start a new instance even when it's running", FeatureCategory.Search,
             "new another second instance window copy", "Ctrl+Enter on a running app", "chord.alternate",
-            new FeatureRoute.Scope(SearchScope.Apps), "app.newWindow"),
+            new FeatureRoute.Scope(SearchScope.Apps), "app.newWindow") with
+        {
+            Intent = I("open", "window instance app browser copy", "other new fresh again", "other window|new window|new instance|other copy"),
+        },
         F("app.admin", "Run as administrator", "Start an app or program elevated", FeatureCategory.Search,
             "admin administrator elevated uac sudo", "Ctrl+Shift+Enter", "chord.admin", new FeatureRoute.Scope(SearchScope.Apps),
-            "app.runAsAdmin", FeatureRisk.Elevated),
+            "app.runAsAdmin", FeatureRisk.Elevated) with
+        {
+            Intent = I("open", "app", "admin administrator elevated", "as admin|as administrator"),
+        },
         F("search.actions", "See what a result can do", "Every action of the selected result, numbered", FeatureCategory.Search,
             "actions menu more options what can do right click context", "Ctrl+K | →", "actions",
-            new FeatureRoute.ResultActions(""), availability: Selected),
+            new FeatureRoute.ResultActions(""), availability: Selected) with
+        {
+            Intent = I("show", "action menu option result file app window folder", "more alternative other selected", "more action|result menu|what can i do|can i do with"),
+        },
         F("search.loose", "Search words in any order", "Match the words anywhere, letter by letter too", FeatureCategory.Search,
-            "loose any order fuzzy words anywhere", "*base tfs", "syntax.loose", new FeatureRoute.Scope(SearchScope.All, "*")),
+            "loose any order fuzzy words anywhere", "*base tfs", "syntax.loose", new FeatureRoute.Scope(SearchScope.All, "*")) with
+        {
+            Intent = I("find match", "word order", "loose fuzzy any reverse", "any order|out of order|word order|loose find"),
+        },
         F("search.alias", "Give a result a nickname", "An alias finds it by a word of your own", FeatureCategory.Search,
             "alias nickname shorter name rename call", "Ctrl+K › Add alias…", "actions", new FeatureRoute.ResultActions("alias.add"),
-            "alias.add", availability: Selected),
+            "alias.add", availability: Selected) with
+        {
+            Intent = I("add give create", "alias name result app folder key", "short", "short name|find key|give name"),
+        },
         F("search.pin", "Keep a result on the home screen", "Pin it on top of what an empty search shows", FeatureCategory.Search,
             "pin home favorite keep top always", "Ctrl+K › Pin to Home", "actions", new FeatureRoute.ResultActions("home.pin"),
-            "home.pin", availability: Selected),
+            "home.pin", availability: Selected) with
+        {
+            Intent = I("pin keep", "home result", "always", "pin to home|home screen"),
+        },
         F("search.forget", "Remove something from Recent", "Take a home screen row off until you use it again", FeatureCategory.Search,
             "remove forget recent history hide delete", "Ctrl+Delete on a home row", "chord.remove",
-            new FeatureRoute.ResultActions("recent.remove"), "recent.remove", availability: Selected),
+            new FeatureRoute.ResultActions("recent.remove"), "recent.remove", availability: Selected) with
+        {
+            Intent = I("remove forget hide", "recent history home row", "", "from recent"),
+        },
         F("search.ranking", "Change what comes first", "Why a result is where it is, pin it first for a text or forget it",
             FeatureCategory.Search, "order ranking first top why learned", "Ctrl+K › Ranking", "actions",
-            new FeatureRoute.ResultActions("ranking.menu"), "ranking.menu", availability: Selected),
+            new FeatureRoute.ResultActions("ranking.menu"), "ranking.menu", availability: Selected) with
+        {
+            Intent = I("change", "order ranking result", "first why", "come first|why first"),
+        },
         F("search.commands", "Run a launcher or GlazeWM command", "Reload GlazeWM, pause it, re-index apps…", FeatureCategory.Search,
             "command palette run reload pause redraw quit", "> reload", "scope.>", new FeatureRoute.Scope(SearchScope.Commands),
-            availability: Scope(SearchScope.Commands, "Commands")),
+            availability: Scope(SearchScope.Commands, "Commands")) with
+        {
+            Intent = I("open", "command palette", "reload pause redraw", "command palette"),
+        },
         F("calc.convert", "Calculate or convert units", "Sums, percentages, hex and binary, sizes and units", FeatureCategory.Search,
             "calculate calculator math sum convert units percent hex", "=1.5GB in MB | 200 + 15%", "scope.=",
-            new FeatureRoute.Scope(SearchScope.Calculator), availability: Scope(SearchScope.Calculator, "The calculator")),
+            new FeatureRoute.Scope(SearchScope.Calculator), availability: Scope(SearchScope.Calculator, "The calculator")) with
+        {
+            Intent = I("convert calc", "calc unit percentage number gigabyte megabyte hex binary", "", "do math|calc percentage"),
+        },
         F("env.find", "Find environment variables", "Their values, and the folders they name", FeatureCategory.Search,
             "environment variable path appdata temp %", "%appdata", "scope.%", new FeatureRoute.Scope(SearchScope.Env),
-            availability: Scope(SearchScope.Env, "Environment variables")),
+            availability: Scope(SearchScope.Env, "Environment variables")) with
+        {
+            Intent = I("find open expand", "variable environment appdata temp", "system", "environment variable|temp folder"),
+        },
 
         // ---- files ----
         F("file.find", "Find a file or folder", "Search every file on the internal drives", FeatureCategory.Files,
             "file folder document find search where", "?report", "scope.?", new FeatureRoute.Scope(SearchScope.Files),
-            availability: Scope(SearchScope.Files, "File search")),
+            availability: Scope(SearchScope.Files, "File search")) with
+        {
+            Intent = I("find", "file folder", "", "find file"),
+        },
         F("file.extension", "Find files of one type", "Filter by extension", FeatureCategory.Files,
             "type extension zip pdf only kind filter", "?*.zip", "scope.?", new FeatureRoute.Scope(SearchScope.Files, "*.zip"),
-            availability: Scope(SearchScope.Files, "File search")),
+            availability: Scope(SearchScope.Files, "File search")) with
+        {
+            Intent = I("find filter show list", "file extension", "zip pdf archive type kind only extension", "file type|by extension|only show"),
+        },
         F("file.sort", "Sort files by size or date", "Biggest or newest first", FeatureCategory.Files,
             "sort size date newest biggest largest modified", "?*.zip sort:modified", "scope.?",
-            new FeatureRoute.Scope(SearchScope.Files, "sort:modified"), availability: Scope(SearchScope.Files, "File search")),
+            new FeatureRoute.Scope(SearchScope.Files, "sort:modified"), availability: Scope(SearchScope.Files, "File search")) with
+        {
+            Intent = I("sort order show", "file", "size date first", "by size|by date|first"),
+        },
         F("file.path", "Go to a path", "Type a path, a share or %VARIABLE%", FeatureCategory.Files,
             "path folder drive share unc network type location", @"C:\Users | \\server\share | .\", "syntax.path",
-            new FeatureRoute.Scope(SearchScope.All, @"C:\")),
+            new FeatureRoute.Scope(SearchScope.All, @"C:\")) with
+        {
+            Intent = I("go type open", "path drive share folder", "unc network", "type path|go to path"),
+        },
         F("file.partial", "Find a file by part of its path", "A folder name and part of the file name, in that order",
             FeatureCategory.Files, "partial part path folder fragment parent name remember", @"?src\tools | ?docs/read", "scope.?",
-            new FeatureRoute.Scope(SearchScope.Files), availability: Scope(SearchScope.Files, "File search")),
+            new FeatureRoute.Scope(SearchScope.Files), availability: Scope(SearchScope.Files, "File search")) with
+        {
+            Intent = I("find remember", "path file name folder", "partial part fragment parent", "partial path|part of name|parent folder|folder fragment|by path"),
+        },
         F("file.browse", "Browse inside a folder", "Look through a folder without opening Explorer", FeatureCategory.Files,
             "browse inside folder contents list explore", "→ on a folder", "right",
-            new FeatureRoute.Instructions(["Select a folder", "Press → to look inside; ← goes up, Ctrl+S sorts"])),
+            new FeatureRoute.Instructions(["Select a folder", "Press → to look inside; ← goes up, Ctrl+S sorts"])) with
+        {
+            Intent = I("browse navigate list go explore show", "folder content", "inside", "inside folder|folder content|go into"),
+        },
         F("file.location", "Open a file's or app's location", "Show the file, or the app's program, selected in Explorer", FeatureCategory.Files,
             "location folder explorer show where containing reveal installed program exe executable", "Ctrl+Shift+E", "chord.location",
-            new FeatureRoute.ResultActions("path.location"), "path.location", availability: Selected),
+            new FeatureRoute.ResultActions("path.location"), "path.location", availability: Selected) with
+        {
+            Intent = I("show find open", "location folder exe app file", "install", "file location|app location|install folder|in explorer"),
+        },
         F("file.shell", "Open a terminal there", "A shell in the folder, or in the file's folder", FeatureCategory.Files,
             "terminal shell powershell cmd console prompt here", "Ctrl+Shift+C", "chord.shell",
-            new FeatureRoute.ResultActions("shell.menu"), "shell.menu", availability: Selected),
+            new FeatureRoute.ResultActions("shell.menu"), "shell.menu", availability: Selected) with
+        {
+            Intent = I("open", "shell folder path", "here", "shell here|shell in folder|open shell"),
+        },
         F("file.copy", "Copy a path", "Copy the path, address or value of a result", FeatureCategory.Files,
             "copy path address url value clipboard", "Ctrl+C", "chord.copy", new FeatureRoute.ResultActions("path.copy"), "path.copy",
-            availability: Selected),
+            availability: Selected) with
+        {
+            Intent = I("copy move", "path folder name location address clipboard", "full selected", "copy path|on clipboard|copy name|copy location"),
+        },
         F("file.handler", "Open a file with another app", "Choose the app, or make it the one Enter uses", FeatureCategory.Files,
             "open with app program editor default handler", "Ctrl+K › Open with", "actions",
-            new FeatureRoute.ResultActions("file.openWith"), "file.openWith", availability: Selected),
+            new FeatureRoute.ResultActions("file.openWith"), "file.openWith", availability: Selected) with
+        {
+            Intent = I("open choose use change", "app file handler", "other", "open with|other app|choose app"),
+        },
 
         // ---- browser ----
         F("tab.find", "Find an open tab", "Browser and Explorer tabs, by title or address", FeatureCategory.Browser,
             "tab browser chrome edge page website explorer", "^ then a name", "scope.^", new FeatureRoute.Scope(SearchScope.Tabs),
-            "tab.switch", availability: Scope(SearchScope.Tabs, "Tabs")),
+            "tab.switch", availability: Scope(SearchScope.Tabs, "Tabs")) with
+        {
+            Intent = I("find switch show", "tab site browser explorer", "open", "browser tab|open site|explorer tab|find tab"),
+        },
         F("tab.favorite", "Find a browser favorite", "Bookmarks in the folders you choose", FeatureCategory.Browser,
-            "favorite bookmark link saved", "^ then a name", "scope.^", new FeatureRoute.LauncherSetting("FavoriteFolderList")),
+            "favorite bookmark link saved", "^ then a name", "scope.^", new FeatureRoute.LauncherSetting("FavoriteFolderList")) with
+        {
+            Intent = I("find add", "favorite browser folder", "", "favorite folder|browser favorite|add favorite"),
+        },
         F("web.search", "Search the web", "Open a web search for the text", FeatureCategory.Browser,
             "web internet google bing search online", "??how to", "syntax.web", new FeatureRoute.Scope(SearchScope.All, "??"),
-            availability: c => Needs(c.WebSearch, "Web search is turned off (Settings › Search & ranking)")),
+            availability: c => Needs(c.WebSearch, "Web search is turned off (Settings › Search & ranking)")) with
+        {
+            Intent = I("find look web", "web word", "", "web find|look up|find online"),
+        },
 
         // ---- clipboard ----
         F("clipboard.find", "Find something copied earlier", "Text, images and files you copied", FeatureCategory.Clipboard,
             "clipboard copied paste history earlier", "\" then a word", "scope.\"", new FeatureRoute.Scope(SearchScope.Clipboard),
-            risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")),
+            risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")) with
+        {
+            Intent = I("find recover", "clipboard copy history image text", "earlier previous before", "clipboard history|copy earlier|copy text"),
+        },
         F("clipboard.plain", "Paste without formatting", "Paste a clipboard entry as plain text", FeatureCategory.Clipboard,
             "paste plain text formatting unformatted", "Ctrl+Shift+V", "chord.plainPaste", new FeatureRoute.Scope(SearchScope.Clipboard),
-            risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")),
+            risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")) with
+        {
+            Intent = I("paste remove", "text format", "plain without unformatted rich", "plain text|without format|rich text|paste plain"),
+        },
 
         // ---- settings ----
         F("settings.launcher", "Change launcher settings", "The launcher's own settings window", FeatureCategory.Settings,
-            "settings options preferences configure launcher", "Ctrl+,", "settings", new FeatureRoute.LauncherSetting(null)),
+            "settings options preferences configure launcher", "Ctrl+,", "settings", new FeatureRoute.LauncherSetting(null)) with
+        {
+            Intent = I("change open", "launcher setting key", "", "launcher setting|launcher key|setting for launcher"),
+        },
         F("settings.width", "Change the launcher's width", "How wide the launcher is", FeatureCategory.Settings,
             "width size wide narrow bigger smaller launcher", "Ctrl+, › Appearance", "settings",
-            new FeatureRoute.LauncherSetting("WidthBox")),
+            new FeatureRoute.LauncherSetting("WidthBox")) with
+        {
+            Intent = I("change", "width launcher size", "wide narrow", "launcher width"),
+        },
         F("settings.consistent", "Make shortcuts mean the same everywhere", "One meaning per key on every result",
             FeatureCategory.Settings, "consistent shortcuts keys ctrl+enter same", "Ctrl+, › Keys", "settings",
-            new FeatureRoute.LauncherSetting("ConsistentActions")),
+            new FeatureRoute.LauncherSetting("ConsistentActions")) with
+        {
+            Intent = I("keep", "key shortcut action", "consistent same everywhere", "same everywhere|consistent key"),
+        },
         F("settings.windows", "Find Windows settings", "Windows Settings pages and Control Panel tools", FeatureCategory.Settings,
             "windows settings control panel system display sound", "$display", "scope.$", new FeatureRoute.Scope(SearchScope.Settings),
-            availability: Scope(SearchScope.Settings, "Windows settings")),
+            availability: Scope(SearchScope.Settings, "Windows settings")) with
+        {
+            Intent = I("open change find", "setting controlpanel system", "window monitor", "window setting|system setting|monitor setting|controlpanel"),
+        },
         F("settings.present", "Show your keys during a demo", "Present mode shows the keys you press on screen", FeatureCategory.Settings,
             "present demo presentation screencast keys show overlay", "tray menu › Present mode", null,
-            new FeatureRoute.LauncherSetting("PresentOn")),
+            new FeatureRoute.LauncherSetting("PresentOn")) with
+        {
+            Intent = I("show", "present demo mouse click", "key press", "press key|present mode|mouse click|during present"),
+        },
 
         // ---- the bar ----
         F("bar.settings", "Customize the bar", "Graphs or compact cards, per screen setup", FeatureCategory.Bar,
             "bar zebar layout widgets cards graphs customize", "a metric on the bar › gear", null,
-            new FeatureRoute.Instructions(["Click a metric on the bar (CPU, RAM, GPU…)", "Click the gear in its popup"])),
+            new FeatureRoute.Instructions(["Click a metric on the bar (CPU, RAM, GPU…)", "Click the gear in its popup"])) with
+        {
+            Intent = I("change hide customize", "bar layout widget setting", "compact top", "bar setting|top bar|bar layout"),
+        },
         F("bar.timer", "Set a timer", "A countdown on the bar's clock", FeatureCategory.Bar,
             "timer countdown alarm clock minutes", "the clock › Timer", null,
-            new FeatureRoute.Instructions(["Click the clock on the bar", "Open the Timer tab and set the minutes"])),
+            new FeatureRoute.Instructions(["Click the clock on the bar", "Open the Timer tab and set the minutes"])) with
+        {
+            Intent = I("set start", "timer clock", "bar", "set timer|start timer"),
+        },
         F("bar.memory", "See what uses memory", "The processes using the most RAM", FeatureCategory.Bar,
             "memory ram processes usage what uses", "RAM › Processes", null,
-            new FeatureRoute.Instructions(["Click RAM on the bar", "The popup lists the processes using the most"])),
+            new FeatureRoute.Instructions(["Click RAM on the bar", "The popup lists the processes using the most"])) with
+        {
+            Intent = I("eat use show", "memory process app usage", "most top hog", "memory usage|top process|eat memory"),
+        },
 
         // ---- keys ----
         F("keys.find", "Find keyboard shortcuts", "GlazeWM's keys and the launcher's, searchable", FeatureCategory.Keys,
             "keys keyboard shortcuts hotkeys bindings cheat sheet", "! then a word", "scope.!", new FeatureRoute.Keys(""),
-            availability: Scope(SearchScope.Keys, "Keys")),
+            availability: Scope(SearchScope.Keys, "Keys")) with
+        {
+            Intent = I("list show find", "key control cheatsheet", "", "keyboard control|cheatsheet"),
+        },
     ];
 
     /// <summary>Keys and action families with no feature of their own, and why (roadmap D4: everything user-facing has a

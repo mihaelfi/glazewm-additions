@@ -50,9 +50,14 @@ internal static class HelpSearch
             return rows;
         }
 
+        // Everyday words first (roadmap S2: verbs, objects, phrases), then what the plain-word search finds besides.
         var (found, keys) = WordSearch(features, typed);
         if (keys) rows.Add(KeysRow());
-        rows.AddRange(found.Select(f => Row(f, context)));
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var match in FeatureMatcher.For(features).Match(typed, selected, typos: true).Ranked)
+            if (listed.Add(match.Feature.Id)) rows.Add(Row(match.Feature, context));
+        foreach (var feature in found)
+            if (listed.Add(feature.Id)) rows.Add(Row(feature, context));
         return rows;
     }
 
