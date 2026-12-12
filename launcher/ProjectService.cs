@@ -447,12 +447,11 @@ internal sealed class LiveProjectWorld(GlazeClient glaze, Func<IReadOnlyList<Exp
             return null;
         }
         var key = Destinations.Page(page.Url, page.Browser, page.Profile);
-        var wanted = PluginSearchProvider.WebPage(page.Url);
         var targets = new List<OpenTarget>();
         bool unsure = false;
         foreach (var (row, search) in host.ItemsWithUrl())
         {
-            if (PluginSearchProvider.WebPage(row.Item.Url) != wanted) continue;
+            if (PluginSearchProvider.WebPage(row.Item.Url) is null) continue;
             if (PluginWindows.Resolve(row.Item.Window, ctx.Wm, requireUnique: true) is not { } window
                 || !string.Equals(window.ProcessName, browser.ProcessName, StringComparison.OrdinalIgnoreCase)) continue;
             var profile = host.Services.ProfileForWindow?.Invoke(window);
