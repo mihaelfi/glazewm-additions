@@ -176,6 +176,7 @@ function GpuPanel() {
           format={formatShare}
           meterFloor={0.1}
           extra={dedicatedColumn}
+          showWindows={settings().processWindowList}
         />
       </PanelSection>
     </main>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Workspace } from 'glazewm';
 import {
-  checkChoice, filterRows, parseTarget, rowLabel, sameProcessName, targetRows, targetTitle, windowRows, type WindowRow,
+  checkChoice, filterRows, parseTarget, processView, rowLabel, sameProcessName, targetRows, targetTitle, windowRows, type WindowRow,
 } from '../src/window-list';
 import { appsInWorkspace, describeWorkspace } from '../src/workspace-apps';
 
@@ -87,6 +87,39 @@ test('Enter checks the window is still there and still on the workspace listed',
   assert.deepEqual(checkChoice(moved, inbox, { kind: 'all' }), { ok: true }, 'listing every window, a move is fine');
   assert.deepEqual(checkChoice(before.filter(row => row !== inbox), inbox, { kind: 'all' }),
     { ok: false, reason: 'Microsoft Edge closed.' });
+});
+
+test('a process row lists its own windows first and explains when it has none', () => {
+  const rows = windowRows(desk());
+  const edge = { kind: 'process', pid: 42, name: 'msedge.exe', started: 1765550000123 } as const;
+  const inbox = rows[3];
+  const own = processView(edge, { status: 'ok', handles: [inbox.handle] }, rows);
+  assert.deepEqual(targetRows(rows, edge, own.match).map(row => row.title), ['Inbox']);
+  assert.equal(own.note, undefined);
+  assert.equal(own.offerApp, false);
+
+  const plusHidden = processView(edge, { status: 'ok', handles: [inbox.handle, 99, 98] }, rows);
+  assert.equal(plusHidden.note, '2 more not managed by GlazeWM.');
+
+  const worker = processView(edge, { status: 'ok', handles: [] }, rows);
+  assert.deepEqual(targetRows(rows, edge, worker.match), []);
+  assert.equal(worker.note, 'msedge.exe (PID 42) has no windows of its own.');
+  assert.ok(worker.offerApp, 'a browser worker offers the app’s windows');
+
+  const unmanaged = processView(edge, { status: 'ok', handles: [99] }, rows);
+  assert.equal(unmanaged.note, 'Its window isn’t managed by GlazeWM, so it can’t be focused from here.');
+  assert.ok(unmanaged.offerApp);
+
+  const ended = processView(edge, { status: 'gone' }, rows);
+  assert.deepEqual(targetRows(rows, edge, ended.match), [], 'a reused PID never matches the new process');
+  assert.equal(ended.note, 'msedge.exe (PID 42) has ended.');
+
+  const byName = processView(edge, 'app', rows);
+  assert.equal(targetRows(rows, edge, byName.match).length, 3);
+  assert.match(byName.note!, /not only this process/);
+  const unchecked = processView(edge, { status: 'unavailable' }, rows);
+  assert.equal(targetRows(rows, edge, unchecked.match).length, 3, 'an older collector: by name, said so');
+  assert.match(unchecked.note!, /couldn’t be checked/);
 });
 
 test('titles and row names', () => {

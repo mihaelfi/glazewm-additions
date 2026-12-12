@@ -68,7 +68,7 @@ function savedMetric(scope: string): Metric {
 }
 
 /** Top processes by I/O over the history window: the Processes tab of Storage and Network. */
-export function IoProcesses(props: { scope: keyof typeof caveats; historySeconds: number }) {
+export function IoProcesses(props: { scope: keyof typeof caveats; historySeconds: number; showWindows?: boolean }) {
   const { processes, window, status } = useProcessHistory<IoProcess>('/io/processes', () => props.historySeconds);
   const caveat = caveats[props.scope];
   const [metric, setMetric] = createSignal(savedMetric(props.scope));
@@ -107,6 +107,7 @@ export function IoProcesses(props: { scope: keyof typeof caveats; historySeconds
           meterFloor={1024}
           rows={ROWS}
           cellTitle={splitTitle}
+          showWindows={props.showWindows}
         />
       </div>
     </section>

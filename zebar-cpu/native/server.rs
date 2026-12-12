@@ -7,7 +7,9 @@ use serde::Serialize;
 use serde_json::Value;
 use tiny_http::{Header, Request, Response};
 
-use crate::{ADDRESS, HISTORY_LENGTH, Sample, State, drive_io, gpu, network, now_millis, processes, settings, timer};
+use crate::{
+    ADDRESS, HISTORY_LENGTH, Sample, State, drive_io, gpu, network, now_millis, process_windows, processes, settings, timer,
+};
 
 /// Zebar serves its widgets from this origin; nothing else may use the collector.
 const ZEBAR_ORIGIN: &str = "http://127.0.0.1:6124";
@@ -136,9 +138,10 @@ enum Endpoint {
     Timer,
     StartTimer,
     ClearTimer,
+    ProcessWindows,
 }
 
-const ENDPOINTS: [(&str, Endpoint); 11] = [
+const ENDPOINTS: [(&str, Endpoint); 12] = [
     ("/history", Endpoint::History),
     ("/cpu/processes", Endpoint::CpuProcesses),
     ("/memory/processes", Endpoint::MemoryProcesses),
@@ -150,6 +153,7 @@ const ENDPOINTS: [(&str, Endpoint); 11] = [
     ("/timer", Endpoint::Timer),
     ("/timer/start", Endpoint::StartTimer),
     ("/timer/clear", Endpoint::ClearTimer),
+    ("/process/windows", Endpoint::ProcessWindows),
 ];
 
 impl Endpoint {
@@ -223,8 +227,26 @@ pub fn route(
             }
             serde_json::to_vec(&state.timer.active)?
         }
+        Endpoint::ProcessWindows => {
+            // `?pid=…&started=…` (Unix ms, from a process row). 400 for a malformed request, 410 when that process
+            // isn't running any more (or its PID now names another one).
+            let pid = read_parameter("pid").and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid != 0);
+            let (Some(pid), Some(started)) = (pid, read_parameter("started")) else {
+                return Ok(Reply::error(400));
+            };
+            if !process_windows::same_process(state.processes.started(pid), process_windows::system_start(pid), started) {
+                return Ok(Reply::error(410));
+            }
+            serde_json::to_vec(&ProcessWindows { windows: process_windows::visible_windows(pid) })?
+        }
     };
     Ok(Reply::json(json))
+}
+
+/// The answer to `/process/windows`: window handles, as GlazeWM reports them.
+#[derive(Serialize)]
+struct ProcessWindows {
+    windows: Vec<isize>,
 }
 
 /// `/settings/save` (the settings, plus the screen profile the caller was showing) and
@@ -462,6 +484,23 @@ mod tests {
         assert_eq!(post(&mut fixture, "/settings/profile/delete", "{}"), Reply::error(400));
         assert_eq!(post(&mut fixture, "/settings/profile/delete", r#"{"key":"1024x768@100"}"#), Reply::error(404));
         assert_eq!(post(&mut fixture, "/settings/profile/delete", &format!(r#"{{"key":"{LAPTOP}"}}"#)), Reply::error(409));
+    }
+
+    #[test]
+    fn process_windows_needs_a_running_process_and_its_start_time() {
+        let mut fixture = fixture();
+        for bad in ["", "?pid=0&started=1", "?pid=4294967296&started=1", "?pid=12", "?started=5", "?pid=x&started=1"] {
+            assert_eq!(post(&mut fixture, &format!("/process/windows{bad}"), ""), Reply::error(400), "{bad}");
+        }
+        let own = std::process::id();
+        assert_eq!(post(&mut fixture, &format!("/process/windows?pid={own}&started=1"), ""), Reply::error(410),
+            "not in a sample yet");
+        fixture.state.processes.sample();
+        let started = fixture.state.processes.started(own).expect("the test process is in the sample");
+        assert_eq!(post(&mut fixture, &format!("/process/windows?pid={own}&started={}", started + 1), ""),
+            Reply::error(410), "another process with the same PID");
+        let reply = json(&post(&mut fixture, &format!("/process/windows?pid={own}&started={started}"), ""));
+        assert_eq!(reply, serde_json::json!({ "windows": [] }), "a test process has no visible windows");
     }
 
     #[test]

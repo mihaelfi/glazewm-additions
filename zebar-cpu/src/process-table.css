@@ -47,6 +47,25 @@
 .history-process-table th:nth-child(n+3) { text-align: right; }
 .history-process-table td.sorted { color: var(--hue, var(--accent)); }
 .history-process-table .process-meter { width: 22px; margin-right: 6px; }
+/* Show windows on a process row: there for the keyboard, seen on hover or focus so the table looks as before. */
+.process-name-cell { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.process-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.process-windows {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 2px;
+  background: var(--control-face);
+  color: var(--muted);
+  opacity: 0;
+}
+.process-windows svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+.process-table tr:hover .process-windows, .process-windows:focus-visible { opacity: 1; }
+.process-windows:hover { border-color: var(--hue, var(--accent)); color: var(--text); }
 .sort-button {
   padding: 0;
   border: 0;

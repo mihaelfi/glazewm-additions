@@ -26,7 +26,8 @@
     "showInternetStatus": true,
     "keepWorkspaceInView": true,
     "workspaceWindowList": true,
-    "workspaceAppCounts": false
+    "workspaceAppCounts": false,
+    "processWindowList": true
   },
   "historyChoices": [1, 5, 10, 15],
   "barHeight": { "min": 34, "max": 52 },

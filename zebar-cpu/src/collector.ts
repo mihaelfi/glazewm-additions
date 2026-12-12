@@ -27,6 +27,25 @@ export async function requestMetrics<T>(path: string, timeoutMs = POLL_TIMEOUT_M
   return response.json();
 }
 
+/**
+ * A process's visible top-level windows (`/process/windows`), checked by PID and start time: `gone` when that
+ * process isn't running any more (or its PID now names another), `unavailable` for an older collector or none.
+ */
+export type ProcessWindows = { status: 'ok'; handles: number[] } | { status: 'gone' | 'unavailable' };
+
+export async function processWindows(pid: number, started: number): Promise<ProcessWindows> {
+  try {
+    const response = await postToCollector(`/process/windows?pid=${pid}&started=${started}`, undefined, 2000);
+    if (response.status === 410) return { status: 'gone' };
+    if (!response.ok) return { status: 'unavailable' };
+    const answer = await response.json() as { windows?: unknown };
+    const handles = Array.isArray(answer.windows) ? answer.windows.filter(Number.isSafeInteger) as number[] : [];
+    return { status: 'ok', handles };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
 export interface MemorySample {
   used: number;
   available: number;

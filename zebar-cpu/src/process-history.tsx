@@ -1,14 +1,24 @@
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { openActivityPanel } from './activity-panel';
 import { requestMetrics } from './collector';
+import { storeTarget } from './window-list';
 import './process-table.css';
 
 /** One process in a collector summary over the history window (`/cpu|memory|io|gpu/processes`). */
 export interface HistoryProcess {
   name: string;
   pid: number;
+  /** When it started, Unix ms; the GPU list and older collectors don't send it. */
+  started?: number;
   current: number;
   average: number;
   peak: number;
+}
+
+/** Opens the window picker for a process row (roadmap W11); this popup closes on blur as the picker takes focus. */
+export function showProcessWindows(process: Pick<HistoryProcess, 'name' | 'pid' | 'started'>) {
+  storeTarget({ kind: 'process', pid: process.pid, name: process.name, started: process.started });
+  void openActivityPanel('windows').catch(error => console.error('Could not open the window list', error));
 }
 
 export type HistoryColumn = 'current' | 'average' | 'peak';
@@ -97,6 +107,8 @@ export function ProcessHistoryTable<T extends HistoryProcess>(props: {
   meterFloor: number;
   cellTitle?: (process: T, column: HistoryColumn) => string | undefined;
   class?: string;
+  /** A Show windows button on each row (Settings › Workspaces). */
+  showWindows?: boolean;
 }): JSX.Element {
   const [sortKey, setSortKey] = createSignal<SortKey>('average');
   const value = (process: T, key: SortKey) => sortValue(process, key, props.extra);
@@ -143,7 +155,21 @@ export function ProcessHistoryTable<T extends HistoryProcess>(props: {
           <Index each={sorted()}>
             {process => (
               <tr>
-                <td title={process().name}>{process().name}</td>
+                <td title={process().name}>
+                  <Show when={props.showWindows} fallback={process().name}>
+                    <span class="process-name-cell">
+                      <span class="process-name">{process().name}</span>
+                      <button type="button" class="process-windows" title="Show its windows"
+                        aria-label={`Show windows of ${process().name}, PID ${process().pid}`}
+                        onClick={() => showProcessWindows(process())}>
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <rect x="1.5" y="4.5" width="10" height="9" rx="1" />
+                          <path d="M4.5 4.5v-2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-2" />
+                        </svg>
+                      </button>
+                    </span>
+                  </Show>
+                </td>
                 <td>{process().pid}</td>
                 <For each={columns}>
                   {column => (

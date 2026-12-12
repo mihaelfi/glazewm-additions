@@ -24,7 +24,7 @@ const titles = {
 
 function Panel() {
   const close = useCloseActivityPanel();
-  const { historySeconds, sync } = useSettings();
+  const { settings, historySeconds, sync } = useSettings();
   const { samples, status, settingsVersion } = useMetricsFeed(historySeconds);
   createEffect(() => sync(settingsVersion()));
   const latest = () => samples().at(-1);
@@ -130,6 +130,7 @@ function Panel() {
           titles={titles}
           format={formatShare}
           meterFloor={0.1}
+          showWindows={settings().processWindowList}
         />
       </PanelSection>
     </main>

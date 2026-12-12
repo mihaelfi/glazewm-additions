@@ -64,4 +64,6 @@
 }
 .windows-badge, .windows-state { padding-inline: 4px; border: 1px solid var(--control-line); border-radius: 2px; }
 .windows-footer { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; }
+.windows-footer .popup-button { flex: none; white-space: nowrap; }
 .windows-status { color: var(--text-dim); font-size: 12px; }
+.windows-note { flex-shrink: 0; color: var(--text-dim); font-size: 12px; }

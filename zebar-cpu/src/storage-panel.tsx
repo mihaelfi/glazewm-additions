@@ -107,7 +107,7 @@ function StoragePanel() {
 
       <Show when={tab() === 'processes'}>
         <div id="storage-view-processes" role="tabpanel" aria-labelledby="storage-tab-processes">
-          <IoProcesses scope="storage" historySeconds={historySeconds()} />
+          <IoProcesses scope="storage" historySeconds={historySeconds()} showWindows={settings().processWindowList} />
         </div>
       </Show>
     </main>

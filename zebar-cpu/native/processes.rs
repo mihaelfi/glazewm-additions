@@ -52,6 +52,9 @@ type Key = (u32, i64);
 pub struct HistoryProcess<V> {
     pub name: String,
     pub pid: u32,
+    /// When the process started, in Unix milliseconds: with the PID it names this process, not a later one that
+    /// reused the PID (`/process/windows` checks both).
+    pub started: u64,
     pub current: V,
     pub average: V,
     pub peak: V,
@@ -71,6 +74,7 @@ pub struct Processes<P> {
 pub struct IoProcess {
     name: String,
     pid: u32,
+    started: u64,
     current: u64,
     average: u64,
     peak: u64,
@@ -211,6 +215,7 @@ impl ProcessSampler {
         let processes = self.rank(summaries, |[summary], name| HistoryProcess {
             name,
             pid: summary.key.0,
+            started: unix_millis(summary.key.1),
             current: hundredths(summary.current),
             average: hundredths(summary.average),
             peak: hundredths(summary.peak),
@@ -225,6 +230,7 @@ impl ProcessSampler {
         let processes = self.rank(summaries, |[summary], name| HistoryProcess {
             name,
             pid: summary.key.0,
+            started: unix_millis(summary.key.1),
             current: self.memory.get(&summary.key).copied().unwrap_or(0),
             average: summary.average,
             peak: summary.peak,
@@ -241,6 +247,7 @@ impl ProcessSampler {
         let processes = self.rank(summaries, |[total, read, write], name| IoProcess {
             name,
             pid: total.key.0,
+            started: unix_millis(total.key.1),
             current: total.current,
             average: total.average,
             peak: total.peak,
@@ -256,6 +263,12 @@ impl ProcessSampler {
 
     fn name(&self, key: Key) -> String {
         self.names.get(&key).cloned().unwrap_or_else(|| format!("PID {}", key.0))
+    }
+
+    /// When the process with this PID in the latest sample started (Unix milliseconds), or `None` when the PID
+    /// wasn't running then.
+    pub fn started(&self, pid: u32) -> Option<u64> {
+        self.memory.keys().find(|key| key.0 == pid).map(|key| unix_millis(key.1))
     }
 
     /// Fills `buffer` with the process list. Returns false if the call failed.
@@ -281,6 +294,14 @@ impl ProcessSampler {
         }
         false
     }
+}
+
+/// Milliseconds between 1601-01-01 (`FILETIME`'s start) and 1970-01-01.
+const FILETIME_UNIX_OFFSET_MS: i64 = 11_644_473_600_000;
+
+/// A `FILETIME` (100 ns units since 1601) as Unix milliseconds, which a widget can hold exactly as a number.
+pub fn unix_millis(filetime: i64) -> u64 {
+    u64::try_from(filetime / 10_000 - FILETIME_UNIX_OFFSET_MS).unwrap_or(0)
 }
 
 fn buffer_bytes(buffer: &[u64]) -> &[u8] {
@@ -496,13 +517,18 @@ mod tests {
     #[test]
     fn memory_summary_reports_the_exact_current_working_set() {
         let mut sampler = ProcessSampler::new(2, 1);
-        let browser = (4, 0);
+        let browser = (4, 134_100_237_001_234_567);
         sampler.memory_history.push(vec![(browser, 300 * 1024)]);
         sampler.memory_history.push(vec![(browser, 100 * 1024)]);
         sampler.memory.insert(browser, 20 * 1024 * 1024);
         let process = &sampler.memory_summary(60).processes[0];
         assert_eq!(process.current, 20 * 1024 * 1024, "below the history floor, still reported");
         assert_eq!((process.average, process.peak), (200 * 1024 * 1024, 300 * 1024 * 1024));
+        // 2025-12-12T14:35:00.123Z, which a widget can hold exactly; the FILETIME itself is past 2^53.
+        assert_eq!(process.started, 1_765_550_100_123);
+        assert_eq!(sampler.started(4), Some(1_765_550_100_123));
+        assert_eq!(sampler.started(5), None);
+        assert_eq!(unix_millis(0), 0, "before 1970 reads as 0");
     }
 
     #[test]

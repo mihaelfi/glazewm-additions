@@ -4,11 +4,12 @@ import { WmClient, type Workspace } from 'glazewm';
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
+import { processWindows, type ProcessWindows } from './collector';
 import { storageKeys } from './local-store';
 import { PanelHeader } from './panel-header';
 import {
-  checkChoice, filterRows, rowLabel, storedTarget, targetRows, targetTitle, windowRows,
-  type PickerTarget, type ProcessMatch, type WindowRow,
+  checkChoice, filterRows, processView, rowLabel, storedTarget, targetRows, targetTitle, windowRows,
+  type PickerTarget, type WindowRow,
 } from './window-list';
 import { watchWorkspaces } from './workspace-apps';
 import './widget.css';
@@ -22,7 +23,8 @@ function WindowsPanel() {
   /** `undefined` until GlazeWM first answers, `null` while it can't be reached. */
   const [workspaces, setWorkspaces] = createSignal<Workspace[] | null>();
   const [target, setTarget] = createSignal<PickerTarget>(storedTarget() ?? { kind: 'all' });
-  const [match, setMatch] = createSignal<ProcessMatch>();
+  /** For a process: the collector's answer, or `app` for the app's windows by name; `undefined` while it's asked. */
+  const [answer, setAnswer] = createSignal<ProcessWindows | 'app'>();
   const [filter, setFilter] = createSignal('');
   const [selectedId, setSelectedId] = createSignal<string>();
   const [notice, setNotice] = createSignal<string>();
@@ -33,7 +35,12 @@ function WindowsPanel() {
   onCleanup(watchWorkspaces(setWorkspaces, client));
 
   const rows = createMemo(() => windowRows(workspaces() ?? []));
-  const scoped = createMemo(() => targetRows(rows(), target(), match()));
+  const view = createMemo(() => {
+    const current = target();
+    const found = answer();
+    return current.kind === 'process' && found ? processView(current, found, rows()) : undefined;
+  });
+  const scoped = createMemo(() => targetRows(rows(), target(), view()?.match));
   const shown = createMemo(() => filterRows(scoped(), filter()));
   const selected = createMemo(() => shown().find(row => row.id === selectedId()) ?? shown()[0]);
   const scopedWorkspace = createMemo(() => {
@@ -53,8 +60,8 @@ function WindowsPanel() {
   const showsWorkspace = () => target().kind !== 'workspace';
 
   function retarget(next: PickerTarget) {
+    setAnswer(undefined);
     setTarget(next);
-    setMatch(undefined);
     setFilter('');
     setNotice(undefined);
     setSelectedId(undefined);
@@ -63,6 +70,20 @@ function WindowsPanel() {
     retarget({ kind: 'all' });
     input?.focus();
   };
+
+  // A process's own windows come from the collector, checked by PID and start time; a row without a start time
+  // (GPU) or the user's choice lists the app's windows by name instead.
+  createEffect(() => {
+    const current = target();
+    if (current.kind !== 'process') return;
+    if (current.started === undefined) {
+      setAnswer('app');
+      return;
+    }
+    void processWindows(current.pid, current.started).then(found => {
+      if (target() === current) setAnswer(found);
+    });
+  });
 
   // A bar on another monitor, or a process row, can hand over a new target while this one is open.
   onMount(() => {
@@ -79,13 +100,16 @@ function WindowsPanel() {
     if (row) list?.querySelector(`#${CSS.escape(`window-${row.id}`)}`)?.scrollIntoView({ block: 'nearest' });
   });
 
-  /** Focuses a window after checking with GlazeWM that it's still there (and still on the workspace listed). */
+  /**
+   * Focuses a window after checking with GlazeWM that it's still there (and still on the workspace listed), and for
+   * a process's own windows with the collector that the process still runs and owns it.
+   */
   async function choose(row: WindowRow | undefined) {
     if (!row || choosing()) return;
     setChoosing(true);
     setNotice(undefined);
     try {
-      const fresh = await client.queryWorkspaces().then(answer => answer.workspaces, () => null);
+      const fresh = await client.queryWorkspaces().then(found => found.workspaces, () => null);
       if (!fresh) {
         setNotice('GlazeWM isn’t answering, so nothing was focused.');
         return;
@@ -95,6 +119,15 @@ function WindowsPanel() {
       if (!check.ok) {
         setNotice(check.reason);
         return;
+      }
+      const current = target();
+      if (current.kind === 'process' && current.started !== undefined && view()?.match.kind === 'exact') {
+        const owned = await processWindows(current.pid, current.started);
+        if (owned.status === 'gone' || (owned.status === 'ok' && !owned.handles.includes(row.handle))) {
+          setAnswer(owned);
+          setNotice(owned.status === 'gone' ? `${current.name} has ended.` : `That window isn’t ${current.name}’s any more.`);
+          return;
+        }
       }
       await client.runCommand(`focus --container-id ${row.id}`);
       close();
@@ -140,15 +173,19 @@ function WindowsPanel() {
     if (workspaces() === undefined) return 'Loading windows…';
     if (workspaces() === null) return 'GlazeWM isn’t answering, so its windows can’t be listed.';
     if (current.kind === 'workspace' && !scopedWorkspace()) return `Workspace ${current.workspace} isn’t open any more.`;
+    if (current.kind === 'process' && !view()) return `Checking ${current.name}…`;
     if (!scoped().length) {
       return current.kind === 'workspace' ? `Workspace ${workspaceLabel()} has no windows.`
-        : current.kind === 'process' ? `No windows of ${current.name} are open.`
+        : current.kind === 'process' ? view()?.match.kind === 'app' ? `No windows named ${current.name} are open.`
+          : view()?.note ?? `${current.name} has no windows.`
         : 'No windows are open.';
     }
     return `No windows match “${filter().trim()}”.`;
   };
   const count = () => shown().length;
   const status = () => notice() ?? (count() ? `${count()} ${count() === 1 ? 'window' : 'windows'}` : empty());
+  /** A remark about a process's match, above the list while it has rows (with no rows the status says it). */
+  const note = () => count() ? view()?.note : undefined;
 
   return (
     <main class="panel popup-frame activity-popup windows-panel" aria-labelledby="windows-title">
@@ -167,6 +204,7 @@ function WindowsPanel() {
           value={filter()} onInput={event => { setFilter(event.currentTarget.value); setSelectedId(undefined); }}
           onKeyDown={onKeyDown} />
       </div>
+      <Show when={note()}>{text => <p class="windows-note">{text()}</p>}</Show>
       <ul ref={list} id="windows-list" class="windows-list" role="listbox" aria-label={title()}>
         <For each={shown()}>
           {row => (
@@ -191,7 +229,12 @@ function WindowsPanel() {
       </ul>
       <div class="windows-footer">
         <p class="windows-status" classList={{ 'popup-error': !!notice() }} role="status">{status()}</p>
-        <Show when={!count() && target().kind !== 'all' && workspaces()}>
+        <Show when={view()?.offerApp}>
+          <button type="button" class="popup-button" onClick={() => { setAnswer('app'); input?.focus(); }}>
+            All windows for this app
+          </button>
+        </Show>
+        <Show when={!count() && target().kind !== 'all' && workspaces() && !view()?.offerApp}>
           <button type="button" class="popup-button" onClick={showAll}>Show all windows</button>
         </Show>
       </div>

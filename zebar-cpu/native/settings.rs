@@ -59,6 +59,8 @@ pub struct Settings {
     pub workspace_window_list: bool,
     /// A small window count beside a repeated app's icon on the workspace buttons.
     pub workspace_app_counts: bool,
+    /// A Show windows button on the popups' process rows, opening the window picker for that process.
+    pub process_window_list: bool,
 }
 
 /// What a screen profile keeps for its screen setup; everything else in `Settings` is shared.
@@ -154,6 +156,7 @@ impl Default for Settings {
             keep_workspace_in_view: true,
             workspace_window_list: true,
             workspace_app_counts: false,
+            process_window_list: true,
         }
     }
 }

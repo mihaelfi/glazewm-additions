@@ -27,7 +27,7 @@ const tabs = [
 function NetworkPanel() {
   const close = useCloseActivityPanel();
   const details = useNetworkDetails();
-  const { historySeconds: seconds, sync } = useSettings();
+  const { settings, historySeconds: seconds, sync } = useSettings();
   const { samples, network, status, settingsVersion } = useNetworkHistoryFeed(seconds);
   createEffect(() => sync(settingsVersion()));
   const adapters = createMemo<readonly NetworkAdapter[]>(previous => network()?.adapters ?? previous, [], {
@@ -96,7 +96,7 @@ function NetworkPanel() {
 
       <Show when={tab() === 'processes'}>
         <div id="network-view-processes" role="tabpanel" aria-labelledby="network-tab-processes">
-          <IoProcesses scope="network" historySeconds={seconds()} />
+          <IoProcesses scope="network" historySeconds={seconds()} showWindows={settings().processWindowList} />
         </div>
       </Show>
     </main>

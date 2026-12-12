@@ -284,6 +284,11 @@ function SettingsPanel() {
               onChange={event => void update({ workspaceAppCounts: event.currentTarget.checked })} />
             Show how many windows an app has beside its icon
           </label>
+          <label class="check-row">
+            <input type="checkbox" checked={settings().processWindowList}
+              onChange={event => void update({ processWindowList: event.currentTarget.checked })} />
+            Show windows button on the popups’ process lists
+          </label>
         </section>
 
         <section class="settings-section popup-frame" aria-labelledby="network-setting">

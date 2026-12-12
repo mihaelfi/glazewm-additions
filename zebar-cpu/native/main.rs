@@ -5,6 +5,7 @@ mod gpu;
 mod log;
 mod network;
 mod pdh;
+mod process_windows;
 mod processes;
 mod screens;
 mod server;

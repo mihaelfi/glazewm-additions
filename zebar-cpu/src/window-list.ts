@@ -118,6 +118,41 @@ export function filterRows(rows: readonly WindowRow[], text: string): WindowRow[
   });
 }
 
+/** The picker for a process: which windows match, what it says about them, and whether to offer the app's windows. */
+export interface ProcessView {
+  match: ProcessMatch;
+  note?: string;
+  /** Offer "All windows for this app" (a match by the executable's name). */
+  offerApp: boolean;
+}
+
+/**
+ * From the collector's answer (`ProcessWindows`), or `app` when the user asked for the app's windows or the row has
+ * no start time (GPU rows): exact windows first; a match by name only when asked or when the process can't be checked.
+ */
+export function processView(
+  target: Extract<PickerTarget, { kind: 'process' }>,
+  answer: { status: 'ok'; handles: readonly number[] } | { status: 'gone' | 'unavailable' } | 'app',
+  rows: readonly WindowRow[],
+): ProcessView {
+  const who = `${target.name} (PID ${target.pid})`;
+  if (answer === 'app') return { match: { kind: 'app' }, note: `Every window named ${target.name}, not only this process’s.`, offerApp: false };
+  if (answer.status !== 'ok') {
+    return answer.status === 'gone'
+      ? { match: { kind: 'exact', handles: new Set<number>() }, note: `${who} has ended.`, offerApp: true }
+      : { match: { kind: 'app' }, note: `The process couldn’t be checked, so every window named ${target.name} is listed.`, offerApp: false };
+  }
+  const handles = new Set(answer.handles);
+  const managed = rows.filter(row => handles.has(row.handle)).length;
+  const unmanaged = handles.size - managed;
+  const match: ProcessMatch = { kind: 'exact', handles };
+  if (!handles.size) return { match, note: `${who} has no windows of its own.`, offerApp: true };
+  if (!managed) {
+    return { match, note: `Its ${unmanaged === 1 ? 'window isn’t' : `${unmanaged} windows aren’t`} managed by GlazeWM, so it can’t be focused from here.`, offerApp: true };
+  }
+  return unmanaged ? { match, note: `${unmanaged} more not managed by GlazeWM.`, offerApp: false } : { match, offerApp: false };
+}
+
 /** What Enter does with a chosen row, checked against GlazeWM's answer at that moment. */
 export type ChoiceCheck = { ok: true } | { ok: false; reason: string };
 

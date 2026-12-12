@@ -79,6 +79,7 @@ function RamPanel() {
           format={formatMemory}
           meterFloor={1}
           rows={10}
+          showWindows={settings().processWindowList}
         />
       </PanelSection>
     </main>
