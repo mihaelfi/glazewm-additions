@@ -448,6 +448,7 @@ public partial class MainWindow
             {
                 ActionList.SelectedIndex = row;
                 ActionList.ScrollIntoView(ActionList.SelectedItem);
+                UpdateFooter();
             }
             return;
         }
