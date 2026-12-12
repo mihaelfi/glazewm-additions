@@ -242,6 +242,12 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   default): a "This window" row pinned at the top of the home screen (its title, `This window · notepad`, its workspace
   chip, `· 3 selected` for Explorer); Enter opens its actions, Ctrl+1–9 moves it. `frontWindow.enabled` (on) switches the
   first three off; the home footer then drops `# this window`. Its actions are under Result actions.
+  **Search inside this folder** (roadmap W1): over an Explorer window on a local folder, the `#` list has this row after
+  the selection's rows. Enter runs nothing: it opens the launcher's folder browsing at that folder (the crumb shows it,
+  its full path in the crumb's tooltip, the box says "Search inside this folder…"), where typing searches the folder and
+  everything below it (see Folder browsing); a folder deleted meanwhile says so in the footer. Esc comes back to the `#`
+  list on that row. Ctrl+F (or the crumb's ✕) searches the same text in all files instead. Not offered for a share or a
+  shell location (This PC), which GlazeIndex doesn't index. Help finds it (`search inside this folder`).
 - **Window preview** (`preview`, on by default): while a row that stands for a window is selected, a live preview of that
   window shows beside the launcher, like Alt+Tab's (a DWM thumbnail, so it's the window's real, current content). Its
   caption is the window's title, then the program and a note. Which window: a **window** result its own (on any
@@ -516,6 +522,20 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   says so), or stays open for actions that keep it; a failure shows the plugin's message on the row, red, for 4 s.
   A plugin that disconnects takes its chips and rows with it; a broken or slow one never blocks the launcher. The pipe
   command `plugins` logs every plugin's state. A sample stdio plugin is in [`plugins/projects/`](plugins/projects/).
+  **Capabilities** (2026-12-12, roadmap W3; plugins.md › Capabilities): a plugin may also send exact identities (a page's
+  URL with an opaque browser-profile key, a file's full path), the item the user brings to the front (`item/activated`,
+  checked against the connection's current list, in memory only, for the coming return-to-the-exact-tab work), how a
+  focus request ended (`closed` or `refused` fails the action), and its window's folders. The browser extension and the
+  VS Code extension from 0.2.0 do; older ones work as before.
+- **Combine duplicates** (`search.combineDuplicates`, off by default; Settings › Search & ranking; roadmap W5): in All,
+  an open row and exactly one other row for the same exact place show as one: an open tab and the favorite for the same
+  page in the same browser profile (the tab gets a `★` in its chip), or a file open in an editor tab (a plugin with the
+  identity capability) and the same file from file search. The open row stays: Enter switches to it, and Ctrl+K lists
+  its own actions, then the other's, each saying whose (`favorite`, `file`) and counting for that one when used. Only
+  exact matches (`Destinations.cs`): the address bar's or the extension's URL, never a History guess, in a profile that
+  was told apart (scheme and host case aside; path, query order, port and fragment as they are), or a local full path.
+  Two tabs or two favorites of a page, another profile, an alias, a scope and the home screen show the rows as before.
+  A row selected (or held on top) when its partner arrives stays selected as the combined row.
 - **Keyboard shortcuts (the Keys scope, `!`;** from the older launcher's cheat sheet, `search.providers.keys`, on by
   default): every key, searchable. An empty `!` lists, in this order: the launcher's global keys (its hotkey, the Keys
   hotkey when set, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), GlazeWM's `keybindings` and then each binding mode's keys in
@@ -623,6 +643,17 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   it to the current workspace. A window its app hid (see Apps) is listed too, badge `hidden`, subtitle "hidden by its
   app", no preview; when searching and in `<` on its own, not among the home screen's open windows. Its actions: Show
   window (Enter), Open file location, Close window, End task.
+- **Recent windows** (`windowActions.recentWindows`, off by default; Settings › Windows & preview; roadmap W2): the
+  launcher remembers the last ten windows you worked in, in memory only (`FocusHistory.cs`): a window counts once it held
+  the focus for a second and the focus moved on, so GlazeWM's hops on the way to a workspace, a quick bounce, a repeat and
+  the launcher's own windows (preview, focus border) never do. `<` with nothing typed then starts with a **Recent
+  windows** section (most recent first, without the window you're in), then the usual Open windows list. The rows are
+  ordinary window rows (live titles, workspace chip, Ctrl+K); Enter first checks it's still the same window (handle,
+  process and GlazeWM id) and otherwise says "That window was closed" on the row and forgets it. Nothing is reopened or
+  moved. Forgotten when GlazeWM disconnects, the session is locked or signed off, or the setting goes off; an InPrivate or
+  Incognito window is never listed, and a browser window only once its profile is known. The command **Return to recent
+  windows** (only while on) and Help (`go back to the window I was using`) open `<`. Typing, All, Enter on an empty box
+  and Alt+D (GlazeWM's previous workspace) are unchanged.
 - **Go to a workspace:** a query that is only `@N` shows **Go to workspace N** at the top; Enter switches to it. The same one-digit/two-digit rule as below applies. The usual list stays below it, so ↓ still picks a window or app to send there.
 - **Browser tabs:** Search by tab title. A tab result shows the tab glyph, with a small chamfered steel chip on its
   bottom-right corner holding the browser's icon (the "app it lives in" badge, from the older launcher), and the browser
@@ -742,6 +773,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   you came from, up to the drive root; Esc returns to the search and result you started from. Enter and every action work
   as on search results. Hidden and system items are left out; a folder lists at most 2,000 items (a last row says how many
   more, type to filter) and the deeper matches are capped at 40. Needs GlazeIndex; without it the list says so.
+  **Ctrl+F** (or the ✕ on the crumb, whose tooltip is the full path) leaves the folder and searches the same text in Files,
+  everywhere (2026-12-12). Explorer's `#` list starts browsing at its folder (Search inside this folder, above).
 - **Send to a workspace:** add `@N` to the query, or press **Ctrl+1…9** on a result. One digit means slot N in the group of
   the monitor you were on when you opened the launcher (`@3` → `13` on the primary monitor, `23` on the next one), the same
   rule as Alt+N; two digits (`@23`) are taken literally. The launcher also opens on that monitor. By default your view follows the window; hold **Shift** to stay where you are
@@ -1066,6 +1099,7 @@ described below.
   administrator, and an elevated window's subtitle says `administrator` (see Result actions). `false`: window results
   are exactly as before. `windowActions.restartTimeoutSeconds` (5–600, default 60): how long Restart waits for the app
   to close before giving up without relaunching it. Both are read when a window's actions are built.
+  `windowActions.recentWindows` (default `false`): Recent windows (Using it); off forgets the list at once.
 - `frontWindow.enabled` (default `true`): `#` opens the actions of the window that was in front, Alt+Shift+0–9 with the
   launcher open moves it, and `@N` adds its "Move … to workspace N" row (see Using it). `false`: `#` is searched as text
   (it stays one of the launcher's own prefixes, so no plugin takes it) and Alt+Shift+0–9 with the launcher open only
@@ -1139,6 +1173,7 @@ described below.
   default above, `[]` demotes nothing): file index results inside one of those folders rank after everything else that
   matches (Using it, the order paragraph). Off: exactly the order before 2026-12-12. GlazeIndex's own `demoted` names
   (File index page) only order files among themselves and are a separate list.
+- `search.combineDuplicates` (default `false`): Combine duplicates in All (Using it). Off: All is exactly as before.
 - `search.featureSuggestions` (default `false`): "How to…" in All (Using it). Off: All is exactly as before (including
   "Try *…"); Help (F1) reads everyday questions either way.
 - `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
@@ -1259,7 +1294,7 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   and Web search share the Files row, Windows actions the Commands row) and its prefix (`??` for Web search). Order in All (`search.sectionOrder`): every section in its current order (built-in ones, then each plugin search with its
   plugin's name), each with its rows in All, "0 rows: not in All", "off", "plugin off" or "not connected", and its prefix as
   a tag; Move up / Move down (or Alt+↑ / Alt+↓ in the list) save at once, Reset to default clears the setting.
-  Ranking: "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), "Rank
+  Ranking: "Combine duplicates in All" (`search.combineDuplicates`, off), "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), "Rank
   files in dependency and build folders lower" (`search.demoteBuildFolders`) with its folder names (`search.buildFolders`;
   comma-separated, saved on leaving the field or Enter; Default puts the list back), a line on
   Ctrl+K › Ranking, **Reset learned ordering** (click again within 4 s; forgets every learned text and pin, keeps use and
@@ -1267,7 +1302,8 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   off). Web search's address (`search.webSearchUrl`; saved on leaving
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
 - **Windows & preview:** The window in front: "Act on the window that was in front…" (`frontWindow.enabled`) and "Show it
-  as a This window row…" (`frontWindow.homeRow`). Window results: the Run as administrator switch
+  as a This window row…" (`frontWindow.homeRow`). Window results: "Recent windows…" (`windowActions.recentWindows`, off),
+  the Run as administrator switch
   (`windowActions.runAsAdmin`) and Restart's wait in seconds (`windowActions.restartTimeoutSeconds`). Window preview: "Show
   a live preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
   (`preview.clipboard`), "Keep screenshots of browser tabs…" (`preview.tabCaptures`), its width (`preview.width`) and where
@@ -1674,6 +1710,8 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `KeysTipTests.cs` | The first-run tip: on top of All's home screen but not the first selection (`ResultItem.FirstSelectable`), Enter opens Keys, not with text, `@N` or in a scope, the setting off and on again, Hide this tip |
 | `OpenWithTests.cs` | Choose an app…: `ExeRank` (Program Files, the user's programs, Windows and System32 themselves first; WinSxS and other copies later), copies of one program grouped under the best-placed one with "N more copies", copies of an app's program under the app, the row limit; the solution IDEs for `.sln` / `.slnx` (Visual Studio, Rider, VS Code in that order, one row per program, VS Code with the folder, none for other files) |
 | `WebSearchTests.cs` | `??`: the pinned row with the words as typed and its address, only after two `?` (not in All, not with `@N`), the empty row inert, the switch off; URL encoding, the user's address, unusable addresses falling back to Bing, an empty setting; the home footer's `?? web` |
+| `FocusHistoryTests.cs` | Recent windows (W2) replayed with a fake clock and fake processes: most recent first without the current window, a hop under a second, a repeat and the launcher's own window never count, two same-title windows stay two, ten at most, a closed window, a reused handle (another process or GlazeWM id) and an empty workspace, Clear, off and privacy (unknown: kept, not listed; private: not remembered); `<` with nothing typed starts with the section, typing and All unchanged, Enter on a closed one fails with its message, the command only while on |
+| `DestinationTests.cs` | Combine duplicates (W5): page keys (scheme and host case aside; query order, fragment, port, path case, profile and browser kept apart; other schemes, credentials, an unknown profile refused) and file keys; off both rows; on one row in either order, its Enter, the other's actions said whose and counted for it; two tabs, two favorites, another profile, an alias and a scope leave the rows alone; a selection and a held top on the favorite stay when its tab arrives; 10,000 rows paired in one pass |
 | `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
 | `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
 | `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
@@ -1703,7 +1741,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results; Open Recycle Bin (its contents, `trash`, before Empty for "recycle bin"), UEFI firmware settings (only with UEFI, `bios`, a second Enter, usage saved first), Lock and turn off screen (focus back, at once) |
 | `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text and images; a real SQLite database in a temp folder): the same content to the top keeping its source; private / blank / too-long text and excluded apps never kept; long text kept whole, its start in memory; optional count and age limits sparing pinned entries; settings defaults, clamping and the older keys dropped; switch off deletes the database and images; kept across a restart, or deleted at quit and start; the older `clipboard.dat` imported once (broken: skipped) and deleted; the size cap removes the oldest unpinned entries and their image files; clearing a range or all keeps pinned ones; older entries and deep matches found through the index (not under 3 letters, strict word order, `*`), arriving through `Changed`; images stored as PNG with a thumbnail, the same picture as a DIB deduplicated, found by word, size, program and date; images and files off, a huge or broken image skipped; copied files listed and pasted as files; matching, titles, subtitles and age; the engine (pinned then newest, Pinned badge, not in All at size 0, a section at size 1, the chip); Paste, Copy only (long text and images read from disk; a missing image file forgets the entry), nothing typed when the window is gone; Pin, Ctrl+Delete; the three clears need a second Enter (inert when empty, no usage from an entry's list); rich text: HTML and RTF stored compressed and counted, pasted with the text, the Rich badge, a plain copy of the same text dropping them and a rich one bringing them back, wrapper-only HTML / an oversize format / an excluded app / `richText` off keeping text only, deletes and clears removing them, a version 1 database upgraded with its rows, the wrapper check, CF_HTML offsets and compression; the preview: rows' content previews (equal for the same entry, the timing), long text's first 200 lines read past the cached start with the footer, a long line's character footer, code detection, image / files / RTF / HTML-only previews and a missing image file, the shape; paste as plain text: Ctrl+Shift+Enter and its copy put only the text, plain entries get no extra actions, `pastePlainByDefault` swapping Enter and Ctrl+Shift+Enter |
 | `ClipboardPerfTests.cs` | Startup, adding and every keystroke (the in-memory part and the index part) with 10,000 texts and 200 images, or 100,000 and 2,000 with `GLAZE_CLIPBOARD_BENCH=full`; prints p50 / p95 and the slowest index searches (see How it works, Clipboard history speed); generous bounds |
-| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`, the text sent as typed with its case; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`). Previews and superseding: `supersedes` needs `plugin.pid` and only names `browserTabs`; the `preview` hint; `preview` replies (JPEG and PNG, no picture, another type, bad base64, bytes that aren't the type, too large); `PreviewAsync` asks the instance with the item's id, data, width and visibility, and is cancelled with `$/cancelRequest`; superseding lasts while the plugin is connected and switched on; malformed messages: a truncated line (one bad line) and a frame cut off by the end (dropped), a whole line over the limit arriving at once, an id or method of the wrong type (Invalid Request, never a notification), error replies that are a string or have a non-number code, a reply twice or to nothing, a string `protocolVersion`, `initialize` twice, wrong-typed `results/set` params and items, and one bad item (a non-number highlight, a duplicate id, a non-string title) dropping only itself; a saved page alias finds the extension's tab after it connects, without a second "not open" row, and falls back without an address (R5) |
+| `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`, the text sent as typed with its case; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`). Previews and superseding: `supersedes` needs `plugin.pid` and only names `browserTabs`; the `preview` hint; `preview` replies (JPEG and PNG, no picture, another type, bad base64, bytes that aren't the type, too large); `PreviewAsync` asks the instance with the item's id, data, width and visibility, and is cancelled with `$/cancelRequest`; superseding lasts while the plugin is connected and switched on; malformed messages: a truncated line (one bad line) and a frame cut off by the end (dropped), a whole line over the limit arriving at once, an id or method of the wrong type (Invalid Request, never a notification), error replies that are a string or have a non-number code, a reply twice or to nothing, a string `protocolVersion`, `initialize` twice, wrong-typed `results/set` params and items, and one bad item (a non-number highlight, a duplicate id, a non-string title) dropping only itself; a saved page alias finds the extension's tab after it connects, without a second "not open" row, and falls back without an address (R5); capabilities (W3): agreed only with a plugin that asks, at the lower version, unknown ones left out; `item/activated` once per listed item in sequence order, waiting once for a list that comes later, never stale, private, of another profile, malformed or of an unknown version, cut at 20 a second, none after a disconnect; `outcome` closed and refused fail the action only with `focusAck`; identity keys only with the capability and never for a private item; project folders from `initialize` and `project/set`; an editor tab's file as an open destination |
 | `BrowserHostTests.cs` | The browser host's own copy: nothing copied while the host isn't registered, a manifest naming the launcher (an older build) moved to the copy, one naming another host left alone, no host next to the launcher leaves the manifest, a running copy (a mapped native DLL stands in) moved aside and deleted once free, the old `chrome-extension://` launch recognised. The relay itself is tested in `browser-host/` (`cargo test`). |
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
@@ -1823,6 +1861,13 @@ change was checked with is in the git history of this file. The limits and behav
 - **The window in front (`#`):** Explorer's selection is read when the launcher opens. In the `#` list Ctrl+1–9 runs list
   rows, not workspaces (`#3` ↵ is the typed way). GlazeWM 3.10.1 reports `shownOnTop: false` for windows it keeps on top,
   so the launcher reads `WS_EX_TOPMOST`: a floating window that is topmost on its own also shows "Stop keeping on top".
+- **Desktop workflows (W1, W2, W3, W5; 2026-12-12):** Search inside this folder uses folder browsing, so its deeper matches
+  stop at 40 (Ctrl+F for all files). Recent windows sees only GlazeWM's focus events: a window GlazeWM doesn't manage
+  never counts, and a browser window shows only after the launcher has read its profile (the next open). Combine
+  duplicates pairs a favorite only with a tab whose URL is exactly the favorite's (Chrome's address bar may hide `www.`,
+  so such a page stays two rows), and a file only with an editor tab from a plugin with the identity capability (VS Code
+  extension 0.2.0). Activations from the extensions are accepted and counted (`plugins` pipe command) but nothing uses
+  them yet (W4).
 - **Typed paths:** a share listed directly is capped at 2,000 items and kept 30 s.
 - **Aliases:** a page alias is the exact address, so a page whose address changes as you use it (a mail inbox) is found
   only at that address.
@@ -1881,6 +1926,25 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **Desktop workflows, first batch** (roadmap W1, W2, W3, W5; specs on `codex/launcher-design`; decisions agreed with the
+  user 2026-12-12: W1 reuses folder browsing with Ctrl+F to widen and no setting, W2's list is a section in `<`, the
+  extensions updated in the same batch; one commit each). W4, W6, W7 and W8 come next.
+  - **W3, plugin capabilities** (new `PluginContext.cs`, `PluginProtocol.cs`, `PluginHost.cs`, `PluginTests.cs`;
+    `docs/plugins.md` › Capabilities): see Using it › Plugins. Plugins repository: browser extension and VS Code extension
+    0.2.0 (`browser/`, `vscode/`).
+  - **W1, Search inside this folder** (`ActionKits.ExplorerFront`, `ResultAction.BrowseFolder`, `MainWindow.Browse.cs`,
+    `.Actions.cs`, `.Input.cs`, `.xaml` the crumb's ✕, `LauncherKeys.BrowseWiden` Ctrl+F, `FeatureCatalog` `file.inside`):
+    see Using it › The window in front and Folder browsing. The brief's separate root chip in Files wasn't built: folder
+    browsing already searches inside a folder with its sort, exclusions and the index's scoping by folder (`src` vs `src2`
+    apart), and drops a late answer for another folder.
+  - **W2, Recent windows** (new `FocusHistory.cs`, `SearchProviders.cs` `WindowSearchProvider`/`CommandSearchProvider`,
+    `ProviderResult.ScopeSection`, `Search.cs`, `App.Composition.cs`, `App.xaml.cs`, `MainWindow.ShowScope`,
+    `WindowActionSettings.RecentWindows`, Windows & preview page, `SettingsIndex.cs`, `FeatureCatalog` `window.recent`):
+    see Using it › Recent windows. Process start times aren't compared (handle, process id and GlazeWM id are).
+  - **W5, Combine duplicates** (new `Destinations.cs`, `ResultItem.Destination`/`IsOpenDestination`/`CombinedWith`/`AlsoIds`/
+    `Is`, `ResultAction.CreditTo`, `Actions.Commit`, `Search.cs` `CombineDuplicates`, `Held`, `Alternative`,
+    `SelectionTracker`, the tab, favorite, file and plugin providers, `SearchSettings.CombineDuplicates`, Search & ranking
+    page, `SettingsIndex.cs`, `FeatureCatalog` `settings.combine`): see Using it › Combine duplicates.
 - **Everyday language** (roadmap S1–S4, one commit each; decisions agreed 2026-12-12: the roadmap's fixture kept verbatim
   with test-side labels and a new `file.partial` feature, the everyday words on each catalog entry, the offer off by
   default and replacing "Try *…"):

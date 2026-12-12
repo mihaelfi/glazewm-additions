@@ -87,6 +87,19 @@ and the calculator's pinned row on ordinary names.
   - Narrator or NVDA on the "How to…" row and on Help's rows: each read once, the row's matched words included, nothing
     read twice on a refresh. The row and Help's text at 560 px and 150 %: nothing overlaps.
   - The human trial (roadmap D5) with a few people's own questions: how often Help's first three have the feature.
+- **Desktop workflows W1, W2, W3, W5 (2026-12-12)** · `verify`. With the real keyboard, Explorer, Edge and VS Code:
+  - W1: Explorer on a local folder, Alt+Space, `#` → Search inside this folder: the crumb shows the folder (full path on
+    hover), typing finds files in it and below; Esc is back on the `#` row; Ctrl+F and the crumb's ✕ search all files
+    with the same text. Not offered on This PC or a share.
+  - W2 (Settings › Windows & preview › Recent windows on): editor → browser → a call app, each for a few seconds; in the
+    call, Alt+Space `<`: Recent windows lists the browser then the editor; Enter goes to exactly that window; close one
+    and Enter on its row says "That window was closed". Lock and unlock the PC: the list is empty. `Return to recent
+    windows` in All opens it; with the setting off it isn't there.
+  - W3: reload the browser extension 0.2.0 and install the VS Code extension 0.2.0; the `plugins` pipe command logs their
+    capabilities and growing activation counts as you switch tabs; an InPrivate window's tabs are never counted.
+  - W5 (Settings › Search & ranking › Combine duplicates on): a favorite whose page is open in a tab of the same profile
+    shows once in All (★ in the chip), Enter switches to the tab, Ctrl+K has Open in new tab · favorite; a file open in
+    VS Code and found by file search shows once. Off: both rows as before; `co`, `outlook`, `cot` unchanged either way.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -426,6 +439,11 @@ and actions around it.
     for Help and for a prepared `?*.xlsx` filter.
   - **Benchmark live from the pick log** · `idea` · M. With the user's consent, count how often Help's first row was
     the one opened (ids only), as the roadmap's P-track wants; nothing leaves the PC.
+- **Desktop workflows** (roadmap W1–W8, `codex/launcher-design`) · W1, W2, W3, W5 `done 2026-12-12`, see Check by hand ›
+  Desktop workflows. Next, in this order: **W4** return to the exact tab or editor document (uses W2's list and W3's
+  activations) · `ready` · M; **W6** a configurable review-URL → local checkout link (generic pattern, no hosts built
+  in) · `ready` · M; **W7** saved projects with a dry-run resume · `idea` · L; **W8** a feasibility record for Visual
+  Studio, Rider and Windows Terminal adapters · `idea` · M.
 ### Result order
 
 Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand
