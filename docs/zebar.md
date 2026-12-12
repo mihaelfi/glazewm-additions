@@ -21,6 +21,7 @@ pack `cpu-activity`, widget `bar`, preset `default` (backup: `settings.before-cp
 | `storage-activity` | `dist/storage.html` | 576 × 470 by default (272 px high for one drive, taller for 4–6), top-right, `top_most`, focused | Storage details pop-up; may launch `explorer.exe` with a drive root |
 | `network-activity` | `dist/network.html` | 576 × 470 (taller for 2–3 adapters), top-right, `top_most`, focused | Network rates and adapter history |
 | `clock` | `dist/clock.html` | 384 × 492, top-right, `top_most`, focused | Month calendar and persistent timer |
+| `windows` | `dist/windows.html` | 440 × 460, under the workspace button (or top-right from a popup), `top_most`, focused | Window picker: a workspace's or a process's windows (W10, W11) |
 
 The bar opens the panels with `startWidget` on the bar's own monitor
 (`src/activity-panel.ts`, offset −12px and 6px below the current bar, size clamped to the monitor). The
@@ -60,11 +61,12 @@ path when you deploy (or check that the relative one works first).
 ## Code map (`zebar-cpu/src/`)
 
 - **Pages:** one entry per widget (`bar.tsx`, `panel.tsx` for CPU, `ram-panel.tsx`, `gpu-panel.tsx`, `storage-panel.tsx`,
-  `network-panel.tsx`, `clock-panel.tsx`, `settings-panel.tsx`), each with its HTML file in the pack root.
-- **Data:** `collector.ts` (the collector's address, `postToCollector` / `requestMetrics`, every response type),
+  `network-panel.tsx`, `clock-panel.tsx`, `settings-panel.tsx`, `windows-panel.tsx`), each with its HTML file in the pack root.
+- **Data:** `collector.ts` (the collector's address, `postToCollector` / `requestMetrics`, `processWindows`, every response type),
   `metrics-feed.ts` (the one-second history feeds), `process-history.tsx` (process lists and their 2 s polling),
   `settings.ts` (settings, the shared schema, `useSettings`), `local-store.ts` (every local-storage key), Zebar's
-  providers in `drives.tsx` (disk) and `network.tsx` (network).
+  providers in `drives.tsx` (disk) and `network.tsx` (network), `workspace-apps.ts` (GlazeWM workspaces and their apps),
+  `workspace-strip.ts` (keeping the shown workspace in view), `window-list.ts` (the window picker's rows and checks).
 - **Shared parts:** `bar-cards.tsx` (every bar card), `activity-panel.ts` (opening, sizing and closing popups; the bar's
   toggle), `panel-header.tsx`, `panel-section.tsx`, `panel-tabs.tsx`, `activity-parts.tsx` (summary cells, graph
   legend), `drive-tile.tsx`, `adapter-tile.tsx`, `meters.tsx` (meters, rings, `Quantity`, `formatPercent`, `peakOf`),
@@ -73,7 +75,8 @@ path when you deploy (or check that the relative one works first).
   popup: frame, header, cards, tiles, tabs, form controls `popup-button` / `popup-field` / `popup-error`),
   `process-table.css`, `settings.css`, and one file per popup for what only it has.
 - **Tests** (`tests/`, `npm test`) cover the pure helpers: formats, settings and the schema, the feed's sample merge,
-  the bar's panel toggle, process sorting and the I/O views, network helpers, and that CSS heat stops match `heat.ts`.
+  the bar's panel toggle, process sorting and the I/O views, network helpers, that CSS heat stops match `heat.ts`, the
+  workspace strip's scroll offsets, and the window picker's rows, filter, stored target and checks.
 
 ## Visual language: Refined Steel (`src/widget.css`, `src/activity-popup.css`, `src/heat.ts`)
 
@@ -137,6 +140,8 @@ weather (°C) → input language → **network** (connection icon and live rates
   a bare language code. The flags are bundled locally with their MIT license.
   [Flag Icons](https://github.com/lipis/flag-icons/tree/v7.3.2)
 - Clicking a workspace runs `focus --workspace <name>`. Clicking the tiling toggle runs `toggle-tiling-direction`.
+  **Right-click a workspace** (or press the Menu key or Shift+F10 on it) to open its windows in the window picker (below;
+  Settings → Workspaces, on by default). Left-click is unchanged.
 - **GlazeWM command strings: never quote arguments** (see PROJECT_STATE). The bar used `JSON.stringify` here until 2026-11-27, which broke workspace clicks and the binding-mode button.
 - The bar theme lives in `src/bar.css` and `src/bar-icon.tsx`: chamfered frames, consistent outline
   icons, and subtle per-widget tints. RAM is teal, GPU green, CPU blue, Storage ice blue, and Network
@@ -144,6 +149,15 @@ weather (°C) → input language → **network** (connection icon and live rates
   `%`. On narrow screens the middle cards scroll horizontally, and below 1040 px the bar drops Weather, below 840 px
   the battery (media queries in `bar.css`). Workspace controls have their own scroll area and the
   clock stays visible.
+- **Keeping the shown workspace in view** (`keepWorkspaceInView`, on by default; `workspace-strip.ts` and
+  `useWorkspaceStrip` in `bar.tsx`): when the workspace strip overflows, the bar scrolls it by the smallest amount that
+  shows this monitor's displayed workspace (with 16 px to spare, or all the way to an end when that's within 16 px),
+  after a workspace switch (Alt+N included), a workspace being added or removed, or a size change of the strip or a
+  button (display resize, icons arriving; a scoped `ResizeObserver`). Metric updates never move it, so a manual scroll
+  stays until something on the strip changes. A clipped edge fades faintly (`data-clip-start` / `data-clip-end`), and the
+  vertical wheel scrolls the strip sideways while it has room in that direction (a trackpad's sideways scroll is left
+  alone). Before this (W9, measured headlessly on 2026-12-12), switching to the last of ten workspaces left it hidden
+  at 1280 px @150 %, 1536 px @125 % and even 1920 px @100 %. Off: the strip behaves as before.
 - **Files:** `bar.tsx` holds the providers, the layout and the workspaces; `bar-cards.tsx` has every card:
   the shared `MetricCard` (RAM, CPU, GPU) with `metricTitle`, `StorageCard`, `NetworkCard`, and the Battery, Weather and
   Input language cards.
@@ -155,6 +169,9 @@ weather (°C) → input language → **network** (connection icon and live rates
 ## Workspace app icons
 
 - Each workspace button shows its number and then one icon per distinct app in that workspace, sorted by name.
+  Its accessible name and tooltip count repeated apps ("Workspace 12: Microsoft Edge (2 windows), Notepad").
+  **Settings → Workspaces → Show how many windows an app has** (`workspaceAppCounts`, off) adds a small count beside
+  such an icon.
 - `src/workspace-apps.ts` maps process names to Nerd Font glyph classes (`knownApps`, grouped by kind): browsers,
   Microsoft 365 (Teams, Outlook, Word, Excel, PowerPoint, OneNote, OneDrive), AI and chat apps (ChatGPT, Claude, the
   GitHub Copilot app, Discord, Signal, Slack, WhatsApp), development tools (VS Code, Visual Studio, JetBrains IDEs,
@@ -164,8 +181,8 @@ weather (°C) → input language → **network** (connection icon and live rates
 - An unknown app gets two-letter initials in a small pill instead: the first letters of its first two words
   (`ms-teams` → `MT`), or its first two letters for a one-word name.
 - Live updates: it runs its own `WmClient` and subscribes to window, workspace, monitor
-  and pause events, waiting 50 ms to batch bursts, then calls `queryWorkspaces`. If that
-  connection drops it falls back to the Zebar glazewm provider's data.
+  and pause events, waiting 50 ms to batch bursts, then calls `queryWorkspaces` (`watchWorkspaces`, which the window
+  picker reuses). If that connection drops it falls back to the Zebar glazewm provider's data.
 - The icons come from `src/workspace-icons.woff2`, a **subset** of the Nerd Fonts 3.5.1
   webfont (licence in `public/workspace-icons-LICENSE.txt`), with codepoints set in
   `src/workspace-icons.css`. **To add an app you need three things: an entry in
@@ -174,6 +191,38 @@ weather (°C) → input language → **network** (connection icon and live rates
   `SymbolsNerdFontMono-Regular.ttf` (one 2048-unit square per glyph) with fontTools: collect every `nf-…` class in
   `workspace-apps.ts`, look up its codepoint in that release's `glyphnames.json`, write one CSS rule per class, and
   subset the font to those codepoints as woff2 (`layout_features` empty).
+
+## Window picker (`src/windows-panel.tsx`, `src/window-list.ts`; roadmap W10, W11)
+
+A small popup that lists windows to focus one; it never moves, closes or changes a window or a process.
+
+- **From a workspace:** right-click a workspace button (or the Menu key / Shift+F10 on it). The picker opens under the
+  button on that bar's monitor, titled "Windows on 12", with that workspace's windows in GlazeWM's order. The same
+  workspace again closes it; another workspace reopens it for that one (`show` in `createPanelToggle`).
+- **From a process row** (CPU, RAM, GPU, Storage and Network popups): a **Show windows** button at the end of the
+  Process cell, seen on row hover or keyboard focus so the tables look as before (`processWindowList`, on). It opens the
+  picker top-right ("Windows of chrome.exe"); the popup it came from closes on blur. Exact windows come first: the
+  collector's `/process/windows` checks the PID together with the process's start time (sent with each CPU, RAM and
+  I/O row), so a PID that another process reused never matches. Then:
+  - a process with no windows of its own (a browser worker, a helper) says so and offers **All windows for this app**
+    (every window whose process has the same executable name, labelled as such);
+  - an ended (or reused) process says so and offers the same;
+  - windows GlazeWM doesn't manage are counted ("1 more not managed by GlazeWM"); if they're all it has, it says they
+    can't be focused from here;
+  - GPU rows (no start time) and an older collector (404) list the app's windows by name and say so.
+- **The list:** the filter field has focus; typing narrows by title, app, process or workspace (every word must match),
+  ↑ ↓ PageUp PageDown move, Enter or a click focuses. Esc clears the filter, then closes. The chip left of the field
+  ("Workspace 12 ×", "chrome.exe ×") or Backspace in an empty field shows every window, each with its workspace.
+  Rows show the app's glyph (or initials), title, app, and minimized / floating / fullscreen / focused.
+- **Enter checks first:** a fresh `queryWorkspaces`; the window must still exist and, from a workspace, still be on it
+  ("Microsoft Edge moved to workspace 13."); from a process's own windows the collector is asked again. Then
+  `focus --container-id <id>` (no quotes) and the picker closes.
+- **States:** loading, GlazeWM not answering, a workspace that isn't open any more, an empty workspace (with Show all
+  windows), no match for the filter. The count and these messages are in a `role="status"` line for screen readers; the
+  field is a combobox over a `listbox` with `aria-activedescendant`.
+- **Live and cheap:** the picker runs its own `WmClient` with the same event subscription as the bar's icons
+  (`watchWorkspaces`) only while open; no polling. The target is handed over in local storage (`windows-popup:target`,
+  `local-store.ts`), checked on read (`parseTarget`); a malformed one shows every window.
 
 ## CPU, RAM and GPU (front end)
 
@@ -348,6 +397,10 @@ Data comes from the collector; see [`zebar-collector.md`](zebar-collector.md) fo
   | `barOrder` | ordered item IDs | Battery, Storage, RAM, CPU, GPU, tiling direction, Weather, Input language, Network | Order of the configurable items on every bar |
   | `metricDisplay` | `storage/ram/cpu/gpu/network` → `graph` or `compact` | all `graph` | Graph or Compact per metric card (see Bar layout) |
   | `showInternetStatus` | boolean | `true` | Show the internet badge and its status text on the Network card |
+  | `keepWorkspaceInView` | boolean | `true` | Scroll an overflowing workspace strip to keep the shown workspace in view, fade clipped edges, wheel it sideways (Bar layout) |
+  | `workspaceWindowList` | boolean | `true` | Right-click (or the Menu key) on a workspace opens its windows in the window picker |
+  | `workspaceAppCounts` | boolean | `false` | A small window count beside a repeated app's icon on the workspace buttons |
+  | `processWindowList` | boolean | `true` | A Show windows button on the popups' process rows |
   | `languageDisplay` | `code`, `codeAndFlag`, `flag` | `codeAndFlag` | How the Input language card displays the active keyboard layout |
   | `batteryDisplay` | `both`, `number`, `icon` | `both` | What the battery card shows: icon and number, number only, icon only |
   | `drives` | letters or `null` | `null` = all | Drives in the storage card **and** popup. `null` shows every drive. Once one is hidden the list holds every letter A–Z except the hidden ones (`toggledDrives`), so a hidden drive stays hidden while unplugged and new drives still show. Showing every drive again saves `null` |
@@ -421,6 +474,14 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **W9–W11 (2026-12-12)** were checked with unit tests and headless Edge only (the real bar and popup pages with stubbed
+  Zebar, GlazeWM and Tauri and a fake collector; screenshots and measurements of the strip, the picker's states and a
+  process row), not yet in live Zebar. Open: the Menu key and Shift+F10 reaching a workspace button (the bar window
+  must have focus), the picker's placement under the button on a second monitor and at 125 % / 150 %, a real
+  `focus --container-id` for a minimized and a floating window, `/process/windows` on a real browser worker, an elevated
+  and a protected process, and a service. The installed `zpack.json` needs the new `windows` widget entry (Zebar
+  restart). The Settings popup's new Workspaces section was not seen live.
+- **Going back:** the picker opened from a process row doesn't return to the popup it came from; Esc just closes it.
 - The internet badge still needs a hands-on check in Zebar with a Wi-Fi or Ethernet link whose internet access
   has dropped. Windows decides when its status changes.
 - The 2026-12-11 build is deployed. The restarted bar and collector reported an active adapter and internet access.
@@ -523,6 +584,24 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
   checked; the change log below says what each change was.
 
 ## Change log
+
+### 2026-12-12 (bar workflows W9–W11)
+- **W9, keep the shown workspace in view:** reproduced first in headless Edge (ten workspaces; after a switch to the last
+  one it stayed hidden at 1280 px @150 %, 1536 px @125 % and 1920 px @100 %). New `workspace-strip.ts` (offsets, clipped
+  edges, wheel; tests with fractional bounds, no overflow, a clipped last item and resizes) and `useWorkspaceStrip` in
+  `bar.tsx`; fades in `bar.css`. After: visible in every case, a manual scroll survived the metric feed, the wheel
+  scrolled sideways, a resize re-revealed it.
+- **W10, a workspace's windows:** new `windows` widget (`windows.html`, `windows-panel.tsx` / `.css`, `zpack.json`,
+  `vite.config.ts`), `window-list.ts`, right-click / Menu key on workspace buttons (`bar.tsx`), `show` and placement
+  under a button in `activity-panel.ts`, `watchWorkspaces` and app counts in `workspace-apps.ts`, the count badge in
+  `workspace-icons.css`.
+- **W11, a process row's windows:** Show windows in `process-history.tsx` (`process-table.css`) for CPU, RAM, GPU,
+  Storage and Network; `processWindows` in `collector.ts`; process mode in the picker. Collector side in
+  [zebar-collector.md](zebar-collector.md#change-log).
+- New shared settings `keepWorkspaceInView`, `workspaceWindowList`, `workspaceAppCounts`, `processWindowList`
+  (`settings.ts`, `settings-schema.json`, `native/settings.rs`) in a new Settings → Workspaces section.
+- 41 widget tests, 50 collector tests, Clippy, `npm run build` and `installer\Test-Setup.ps1` passed. Not deployed;
+  live checks in the backlog. The launcher's Help (F1) doesn't list these bar features yet (backlog).
 
 ### 2026-12-11
 - Added the internet status badge to the Network card (`bar.tsx`, `bar-cards.tsx`, `bar.css`, `metrics-feed.ts`)

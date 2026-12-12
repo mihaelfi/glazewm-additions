@@ -294,6 +294,21 @@ and the calculator's pinned row on ordinary names.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
+- **Bar workflows W9–W11 (2026-12-12)** · `verify`. Built and checked headlessly only; needs the new collector, `dist\`
+  and the `windows` entry in the installed `zpack.json` together, then a Zebar restart. With 1, 3 and 4 monitors and the
+  screen profiles you use:
+  - W9: fill a narrow bar with workspaces, Alt+N to the last and back to the first; the shown one stays in view, a
+    faint fade marks the clipped side, the wheel over the strip scrolls it sideways; a manual scroll stays while
+    metrics update; at 125 % and 150 %, icons on and off, after a display resize. Settings → Workspaces off = as before.
+  - W10: right-click a workspace (and Tab to it, then the Menu key / Shift+F10): the picker opens under it on that
+    monitor without switching workspace; filter, ↑ ↓, Enter focuses (a minimized and a floating window too); the same
+    workspace again closes it, another one reopens for that one; Esc, ×, Backspace; an empty workspace; GlazeWM paused or
+    restarting. Left-click still switches. The count badge on and off; Narrator reads "Microsoft Edge (2 windows)".
+  - W11: hover a CPU / RAM / GPU / Storage / Network process row and Tab to its button; Show windows for an app window
+    process, a browser worker (no windows of its own → All windows for this app), a process that exits before Enter, an
+    elevated app, a service, a GPU row (by name). Nothing ever closes or changes.
+  - The Settings popup's Workspaces section; idle CPU of the bar unchanged (no new timers).
+
 - **Network internet badge (2026-12-11)** · `verify`. Deployed and verified the online collector feed. In Graph and
   Compact, check the badge while Wi-Fi or Ethernet
   stays connected through an internet outage and recovery. Turn off **Settings → Network → Show internet status
@@ -692,6 +707,16 @@ Follow-ups from the 2026-12-07 review (each `idea`):
   the tray icon over UI Automation of the notification area.
 
 ## Zebar: theme and layout
+- **Bar workflows W9–W11** (roadmap, `codex/launcher-design`) · `done 2026-12-12`, see Check by hand › Bar workflows ·
+  M. The shown workspace stays in view on a narrow bar; a right-click on a workspace or Show windows on a process row
+  opens the window picker (`zebar.md`, Window picker). Follow-ups, each `idea`:
+  - **Launcher Help for the bar's window picker** · S. F1 Help (`launcher/FeatureCatalog.cs`, "the bar") could list
+    "See a workspace's windows" (right-click a workspace) and "Find a busy process's windows" (Show windows on a process
+    row), with the S-track benchmark queries if its coverage tests ask for them. Left to the launcher's own session.
+  - **Open the picker's list in the launcher** · M. The spec's launcher route (`GlazeLauncher.exe --windows-on N`, a
+    "Windows on 12 ×" filter chip with Back and Help) would give window previews and Ctrl+K actions. Needs launcher work.
+  - **Back to the popup it came from** · S. From a process row, Esc could reopen the CPU / RAM / … popup.
+  - **Smoke check** · S. `Smoke-Check.ps1` could ask `/process/windows` without arguments (400) and for its own PID.
 - **Rename a screen profile** · `idea` · S. Profiles are named from their screens ("3 screens: 1920×1080 ×3"); a
   custom name such as "Office dock" was left out to keep it minimal.
 - **Tell docks with identical monitors apart** · `idea` · S. The key ignores monitor hardware, so two docks with the

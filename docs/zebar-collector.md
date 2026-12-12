@@ -47,14 +47,16 @@ warnings; keep it that way. Live, `installer\diagnostics\Smoke-Check.ps1` asks e
   the regular CPU, memory, and GPU sample shape, or `{ sequence, rates }` for `view=network`.
   `view=bar` (the bar) returns the regular sample plus `driveRates` and `networkRates` (per-adapter rates)
   for each second, for the bar's mini graphs.
-- `/memory/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak }] }` in bytes: the
+- `/memory/processes?window=<seconds>` → `{ window, processes: [{ name, pid, started, current, average, peak }] }` in bytes: the
   top 40 by average working set. `current` is exact; average and peak come from the memory history (see Sampling).
-- `/io/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak, currentRead,
+  `started` (here and in the CPU and I/O lists) is when the process started, in Unix milliseconds (its `FILETIME` is past
+  2^53, which a widget can't hold exactly); with the PID it names one process instance.
+- `/io/processes?window=<seconds>` → `{ window, processes: [{ name, pid, started, current, average, peak, currentRead,
   currentWrite, averageRead, averageWrite }] }`: the top 40 by average, like `/cpu/processes`. Values are reads plus
   writes in bytes per second (`peak` is the busiest one-second total); the `…Read` / `…Write` fields split the latest
   second and the average. These are all of a process's reads and writes (files, sockets, pipes, devices), the counters
   behind Task Manager's "I/O read/write bytes", not disk-only or network-only traffic.
-- `/cpu/processes?window=<seconds>` → `{ window, processes: [{ name, pid, current, average, peak }] }`: the top 40 by average.
+- `/cpu/processes?window=<seconds>` → `{ window, processes: [{ name, pid, started, current, average, peak }] }`: the top 40 by average.
   Values are % of **total** CPU (Task Manager style); `window` is the number of seconds covered.
 - `/gpu/processes?window=<seconds>` → `{ window, processes: [{ adapter, pid, name, current, average, peak, dedicated }] }`:
   the busiest engine's load in percent over the window, and dedicated memory in bytes (read at most every 3 s); the top
@@ -66,6 +68,12 @@ warnings; keep it that way. Live, `installer\diagnostics\Smoke-Check.ps1` asks e
   Without it the layout goes to the active profile (older Settings windows).
 - `/settings/profile/delete` (body `{ "key": "<key>" }`) → the same snapshot; 409 for the active profile, 404 for an unknown one.
 - `/timer`, `/timer/start?seconds=`, `/timer/clear?deadline=` (see Timer).
+- `/process/windows?pid=&started=` → `{ windows: [<handle>, …] }`: the visible top-level windows of one process
+  (`process_windows.rs`; `EnumWindows` + `GetWindowThreadProcessId`), as the handles GlazeWM reports, for the bar's window
+  picker. Asked only when someone picks Show windows on a process row; nothing runs on a timer. **400** for a missing or
+  malformed PID or start time, **410** when that process isn't running: its PID and start time must match the latest
+  process sample and, when the process can be opened (`GetProcessTimes`; not for protected processes), the system too,
+  so a PID that a newer process reused never answers.
 
 ## Sampling
 
@@ -236,9 +244,21 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
   backup paths are listed in [Zebar](zebar.md#backups).
 - Disk history is in memory and starts filling after each collector restart.
 - Volumes with no usable Windows logical disk counter show unavailable rates.
+- `/process/windows` trusts the latest one-second sample for protected processes (the system won't give their start
+  time); a PID reused within that second could still pass until the next sample. Not yet called on a live PC.
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-12 (bar workflows W11)
+- `started` (Unix ms) on the CPU, RAM and I/O process rows (`processes.rs`, `unix_millis`, `ProcessSampler::started`), and
+  the on-demand `/process/windows` endpoint (`process_windows.rs`, `server.rs`; `Win32_UI_WindowsAndMessaging` in
+  `Cargo.toml`, `Cargo.lock` unchanged). No sampling or other endpoint changes.
+- New shared settings `keepWorkspaceInView`, `workspaceWindowList`, `workspaceAppCounts`, `processWindowList`
+  (`settings.rs`), used by the bar ([Zebar](zebar.md#change-log)). An older collector drops them, so the widgets use
+  their defaults.
+- Tests: the start-time rule, reading this process's own start and windows, the endpoint's 400 / 410 / answer, and the
+  row's `started`. All 50 tests and Clippy (`-D warnings`) passed. Not deployed.
 
 ### 2026-12-11
 - Added machine-wide internet status from Windows Network List Manager (`Cargo.toml`, `network.rs`, `main.rs`,
