@@ -404,11 +404,39 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
 
 ### Actions on results
 
-- **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 and roadmap D1–D4) · `in progress` · L.
+- **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 and roadmap D1–D4) · `done`, see Check by
+  hand › Consistency and discovery · L.
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
   glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog; This window / Actions / Help buttons; searchable Help on F1; coverage test and point-of-use hints; Open folder with ›.
+  Left for later (from the same audit and roadmap):
+  - **Close tab from the launcher** · `idea` · M. Tab results (`^`) have no Close tab. Browser tabs could close
+    through the extension; Explorer tabs and tabs without it would need UI Automation on the tab strip.
+  - **A running `.exe` or app `.lnk` knows it's running** (audit F3.5) · `idea` · M. A file result always starts a new
+    instance; it could focus the running window like the app result does, with Ctrl+↵ for another one.
+  - **File preview** (audit F3.10) · `idea` · M. The preview pane shows windows, tabs, clipboard entries and plugin
+    pictures, not files; images and text files could reuse the picture and text previews.
+  - **Plugin query rows through the matcher** (audit F4.4, F8.3) · `idea` · S–M. Query-mode rows score `900 − 40·i` and can
+    top every built-in; clamp them, or let a plugin give a score or quality per item (protocol: optional field).
+  - **One penalty table for subtitle and keyword matches** (audit F4.7) · `idea` · S. Today −30 / −40 / −60 in several
+    providers; one table in `Search.cs` with tests. Changes the order, so behind a check of the pick log first.
+  - **Plugin-declared settings and timeouts** (audit F8.5) · `idea` · L. Already under Plugins as "a plugin describing its
+    own settings".
+  - **Aliases for query-mode plugin items** (audit F8.7) · `idea` · M. They work only when the plugin answers for the
+    alias text; the launcher could keep the item it saw and offer it for the alias.
+  - **Settings window label verbs** (audit F5.5) · `idea` · S. "Show / Keep / Offer / Draw / Detect / Act on" for similar
+    switches; one verb per kind of setting. Wording only, but many labels and SettingsIndex entries move together.
+  - **A "Recent memory" setting** · `idea` · S. Skipped: half-lives are stored per row in `ranking.db`, so a setting
+    would apply only to new uses; belongs with Result order › Tuning from the log.
+  - **`@N` for plugin items and web search** · `idea` · S. Left out: a plugin item has no target the launcher can place,
+    and a web search opens in the browser's existing window.
+  - **Discovery trial** (roadmap D5) · `idea` · S. Proposed, not run: seven tasks read aloud to someone who hasn't used
+    the launcher (move this window to 3; open Downloads in Terminal; copy a file's path; pin an app to Home; find the
+    clipboard entry from this morning; open a file on workspace 2 and stay; change the launcher's width), 60 s each,
+    once mouse-only and once keyboard-only, at 560, 640 and 720 DIP. Note the path taken, any wrong action run and
+    whether This window / Actions / Help or F1 was used. Target: 6 of 7 unaided per pass and no accidental runs; anything
+    missed becomes a hint, a catalog row or a wording change.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.
