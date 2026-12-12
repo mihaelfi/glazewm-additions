@@ -153,7 +153,8 @@ public partial class MainWindow : Window
     public void ToggleKeys()
     {
         if (!IsVisible) { ShowLauncher(SearchScope.Keys); return; }
-        if (_scope == SearchScope.Keys && !InActionMode && !Browsing) { HideLauncher(restoreFocus: true, "Keys toggled"); return; }
+        if (_scope == SearchScope.Keys && !InActionMode && !Browsing && !InHelp) { HideLauncher(restoreFocus: true, "Keys toggled"); return; }
+        if (InHelp) LeaveHelp(restore: false);
         if (InActionMode) CloseActions();
         if (Browsing) CloseBrowse(restore: false);
         if (_available.Contains(SearchScope.Keys)) SetScope(SearchScope.Keys, "");
@@ -280,6 +281,8 @@ public partial class MainWindow : Window
             HidePreview();
             Hide();
             _confirm.Cancel();
+            // Help's frame and whatever it came over are dropped: the next open starts fresh.
+            if (InHelp) LeaveHelp(restore: false);
             CloseActions();
             CloseBrowse(restore: false);
             StopSelectionMotion();

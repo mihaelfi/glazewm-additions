@@ -3,7 +3,9 @@ using System.Windows;
 namespace GlazeLauncher;
 
 /// <summary>A built-in action (GlazeWM command, script, or launcher control).</summary>
-internal sealed record LauncherCommand(string Title, string Subtitle, string Glyph, string? WmCommand, string? Internal = null)
+/// <param name="Words">Other words that find it exactly ("tips", "shortcuts" for Help).</param>
+internal sealed record LauncherCommand(string Title, string Subtitle, string Glyph, string? WmCommand, string? Internal = null,
+    string[]? Words = null)
 {
     public string UsageKey => "cmd:" + Title;
 }

@@ -26,7 +26,7 @@ public sealed class ProviderTests : IDisposable
     {
         Assert.Equal([
             "Toggle tiling direction", "Toggle floating", "Toggle fullscreen", "Redraw windows", "Reload GlazeWM config",
-            "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Aliases", "Re-index apps", "Quit launcher",
+            "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Help", "Aliases", "Re-index apps", "Quit launcher",
         ], CommandSearchProvider.Commands.Select(c => c.Title));
         Assert.Equal("cmd:Launcher settings", CommandSearchProvider.Commands[7].UsageKey);
     }
@@ -39,7 +39,7 @@ public sealed class ProviderTests : IDisposable
         Assert.Equal(["Reload GlazeWM config"], provider.Search(Context("reload")).Select(r => r.Item.Title));
         Assert.Empty(provider.Search(Context("reload @3")));
         Assert.Empty(provider.Search(Context("")));                                 // home: only recent ones
-        Assert.Equal(11, provider.Search(Context("", scope: SearchScope.Commands)).Count());
+        Assert.Equal(12, provider.Search(Context("", scope: SearchScope.Commands)).Count());
         var recents = new Dictionary<string, double> { ["cmd:Quit launcher"] = 1 };
         Assert.Equal(["Quit launcher"], provider.Search(Context("", recents: recents)).Select(r => r.Item.Title));
     }

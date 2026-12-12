@@ -39,6 +39,7 @@ public partial class MainWindow
         var state = new KeyState(InActionMode, Browsing, QueryBox.Text.Length == 0,
             QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length, _scope != SearchScope.All,
             _settings?.Current.Navigation.EmacsKeys ?? true);
+        if (InHelp) return HandleHelpKey(key, mods, state);
         switch (LauncherKeys.Match(key, mods, state))
         {
             case KeyCommand.Escape:
@@ -50,7 +51,7 @@ public partial class MainWindow
                 SettingsRequested?.Invoke();
                 return true;
             case KeyCommand.Help:
-                ShowKeysHelp();
+                ToggleHelp();
                 return true;
             case KeyCommand.BrowseSort or KeyCommand.BrowseSortReverse:
                 if (shift) _browser.ReverseSort();
@@ -100,16 +101,6 @@ public partial class MainWindow
         // Ctrl+C with text selected in the search box copies that text, as in any text box; without, the result's copy.
         if (key == Key.C && (mods & ~ModifierKeys.Alt) == ModifierKeys.Control && QueryBox.SelectionLength > 0) return false;
         return ctrl && TryShortcut(key, mods);
-    }
-
-    /// <summary>F1, the usual help key: the Keys cheat sheet (<c>!</c>) from anywhere in the launcher; again goes back to All.</summary>
-    private void ShowKeysHelp()
-    {
-        if (!_available.Contains(SearchScope.Keys)) return;
-        bool back = _scope == SearchScope.Keys && !InActionMode && !Browsing;
-        if (InActionMode) CloseActions();
-        if (Browsing) CloseBrowse(restore: false);
-        SetScope(back ? SearchScope.All : SearchScope.Keys, "");
     }
 
     /// <summary>F1 or Ctrl+K was used (or the home screen's tip was hidden): the tip has done its job, so

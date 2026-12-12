@@ -896,7 +896,7 @@ try {
         Write-SetupJson $statePath $newState
     }
 
-    Write-Host 'Glaze desktop setup finished. Press Alt+Space to open the launcher, then F1 to list every key.'
+    Write-Host 'Glaze desktop setup finished. Press Alt+Space to open the launcher, then F1 for Help (its first row lists every key).'
     if ($updateBrowser -or $browserChange.Added.Count) {
         foreach ($p in $browserTargets | Where-Object Mode -eq 'unpacked') {
             $page = if ($p.Browser -eq 'Edge') { 'edge://extensions' } else { 'chrome://extensions' }

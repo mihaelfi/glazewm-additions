@@ -53,7 +53,7 @@ public partial class MainWindow
 
     private void UpdateScopeStrip()
     {
-        ScopeRow.Visibility = InActionMode || Browsing ? Visibility.Collapsed : Visibility.Visible;
+        ScopeRow.Visibility = InActionMode || Browsing || InHelp ? Visibility.Collapsed : Visibility.Visible;
         UpdateLooseChip();
         foreach (var (scope, chip, name) in _chips)
         {

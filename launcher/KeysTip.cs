@@ -1,7 +1,7 @@
 namespace GlazeLauncher;
 
 /// <summary>
-/// The first-run tip (<c>home.keysTip</c>): one row on top of the home screen, "F1 lists every key, Ctrl+K acts on a
+/// The first-run tip (<c>home.keysTip</c>): one row on top of the home screen, "F1 is Help, Ctrl+K acts on a
 /// result". It never takes the first selection, so Enter on the home screen still runs the first recent item. Using
 /// either key (or Enter on the tip, which opens the Keys scope) or its "Hide this tip" action turns the setting off;
 /// Settings › Home screen turns it back on.
@@ -9,7 +9,7 @@ namespace GlazeLauncher;
 internal sealed class KeysTipSearchProvider(Func<bool> shown, Action dismiss) : ISearchProvider
 {
     public const string Id = "tip:keys";
-    public const string Title = "Tip: F1 lists every key, Ctrl+K acts on a result";
+    public const string Title = "Tip: F1 is Help (every key, and what the launcher can do), Ctrl+K acts on a result";
 
     public int Priority => 0;
     public ResultKind Kind => ResultKind.Workspace;

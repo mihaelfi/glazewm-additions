@@ -397,6 +397,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
         new("Sync workspaces to monitors", "Launcher · Ctrl+Alt+R", "",
             null, "sync"),
         new("Launcher settings", "Launcher · Ctrl+,", "", null, "settings"),
+        new("Help", "Launcher · F1 · what the launcher can do, searchable", "", null, "help", ["help", "tips", "shortcuts", "?"]),
         new("Aliases", "Launcher settings · every alias and its target", "\uE8EC", null, "aliases"),
         new("Re-index apps", "Launcher", "", null, "reindex"),
         new("Quit launcher", "Launcher", "", null, "quit"),
@@ -414,7 +415,9 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
 
         foreach (var command in Commands)
         {
-            var match = context.WithAlias(command.UsageKey, context.Match(command.Title), out var alias);
+            var byName = context.Match(command.Title);
+            if (command.Words?.Contains(context.Query.Text) == true) byName = new TextMatch(MatchQuality.Exact, 1000);
+            var match = context.WithAlias(command.UsageKey, byName, out var alias);
             if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(command.UsageKey) : !match.Found) continue;
 
             yield return new ProviderResult(new ResultItem
@@ -434,7 +437,11 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
     /// <summary>Run, and for a GlazeWM command Copy command, as the Keys scope's rows have.</summary>
     private IReadOnlyList<ResultAction> CommandActions(LauncherCommand command)
     {
-        var run = new ResultAction("Run", command.Glyph, () => actions.RunCommand(command), Id: "command.run");
+        // Help stays in the launcher: it opens over the results instead of closing them.
+        var run = command.Internal == "help"
+            ? new ResultAction("Open Help", command.Glyph, () => actions.RunCommand(command), Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage,
+                Id: "command.run")
+            : new ResultAction("Run", command.Glyph, () => actions.RunCommand(command), Id: "command.run");
         if (command.WmCommand is not { } wm) return [run];
         return
         [

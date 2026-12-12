@@ -125,8 +125,16 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **Ctrl+J and Ctrl+N move down, Ctrl+P up** (from the older launcher; `navigation.emacsKeys`, on by default), wrapping
   like ↓ ↑, in the results, folder browsing and the Ctrl+K list (its submenus and text-entry levels too). Ctrl alone:
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
-- **F1** shows the Keys cheat sheet (`!`) from anywhere in the launcher (the action list and folder browsing close
-  first); F1 again goes back to All.
+- **F1 is Help** (also the Help button, and the `help` command: `help`, `tips` or `shortcuts` in All or `>`; roadmap D3;
+  `MainWindow.Help.cs`, `HelpSearch.cs`): a view over whatever is on screen, searched with everyday words ("move current
+  window", "nickname", "zip", "timer", "launcher width"). Its first row is **Keyboard shortcuts** (the `!` list); with an
+  empty box it lists a few features for what was selected, then every feature by area (Windows, Workspaces, Search and
+  results, Files and folders, Browser, Clipboard, Settings, The bar, Keys, Plugins), each with its example and key.
+  `#`, `??`, `@3` and `*` are just characters there. Enter only **prepares** a feature, never runs it: a scope with text
+  ready (`?*.zip`), the `#` list or the selected result's Ctrl+K at that action, the settings window on that control, or
+  the Keys list; for the bar it shows the steps. A feature that's off says why (and which setting). F1 again or Esc puts
+  back exactly what Help came over: the scope, the text and caret, the selected row, an open action list with its
+  submenus and filter, a folder being browsed. Nothing in Help changes a setting, runs an action or asks a plugin.
 - **This window, Actions and Help buttons** (`home.discoveryButtons`, on; Settings › Appearance; roadmap D2): a fixed
   **This window #** chip left of the scope chips (outside their scrolling and Ctrl+Tab) opens the `#` list of the window
   that was in front; Back returns to the query, scope and selected row you had. At the bottom, **Actions Ctrl+K** (left;
@@ -140,8 +148,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   chords results' actions use are named once in `Chords` (Ctrl+↵ second action, Ctrl+Shift+↵ administrator, Ctrl+W close,
   Ctrl+Delete remove…). GlazeWM's own keys are all Alt or Alt+Shift (the installer's config; a hand-edited one may add
   Alt+Ctrl+Shift), so none of the launcher's Ctrl chords clash.
-- **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 lists every
-  key, Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
+- **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 is Help (every
+  key, and what the launcher can do), Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
   it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › Home
   screen › Keys tip shows it again. There's still no default `cheatSheetHotkey`: every candidate clashes (F1 is every app's
   help, Win+F1 Windows' help, Alt+F1 VS Code's accessibility help and Excel's chart, Shift+F1 and Ctrl+F1 Office keys,
@@ -1867,6 +1875,11 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     today's syntax as examples, the key from the key table, and a route that only prepares a view (a scope with text, the
     `#` list or Ctrl+K at an action, a settings control, the Keys list, or steps for the bar). Plugin scopes join it from
     their chip. No UI yet: Help (D3) reads it. Tests check every key, control, scope and action it names exists.
+  - **Searchable Help on F1** (roadmap D3; new `MainWindow.Help.cs` and `HelpSearch.cs`, `MainWindow.Input.cs`,
+    `.Search.cs`, `.Actions.cs`, `.Scopes.cs`, `.xaml.cs`, `SettingsWindow.Find.cs` `ShowSetting`, `App.xaml.cs` `help` and
+    `setting:<control>` commands, a `Help` command with the words `help`, `tips`, `shortcuts`, `KeysTip.cs`, the installer's
+    two "F1 lists every key" lines): see Using it. F1 used to jump to Keys and clear the query; Keys is now Help's first
+    row and `!` as before.
   - **This window, Actions and Help buttons** (roadmap D2; `MainWindow.xaml` `ChipButton` style, `ThisWindowButton`,
     `ActionsButton`, `HelpButton`; `MainWindow.Search.cs` `UpdateDiscoveryButtons`, `MainWindow.Actions.cs`,
     `MainWindow.Browse.cs`, `Sections.cs` `ActionsButtonText`, `home.discoveryButtons` on the Appearance page): see Using

@@ -81,7 +81,7 @@ public partial class MainWindow
 
     private void HelpButton_Click(object sender, RoutedEventArgs e)
     {
-        ShowKeysHelp();
+        ToggleHelp();
         QueryBox.Focus();
     }
 
@@ -436,6 +436,7 @@ public partial class MainWindow
     /// list, the highlighted row); Shift picks the "stay" variant.</summary>
     private void HandleEnter(ModifierKeys modifiers)
     {
+        if (InHelp) { RunHelpRow(); return; }
         if (InActionMode)
         {
             if (ActionList.SelectedItem is not ActionRow row || _actionItem is not { } owner) return;

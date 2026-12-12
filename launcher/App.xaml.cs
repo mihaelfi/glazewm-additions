@@ -350,6 +350,13 @@ public partial class App : Application
             case "plugins": _plugins?.LogStatus(); break;
             case "settings": OpenSettings(null); break;
             case "aliases": OpenSettings("aliases"); break;
+            // Help's route to one setting (FeatureRoute.LauncherSetting).
+            case var sc when sc.StartsWith("setting:", StringComparison.Ordinal):
+                OpenSettings(null);
+                _settingsWindow?.ShowSetting(sc[8..]);
+                break;
+            // Help (F1) on the launcher, also from the "help" command (Commands).
+            case "help": _window?.ShowHelp(); break;
             // Present mode on or off (also present:on / present:off, pipe only, for scripts and tests).
             case "present": _present?.Toggle(); break;
             case "present:on" or "present:off": _present?.SetOn(command.EndsWith("on")); break;

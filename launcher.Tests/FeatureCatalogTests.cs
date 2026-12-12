@@ -103,6 +103,62 @@ public sealed class FeatureCatalogTests : IDisposable
         Assert.Equal(FeatureState.NeedsContext, FeatureCatalog.BuiltIn.Single(f => f.Id == "search.alias").StateIn(FeatureContext.Everything).State);
     }
 
+    // ---- Help (roadmap D3) ----
+
+    private static List<ResultItem> Help(string text, ResultKind? selected = null, FeatureContext? context = null) =>
+        HelpSearch.Rows(FeatureCatalog.BuiltIn, context ?? FeatureContext.Everything, text, selected);
+
+    [Fact]
+    public void Help_opens_on_the_keys_then_suggestions_then_every_feature_by_area()
+    {
+        var rows = Help("", ResultKind.Window);
+        Assert.Equal(HelpSearch.KeysRowId, rows[0].Id);
+        Assert.Equal("Suggested", rows[1].Title);
+        Assert.Equal("help:window.bring", rows[2].Id);
+        Assert.Equal(FeatureCatalog.BuiltIn.Count, rows.Count(r => !r.IsHeader && r.Id != HelpSearch.KeysRowId) - rows.SkipWhile(r => r.Title != "Suggested").Skip(1)
+            .TakeWhile(r => !r.IsHeader).Count());
+        Assert.Contains(rows, r => r.IsHeader && r.Title == "The bar");
+        Assert.Equal("#", Help("").First(r => r.Id == "help:window.move").Keys);
+    }
+
+    [Theory]
+    [InlineData("move current window", "help:window.move")]
+    [InlineData("nickname", "help:search.alias")]
+    [InlineData("zip", "help:file.extension")]
+    [InlineData("timer", "help:bar.timer")]
+    [InlineData("launcher width", "help:settings.width")]
+    [InlineData("search online", "help:web.search")]
+    [InlineData("??", "help:web.search")]          // typed literally, matched against the examples
+    [InlineData("shortcuts", HelpSearch.KeysRowId)]
+    public void Help_finds_a_feature_by_everyday_words(string text, string first)
+    {
+        Assert.Equal(first, Help(text)[0].Id);
+    }
+
+    [Fact]
+    public void Help_says_why_a_feature_is_off_and_never_matches_letter_by_letter()
+    {
+        var none = new FeatureContext(new HashSet<SearchScope> { SearchScope.All }, FrontWindow: false, GlazeWm: true, WebSearch: true);
+        var tabs = Help("tab", context: none).First(r => r.Id == "help:tab.find");
+        Assert.Contains("turned off", tabs.Subtitle);
+        Assert.Empty(Help("qzxv"));
+        Assert.Equal("Go there", HelpSearch.Verb(FeatureCatalog.BuiltIn.Single(f => f.Id == "tab.find"), FeatureState.Available));
+        Assert.Equal("Open the setting", HelpSearch.Verb(FeatureCatalog.BuiltIn.Single(f => f.Id == "settings.width"), FeatureState.Available));
+    }
+
+    [Fact]
+    public void Help_is_a_command_too_and_tips_or_shortcuts_find_it()
+    {
+        var provider = new CommandSearchProvider(TestData.Actions(_dir));
+        foreach (var text in new[] { "help", "tips", "shortcuts" })
+        {
+            var hit = provider.Search(new SearchContext(Query.Parse(text), TestData.Snapshot(), new Dictionary<string, double>(),
+                AliasBook.NoHits, SearchScope.Commands)).First();
+            Assert.Equal(("Help", MatchQuality.Exact), (hit.Item.Title, hit.Match.Quality));
+            Assert.True(hit.Item.Actions(new ActionContext(TestData.Snapshot(), null))[0].Flags.HasFlag(ActionFlags.KeepOpen));
+        }
+    }
+
     [Fact]
     public void Plugin_scopes_join_the_catalog_from_their_chip_only()
     {

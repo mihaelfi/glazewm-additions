@@ -18,6 +18,8 @@ public partial class MainWindow
     {
         Placeholder.Visibility = QueryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_settingText) return;
+        // Help searches the feature catalog; "#", "??" and the prefixes are just characters there.
+        if (InHelp) { RenderHelp(); return; }
         // "#" typed first in All: the actions of the window that was in front (FrontWindow.cs).
         if (_scope == SearchScope.All && !InActionMode && !Browsing && _front is { Enabled: true }
             && QueryBox.Text.Length > 0 && QueryBox.Text[0] == FrontWindowSource.Prefix)
@@ -93,6 +95,8 @@ public partial class MainWindow
 
     private void Refresh(bool keepSelection)
     {
+        // Late results while Help is shown only update the caches; Help keeps its rows.
+        if (InHelp) { RenderHelp(); return; }
         UpdateLooseChip();
         // The search box holds the action filter while the action list is open; the results wait.
         if (InActionMode) return;
@@ -217,7 +221,7 @@ public partial class MainWindow
         ActionsButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on) return;
         ActionsButtonText.Text = Scopes.ActionsButtonText(_footerActions, InActionMode);
-        ActionsButton.IsEnabled = InActionMode || _footerActions is { Count: > 0 };
+        ActionsButton.IsEnabled = !InHelp && (InActionMode || _footerActions is { Count: > 0 });
     }
 
     private void UpdateFooterText()
@@ -233,6 +237,7 @@ public partial class MainWindow
 
     private void UpdateFooterParts()
     {
+        if (InHelp) { UpdateHelpFooter(); return; }
         if (InActionMode) { UpdateActionFooter(); return; }
         if (Browsing) { UpdateBrowseFooter(); return; }
 

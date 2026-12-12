@@ -46,7 +46,7 @@ internal sealed record FeatureDefinition(string Id, string Title, string Summary
     public (FeatureState State, string? Why) StateIn(FeatureContext context) => Availability?.Invoke(context) ?? (FeatureState.Available, null);
 
     /// <summary>The key it's on, as keycaps ("Ctrl+K"), from the one key table; null when it has none.</summary>
-    public string? Keys => ShortcutId is { } id && LauncherKeys.ById(id) is { } entry ? string.Join(" ", entry.Combos) : null;
+    public string? Keys => ShortcutId is { } id && LauncherKeys.ById(id) is { } entry ? string.Join("   ", entry.Combos) : null;
 }
 
 /// <summary>

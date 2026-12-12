@@ -175,6 +175,7 @@ public partial class App
         _ = shortcutIndex.StartAsync();
         openWith.CandidatesChanged += _window.RefreshActionInput;
         _window.SettingsRequested += () => OpenSettings(null);
+        _window.SettingRequested += control => Execute(control is null ? "settings" : "setting:" + control);
         var hwnd = _window.Prepare();
         HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
         // WM_CLIPBOARDUPDATE on the launcher's own window (no polling); the switch starts and stops it.

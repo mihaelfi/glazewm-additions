@@ -136,8 +136,8 @@ internal static class LauncherKeys
         Footer: "Esc close");
     public static readonly LauncherKey Settings = new("settings", "Launcher settings", [Ctrl(Key.OemComma, KeyCommand.Settings)],
         Shown: ["Ctrl+,"]);
-    public static readonly LauncherKey Help = new("help", "Keys: this list (again: back to All)",
-        [new(Key.F1, ModifierKeys.None, KeyCommand.Help)]);
+    public static readonly LauncherKey Help = new("help", "Help: search what the launcher can do (again: back where you were)",
+        [new(Key.F1, ModifierKeys.None, KeyCommand.Help)], Footer: "F1 help");
     public static readonly LauncherKey BrowseSort = new("browse.sort", "Sort / reverse the sort while browsing",
         [Ctrl(Key.S, KeyCommand.BrowseSort, Browsing), Ctrl(Key.S, KeyCommand.BrowseSortReverse, Browsing, shift: true)]);
     public static readonly LauncherKey BrowseUp = new("browse.up", "Up a folder while browsing",

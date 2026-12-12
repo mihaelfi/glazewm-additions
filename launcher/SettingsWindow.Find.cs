@@ -169,6 +169,15 @@ public partial class SettingsWindow
         return block;
     }
 
+    /// <summary>Shows a setting by its control name (the launcher's Help): its page, scrolled to, focused and marked.</summary>
+    public void ShowSetting(string control)
+    {
+        _pageRequested = true;
+        _findables ??= BuildFindables();
+        if (_findables.FirstOrDefault(f => f.Entry.Id == control) is not { } found) { ShowPage(control); return; }
+        Jump(new ListBoxItem { Tag = found });
+    }
+
     /// <summary>Opens the hit's page, scrolls to the setting, focuses it and marks it.</summary>
     private void Jump(ListBoxItem item)
     {
