@@ -71,6 +71,32 @@ internal static class IndexStarter
         }
     }
 
+    /// <summary>"Start file search" from the results: starts GlazeIndex now, whatever <c>fileIndex.autoStart</c> says and
+    /// however recent the last attempt. Returns whether it was started.</summary>
+    public static bool StartNow()
+    {
+        var settings = _settings?.Invoke() ?? new FileIndexSettings();
+        try
+        {
+            if (Candidates(settings).FirstOrDefault(FileExists) is not { } exe)
+            {
+                LogOnce($"can't start GlazeIndex: {ExeName} not found ({string.Join(", ", Candidates(settings))}); set fileIndex.exePath");
+                ActionOutcome.Fail();
+                return false;
+            }
+            lock (Gate) _lastAttempt = Now();
+            Start(exe);
+            Log.Info($"GlazeIndex started from the launcher: {exe} --user");
+            return true;
+        }
+        catch (Exception e)
+        {
+            LogOnce($"can't start GlazeIndex: {e.Message}");
+            ActionOutcome.Fail();
+            return false;
+        }
+    }
+
     /// <summary>At launcher start: if GlazeIndex doesn't answer within a moment, start it (background thread).</summary>
     public static void EnsureRunningSoon() => Background.Run("index: start check", async () =>
     {

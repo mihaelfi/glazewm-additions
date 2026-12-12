@@ -135,8 +135,10 @@ public class IndexClientTests
     private static SearchContext Context(string text, SearchScope scope = SearchScope.All) =>
         new(Query.Parse(text), TestData.Snapshot(), new Dictionary<string, double>(), AliasBook.NoHits, scope);
 
+    /// <summary>The file rows' paths (not the "isn't running" row).</summary>
     private static List<string> Paths(FileSearchProvider provider, string text, SearchScope scope = SearchScope.All) =>
-        provider.Search(Context(text, scope)).Select(r => r.Item.Id["path:".Length..]).ToList();
+        provider.Search(Context(text, scope)).Where(r => r.Item.Id.StartsWith("path:", StringComparison.Ordinal))
+            .Select(r => r.Item.Id["path:".Length..]).ToList();
 
     [Fact]
     public async Task An_empty_answer_replaces_a_path_only_interim_hit_and_tells_the_window()
@@ -257,7 +259,11 @@ public class IndexClientTests
     {
         var index = new FakeIndex { Answer = _ => null, RetryAfter = new DateTime(2026, 12, 12, 10, 0, 15, DateTimeKind.Utc) };
 
+        // No file rows; one row says file search isn't running, and Enter on it starts GlazeIndex.
         Assert.Empty(index.Search("report"));
+        var status = Assert.Single(index.Provider.Search(Context("report"))).Item;
+        Assert.Equal(("files:status", "File search isn't running"), (status.Id, status.Title));
+        Assert.Equal("files.start", Assert.Single(status.Actions(new ActionContext(TestData.Snapshot(), null))).Id);
         Assert.Equal("File index not reachable; retrying shortly", index.Provider.StatusFor("report"));
         Paths(index.Provider, "report"); // a redraw before the back-off ends: no request
         Assert.Single(index.Asked);
@@ -301,6 +307,7 @@ public class IndexClientTests
     {
         var index = new FakeIndex { Answer = _ => throw new InvalidOperationException("boom") };
         Assert.Empty(index.Search("report"));
+        Assert.Equal("files:status", Assert.Single(index.Provider.Search(Context("report"))).Item.Id);
 
         index.Answer = _ => new IndexReply("", [FakeIndex.Hit(@"C:\a\notes.txt")], true);
         Assert.Single(index.Search("notes"));

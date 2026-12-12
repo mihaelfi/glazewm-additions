@@ -8,8 +8,9 @@ internal sealed record ScopeInfo(SearchScope Scope, string Name, char? Prefix, s
 /// <param name="Kinds">The kinds of result it shows (All shows every kind).</param>
 /// <param name="LooseHint">The placeholder mentions <c>*</c> (any order): where it changes the matching. Not Files, where
 /// GlazeIndex matches words in any order anyway; All's own placeholder mentions it already.</param>
+/// <param name="Empty">The footer's line when the scope has nothing to list yet (empty box): why, and how to fill it.</param>
 internal sealed record ScopeChip(SearchScope Scope, string Name, char? Prefix, string Placeholder, string Legend, ResultKind[] Kinds,
-    bool LooseHint = false)
+    bool LooseHint = false, string? Empty = null)
 {
     public ScopeInfo Info => new(Scope, Name, Prefix, Placeholder);
 }
@@ -27,17 +28,20 @@ internal static class Scopes
         new(SearchScope.All, "All", null, "Apps, windows, files…   * any order   @3 → ws 3", "", []),
         new(SearchScope.Apps, "Apps", '.', "Search apps…", "apps", [ResultKind.App], LooseHint: true),
         new(SearchScope.Windows, "Open windows", '<', "Search open windows and tabs…", "windows and tabs",
-            [ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab], LooseHint: true),
+            [ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab], LooseHint: true, Empty: "No windows open (GlazeWM lists them)"),
         new(SearchScope.Tabs, "Tabs", '^', "Search browser and Explorer tabs…", "tabs",
-            [ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite], LooseHint: true),
-        new(SearchScope.Files, "Files", '?', "Search files and folders…", "files", [ResultKind.File, ResultKind.Shortcut, ResultKind.Path]),
+            [ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite], LooseHint: true,
+            Empty: "No tabs: open Chrome, Edge or Explorer tabs, or add a favorites folder in Settings › Browser & tabs"),
+        new(SearchScope.Files, "Files", '?', "Search files and folders…", "files", [ResultKind.File, ResultKind.Shortcut, ResultKind.Path],
+            Empty: "Type 3 letters to search files, *.zip for a type"),
         new(SearchScope.Env, "Env", '%', "Search environment variables and folders…", "env", [ResultKind.Env]),
         new(SearchScope.Commands, "Commands", '>', "Search commands…", "commands", [ResultKind.Command], LooseHint: true),
         new(SearchScope.Settings, "Windows settings", '$', "Search Windows settings and Control Panel…", "Windows settings", [ResultKind.Setting], LooseHint: true),
         new(SearchScope.Calculator, "Calculator", '=', "Calculate: 2^10, sqrt(2), 200 + 15%, 0xff in bin, 1.5GB in MB…", "calculator",
-            [ResultKind.Calculation]),
+            [ResultKind.Calculation], Empty: "Type a sum: 2^10, 15% of 80, 1.5GB in MB"),
         new(SearchScope.Keys, "Keys", '!', "Search GlazeWM and launcher keys…", "keys", [ResultKind.Key], LooseHint: true),
-        new(SearchScope.Clipboard, "Clipboard", '"', "Search clipboard history…", "clipboard", [ResultKind.Clipboard], LooseHint: true),
+        new(SearchScope.Clipboard, "Clipboard", '"', "Search clipboard history…", "clipboard", [ResultKind.Clipboard], LooseHint: true,
+            Empty: "Nothing copied yet: text, images and files you copy show here"),
     ];
 
     public static ScopeChip Chip(SearchScope scope) => List.First(s => s.Scope == scope);
@@ -46,6 +50,18 @@ internal static class Scopes
         List.FirstOrDefault(s => s.Prefix == c) is { Prefix: not null } hit ? hit.Scope : null;
 
     public static string Placeholder(SearchScope scope) => Chip(scope).Placeholder;
+
+    /// <summary>The footer of a scope with nothing to list on an empty box (<see cref="ScopeChip.Empty"/>, else "Type to search").</summary>
+    public static string EmptyFooter(SearchScope scope) =>
+        $"{List.FirstOrDefault(s => s.Scope == scope)?.Empty ?? "Type to search"}   {LauncherKeys.AllHint}   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}";
+
+    /// <summary>The footer's Ctrl+K part: how many of the result's other actions have no key of their own in the footer
+    /// ("Ctrl+K +4 actions"), so a shortcut-less one (Move to monitor, Pin to Home) isn't missed.</summary>
+    public static string ActionsHint(IReadOnlyList<ResultAction> actions)
+    {
+        int more = actions.Skip(1).Count(a => !a.IsInert && a.Shortcut is null && !(a.IsSubmenu && a.Hint is not null));
+        return more > 0 ? $"Ctrl+K +{more} actions" : LauncherKeys.ActionsHint;
+    }
 
     /// <summary>What the search box shows when empty: the scope's placeholder, with the loose prefix mentioned where it
     /// changes the matching (<see cref="ScopeChip.LooseHint"/>).</summary>

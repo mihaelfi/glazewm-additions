@@ -83,7 +83,7 @@ internal sealed class FolderBrowser(IndexClient client)
         var key = new ListingKey(path, Sort, Reversed);
         if (_downFor == key)
         {
-            rows.Add(Info("File search isn't running", "Folder browsing needs GlazeIndex (docs/indexer.md)"));
+            rows.Add(Info("File search isn't running", "Folder browsing needs GlazeIndex; it starts by itself (Settings › File index), try again in a moment"));
             return rows;
         }
         if (_listingFor != key) RequestListing(key);

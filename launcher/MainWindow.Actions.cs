@@ -240,7 +240,8 @@ public partial class MainWindow
         bool input = _levels.Count > 0 && _levels[^1].Input is not null;
         if (ActionList.SelectedItem is not ActionRow row)
         {
-            Footer.Text = input ? $"Type, then ↵   {LauncherKeys.BackHint}" : $"No matching actions   {LauncherKeys.LeftBackHint}   {LauncherKeys.BackHint}";
+            // ← goes back only with an empty box; one back hint either way.
+            Footer.Text = (input ? "Type, then ↵   " : "No matching actions   ") + (QueryBox.Text.Length == 0 ? LauncherKeys.BothBackHint : LauncherKeys.BackHint);
             return;
         }
         if (row.Action.IsInert)
@@ -257,8 +258,7 @@ public partial class MainWindow
         if (row.Action.Shifted is { } shifted) parts.Add("Shift+↵ " + shifted.Title);
         if (ActionList.Items.Count > 1) parts.Add(LauncherKeys.RowHint);
         // ← only goes back with an empty box; in a text-entry level it moves the caret otherwise.
-        if (!input || QueryBox.Text.Length == 0) parts.Add(LauncherKeys.LeftBackHint);
-        parts.Add(LauncherKeys.BackHint);
+        parts.Add(QueryBox.Text.Length == 0 ? LauncherKeys.BothBackHint : LauncherKeys.BackHint);
         Footer.Text = string.Join("   ", parts);
     }
 

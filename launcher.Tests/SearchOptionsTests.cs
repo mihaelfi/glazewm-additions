@@ -181,6 +181,17 @@ public sealed class SearchOptionsTests : IDisposable
     }
 
     [Fact]
+    public void An_empty_scope_says_why_and_the_footer_counts_the_actions_without_a_key()
+    {
+        Assert.StartsWith("No tabs: open Chrome, Edge or Explorer tabs", Scopes.EmptyFooter(SearchScope.Tabs));
+        Assert.StartsWith("Type to search   Backspace all results", Scopes.EmptyFooter(SearchScope.Apps));
+
+        ResultAction Row(string title, KeyChord? key = null) => new(title, "", () => Task.CompletedTask, Shortcut: key);
+        Assert.Equal("Ctrl+K +2 actions", Scopes.ActionsHint([Row("Open"), Row("New window", KeyChord.CtrlEnter), Row("Copy path"), Row("Pin")]));
+        Assert.Equal("Ctrl+K actions", Scopes.ActionsHint([Row("Open"), Row("Close", Chords.Close)]));
+    }
+
+    [Fact]
     public void The_home_footer_lists_the_available_prefixes()
     {
         Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   % env   > commands   $ Windows settings   = calculator   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",

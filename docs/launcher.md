@@ -809,6 +809,10 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   location and shell, copy, aliases and ranking, then close and destructive rows; Ctrl+1–0 then hit the same kind of row on
   similar results. A plugin's own actions keep the chords it declared. The Keys list's Ctrl+↵ line follows the switch.
 - **Explorer tabs** also have **Open in new window** (another Explorer window on the tab's folder).
+- **The footer counts what has no key:** its Ctrl+K part reads `Ctrl+K +4 actions` when that many of the result's other
+  actions have no key shown in the footer (Move to monitor ›, Pin to Home…), else `Ctrl+K actions`
+  (`Scopes.ActionsHint`). In the action list one hint says how to go back: `Esc ← back` with an empty box, `Esc back`
+  while it has text (← moves the caret then).
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
@@ -1829,6 +1833,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     test and documented with why tabs win a tie (Using it › Sections), as is which providers keep letter-by-letter
     matches in All and the three tie-break orders. `search.openWindowsFirst` off now also applies to the home screen's
     Open windows and empty scope lists. The audit's coarse tab keys were already fixed (`RankKey` per page and path).
+  - **Failures and empty scopes say so** (`FileSearchProvider.StatusRow`, `IndexStarter.StartNow`, `FolderBrowser.cs`,
+    `Sections.cs` `ScopeChip.Empty`/`EmptyFooter`/`ActionsHint`, the footers in `MainWindow.Search.cs` and `.Actions.cs`):
+    while GlazeIndex can't be reached, All and Files show "File search isn't running" where the files would be, and Enter
+    starts it (whatever `fileIndex.autoStart` says); folder browsing's note no longer points at a developer doc; an empty
+    Windows, Tabs, Files or Calculator scope says why and how to fill it, as Clipboard did; the footer counts the actions
+    without a key; the action list's footer has one back hint.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

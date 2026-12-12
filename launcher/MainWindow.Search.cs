@@ -254,8 +254,7 @@ public partial class MainWindow
                 (SearchScope.All, _) when CurrentQuery.WorkspaceToken is { } ws =>
                     $"Nothing here opens on ws {_wm.LabelFor(_wm.ResolveWorkspace(ws) ?? ws)}: apps, windows, tabs, files, folders, favorites and settings pages can   {LauncherKeys.CloseHint}",
                 (SearchScope.All, _) => $"No matches   {LooseHint}{LauncherKeys.CloseHint}",
-                (SearchScope.Clipboard, 0) => $"Nothing copied yet: text, images and files you copy show here   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
-                (_, 0) => $"Type to search   {LauncherKeys.AllHint}   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
+                (_, 0) => Scopes.EmptyFooter(_scope),
                 _ => $"No {scopeName} match   {LooseHint}{LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
             };
             return;
@@ -265,7 +264,7 @@ public partial class MainWindow
         // (a launcher key in the cheat sheet) isn't offered on ↵.
         var parts = new List<string>();
         if (!actions[0].IsInert) parts.Add("↵ " + actions[0].Title);
-        if (actions.Count > 1) parts.Add(LauncherKeys.ActionsHint);
+        if (actions.Count > 1) parts.Add(Scopes.ActionsHint(actions));
         foreach (var action in actions.Skip(1))
         {
             if (action.IsInert) continue; // e.g. "Run as administrator" on a Store app: listed in Ctrl+K with the reason

@@ -267,6 +267,8 @@ internal static class LauncherKeys
     public static string ScopeHint => Footer(Scope);
     public static string CloseHint => Footer(Escape);
     public const string BackHint = "Esc back";
+    /// <summary>Esc and ← both go back (the action list with an empty box): one hint, not two.</summary>
+    public const string BothBackHint = "Esc ← back";
     public static string ActionsHint => Footer(Actions);
     public static string LeftBackHint => Footer(ActionsBack);
     public static string RowHint => Footer(RunRow);

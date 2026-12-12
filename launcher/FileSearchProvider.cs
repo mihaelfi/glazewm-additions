@@ -127,8 +127,24 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         var list = new List<ProviderResult>(hits.Count);
         foreach (var hit in hits)
             if (!known.Contains(hit.Path) && !IsInside(hit.Path, shortcutRoots)) list.Add(ToResult(hit, context, sort, list.Count, buildFolders));
+        // GlazeIndex didn't answer: say so where the files would be, with a way to start it, instead of an empty section.
+        bool down;
+        lock (_gate) down = _cachedState == FileIndexState.Unreachable && _cachedQuery?.Text == text;
+        if (down) list.Add(new ProviderResult(StatusRow(), new TextMatch(MatchQuality.Substring, -1000)));
         return list;
     }
+
+    /// <summary>The row shown while GlazeIndex can't be reached: Enter starts it (<see cref="IndexStarter.StartNow"/>).</summary>
+    internal static ResultItem StatusRow() => new()
+    {
+        Id = "files:status",
+        Title = "File search isn't running",
+        Subtitle = "↵ starts GlazeIndex · it starts by itself with Settings › File index › Start automatically",
+        Glyph = Glyphs.Info,
+        UsageKey = "",
+        Actions = _ => [new ResultAction("Start file search", Glyphs.Run, () => { IndexStarter.StartNow(); return Task.CompletedTask; },
+            Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage, Id: "files.start")],
+    };
 
     private static readonly SearchSettings DefaultSearch = new();
 
