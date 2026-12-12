@@ -175,6 +175,7 @@ public partial class MainWindow
     {
         if ((e.OriginalSource as FrameworkElement)?.DataContext is not ResultItem item) return;
         Results.SelectedItem = item;
+        _selection.UserMoved();
         HandleEnter(Keyboard.Modifiers);
         e.Handled = true;
     }

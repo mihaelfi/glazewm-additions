@@ -394,8 +394,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 else if (count > cap) ranked.Add(ShowAll($"Show all {total} in {provider.SectionTitle}", info.Scope));
             }
         }
-        // A pinned row (a calculator result) already answers the query.
-        if (searched && !answered && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
+        // A pinned row (a calculator result) already answers the query. Files never get it (GlazeIndex matches the words in
+        // any order already), nor does a query with file filters (*.zip, sort:size), where "*" would only rewrite it.
+        if (searched && !answered && OffersLoose(query, scope) && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
         foreach (var item in ranked) if (!item.IsHeader) item.Highlight(terms);
         return Finish(ranked, topId, keyed.Count + pinned.Count, query.Text, learn);
     }
@@ -471,6 +472,11 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     /// <summary>At most this many weak results still offer the loose search (<see cref="SuggestsLoose"/>).</summary>
     public const int LooseSuggestionMaxResults = 2;
+
+    /// <summary>The scope and query can offer the loose search at all ("Try *…" and the footer's "* any order"): not in
+    /// Files, and not for a query with file filters (<see cref="FileQuery.HasFilter"/>).</summary>
+    public static bool OffersLoose(Query query, SearchScope scope) =>
+        !query.Loose && scope != SearchScope.Files && !FileQuery.HasFilter(query.Text);
 
     /// <summary>Offer "Try *…" (when some provider was searched at all) for a query of two or more words that isn't loose already and found nothing, or at most
     /// <see cref="LooseSuggestionMaxResults"/> results that are all weak: below <see cref="MatchQuality.Words"/> (no word of

@@ -59,12 +59,13 @@ public partial class MainWindow
         Refresh(keepSelection: false);
     }
 
-    /// <summary>The footer's "* any order" hint: shown while two or more words are typed without <c>*</c>.</summary>
-    private string LooseHint => CurrentQuery is { Loose: false } q && new SearchTerms(q.Text).MultiWord
+    /// <summary>The footer's "* any order" hint: shown while two or more words are typed without <c>*</c>, where the loose
+    /// search is offered (<see cref="SearchEngine.OffersLoose"/>).</summary>
+    private string LooseHint => CurrentQuery is { Loose: false } q && new SearchTerms(q.Text).MultiWord && SearchEngine.OffersLoose(q, _scope)
         ? $"{Query.LoosePrefix} any order   " : "";
 
-    /// <summary>When the results were last rendered for a new query or scope (not a refresh).</summary>
-    private DateTime _freshRender;
+    /// <summary>Which row stays selected when the results are rebuilt, and whether the user moved the selection.</summary>
+    private readonly SelectionTracker _selection = new();
 
     /// <summary>The latest search's top result, its text and scope (for <see cref="TopHold"/>), and the trace of top
     /// results while typing (for the pick log).</summary>
@@ -100,13 +101,10 @@ public partial class MainWindow
         var query = CurrentQuery;
         // Keep a selection the user moved; the first row follows the new results. Right after the query changed, a
         // refresh (a provider answering late) keeps the selected row even when it's the first, so the row the user
-        // sees selected is the one Enter runs.
-        if (!keepSelection) _freshRender = DateTime.UtcNow;
-        int firstRow = Results.ItemsSource is List<ResultItem> shown ? ResultItem.FirstSelectable(shown) : 0;
-        var previousId = SelectionHold.KeepId(keepSelection, Results.SelectedIndex, firstRow, (Results.SelectedItem as ResultItem)?.Id,
-            DateTime.UtcNow - _freshRender);
+        // sees selected is the one Enter runs; an automatic "Try *…" hint gives way to real results (SelectionTracker).
+        var previous = Results.SelectedItem as ResultItem;
         // The top result doesn't jump while typing on or when late results come (TopHold).
-        var hold = TopHold.For(keepSelection, Results.SelectedIndex > firstRow, _topId, _topText, query.Text, _topScope == _scope);
+        var hold = TopHold.For(keepSelection, keepSelection && _selection.Moved, _topId, _topText, query.Text, _topScope == _scope);
         var items = _search.Search(query, _wm, _scope, hold);
         (_topId, _topText, _topScope) = (_search.LastTopId, query.Text, _scope);
         if (query.Text.Length == 0) _trace.Reset();
@@ -117,10 +115,10 @@ public partial class MainWindow
         StopSelectionMotion();
         Results.ItemsSource = items;
         Results.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (items.Count > 0)
+        int chosen = _selection.Choose(items, previous, keepSelection);
+        if (chosen >= 0)
         {
-            int kept = previousId is null ? -1 : items.FindIndex(item => item.Id == previousId);
-            Results.SelectedIndex = kept >= 0 ? kept : Math.Max(0, ResultItem.FirstSelectable(items));
+            Results.SelectedIndex = chosen;
             if (Results.SelectedIndex <= 2) Results.ScrollIntoView(items[0]); // the "Top hit" header (or the tip) too
             Results.ScrollIntoView(Results.SelectedItem);
         }

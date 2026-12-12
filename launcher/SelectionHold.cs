@@ -9,12 +9,52 @@ internal static class SelectionHold
     public static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(300);
 
     /// <summary>The id of the row to keep selected, or null to select the first row. A new query or scope
-    /// (<paramref name="keepSelection"/> false) always starts at the first row; a refresh keeps a row the user moved to,
-    /// and within <see cref="Hold"/> of the new query also the first row.</summary>
-    public static string? KeepId(bool keepSelection, int selectedIndex, int firstRow, string? selectedId, TimeSpan sinceNewQuery)
+    /// (<paramref name="keepSelection"/> false) always starts at the first row. A refresh keeps a row the user moved to
+    /// (<paramref name="userMoved"/>, even back onto the first row) while it's there, and within <see cref="Hold"/> of the
+    /// new query also the automatically selected first row, unless that's the "Try *…" hint (<paramref name="hint"/>): a
+    /// real result that arrives late takes over from it.</summary>
+    public static string? KeepId(bool keepSelection, bool userMoved, string? selectedId, bool hint, TimeSpan sinceNewQuery)
     {
-        if (!keepSelection || selectedId is null || selectedIndex < 0) return null;
-        return selectedIndex > firstRow || sinceNewQuery < Hold ? selectedId : null;
+        if (!keepSelection || selectedId is null) return null;
+        if (userMoved) return selectedId;
+        return !hint && sinceNewQuery < Hold ? selectedId : null;
+    }
+}
+
+/// <summary>
+/// Which result row the window selects when it rebuilds the results (pure, so it's testable): it remembers when the
+/// current query or scope started and whether the user moved the selection since (arrows, Tab, Page keys, a click).
+/// Rebuilding the list, scrolling or a late provider never counts as a move, so a row only stays put below the first
+/// because the user put it there (<see cref="SelectionHold.KeepId"/>).
+/// </summary>
+internal sealed class SelectionTracker(Func<DateTime>? clock = null)
+{
+    private readonly Func<DateTime> _now = clock ?? (() => DateTime.UtcNow);
+    private DateTime _started;
+
+    /// <summary>The user moved the selection since the query or scope last changed.</summary>
+    public bool Moved { get; private set; }
+
+    /// <summary>The user moved the selection (or picked a row the window restores, such as the one whose actions were open).</summary>
+    public void UserMoved() => Moved = true;
+
+    /// <summary>The index to select in <paramref name="rows"/> (-1 when empty). <paramref name="selected"/> is the row
+    /// selected before; <paramref name="keepSelection"/> false is a new query or scope.</summary>
+    public int Choose(IReadOnlyList<ResultItem> rows, ResultItem? selected, bool keepSelection)
+    {
+        if (!keepSelection)
+        {
+            _started = _now();
+            Moved = false;
+        }
+        if (rows.Count == 0) return -1;
+        var keep = SelectionHold.KeepId(keepSelection, Moved, selected?.Id, selected?.LooseSuggestion == true, _now() - _started);
+        if (keep is not null)
+            for (int i = 0; i < rows.Count; i++)
+                if (!rows[i].IsHeader && rows[i].Id == keep) return i;
+        // The chosen row is gone: the first result again, and later refreshes follow it.
+        if (keep is not null) Moved = false;
+        return Math.Max(0, ResultItem.FirstSelectable(rows));
     }
 }
 

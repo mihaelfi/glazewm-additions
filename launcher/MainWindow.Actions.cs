@@ -138,6 +138,7 @@ public partial class MainWindow
         if (selectedId is not null && Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == selectedId) is >= 0 and var index)
         {
             Results.SelectedIndex = index;
+            _selection.UserMoved();
             Results.ScrollIntoView(Results.SelectedItem);
             UpdateFooter();
         }
@@ -347,7 +348,10 @@ public partial class MainWindow
         }
         Refresh(keepSelection: true);
         if (Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == id) is >= 0 and var index)
+        {
             Results.SelectedIndex = index;
+            _selection.UserMoved();
+        }
         _rowErrorTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _rowErrorTimer.Stop();
         _rowErrorTimer.Tick -= ClearRowError;

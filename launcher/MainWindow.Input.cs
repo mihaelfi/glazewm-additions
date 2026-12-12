@@ -157,6 +157,7 @@ public partial class MainWindow
         if (IsHeaderRow(list, next)) return;
         var from = list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) as ListBoxItem;
         list.SelectedIndex = next;
+        if (list == Results) _selection.UserMoved();
         // At the top, show the first section's header too.
         if (list == Results && next == 1 && IsHeaderRow(list, 0)) list.ScrollIntoView(list.Items[0]);
         list.ScrollIntoView(list.SelectedItem);
