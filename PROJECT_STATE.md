@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-12
 
 ## Goal
 
@@ -26,6 +26,7 @@ workspace-aware launcher (**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space, 
 | The file index (`indexer/`, GlazeIndex): file search and folder sizes | [`docs/indexer.md`](docs/indexer.md) |
 | Offline installation, release bundles and component updates | [`installer/README.md`](installer/README.md) |
 | Picking new work, or an idea or bug report from the user | [`docs/backlog.md`](docs/backlog.md) |
+| Implementing a launcher or Zebar roadmap task | [Task order](docs/roadmap/README.md) and the selected brief |
 
 Each area doc has its current state, known issues, backups and its own change log.
 
