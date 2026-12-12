@@ -50,9 +50,20 @@ internal static class HelpSearch
             return rows;
         }
 
-        // Plain words in any order, against the title, the summary, the words people use and the examples ("#", "??" and
-        // "*" are just characters here).
-        var terms = new SearchTerms(typed.ToLowerInvariant(), loose: true);
+        var (found, keys) = WordSearch(features, typed);
+        if (keys) rows.Add(KeysRow());
+        rows.AddRange(found.Select(f => Row(f, context)));
+        return rows;
+    }
+
+    /// <summary>
+    /// The plain-word search (roadmap D3): the typed words in any order against the title, the summary, the words people
+    /// use and the examples ("#", "??" and "*" are just characters here), best first; <c>Keys</c>: the Keyboard shortcuts
+    /// row matches too. Also the baseline the feature-search benchmark compares with.
+    /// </summary>
+    public static (List<FeatureDefinition> Features, bool Keys) WordSearch(IReadOnlyList<FeatureDefinition> features, string typed)
+    {
+        var terms = new SearchTerms(typed.Trim().ToLowerInvariant(), loose: true);
         var hits = new List<(FeatureDefinition Feature, TextMatch Match, int Order)>();
         for (int i = 0; i < features.Count; i++)
         {
@@ -67,10 +78,8 @@ internal static class HelpSearch
             if (best.Quality > MatchQuality.Subsequence) hits.Add((f, best, i));
         }
         var keys = Fuzzy.Match(terms, "keyboard shortcuts keys hotkeys cheat sheet", subsequence: false);
-        if (keys.Quality > MatchQuality.Subsequence) rows.Add(KeysRow());
-        rows.AddRange(hits.OrderByDescending(h => h.Match.Quality).ThenByDescending(h => h.Match.Score).ThenBy(h => h.Order)
-            .Select(h => Row(h.Feature, context)));
-        return rows;
+        return ([.. hits.OrderByDescending(h => h.Match.Quality).ThenByDescending(h => h.Match.Score).ThenBy(h => h.Order)
+            .Select(h => h.Feature)], keys.Quality > MatchQuality.Subsequence);
     }
 
     /// <summary>The first row: the full key list (<c>!</c>).</summary>

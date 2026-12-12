@@ -23,6 +23,11 @@
     <ProjectReference Include="..\launcher\GlazeLauncher.csproj" />
   </ItemGroup>
 
+  <!-- Synthetic test inputs (the feature-search benchmark's labeled questions); test output only, never the app. -->
+  <ItemGroup>
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="System.IO" />

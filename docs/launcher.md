@@ -1667,6 +1667,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `SettingsPageTests.cs` | Windows Settings pages with a fake system and opener (nothing real opens): the table's shape (ids, page names, lower-case keywords, rename order, every category named and with a glyph); on the real PC, every page the table offers for its build is one the Settings app knows (skipped when the names can't be read); builds 17763, 22631 and 26100 (pages added, removed, renamed; categories that moved); old names find renamed pages; battery pages; unknown pages, missing tool files and no `ms-settings` handler; the binary scan and its sanity check; `showonly:` / `hide:`, DisallowCpl, RestrictCpl, NoControlPanel (no chip); policies re-read on open, the environment once; keywords (wifi, resolution, dark, path, bluetooth, mic, hidden files, time zone) with the subtitle highlight; main page before the privacy one; All without loose matches and Start-menu tools, `@N`, home recents, an empty `$`; the engine (switch default on, 3 rows, `$`, size 0, switch off hides the chip; an app of the same name first); Enter, elevation, Ctrl+Shift+Enter, Copy link / command, `mmc.exe` for an elevated console; alias names |
 | `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3; `SignalGate` with the logged signal sequences (a double signal, a held key, a burst stay open; a deliberate second press closes; a doubled close doesn't reopen, nor does a key held while closing; the repeat delay per `KeyboardDelay`) |
 | `FeatureCatalogTests.cs` | The feature catalog: unique dotted ids, complete entries, every key, setting control, scope and action id it names exists, every scope prefix and typed syntax has a feature, unavailable features say why, plugin scopes join from their chip only |
+| `FeatureBenchmarkTests.cs`, `FeatureBenchmark.cs` | The feature-search benchmark (roadmap S1, below): the fixture's shape and strict parser, Help's ranking per split and topic, no help offer on ordinary searches in All, matching time |
 | `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
 | `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
 | `BackgroundWorkTests.cs` | Nothing waits on a disk or server on the UI thread: `PathExistence` (unknown until checked in the background, a hanging server holds back neither the caller nor other paths, stale answers checked again), the home screen's recent files and Windows' recent items on the network, the icon cache (network paths never loaded, least recently used evicted at 1500, a miss retried after a minute), urgent shell-worker work ahead of queued icons |
@@ -1684,6 +1685,26 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 
 Write new tests against the launcher's types, with `TestData` (snapshots, windows, a settings file in a temp folder) and
 `FakeProvider`. A feature that changes pinned behaviour on purpose updates the test in the same commit.
+
+### Feature-search benchmark (roadmap S1)
+
+`dotnet test launcher.Tests -c Release --filter Category=Benchmark --logger "console;verbosity=detailed"` prints the tables
+(also written to `feature-benchmark.md` next to the test binaries). The questions are `launcher.Tests\Fixtures\
+feature-queries.tsv`: the roadmap's synthetic `queries.tsv`, kept verbatim (fixture version = its git blob `7b03bb7`):
+36 features × 5 `dev` phrasings + 1 `holdout` phrasing, and 24 `all-negative` ordinary searches. The parser is strict
+(header, three columns, known split, a topic per question, no duplicates). Four fixture ids name a catalog feature
+differently; `FeatureQuestions.Labels` maps them, each with its reason. Scores: the expected feature first, in the first
+three, MRR and missing, per split and topic, with the worst confusions; Help is scored with every feature available and
+nothing selected. All is checked with realistic ordinary results (apps, windows, files, Windows settings pages, commands,
+the calculator, web search, typed paths) for help offers where none belong. The `holdout` lines are never used to write
+vocabulary. Only ids are reported, never search text from a real machine.
+
+| Build | Scorer | dev first / top 3 (of 180) | holdout first / top 3 (of 36) | MRR dev / holdout | offers on 44 ordinary searches |
+|---|---|---|---|---|---|
+| `c87329b` (baseline) | D4 word search (Help as shipped) | 34 / 34 | 0 / 0 | 0.189 / 0.000 | — (no offers) |
+
+Baseline timing (Release, warmed, one PC): D4 word search 0.036 ms median per question over 46 features (0.21 ms
+with 546); `SearchPerfTests` plain median 1.02 / 1.20 / 1.26 ms, p95 8.3–9.2 ms (three runs).
 
 ## Known issues
 

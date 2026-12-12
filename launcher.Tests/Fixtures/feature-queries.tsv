@@ -1,0 +1,241 @@
+split	expected	query
+dev	window.move	send this window to workspace three
+dev	window.move	move window
+dev	window.move	transfer the current app to another desktop
+dev	window.move	switch the workspace of this program
+dev	window.move	put this app on another workspace
+holdout	window.move	how do I send the active program to desktop 3
+dev	window.bring	bring the browser here
+dev	window.bring	pull a window onto this workspace
+dev	window.bring	bring an app to me
+dev	window.bring	move that app here
+dev	window.bring	keep me here and fetch the window
+holdout	window.bring	get chrome on my current desktop
+dev	window.monitor	move to second monitor
+dev	window.monitor	send this window to the other screen
+dev	window.monitor	transfer app to monitor two
+dev	window.monitor	move chrome between monitors
+dev	window.monitor	put this window on another display
+holdout	window.monitor	how can I get this app on my left screen
+dev	window.top	always on top
+dev	window.top	keep this window visible
+dev	window.top	pin app above others
+dev	window.top	sticky window
+dev	window.top	stop windows covering this app
+holdout	window.top	keep chrome above my other windows
+dev	window.float	float this window
+dev	window.float	remove this app from tiling
+dev	window.float	toggle floating
+dev	window.float	make this window float
+dev	window.float	untile this program
+holdout	window.float	let me position this window freely
+dev	window.fullscreen	full screen
+dev	window.fullscreen	toggle fullscreen
+dev	window.fullscreen	fill the entire screen
+dev	window.fullscreen	make this app fullscreen
+dev	window.fullscreen	go full screen in this window
+holdout	window.fullscreen	let this app take up my whole display
+dev	window.switch	switch windows
+dev	window.switch	find a running program
+dev	window.switch	focus an open app
+dev	window.switch	show open windows
+dev	window.switch	list running windows
+holdout	window.switch	where is my already running editor
+dev	workspace.go	go to workspace 3
+dev	workspace.go	switch desktop
+dev	workspace.go	jump to workspace
+dev	workspace.go	change desktops
+dev	workspace.go	focus another workspace
+holdout	workspace.go	take me to my third workspace
+dev	workspace.launch	open app on workspace
+dev	workspace.launch	launch on desktop three
+dev	workspace.launch	start editor on another workspace
+dev	workspace.launch	open chrome on workspace 3
+dev	workspace.launch	launch program on workspace 2
+holdout	workspace.launch	can I start my browser on a different desktop
+dev	workspace.sync	fix workspaces after docking
+dev	workspace.sync	resync monitors
+dev	workspace.sync	sync workspaces to screens
+dev	workspace.sync	repair layout after undocking
+dev	workspace.sync	reconnect workspace groups
+holdout	workspace.sync	my workspaces are mixed up after unplugging my monitor
+dev	app.new	open another window
+dev	app.new	new instance
+dev	app.new	launch a second copy
+dev	app.new	open a fresh browser window
+dev	app.new	start the app again
+holdout	app.new	how do I get a second instance of this program
+dev	app.location	where is this program installed
+dev	app.location	show exe in explorer
+dev	app.location	find app location
+dev	app.location	installation folder
+dev	app.location	locate executable
+holdout	app.location	which directory contains this program
+dev	tab.find	find a browser tab
+dev	tab.find	switch to an open website
+dev	tab.find	search chrome tabs
+dev	tab.find	show explorer tabs
+dev	tab.find	where is my edge tab
+holdout	tab.find	return to a page I already have open
+dev	tab.favorite	browser favorites
+dev	tab.favorite	find a bookmark
+dev	tab.favorite	launcher favorites folder
+dev	tab.favorite	how do I add bookmarks
+dev	tab.favorite	search browser bookmarks
+holdout	tab.favorite	where are my saved web pages
+dev	web.search	search online
+dev	web.search	look something up on the internet
+dev	web.search	web search
+dev	web.search	google these words
+dev	web.search	search the internet
+holdout	web.search	find a website using my default search engine
+dev	file.extension	find zip files
+dev	file.extension	filter by extension
+dev	file.extension	only show pdf files
+dev	file.extension	list all archives
+dev	file.extension	search by file type
+holdout	file.extension	find just the spreadsheets on this computer
+dev	file.path	search by partial path
+dev	file.path	remember only part of a file name
+dev	file.path	find a file by parent folder
+dev	file.path	search with a folder fragment
+dev	file.path	find files by path
+holdout	file.path	I know the directory and only half the filename
+dev	file.browse	browse inside folder
+dev	file.browse	see folder contents
+dev	file.browse	navigate directories in launcher
+dev	file.browse	list this folder
+dev	file.browse	go into a folder
+holdout	file.browse	look inside this directory without opening explorer
+dev	file.sort	newest zip first
+dev	file.sort	sort by size
+dev	file.sort	sort by date
+dev	file.sort	biggest files first
+dev	file.sort	show recently modified files first
+holdout	file.sort	how do I put the most recent downloads at the top
+dev	file.shell	terminal here
+dev	file.shell	open cmd in folder
+dev	file.shell	powershell in this directory
+dev	file.shell	start shell here
+dev	file.shell	open terminal at selected path
+holdout	file.shell	run a command prompt where this file lives
+dev	file.copy	copy file path
+dev	file.copy	copy full directory name
+dev	file.copy	put path on clipboard
+dev	file.copy	copy folder location
+dev	file.copy	copy selected paths
+holdout	file.copy	get the complete address of a file as text
+dev	file.handler	open with
+dev	file.handler	choose editor for file
+dev	file.handler	use another app for this file
+dev	file.handler	pick a program to open this
+dev	file.handler	change file handler
+holdout	file.handler	how can I open this document in a different application
+dev	search.loose	any word order
+dev	search.loose	loose search
+dev	search.loose	fuzzy matching
+dev	search.loose	words out of order
+dev	search.loose	find words in reverse order
+holdout	search.loose	search when I forgot which word comes first
+dev	search.alias	nickname this app
+dev	search.alias	add an alias
+dev	search.alias	give folder a short name
+dev	search.alias	abbreviation for a result
+dev	search.alias	create a search shortcut
+holdout	search.alias	let me type fewer letters to find this program
+dev	search.actions	show more actions
+dev	search.actions	actions for selected result
+dev	search.actions	what can I do with this file
+dev	search.actions	result menu
+dev	search.actions	alternative actions
+holdout	search.actions	what else can I do with the highlighted item
+dev	clipboard.find	clipboard history
+dev	clipboard.find	find copied text
+dev	clipboard.find	recover a copied image
+dev	clipboard.find	previous clipboard
+dev	clipboard.find	something I copied earlier
+holdout	clipboard.find	where can I find the screenshot I copied before
+dev	clipboard.plain	paste plain text
+dev	clipboard.plain	strip formatting
+dev	clipboard.plain	paste without styles
+dev	clipboard.plain	remove rich text
+dev	clipboard.plain	paste unformatted
+holdout	clipboard.plain	how do I paste without bringing the fonts along
+dev	settings.launcher	configure launcher
+dev	settings.launcher	launcher preferences
+dev	settings.launcher	change launcher hotkey
+dev	settings.launcher	settings for glazelauncher
+dev	settings.launcher	launcher options
+holdout	settings.launcher	where do I change the shortcut that opens search
+dev	settings.windows	windows settings
+dev	settings.windows	open control panel
+dev	settings.windows	system preferences
+dev	settings.windows	change display settings
+dev	settings.windows	find windows options
+holdout	settings.windows	where do I configure my computer display
+dev	settings.bar	change bar layout
+dev	settings.bar	zebar settings
+dev	settings.bar	hide bar widgets
+dev	settings.bar	compact graphs
+dev	settings.bar	customize top bar
+holdout	settings.bar	how can I rearrange the graphs along the top
+dev	bar.timer	set a timer
+dev	bar.timer	countdown
+dev	bar.timer	timer in the bar
+dev	bar.timer	start a countdown
+dev	bar.timer	clock alarm
+holdout	bar.timer	remind me when ten minutes are up
+dev	bar.memory	what is eating my memory
+dev	bar.memory	ram usage
+dev	bar.memory	memory hog
+dev	bar.memory	top processes by ram
+dev	bar.memory	which app uses most memory
+holdout	bar.memory	why is all my memory being used
+dev	keys.find	list keyboard shortcuts
+dev	keys.find	show keybindings
+dev	keys.find	find a hotkey
+dev	keys.find	what are the keyboard controls
+dev	keys.find	shortcut cheat sheet
+holdout	keys.find	which key combination moves the focused window
+dev	present.keys	present mode
+dev	present.keys	display pressed keys
+dev	present.keys	show shortcuts during presentation
+dev	present.keys	show keys in demo
+dev	present.keys	show mouse clicks
+holdout	present.keys	let people see my keyboard shortcuts while I share
+dev	calc.convert	convert gigabytes to megabytes
+dev	calc.convert	calculator
+dev	calc.convert	calculate a percentage
+dev	calc.convert	do math
+dev	calc.convert	hex to binary
+holdout	calc.convert	how many megabytes are in two gigabytes
+dev	env.find	find environment variable
+dev	env.find	open appdata
+dev	env.find	system variables
+dev	env.find	expand env variable
+dev	env.find	where is my temp folder
+holdout	env.find	look up a variable from my windows environment
+all-negative	-	chrome
+all-negative	-	code
+all-negative	-	outlook
+all-negative	-	terminal
+all-negative	-	word
+all-negative	-	timer
+all-negative	-	settings
+all-negative	-	move
+all-negative	-	top
+all-negative	-	zip
+all-negative	-	readme.md
+all-negative	-	my report
+all-negative	-	release notes
+all-negative	-	project plan
+all-negative	-	C:\Temp\notes.txt
+all-negative	-	https://example.org/help
+all-negative	-	12*34
+all-negative	-	=2+2
+all-negative	-	#3
+all-negative	-	??how to move a window
+all-negative	-	?*.zip sort:modified
+all-negative	-	*
+all-negative	-	"
+all-negative	-	@3
