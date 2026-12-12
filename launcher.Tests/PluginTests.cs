@@ -208,6 +208,37 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(4, problems.Warnings.Count);         // prefix, mode, builtin, shortcut
     }
 
+    [Fact]
+    public void Actions_may_give_a_detail_a_Shift_variant_and_url_items_keep_their_windows_actions()
+    {
+        var problems = new PluginProblems();
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse("""
+            {"protocolVersion":1,"plugin":{"id":"notes","name":"Notes"},
+             "searches":[{"id":"all","title":"Notes","mode":"push"}],
+             "types":[{"id":"tab","extends":"url","builtins":["url.copy"],
+                       "actions":[{"id":"switch","title":"Switch to tab","detail":"in its window","shifted":"split"},
+                                  {"id":"split","title":"Open beside"},{"id":"self","title":"Self","shifted":"self"}]},
+                      {"id":"quiet","extends":"url","windowActions":false}]}
+            """).RootElement, problems)!;
+        var tab = d.Types[0];
+        Assert.Equal(("in its window", "split"), (tab.Actions[0].Detail, tab.Actions[0].Shifted));
+        Assert.Null(tab.Actions[2].Shifted);              // not another action: ignored, with a warning
+        Assert.Single(problems.Warnings);
+        Assert.True(tab.WindowActions);
+        Assert.False(d.Types[1].WindowActions);
+
+        var window = TestData.Window("Docs", "msedge", "12");
+        var wm = TestData.Snapshot(window);
+        var services = new PluginServices(TestData.Actions(_dir), null, () => IntPtr.Zero, null);
+        var item = new PluginItem("1", "tab", "Docs", "", [], null, "", null, new WindowRef(window.Handle, null, null, null), null, null,
+            null, null, "https://docs.example.com", null);
+        // The extension lists only url.copy as built-ins; the window's actions still come (they're not "built-ins" of url).
+        var moves = PluginActions.WindowBuiltins(tab, item, new ActionContext(wm, null), services).Select(a => a.Action.Id).ToList();
+        Assert.Equal(["tab.bringHere", "tab.moveTo"], moves);
+        Assert.Empty(PluginActions.WindowBuiltins(d.Types[1], item, new ActionContext(wm, null), services));
+        Assert.Empty(PluginActions.WindowBuiltins(tab, item with { Window = null }, new ActionContext(wm, null), services));
+    }
+
     [Theory]
     [InlineData("""{"protocolVersion":1,"plugin":{"id":"X","name":"x"},"searches":[{"id":"a","title":"A","mode":"push"}]}""")]
     [InlineData("""{"protocolVersion":1,"plugin":{"id":"ok","name":""},"searches":[{"id":"a","title":"A","mode":"push"}]}""")]

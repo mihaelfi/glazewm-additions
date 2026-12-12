@@ -179,6 +179,17 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
                 fixedMatches: local.Found ? null : row.Item.Highlight ?? []);
             results.Add(new ProviderResult(item, match));
         }
+        // Its own scope says why answers may be missing, instead of only the log (Settings › Plugins says it too).
+        if (own && _host.NotAnswering(PluginId))
+            results.Add(new ProviderResult(new ResultItem
+            {
+                Id = $"plugin-status:{Key}",
+                Title = $"{_host.PluginName(PluginId) ?? PluginId} isn't answering",
+                Subtitle = "Its last searches took too long; results may be missing · Settings › Plugins",
+                Glyph = Glyphs.Info,
+                UsageKey = "",
+                Actions = _ => [],
+            }, new TextMatch(MatchQuality.Substring, -1000)));
         return results;
     }
 
@@ -375,7 +386,11 @@ internal static class PluginActions
         var item = row.Item;
         var type = row.Type;
         var named = new List<(string Id, ResultAction Action)>();
-        foreach (var action in type.Actions) named.Add((action.Id, PluginAction(host, row, searchId, action, query, services, ctx)));
+        var declared = type.Actions.ToDictionary(a => a.Id, a => PluginAction(host, row, searchId, a, query, services, ctx));
+        // "shifted": Shift runs another of its actions.
+        foreach (var action in type.Actions)
+            named.Add((action.Id, action.Shifted is { } shifted && declared.TryGetValue(shifted, out var variant)
+                ? declared[action.Id] with { Shifted = variant } : declared[action.Id]));
         foreach (var (id, action) in Builtins(type.Extends, item, ctx, services))
             if (type.Builtins is null || type.Builtins.Contains(id)) named.Add((id, action));
         if (type.Builtins is { } order)
@@ -386,6 +401,7 @@ internal static class PluginActions
             named = [.. own, .. built];
         }
         if (item.Actions is { } allowed) named = named.Where(n => allowed.Contains(n.Id)).ToList();
+        named.AddRange(WindowBuiltins(type, item, ctx, services));
         if (named.Count == 0) return [];
 
         // The default first; the plugin's shortcuts win over a built-in's on the same keys.
@@ -414,7 +430,7 @@ internal static class PluginActions
             },
             Shortcut: action.Shortcut, Flags: flags,
             ConfirmTitle: action.Confirm ? action.ConfirmTitle ?? ConfirmText.Again(action.Title.ToLowerInvariant()) : null,
-            Glance: action.Glance,
+            Glance: action.Glance, Detail: action.Detail,
             Then: () => focus is not null || action.FocusWindow ? FocusAsync(focus ?? row.Item.Window, ctx, services) : Task.CompletedTask);
     }
 
@@ -490,6 +506,24 @@ internal static class PluginActions
 
     /// <summary>The protocol's built-in id for a window action (its launcher <see cref="ResultAction.Id"/>, with two
     /// renames the protocol keeps for compatibility).</summary>
+    /// <summary>A <c>url</c> item in a window the launcher knows (the browser extension's tabs) can move that window, as the
+    /// built-in tab rows can: Bring window to this workspace (when it's elsewhere) and Move window to workspace › (Ctrl+1‒9,
+    /// Shift stays). After the plugin's own actions and built-ins, unless the type says <c>"windowActions": false</c>.</summary>
+    internal static IEnumerable<(string Id, ResultAction Action)> WindowBuiltins(PluginType type, PluginItem item, ActionContext ctx,
+        PluginServices services)
+    {
+        if (type.Extends != PluginBase.Url || !type.WindowActions || services.Actions is not { } actions
+            || PluginWindows.Resolve(item.Window, ctx.Wm) is not { } window) yield break;
+        const string detail = "moves the browser window";
+        var here = ctx.Wm.FocusedWorkspace?.Name;
+        if (here is not null && window.WorkspaceName is { } ws && ws != here)
+            yield return ("url.bringHere", new ResultAction("Bring window to this workspace", Glyphs.Bring,
+                () => actions.MoveWindow(window, here, follow: true), Detail: detail, UsageWorkspace: here, Id: "tab.bringHere"));
+        yield return ("url.moveTo", new ResultAction("Move window to workspace", Glyphs.Move, null, Hint: "Ctrl+1‒9", Detail: detail, Id: "tab.moveTo",
+            Children: () => ActionKits.WorkspaceSlots(ctx.Wm, "Move window to workspace", window.WorkspaceName,
+                (target, follow) => actions.MoveWindow(window, target, follow))));
+    }
+
     private static string? WindowActionId(ResultAction action) => action.Id switch
     {
         "window.focus" or "window.moveToTarget" => "window.focus", // "@N" in the query moves it instead

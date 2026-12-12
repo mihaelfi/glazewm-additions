@@ -22,12 +22,17 @@ internal sealed record WindowRef(long? Hwnd, int? Pid, string? Process, string? 
     public const string DefaultSeparator = " - ";
 }
 
+/// <param name="Detail">Muted text after the title in Ctrl+K (protocol 1, optional).</param>
+/// <param name="Shifted">Another action of the same type that Shift+Enter (and Shift with its shortcut) runs instead.</param>
 internal sealed record PluginAction(string Id, string Title, string Glyph, KeyChord? Shortcut, bool Confirm, string? ConfirmTitle,
-    bool Destructive, bool ClosesLauncher, bool FocusWindow, bool RestoreFocus, bool CountsAsUse, string? Glance);
+    bool Destructive, bool ClosesLauncher, bool FocusWindow, bool RestoreFocus, bool CountsAsUse, string? Glance,
+    string? Detail = null, string? Shifted = null);
 
 /// <param name="Builtins">The base's actions to offer, in order; null means all of them.</param>
+/// <param name="WindowActions">A <c>url</c> item that names its window also gets Bring window to this workspace and Move
+/// window to workspace › (whatever <paramref name="Builtins"/> lists); <c>"windowActions": false</c> leaves them out.</param>
 internal sealed record PluginType(string Id, PluginBase Extends, IReadOnlyList<PluginAction> Actions, IReadOnlyList<string>? Builtins,
-    string? Default);
+    string? Default, bool WindowActions = true);
 
 /// <param name="Scope">A built-in scope the search joins (<see cref="PluginParser.JoinableScopes"/>): its rows show in that
 /// scope and its section in All, and it has no chip of its own. Null: its own chip and section.</param>
@@ -257,7 +262,13 @@ internal static class PluginParser
                 problems.Warnings.Add($"{where}.default: '{def}' isn't one of its actions; ignored");
                 def = null;
             }
-            list.Add(new PluginType(id!, b.Value, actions, builtins, def));
+            for (int i = 0; i < actions.Count; i++)
+            {
+                if (actions[i].Shifted is not { } shifted || (shifted != actions[i].Id && actions.Any(a => a.Id == shifted))) continue;
+                problems.Warnings.Add($"{where}.actions[{i}].shifted: '{shifted}' isn't another of its actions; ignored");
+                actions[i] = actions[i] with { Shifted = null };
+            }
+            list.Add(new PluginType(id!, b.Value, actions, builtins, def, Bool(t, "windowActions", true)));
         }
         return list;
     }
@@ -278,7 +289,8 @@ internal static class PluginParser
         var glyph = Str(a, "glyph");
         return new PluginAction(id, title.Trim(), glyph is { Length: > 0 and <= 2 } ? glyph : DefaultActionGlyph, shortcut,
             Bool(a, "confirm", false), Cut(Str(a, "confirmTitle"), 120), Bool(a, "destructive", false), Bool(a, "closesLauncher", true),
-            Bool(a, "focusWindow", false), Bool(a, "restoreFocus", false), Bool(a, "countsAsUse", true), Cut(Str(a, "glance"), 40));
+            Bool(a, "focusWindow", false), Bool(a, "restoreFocus", false), Bool(a, "countsAsUse", true), Cut(Str(a, "glance"), 40),
+            Cut(Str(a, "detail"), 80), Str(a, "shifted"));
     }
 
     public const string DefaultActionGlyph = "\uE768"; // Play

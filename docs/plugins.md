@@ -239,6 +239,7 @@ anything: it then has exactly the launcher's actions for that base.
 | `actions` | no | The plugin's own actions for this type, in the order shown in Ctrl+K. At most 16. |
 | `builtins` | no | Which of the base's actions to offer, in this order. Default: all of them, in the launcher's order. `[]` offers none. Ignored without `extends`. |
 | `default` | no | The Enter action: one of this type's action ids or one of its offered built-in ids. Default: the first plugin action, else the base's default. |
+| `windowActions` | no | `url` types only: an item whose `window` the launcher finds also gets Bring window to this workspace and Move window to workspace › (Ctrl+1–9, Shift stays), after everything else, whatever `builtins` lists. Default `true`; `false` leaves them out. |
 
 **Order in Ctrl+K:** the default first, then the plugin's other actions in order, then the offered built-ins. An item with
 no actions at all (no `extends`, no `actions`) is shown but Enter does nothing; the host warns once.
@@ -252,13 +253,18 @@ no actions at all (no `extends`, no `actions`) is shown but Enter does nothing; 
 | `glyph` | no | A Segoe Fluent Icons character (`"\uE8A7"`). Default: a generic action glyph. |
 | `shortcut` | no | Runs the action straight from the results list. One of `Ctrl+Enter`, `Shift+Enter`, `Ctrl+Shift+Enter`, `Ctrl+Delete`, `Ctrl+Backspace`, `Ctrl+<letter>` except the launcher's own `Ctrl+K`, `Ctrl+J`, `Ctrl+N`, `Ctrl+P` (and Ctrl+digits, Ctrl+Tab, Ctrl+, which aren't letters anyway). A plugin action's shortcut wins over a built-in's (the built-in then has none); an invalid one is ignored with a warning. |
 | `confirm` | no | Needs a second Enter, like End task and Shut down: the row turns red and reads `confirmTitle`. Never runs from a shortcut on the results list. Default `false`. |
-| `confirmTitle` | no | With `confirm`: what the armed row says. Default `Press Enter again to <title, lower case>`. |
+| `confirmTitle` | no | With `confirm`: what the armed row says. Default `Press ↵ again to <title, lower case>` (screen readers say "Enter"). |
 | `destructive` | no | Shown in the danger colour. Default `false`. |
 | `closesLauncher` | no | `true` (default): the launcher closes once the plugin confirms (see [Invoke](#invoke)). `false`: it stays open and the results refresh (Close tab). |
 | `focusWindow` | no | After the plugin confirms, the launcher focuses the item's `window` (see [Items](#items)) the way it focuses any window: GlazeWM switches to its workspace first. For "show this in its app" actions. Default `false`. |
 | `restoreFocus` | no | After closing, give the focus back to the window that was in front when the launcher opened (for actions that type into it). Default `false`. Ignored with `focusWindow`. |
 | `countsAsUse` | no | Recording a use for frecency. Default `true`; `false` for actions like Close or Copy. |
 | `glance` | no | What Enter does, said short, for the selected row's `↵ …` hint. Default: the title. |
+| `detail` | no | Muted text after the title in Ctrl+K (what it acts on: "in its window", a path). At most 80 characters. |
+| `shifted` | no | The id of another action of this type that Shift+Enter runs instead (and Shift added to this action's shortcut). It is invoked like any action (the `shift` flag in `invoke` is still sent). An id that isn't another action of the type is ignored with a warning. |
+
+The action's shortcut, title and plugin name are also listed in the launcher's Keys list (`!`, F1) under "Inside the
+launcher", as "Notes: Open note", while the plugin is connected and on.
 
 ## Built-in base types
 
@@ -296,7 +302,8 @@ folder result. If the path doesn't exist, the built-ins are still offered; Open 
 | `url.open` | Open (the default browser or the scheme's app) |
 | `url.copy` | Copy URL |
 
-Default action: `url.open`.
+Default action: `url.open`. An item that also names its `window` (a browser tab) gets the window's Bring window to this
+workspace and Move window to workspace › too, as the launcher's own tab rows have (see `windowActions` above).
 
 ### `window`: a top-level window
 
@@ -626,7 +633,9 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
 - The plugin's own `version` is free-form and only shown.
 - **Additions to version 1:** 2026-12-04, `titleSegment` and `titleSeparator` in [window references](#window-references).
   2026-12-07: the item's `preview` hint and the [`preview` request](#previews), `supersedes` in `initialize`, a search's
-  `scope`, and the [browser extension relay](#browser-extension-relay).
+  `scope`, and the [browser extension relay](#browser-extension-relay). 2026-12-12: an action's `detail` and `shifted`, a
+  type's `windowActions` (on by default: url items in a known window get the window's move actions), and plugins' declared
+  shortcuts in the Keys list. A query search that keeps timing out shows a muted "isn't answering" row in its own scope.
 
 ## Security and privacy
 

@@ -1804,6 +1804,11 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     `FavoriteSearchProvider.cs`, Home screen page "Unpin all", `SettingsIndex.cs`): any app, file, folder, favorite,
     shortcut, command, Settings page or env variable can be pinned on top of the home screen. The clipboard's Pin is now
     **Keep** / **Stop keeping** (same stored flag), so "pin" means only the home screen and Ranking's "Pin first for".
+  - **Plugin parity, backward compatible** (`PluginProtocol.cs` `PluginAction.Detail`/`Shifted`, `PluginType.WindowActions`,
+    `PluginSearchProvider.cs` `PluginActions.WindowBuiltins`, the "isn't answering" row; `docs/plugins.md`): the browser
+    extension's tabs (a `url` item naming its window) get Bring window to this workspace and Move window to workspace ›
+    (Ctrl+1–9) back, which they lost against the built-in tab rows; actions may give a `detail` and a Shift variant
+    (`shifted`); a query search that keeps timing out says so in its scope. Old plugins work as before.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made
