@@ -59,9 +59,17 @@ internal static class Scopes
     /// ("Ctrl+K +4 actions"), so a shortcut-less one (Move to monitor, Pin to Home) isn't missed.</summary>
     public static string ActionsHint(IReadOnlyList<ResultAction> actions)
     {
-        int more = actions.Skip(1).Count(a => !a.IsInert && a.Shortcut is null && !(a.IsSubmenu && a.Hint is not null));
+        int more = MoreActions(actions);
         return more > 0 ? $"Ctrl+K +{more} actions" : LauncherKeys.ActionsHint;
     }
+
+    /// <summary>How many of the result's other actions have no key of their own in the footer.</summary>
+    public static int MoreActions(IReadOnlyList<ResultAction> actions) =>
+        actions.Skip(1).Count(a => !a.IsInert && a.Shortcut is null && !(a.IsSubmenu && a.Hint is not null));
+
+    /// <summary>The Actions button's text: its count, and its key ("Actions +4 Ctrl+K"); in the action list, back.</summary>
+    public static string ActionsButtonText(IReadOnlyList<ResultAction>? actions, bool inActions) =>
+        inActions ? "Esc Back" : actions is { Count: > 0 } && MoreActions(actions) is > 0 and var more ? $"Actions +{more} Ctrl+K" : "Actions Ctrl+K";
 
     /// <summary>What the search box shows when empty: the scope's placeholder, with the loose prefix mentioned where it
     /// changes the matching (<see cref="ScopeChip.LooseHint"/>).</summary>

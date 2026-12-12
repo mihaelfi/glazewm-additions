@@ -465,6 +465,10 @@ internal sealed class HomeSettings
 
     public const int MaxHidden = 500, MaxPinned = 20;
 
+    /// <summary>The This window, Actions and Help buttons (roadmap D2): a mouse can reach the window in front's actions, the
+    /// selected result's and Help. Off: the scope chips and the footer's drawn hints only, as before.</summary>
+    public bool DiscoveryButtons { get; set; } = true;
+
     /// <summary>Results pinned to the top of the home screen (Ctrl+K › Pin to Home), in order: each by its usage key, with
     /// its title for when it isn't found. Empty by default.</summary>
     public List<HomePin> Pinned { get; set; } = [];

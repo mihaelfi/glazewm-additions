@@ -197,8 +197,27 @@ public partial class MainWindow
 
     private void UpdateFooter()
     {
+        _footerActions = null;
         UpdateFooterText();
+        UpdateDiscoveryButtons();
         QueueAnnouncement();
+    }
+
+    /// <summary>The selected result's actions the footer just built (null when it built none), for the Actions button.</summary>
+    private IReadOnlyList<ResultAction>? _footerActions;
+
+    private bool DiscoveryButtonsOn => _settings?.Current.Home.DiscoveryButtons ?? true;
+
+    /// <summary>This window (#), Actions (Ctrl+K) and Help (F1) as buttons (roadmap D2, <c>home.discoveryButtons</c>).</summary>
+    private void UpdateDiscoveryButtons()
+    {
+        bool on = DiscoveryButtonsOn;
+        ThisWindowButton.Visibility = on && _front is { Enabled: true } ? Visibility.Visible : Visibility.Collapsed;
+        HelpButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ActionsButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        ActionsButtonText.Text = Scopes.ActionsButtonText(_footerActions, InActionMode);
+        ActionsButton.IsEnabled = InActionMode || _footerActions is { Count: > 0 };
     }
 
     private void UpdateFooterText()
@@ -231,6 +250,7 @@ public partial class MainWindow
             return;
         }
         var actions = SelectedActions(out var item);
+        _footerActions = actions;
         if (item is not null && ReferenceEquals(item, _confirm.Armed))
         {
             item.EnterHint = "";
@@ -264,7 +284,8 @@ public partial class MainWindow
         // (a launcher key in the cheat sheet) isn't offered on ↵.
         var parts = new List<string>();
         if (!actions[0].IsInert) parts.Add("↵ " + actions[0].Title);
-        if (actions.Count > 1) parts.Add(Scopes.ActionsHint(actions));
+        // With the Actions button shown, it says this (and counts them); the footer keeps its room for the keys.
+        if (actions.Count > 1 && !DiscoveryButtonsOn) parts.Add(Scopes.ActionsHint(actions));
         foreach (var action in actions.Skip(1))
         {
             if (action.IsInert) continue; // e.g. "Run as administrator" on a Store app: listed in Ctrl+K with the reason

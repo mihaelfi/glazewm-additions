@@ -55,6 +55,10 @@ and the calculator's pinned row on ordinary names.
     to workspace › in Ctrl+K, and Ctrl+3 moves its window.
   - Stop GlazeIndex (`GlazeIndex.exe --stop`), type `report` in All: "File search isn't running" under Files; Enter starts
     it and the files come back. `^` with no browser open says why it's empty. A window's footer reads `Ctrl+K +N actions`.
+  - The This window # chip, Actions and Help buttons at 560, 640 and 720 px and at 100, 125 and 150 % scaling, with
+    several plugin chips: nothing overlaps, the chips still scroll, the footer drops hints before the buttons. Click This
+    window on a search, then Esc: the same text, scope and selected row come back. Typing still goes to the search box
+    after a click; Narrator reads the buttons' names. Settings › Appearance › the buttons off: as before.
   - Settings › General › Workspaces left to right re-syncs the workspaces; Files & folders › Shell listed first: Command
     Prompt makes Ctrl+↵ on a folder open cmd; File search from 2 letters finds files at `ab`.
   - Search & ranking › Open windows first off: the home screen's Open windows go by workspace, this one's first.
@@ -396,7 +400,7 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
-  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog.
+  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog; This window / Actions / Help buttons.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.

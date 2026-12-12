@@ -127,6 +127,13 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
 - **F1** shows the Keys cheat sheet (`!`) from anywhere in the launcher (the action list and folder browsing close
   first); F1 again goes back to All.
+- **This window, Actions and Help buttons** (`home.discoveryButtons`, on; Settings › Appearance; roadmap D2): a fixed
+  **This window #** chip left of the scope chips (outside their scrolling and Ctrl+Tab) opens the `#` list of the window
+  that was in front; Back returns to the query, scope and selected row you had. At the bottom, **Actions Ctrl+K** (left;
+  "Actions +4 Ctrl+K" counts the actions without a key; in the action list it reads "Esc Back" and goes back) and
+  **Help F1** (right). They are real buttons for the mouse and screen readers but never take keyboard focus, so typing
+  stays in the search box and the first row stays selected. With them on, the footer leaves out its own "Ctrl+K" part.
+  Off: the chips and the drawn key hints only, as before. This window shows only while the `#` list is on.
 - **One key table** (`LauncherKeys.cs`): every key the launcher handles inside its window is one entry there, with the
   launcher state it needs. The key handling asks it what a key does, the "Inside the launcher" part of the Keys list is
   generated from it (with each plugin's declared shortcuts after it), and the footer's fixed parts come from it. The
@@ -1860,6 +1867,10 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     today's syntax as examples, the key from the key table, and a route that only prepares a view (a scope with text, the
     `#` list or Ctrl+K at an action, a settings control, the Keys list, or steps for the bar). Plugin scopes join it from
     their chip. No UI yet: Help (D3) reads it. Tests check every key, control, scope and action it names exists.
+  - **This window, Actions and Help buttons** (roadmap D2; `MainWindow.xaml` `ChipButton` style, `ThisWindowButton`,
+    `ActionsButton`, `HelpButton`; `MainWindow.Search.cs` `UpdateDiscoveryButtons`, `MainWindow.Actions.cs`,
+    `MainWindow.Browse.cs`, `Sections.cs` `ActionsButtonText`, `home.discoveryButtons` on the Appearance page): see Using
+    it. Not checked yet: the layout at 560/640/720 px and 100–150 % scaling with many plugin chips (by hand, `snapshot`).
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

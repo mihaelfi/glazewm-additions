@@ -47,6 +47,7 @@ public partial class SettingsWindow
         HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
         HomeFavorites.IsChecked = s.Home.Favorites;
         HomeKeysTip.IsChecked = s.Home.KeysTip;
+        DiscoveryButtons.IsChecked = s.Home.DiscoveryButtons;
         HiddenRecentText.Text = s.Home.HiddenRecent.Count == 0
             ? "None. Ctrl+Delete (Remove from Recent) on a home screen row takes it off; Windows' own list stays as it is."
             : $"{s.Home.HiddenRecent.Count} files and folders are left out of Recently opened.";
@@ -385,6 +386,9 @@ public partial class SettingsWindow
     {
         if (!_settings.Update(s => s.Home.HiddenRecent.Clear())) HomeStatus.Text = NotSaved;
     }
+
+    private void DiscoveryButtons_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(DiscoveryButtons, (s, on) => s.Home.DiscoveryButtons = on);
 
     private void HomeKeysTip_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(HomeKeysTip, (s, on) => s.Home.KeysTip = on);

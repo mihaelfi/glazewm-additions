@@ -53,11 +53,36 @@ public partial class MainWindow
 
     /// <summary><c>#</c> typed first in All: the action list of the window that was in front, filtered by the rest of the
     /// text. Back (Esc, or ← with an empty filter) returns to All with an empty box.</summary>
-    private void OpenFrontActions(string filter)
+    private void OpenFrontActions(string filter, string savedQuery = "")
     {
         var item = _front?.Item(_wm) ?? FrontWindowSource.NoneItem();
         LoadIcon(item);
-        OpenActionsFor(item, new ActionContext(_wm, null), "", filter);
+        OpenActionsFor(item, new ActionContext(_wm, null), savedQuery, filter);
+    }
+
+    /// <summary>The selected result when a button opened another list (This window): Back selects it again.</summary>
+    private string? _returnSelection;
+
+    private void ThisWindowButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (InActionMode) CloseActions();
+        if (Browsing) CloseBrowse(restore: false);
+        _returnSelection = (Results.SelectedItem as ResultItem)?.Id;
+        OpenFrontActions("", QueryBox.Text);
+        QueryBox.Focus();
+    }
+
+    private void ActionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (InActionMode) Back();
+        else OpenActions();
+        QueryBox.Focus();
+    }
+
+    private void HelpButton_Click(object sender, RoutedEventArgs e)
+    {
+        ShowKeysHelp();
+        QueryBox.Focus();
     }
 
     private void OpenActionsFor(ResultItem item, ActionContext context, string savedQuery, string filter)
@@ -131,7 +156,8 @@ public partial class MainWindow
             return;
         }
 
-        var selectedId = _actionItem?.Id;
+        var selectedId = _returnSelection ?? _actionItem?.Id;
+        _returnSelection = null;
         CloseActions();
         SetQueryText(_savedQuery);
         Refresh(keepSelection: false);

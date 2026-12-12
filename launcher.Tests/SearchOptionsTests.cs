@@ -199,6 +199,12 @@ public sealed class SearchOptionsTests : IDisposable
         ResultAction Row(string title, KeyChord? key = null) => new(title, "", () => Task.CompletedTask, Shortcut: key);
         Assert.Equal("Ctrl+K +2 actions", Scopes.ActionsHint([Row("Open"), Row("New window", KeyChord.CtrlEnter), Row("Copy path"), Row("Pin")]));
         Assert.Equal("Ctrl+K actions", Scopes.ActionsHint([Row("Open"), Row("Close", Chords.Close)]));
+
+        // The Actions button (roadmap D2) says the same, and in the action list it goes back.
+        Assert.Equal("Actions +2 Ctrl+K", Scopes.ActionsButtonText([Row("Open"), Row("New window", KeyChord.CtrlEnter), Row("Copy path"), Row("Pin")], false));
+        Assert.Equal("Actions Ctrl+K", Scopes.ActionsButtonText(null, false));
+        Assert.Equal("Esc Back", Scopes.ActionsButtonText(null, true));
+        Assert.True(new LauncherSettings().Home.DiscoveryButtons);
     }
 
     [Fact]

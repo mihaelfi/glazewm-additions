@@ -369,6 +369,10 @@
             <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="Width, in pixels at 100 % scaling (560–1200; 720 by default)"/>
           </Grid>
+          <CheckBox x:Name="DiscoveryButtons" Click="DiscoveryButtons_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Show the This window, Actions and Help buttons: This window (#) beside the scopes, Actions (Ctrl+K) and Help (F1) at the bottom, for the mouse. Off: the scopes and the key hints only."/>
+          </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="FOCUS BORDER"/>
           <CheckBox x:Name="FocusBorderOn" Click="FocusBorderOn_Click">
             <TextBlock TextWrapping="Wrap"

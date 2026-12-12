@@ -73,6 +73,7 @@ internal static class SettingsIndex
         new("HiddenRecentReset", ["home.hiddenRecent"], "removed hidden recent recently opened files show again restore", "Removed from Recently opened"),
         // Appearance
         new("WidthBox", ["windowWidth"], "launcher size wide window width pixels"),
+        new("DiscoveryButtons", ["home.discoveryButtons"], "buttons this window actions help mouse click discover"),
         new("FocusBorderOn", ["focusBorder.enabled"], "outline frame highlight active focused window border"),
         new("FocusBorderWidthBox", ["focusBorder.width"], "border thickness width pixels"),
         new("FocusBorderRadiusBox", ["focusBorder.cornerRadius"], "border rounded round corners radius"),
