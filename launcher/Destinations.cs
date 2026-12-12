@@ -67,11 +67,13 @@ internal static class Destinations
     public static IEnumerable<ResultAction> Joined(ResultItem other, IReadOnlyList<ResultAction> own, ActionContext context)
     {
         var ids = own.Select(a => a.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        // Some built-ins have no id (a plugin url item's Copy URL): the same title on the same target is the same action.
+        var titles = own.Select(a => (a.Title, a.Detail)).ToHashSet();
         var source = other.DestinationSource ?? "other";
         foreach (var action in other.Actions(context))
         {
             // A favorite's Open switches to its open tab: the row's own Enter already does that.
-            if (action.Id is { } id && (ids.Contains(id) || id == "favorite.open")) continue;
+            if (action.Id is { } id && (ids.Contains(id) || id == "favorite.open") || titles.Contains((action.Title, action.Detail))) continue;
             yield return action with
             {
                 Detail = action.Detail is { Length: > 0 } detail ? $"{source} · {detail}" : source,

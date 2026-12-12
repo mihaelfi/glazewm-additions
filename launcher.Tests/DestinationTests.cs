@@ -74,7 +74,8 @@ public sealed class DestinationTests : IDisposable
         Id = id, Title = "Docs guide", Subtitle = "Edge tab", Badge = "ws 12", UsageKey = "browser-tabs:msedge",
         Destination = destination ?? Page, IsOpenDestination = true, DestinationSource = "tab",
         Actions = _ => [new ResultAction("Switch to tab", Glyphs.Switch, () => { _ran.Add("switch"); return Task.CompletedTask; }, Id: "tab.switch"),
-            new ResultAction("Copy URL", Glyphs.Copy, () => Task.CompletedTask, Id: "url.copy")],
+            // As a plugin's url built-in: no id.
+            new ResultAction("Copy URL", Glyphs.Copy, () => Task.CompletedTask, Detail: "https://docs.example.com/guide")],
     };
 
     private ResultItem Favorite(string id = "fav:docs", string? destination = null) => new()
@@ -82,7 +83,7 @@ public sealed class DestinationTests : IDisposable
         Id = id, Title = "Docs guide", Subtitle = "Edge favorite", UsageKey = id, Destination = destination ?? Page, DestinationSource = "favorite",
         Actions = _ => [new ResultAction("Open", "", () => Task.CompletedTask, Id: "favorite.open"),
             new ResultAction("Open in new tab", "", () => { _ran.Add("new tab"); return Task.CompletedTask; }, KeyChord.CtrlEnter, Id: "favorite.newTab"),
-            new ResultAction("Copy URL", Glyphs.Copy, () => Task.CompletedTask, Id: "url.copy")],
+            new ResultAction("Copy URL", Glyphs.Copy, () => Task.CompletedTask, Detail: "https://docs.example.com/guide", Id: "url.copy")],
     };
 
     private SearchEngine Engine(SettingsStore settings, Func<IReadOnlyList<ResultItem>> tabs, Func<IReadOnlyList<ResultItem>> favorites,
@@ -124,7 +125,7 @@ public sealed class DestinationTests : IDisposable
         Assert.Equal(("favorite", (KeyChord?)null), (newTab.Detail, newTab.Shortcut));     // the other's, from Ctrl+K, said whose
         Assert.Same(row.CombinedWith, newTab.CreditTo);                                    // and counted for the favorite
         Assert.DoesNotContain(actions, a => a.Id == "favorite.open");                     // its Open is what Enter does already
-        Assert.Single(actions, a => a.Id == "url.copy");
+        Assert.Single(actions, a => a.Title == "Copy URL");                               // the tab's, without an id, isn't doubled
     }
 
     [Fact]
