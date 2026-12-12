@@ -154,6 +154,11 @@ public partial class App
         var tabProvider = new BrowserTabSearchProvider(_glaze, identity, actions, _settings, siteIcons, reader: browserTabs, tabUrls: tabUrls,
             captures: tabCaptures, superseded: () => plugins.SupersededProcesses(PluginParser.BrowserTabsBuiltin),
             supersedingPages: () => plugins.SupersedingPages(PluginParser.BrowserTabsBuiltin));
+        var explorerTabRows = new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs);
+        // W7: saved projects (projects.json), only while projects.enabled is on.
+        var projects = ProjectService.Shared = new ProjectService(() => settingsStore.Current.Projects.Enabled,
+            new ProjectStore(Paths.File("projects.json")), new LiveProjectWorld(_glaze, () => explorerTabRows.Tabs, plugins, actions),
+            new ShellProjectOpener());
         var keyCatalog = new KeyCatalogCache();
         search = new SearchEngine(
             [
@@ -161,10 +166,11 @@ public partial class App
                 new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows, history, new RecentItemRows(plugins, history)),
                 tabProvider,
                 favorites,
-                new ExplorerTabSearchProvider(_glaze, identity, actions, explorerTabs),
+                explorerTabRows,
                 new FolderSearchProvider(shellIndex),
                 shortcuts,
                 new CommandSearchProvider(actions, keyCatalog, () => settingsStore.Current.WindowActions.RecentWindows),
+                new ProjectSearchProvider(projects),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), _usage.Save),
                 new ClipboardCommandProvider(clipboard),

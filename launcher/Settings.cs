@@ -114,6 +114,9 @@ internal sealed class LauncherSettings
     /// list over the review offers Focus local checkout, and over that checkout's editor Back to review. Empty by default.</summary>
     public List<ReviewLink> ReviewLinks { get; set; } = [];
 
+    /// <summary>Saved projects (roadmap W7, <see cref="ProjectService"/>). Off by default.</summary>
+    public ProjectSettings Projects { get; set; } = new();
+
     /// <summary>Keys this build doesn't know, kept so saving never drops them.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

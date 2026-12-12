@@ -30,7 +30,7 @@ internal abstract record FeatureRoute
 
 /// <summary>What a feature depends on right now.</summary>
 internal sealed record FeatureContext(IReadOnlySet<SearchScope> Scopes, bool FrontWindow, bool GlazeWm, bool WebSearch,
-    bool RecentWindows = true)
+    bool RecentWindows = true, bool Projects = true)
 {
     public static readonly FeatureContext Everything = new(GlazeLauncher.Scopes.List.Select(s => s.Scope).ToHashSet(), true, true, true);
 }
@@ -144,6 +144,22 @@ internal static class FeatureCatalog
                 "go back to|was using|was working|before the call|previous window|last window|recent window|where i was"),
         },
 
+        F("project.save", "Save a project to come back to", "Keep the folders, VS Code folders and pages open now under a name",
+            FeatureCategory.Windows, "project save keep session set folders pages tabs later come back resume restore",
+            "Save project… | # › Save project…", "project.checklist", new FeatureRoute.Scope(SearchScope.Commands, "save project"),
+            availability: c => Needs(c.Projects, "Turn on Projects in Settings › Windows & preview")) with
+        {
+            Intent = I("save keep remember store", "project session folder page tab set", "later all together",
+                "save project|save session|save my work|come back later|save what's open|keep together"),
+        },
+        F("project.resume", "Resume a saved project", "See which of a project's folders and pages are open and open the missing ones",
+            FeatureCategory.Windows, "project resume restore reopen open missing come back saved session continue",
+            "Project: name › Open missing", null, new FeatureRoute.Scope(SearchScope.Commands, "project"), "project.openMissing",
+            availability: c => Needs(c.Projects, "Turn on Projects in Settings › Windows & preview")) with
+        {
+            Intent = I("resume restore reopen continue open", "project session folder page tab", "saved missing again",
+                "resume project|restore session|reopen project|open missing|pick up where|continue project"),
+        },
         // ---- workspaces ----
         F("workspace.go", "Go to a workspace", "Type @ and its number", FeatureCategory.Workspaces,
             "go switch workspace desktop number", "@3", "syntax.workspace", new FeatureRoute.Scope(SearchScope.All, "@"),

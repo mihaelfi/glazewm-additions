@@ -203,6 +203,7 @@ internal sealed class SettingsStore : IDisposable
         s.Aliases = aliases;
         s.IndexedFolders = IndexedFolder.Clean(s.IndexedFolders);
         s.ReviewLinks = ReviewLink.Clean(s.ReviewLinks);
+        s.Projects ??= new();
         s.OpenWith = (s.OpenWith ?? []).Where(r => r is not null && !string.IsNullOrWhiteSpace(r.Exe)).ToList();
         foreach (var rule in s.OpenWith)
         {

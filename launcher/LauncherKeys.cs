@@ -175,6 +175,11 @@ internal static class LauncherKeys
             Ctrl(Key.NumPad0 + d, KeyCommand.RunRow, s => s.InActions), Ctrl(Key.NumPad0 + d, KeyCommand.RunRow, s => s.InActions, shift: true),
         })], Shown: ["Ctrl+0–9"], Footer: "Ctrl+1‒0 row");
 
+    /// <summary>Save project…'s checklist (done by its rows: <see cref="ActionFlags.Toggle"/> and Save checked's chord).</summary>
+    public static readonly LauncherKey Checklist = new("project.checklist",
+        "In Save project…'s checklist: Enter checks or unchecks a row, Ctrl+Enter saves the checked ones, Esc goes back", [],
+        Shown: ["Enter", "Ctrl+Enter", "Esc"], Footer: "↵ check   Ctrl+↵ save checked   Esc back");
+
     /// <summary>The order <c>HandleKey</c> tries them in (the first match wins).</summary>
     internal static readonly LauncherKey[] Handled =
         [EmacsDown, EmacsUp, Escape, Settings, Help, BrowseSort, BrowseUp, BrowseWiden, Select, Scope, Tab, BackToAll, Page, Run, Actions, Right,
@@ -232,6 +237,7 @@ internal static class LauncherKeys
         yield return Actions;
         yield return Workspace;
         yield return RunRow;
+        yield return Checklist;
         yield return Close;
         yield return Remove;
         yield return CopyMain;

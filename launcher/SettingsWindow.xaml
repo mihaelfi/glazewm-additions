@@ -539,6 +539,11 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Show it as a &quot;This window&quot; row at the top of the home screen; Enter opens its actions. Off by default: then Enter on an empty box runs the first recent item, as before."/>
           </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="PROJECTS"/>
+          <CheckBox x:Name="ProjectsOn" Click="ProjectsOn_Click">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Projects: &quot;Save project…&quot; (Commands, or # over any window) lists the folders open in Explorer, the folders open in VS Code (extension 0.2.0) and the pages open in the browser (with its extension); check the ones to keep and give them a name. &quot;Project: name&quot; then says which are open and opens the missing ones. Saved in projects.json in the launcher's data folder: only paths, addresses and browser profiles, never page titles or private windows. Off by default."/>
+          </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="WINDOW RESULTS"/>
           <CheckBox x:Name="WindowRecent" Click="WindowRecent_Click">
             <TextBlock TextWrapping="Wrap"

@@ -26,6 +26,9 @@ internal enum ActionFlags
     /// (or, with <see cref="KeepOpen"/>, stays) and runs <see cref="ResultAction.Then"/>; an
     /// <see cref="ActionFailedException"/> keeps it open and shows the message on the row.</summary>
     WaitForReply = 128,
+    /// <summary>A checklist row (Save project…): Enter checks or unchecks it and the list stays as it is, with its filter
+    /// and the selection on the same row. Use with <see cref="KeepOpen"/>.</summary>
+    Toggle = 256,
 }
 
 /// <summary>An action couldn't be done; the message is shown to the user on the result's row.</summary>

@@ -35,6 +35,7 @@ public partial class SettingsWindow
         WindowRunAsAdmin.IsChecked = s.WindowActions.RunAsAdmin;
         WindowRecent.IsChecked = s.WindowActions.RecentWindows;
         WindowRecentItems.IsChecked = s.WindowActions.RecentItems;
+        ProjectsOn.IsChecked = s.Projects.Enabled;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
         FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
         FrontWindowHomeRow.IsChecked = s.FrontWindow.HomeRow;
@@ -296,6 +297,9 @@ public partial class SettingsWindow
 
     private void WindowRecentItems_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRecentItems, (s, on) => s.WindowActions.RecentItems = on);
+
+    private void ProjectsOn_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ProjectsOn, (s, on) => s.Projects.Enabled = on);
 
     private void FrontWindowOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(FrontWindowOn, (s, on) => s.FrontWindow.Enabled = on);

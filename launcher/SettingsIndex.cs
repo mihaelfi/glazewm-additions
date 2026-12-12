@@ -105,6 +105,8 @@ internal static class SettingsIndex
         // Windows & preview
         new("FrontWindowOn", ["frontWindow.enabled"], "# front window foreground current window actions move"),
         new("FrontWindowHomeRow", ["frontWindow.homeRow"], "this window row home screen"),
+        new("ProjectsOn", ["projects.enabled"],
+            "project projects save resume session workspace set folders pages open missing come back later"),
         new("WindowRecent", ["windowActions.recentWindows"],
             "recent windows return back previous last window history interruption used before go back"),
         new("WindowRecentItems", ["windowActions.recentItems"],

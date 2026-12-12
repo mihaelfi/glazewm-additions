@@ -255,6 +255,8 @@ internal static class ActionKits
             try { list.AddRange(review.For(front, ctx)); }
             catch (Exception e) { Log.Error("review links", e); }
         }
+        // Save project… (W7, only with projects.enabled): what's open now, as a checklist.
+        if (ProjectService.Shared?.SaveRow() is { } saveProject) list.Add(saveProject);
 
         if (window is not null)
         {

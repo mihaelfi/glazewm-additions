@@ -68,9 +68,10 @@ public sealed class FeatureCatalogTests : IDisposable
                     { Explorer = new ExplorerContext(@"D:\Tools", "Tools", [], 0) }, new ActionContext(wm, null)),
             }
             .SelectMany(Flatten).Select(a => a.Id).OfType<string>()
-            // Added by the engine, the front window's monitor and state rows (with GlazeWM), and Open with (with its rules).
+            // Added by the engine, the front window's monitor and state rows (with GlazeWM), Open with (with its rules), and a
+            // saved project's rows (ProjectTests).
             .Concat(["alias.add", "ranking.menu", "home.pin", "recent.remove", "open.onTarget", "window.monitor", "window.onTop",
-                "window.float", "window.fullscreen", "file.openWith"])
+                "window.float", "window.fullscreen", "file.openWith", "project.openMissing"])
             .ToHashSet();
 
         foreach (var feature in FeatureCatalog.BuiltIn)

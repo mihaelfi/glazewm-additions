@@ -38,7 +38,8 @@ public partial class MainWindow
     }
 
     private FeatureContext HelpContext() => new(_available.ToHashSet(), _front?.Enabled == true, _glaze.IsConnected,
-        _settings?.Current.Search.Providers.WebSearch ?? true, _settings?.Current.WindowActions.RecentWindows ?? false);
+        _settings?.Current.Search.Providers.WebSearch ?? true, _settings?.Current.WindowActions.RecentWindows ?? false,
+        _settings?.Current.Projects.Enabled ?? false);
 
     /// <summary>The "How to…" row in All (roadmap S3): Help over the search, with the typed question in its box and that
     /// feature selected. Esc or F1 puts the search back as it was; nothing is prepared until Enter in Help.</summary>

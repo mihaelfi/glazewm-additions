@@ -515,6 +515,15 @@ internal sealed partial class PluginHost : IDisposable
         return found;
     }
 
+    /// <summary>Whether a connected, switched-on instance declared <paramref name="capability"/> (a VS Code window that says
+    /// which folders it has open, even none).</summary>
+    public bool AnyConnectedWith(string capability)
+    {
+        lock (_gate)
+            return _entries.Values.Any(entry => IsEnabled(entry.Id)
+                && entry.Instances.Any(instance => !instance.Rpc.IsClosed && instance.Declaration.Has(capability)));
+    }
+
     /// <summary>The folders each connected, switched-on instance has open (<c>project</c>), in connection order.</summary>
     public IReadOnlyList<(string PluginId, PluginInstance Instance, IReadOnlyList<string> Folders)> Projects()
     {

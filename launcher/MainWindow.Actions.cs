@@ -282,6 +282,11 @@ public partial class MainWindow
             Footer.Text = "↵ again to confirm   any other key cancels";
             return;
         }
+        if (row.Action.Flags.HasFlag(ActionFlags.Toggle))
+        {
+            Footer.Text = LauncherKeys.Footer(LauncherKeys.Checklist);
+            return;
+        }
         var parts = new List<string> { row.Action.IsSubmenu ? "↵ or → open" : "↵ run" };
         if (row.Action.Shifted is { } shifted) parts.Add("Shift+↵ " + shifted.Title);
         if (ActionList.Items.Count > 1) parts.Add(LauncherKeys.RowHint);
@@ -431,6 +436,21 @@ public partial class MainWindow
             return;
         }
         if (!InActionMode) { Refresh(keepSelection: true); return; }
+
+        if (action.Flags.HasFlag(ActionFlags.Toggle))
+        {
+            // A checklist row: same filter, same row.
+            int row = ActionList.SelectedIndex;
+            try { foreach (var level in _levels) level.Load(); }
+            catch (Exception e) { Log.Error("rebuilding the checklist", e); }
+            RenderActions();
+            if (row > 0 && row < ActionList.Items.Count)
+            {
+                ActionList.SelectedIndex = row;
+                ActionList.ScrollIntoView(ActionList.SelectedItem);
+            }
+            return;
+        }
 
         try { foreach (var level in _levels) level.Load(); }
         catch (Exception e) { Log.Error("rebuilding the action list", e); }

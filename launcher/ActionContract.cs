@@ -15,6 +15,10 @@ internal static class ActionContract
     private static readonly HashSet<string> Alternates =
         ["app.newWindow", "folder.newWindow", "favorite.newTab", "window.bringHere"];
 
+    /// <summary>Actions whose Ctrl+↵ is their list's own key, not "another one" (the project checklist's Save checked,
+    /// <see cref="LauncherKeys.Checklist"/>).</summary>
+    private static readonly HashSet<string> OwnChords = ["project.saveChecked"];
+
     /// <summary>The Ctrl+K groups, in order. An action without an ID stays with the one before it.</summary>
     internal enum Group { Primary, Alternate, Workspace, WindowState, Elevated, Location, Copy, Organise, Close }
 
@@ -38,7 +42,7 @@ internal static class ActionContract
         // A plugin's own action (it waits for the plugin's reply) keeps what the plugin declared.
         if (action.Flags.HasFlag(ActionFlags.WaitForReply)) return action;
         var result = action;
-        if (result.Shortcut == Chords.Alternate && (result.Id is null || !Alternates.Contains(result.Id)))
+        if (result.Shortcut == Chords.Alternate && (result.Id is null || !(Alternates.Contains(result.Id) || OwnChords.Contains(result.Id))))
             result = result with { Shortcut = null };
         if (result.Shortcut == Chords.Admin && result.Glyph != Glyphs.Admin) result = result with { Shortcut = null };
         if (result.Id == "shell.open") result = result with { Shifted = null };
