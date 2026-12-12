@@ -193,7 +193,7 @@ closes the connection (`api.rs`, `pipe.rs`). Items (files and folders) look like
 | `drive` | `drive` (`"D:"`) or `serial`, `enabled` | the new `settings` |
 | `exclude` | `path`, `excluded` (default true) | the new `settings` |
 | `rescan` | `drive` | |
-| `search` | `query`, `limit` (20), `kind` (`file`/`folder`), `ext` (`["zip"]`), `in` (a folder), `sort` (`score`/`size`/`modified`), `hidden` | `query`, `matches`, `ms`, `ready`, `results`: items plus `score` and `highlight` `[start, length]` |
+| `search` | `query`, `limit` (20), `kind` (`file`/`folder`), `ext` (`["zip"]`), `in` (a folder), `sort` (`score`/`size`/`modified`), `hidden` | `query`, `matches`, `ms`, `ready`, `effectiveSort` (`score`, `size` or `modified`: how `results` are sorted, after `sort:` in the text and "biggest first" for filters without words), `results`: items plus `score` and `highlight` `[start, length]` |
 | `children` | `path`, `sort` (`size`/`name`/`modified`), `limit` (200), `offset` | `folder` (item), `count`, `offset`, `items` |
 | `largest` | `path` (optional: all drives), `limit` (50) | `items`: the biggest files |
 | `types` | `path` (optional), `limit` (50) | `size`, `files`, `types` (count), `items`: `{ext, size, files}` biggest first (`ext` "" = no extension) |
@@ -351,6 +351,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-roadmap-fixes-20261212-105104`: the work PC's exe before
+  `effectiveSort` (2026-12-12).
 - At home, `GlazeIndex.exe.before-leading-separator-20261211-140347` holds the executable before the leading-slash fix.
 - At home, the executable before partial-path search is `GlazeIndex.exe.before-partial-path-20261211-132706` next to the
   installed executable.
@@ -368,6 +370,13 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-12
+- **A search reply says how it's sorted.** `indexer/src/search.rs` (`Request::effective_sort`, also used by the search
+  itself) and `api.rs` add `effectiveSort` (`score`, `size`, `modified`) to every search reply, on the JSON request and the
+  launcher's tab-separated line, so the launcher keeps the size or date order instead of ranking those hits again
+  (roadmap R3, see [launcher.md](launcher.md#change-log)). An older launcher ignores the field; the launcher handles an
+  older GlazeIndex without it by the same rule. All 51 tests passed (one new), clippy clean, `Cargo.lock` unchanged.
 
 ### 2026-12-11
 - **Accepted a single leading slash in a path fragment.** `indexer/src/search.rs` treats it as a folder boundary while

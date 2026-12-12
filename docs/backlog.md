@@ -32,6 +32,21 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
+  - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
+    may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
+    Also with the browser extension connected, and with the launcher on a narrow screen.
+  - R1: in Files, `*.zip sort:modified` on a cold start: no "Try *…" row; with two ordinary words that find little in
+    All, the hint row gives way to a late file result (Enter runs the file), and stays when you arrowed onto it.
+  - R2: search a file, delete it, close and reopen the launcher, search again: it's gone. Stop GlazeIndex: the Files
+    footer says it isn't reachable; start it: results come back within about 15 s without retyping.
+  - R3: `*.zip`, `*.zip sort:size`, `*.zip sort:modified` in Files and All: biggest or newest first (the footer names the
+    sort, a date sort shows the time); a folder-scoped `%userprofile% *.zip sort:size` too.
+  - R4: one app with windows on three workspaces: Enter on the app visits each in turn.
+  - R5: a page alias (`url:`) for a tab, with the browser extension connected: the alias finds the tab, and no second
+    "Page · not open" row.
+  - R6: Run as administrator, answer No: the app doesn't move up for that text (hover shows no new pick).
+
 - **Smarter result order, stage 1 (2026-12-09)** · `verify`. With the real keyboard and mouse:
   - Type a short text (`ch`) and pick the second result three times: it comes first for `ch` (not for `c` or `chr`);
     hovering a row shows why ("Picked 3× for 'ch' …"); Ctrl+K › Ranking › shows the same line, Pin first for 'ch', Forget
@@ -452,6 +467,14 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   needed for that often; a settings switch for the extra rows `*` shows.
 
 ### Launcher bugs and review follow-ups
+
+- **Roadmap bug fixes R1–R7** · `done` 2026-12-12 · M. The reproduced bugs from the launcher audit (specs on the
+  `codex/launcher-design` branch, `docs/roadmap/r1`…`r7`): hint row kept Enter, stale file rows, file sort ignored, the
+  app window cycle skipped the third window, a page alias lost with the extension connected, failed actions counted, the
+  other strong match buried while typing (`launcher.md`, change log 2026-12-12). Checks under Check by hand. Left from the
+  briefs (each `idea`, S): stable action IDs and no paths, URLs or titles in the action log lines (R6); check at Enter
+  that the cycled window still exists (R4); a per-request token in file search beyond the open generation (R2); private
+  sessions kept apart for page aliases (R5); R7 for the extension's own tab rows and Explorer tabs, and a narrow launcher.
 
 - **Ctrl+↵ in the Ctrl+K list ran the highlighted row** · `done` 2026-12-09 · S. On a window's list, Ctrl+↵ (shown on
   Bring to this workspace) focused the window instead. Enter chords in the list now run their action (`launcher.md`,
