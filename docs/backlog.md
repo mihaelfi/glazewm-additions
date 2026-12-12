@@ -53,6 +53,7 @@ and the calculator's pinned row on ordinary names.
     now" with Unpin. Clipboard Ctrl+K shows Keep / Stop keeping.
   - With the browser extension connected: a tab on another workspace has Bring window to this workspace and Move window
     to workspace › in Ctrl+K, and Ctrl+3 moves its window.
+  - Search & ranking › Open windows first off: the home screen's Open windows go by workspace, this one's first.
   - The chips read Open windows and Windows settings and still fit (scrolling) at 560 px; the home footer with `$ Windows
     settings`.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:

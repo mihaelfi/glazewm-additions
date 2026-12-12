@@ -682,6 +682,43 @@ public sealed class RankingTests : IDisposable
         Assert.Equal(["Recent", "r1", "r2"], Titles(engine.Search(Query.Parse(""), TestData.Snapshot())));
     }
 
+    [Theory]
+    [InlineData(typeof(BrowserTabSearchProvider), 72)]
+    [InlineData(typeof(ExplorerTabSearchProvider), 70)]
+    [InlineData(typeof(FavoriteSearchProvider), 60)]
+    [InlineData(typeof(ShortcutSearchProvider), 60)]
+    [InlineData(typeof(WindowSearchProvider), 24)]
+    [InlineData(typeof(FolderSearchProvider), 16)]
+    [InlineData(typeof(AppSearchProvider), 12)]
+    [InlineData(typeof(PluginSearchProvider), 10)]
+    [InlineData(typeof(CommandSearchProvider), 0)]
+    [InlineData(typeof(FileSearchProvider), 0)]
+    public void Provider_priorities_are_the_documented_ones(Type provider, int priority)
+    {
+        // launcher.md (Sections: "Within a tier"): a tab or a favorite named like an app wins a tie on purpose (it's the
+        // more specific thing); a change here changes which equal match comes first, so it must be deliberate.
+        var instance = (ISearchProvider)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(provider);
+        Assert.Equal(priority, instance.Priority);
+    }
+
+    [Fact]
+    public void Home_open_windows_follow_open_windows_first_too()
+    {
+        var here = TestData.Window("here", workspace: "11");
+        var there = TestData.Window("there", workspace: "12");
+        ISearchProvider Windows() => new FakeProvider(ResultKind.Window,
+            TestData.Hit("a here", MatchQuality.None, window: here), TestData.Hit("b there", MatchQuality.None, window: there));
+        var wm = TestData.Snapshot(here, there);
+
+        var on = new SearchEngine([Windows()], _usage, _aliases);
+        Assert.Equal(["Open windows", "b there", "a here"], Titles(on.Search(Query.Parse(""), wm)));
+
+        var settings = TestData.Settings(_dir, """{ "search": { "openWindowsFirst": false } }""");
+        var off = new SearchEngine([Windows()], _usage, TestData.Aliases(settings), settings);
+        Assert.Equal(["Open windows", "a here", "b there"], Titles(off.Search(Query.Parse(""), wm)));
+        Assert.Equal(["a here", "b there"], Titles(off.Search(Query.Parse(""), wm, SearchScope.Windows)));
+    }
+
     [Fact]
     public void Pinned_results_come_first()
     {

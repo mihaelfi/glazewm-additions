@@ -521,6 +521,16 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   tier a **title match comes before a subtitle match**. The case of the text doesn't matter (matched without copying it).
   Within one match tier, a title that starts with the query comes first (`app-notes` finds `app-notes.txt` before
   `my-app-notes.txt`, which matches as whole words too), then a concrete open window on another workspace, then open windows on the current workspace, then app and command results. Provider priority and a bounded usage boost refine the order within each group.
+  **Provider priorities** (added to the score inside a tier; pinned by `RankingTests`): browser tabs 72, Explorer tabs 70,
+  favorites and shortcuts 60, windows 24, known folders 16, apps 12, plugins 10, everything else 0. So on an equal match a
+  tab, favorite or shortcut named like an app comes first: it's the more specific thing (a page, a document) the same word
+  names. **Letter-by-letter matches in All:** tabs, favorites, shortcuts, keys, Settings pages, Windows actions, the
+  clipboard, environment variables and plugins drop them in All (`SearchContext.Hides`; long titles and URLs match almost
+  anything that way); apps, windows, known folders and launcher commands keep them on purpose (short names, typed as
+  abbreviations: `vsc`, `ntpd`). Every scope shows them. **Ties:** typed text uses one order (tier, title before subtitle,
+  starts with the text, open windows, score, use, title, ID); the home screen's Open windows go by workspace (other
+  workspaces first with `search.openWindowsFirst`) then title, its Recent by score, and a scope's empty list by open
+  windows, then score, workspace and title.
   **Files in dependency and build folders come last** (Search & ranking › "Rank files in dependency and build folders
   lower", on by default; `BuildFolderRule.cs`): a file index result with `node_modules`, `bin`, `obj`, `.git`, `dist`,
   `build` … above it ranks after everything else that matches, before the tier, so `cot` gives the GitHub Copilot window
@@ -1074,8 +1084,8 @@ described below.
   commands (with their `★` badge); off leaves them out of Recent as before. Settings › Home screen, "Favorites in Recent".
   Browser tabs never show in Recent (their usage is counted per browser, and a tab is gone once closed).
 - `search.openWindowsFirst`: within one match tier, open windows (other workspaces, then this one) rank above apps and
-  commands. Off: the tier, then the score (match, provider priority, frecency) decide alone. The home screen and empty
-  scope lists still list open windows by workspace.
+  commands. Off: the tier, then the score (match, provider priority, frecency) decide alone; on the home screen and in
+  empty scope lists open windows then go by workspace and title, without putting other workspaces first.
 - `search.learnFromPicks` (default `true`): the learned order (Using it › The order learns from what you pick): what was
   picked for the typed text lifts it inside its tier, a pick made 3 times for the same text comes first for it, and a pick
   below the first row counts 1.5. On by default because it only reorders matches that are about equally good (at most 30
@@ -1815,6 +1825,10 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     "Show all" row too) and the Settings chip and section **Windows settings**, so "Windows" and "Settings" no longer mean
     three things (Windows actions, Windows Settings, launcher settings). Copy rows already read "Copy <thing>"; Remove is
     for lists, Delete for data. Section keys in settings.json are unchanged.
+  - **Ranking consistency, without reranking** (`Search.cs`, `RankingTests.cs`): the provider priorities are pinned by a
+    test and documented with why tabs win a tie (Using it › Sections), as is which providers keep letter-by-letter
+    matches in All and the three tie-break orders. `search.openWindowsFirst` off now also applies to the home screen's
+    Open windows and empty scope lists. The audit's coarse tab keys were already fixed (`RankKey` per page and path).
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

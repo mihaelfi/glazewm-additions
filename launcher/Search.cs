@@ -367,8 +367,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 .Select(group => (Name: group.Key, Items: group.OrderByDescending(entry => entry.Score)
                     .Take(options.Home.RecentlyOpened).Select(entry => entry.Result.Item).ToList()))
                 .ToList();
+            // search.openWindowsFirst: windows on other workspaces before this one's, as when typing; off, workspace order alone.
             var openItems = results.Where(entry => entry.Result.TargetWindow is not null)
-                .OrderByDescending(entry => OpenPriority(entry.Result.TargetWindow, currentWs))
+                .OrderByDescending(entry => openFirst ? OpenPriority(entry.Result.TargetWindow, currentWs) : 0)
                 .ThenBy(entry => entry.Result.TargetWindow?.WorkspaceName, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
                 .Take(options.Home.OpenWindows).Select(entry => entry.Result.Item).ToList();
@@ -389,7 +390,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             // One scope, nothing typed: list all of it (open things in workspace order, the rest recent first, then A–Z).
             var listed = pinned;
             listed.AddRange(results
-                .OrderByDescending(entry => OpenPriority(entry.Result.TargetWindow, currentWs))
+                .OrderByDescending(entry => openFirst ? OpenPriority(entry.Result.TargetWindow, currentWs) : 0)
                 .ThenByDescending(entry => entry.Score)
                 .ThenBy(entry => entry.Result.TargetWindow?.WorkspaceName, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
