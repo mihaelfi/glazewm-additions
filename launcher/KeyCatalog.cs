@@ -240,15 +240,16 @@ internal static class KeyCatalog
         Add(workspaces, "Sync workspaces to monitors", "Ctrl+Alt+R");
 
         const string inside = InsideGroup;
-        foreach (var (title, combos) in InLauncher(settings.Navigation.EmacsKeys, pluginKeys)) Add(inside, title, combos);
+        foreach (var (title, combos) in InLauncher(settings.Navigation.EmacsKeys, pluginKeys, settings.Actions.Consistent))
+            Add(inside, title, combos);
         return entries;
     }
 
     /// <summary>The keys inside the launcher, in words: from the one key table <see cref="GlazeLauncher.LauncherKeys"/>,
     /// which <c>MainWindow.HandleKey</c> runs, so the list can't drift from the key handling.</summary>
     internal static IEnumerable<(string Title, string[] Combos)> InLauncher(bool emacsKeys,
-        IEnumerable<(string Title, string Keys)>? pluginKeys = null) =>
-        GlazeLauncher.LauncherKeys.All(emacsKeys, pluginKeys).Select(k => (k.Title, k.Combos.ToArray()));
+        IEnumerable<(string Title, string Keys)>? pluginKeys = null, bool consistent = false) =>
+        GlazeLauncher.LauncherKeys.All(emacsKeys, pluginKeys, consistent).Select(k => (k.Title, k.Combos.ToArray()));
 
     /// <summary>Text above <paramref name="oneBasedLine"/>: the comment lines right above it, first sentence only.</summary>
     private static string? CommentAbove(string[] lines, int oneBasedLine)

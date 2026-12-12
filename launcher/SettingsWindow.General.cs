@@ -25,6 +25,7 @@ public partial class SettingsWindow
         IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
         WordStartActionFilter.IsChecked = s.Navigation.WordStartActionFilter;
+        ConsistentActions.IsChecked = s.Actions.Consistent;
         AnnounceResults.IsChecked = s.Accessibility.AnnounceResults;
         ReduceMotion.IsChecked = s.Accessibility.ReduceMotion;
         OpenFoldersInTab.IsChecked = s.Folders.OpenIn == FolderSettings.Tab;
@@ -257,6 +258,9 @@ public partial class SettingsWindow
 
     private void WordStartActionFilter_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WordStartActionFilter, (s, on) => s.Navigation.WordStartActionFilter = on);
+
+    private void ConsistentActions_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ConsistentActions, (s, on) => s.Actions.Consistent = on);
 
     private void AnnounceResults_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(AnnounceResults, (s, on) => s.Accessibility.AnnounceResults = on);

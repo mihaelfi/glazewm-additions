@@ -236,17 +236,18 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
             Log.Info($"favorites: opening {favorite.Name} in a new {favorite.Browser.Name} window");
             FavoriteLocator.Open(favorite, newWindow: true);
             return Task.CompletedTask;
-        });
+        }, Id: "favorite.newWindow");
         string? glance = openIn is null ? null
             : ctx.Wm.FocusedWorkspace is { } here && openIn.WorkspaceName is { } ws && ws != here.Name
                 ? $"Switch to tab · ws {ctx.Wm.LabelFor(ws)}" : "Switch to tab";
         return
         [
-            new("Open", StarGlyph, () => OpenAsync(favorite), Shifted: newWindow, Glance: glance),
-            new("Open in new tab", TabGlyph, () => OpenInNewTabAsync(favorite, _glaze.Snapshot), Shortcut: KeyChord.CtrlEnter),
+            new("Open", StarGlyph, () => OpenAsync(favorite), Shifted: newWindow, Glance: glance, Id: "favorite.open"),
+            new("Open in new tab", TabGlyph, () => OpenInNewTabAsync(favorite, _glaze.Snapshot), Shortcut: KeyChord.CtrlEnter,
+                Id: "favorite.newTab"),
             newWindow,
             new("Copy URL", CopyGlyph, () => { Actions.CopyText(favorite.Url); return Task.CompletedTask; },
-                Detail: favorite.Url, Flags: ActionFlags.NoUsage),
+                Detail: favorite.Url, Flags: ActionFlags.NoUsage, Id: "url.copy"),
         ];
     }
 

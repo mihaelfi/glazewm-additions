@@ -125,7 +125,7 @@ internal sealed class CalculatorSearchProvider(ClipboardPaster paster, Func<IntP
             {
                 Ans = value;
                 return paster.PasteAsync(output.Copy, previousWindow());
-            }, Shortcut: KeyChord.CtrlEnter, Flags: flags),
+            }, Shortcut: KeyChord.CtrlEnter, Flags: flags, Id: "calc.paste", AlsoShortcut: Chords.PlainPaste),
             new("Copy expression", CopyGlyph, () => Copy(typed, null), Detail: typed, Flags: flags),
         };
         if (output.Hex is { } hex) list.Add(new("Copy as hex", CopyGlyph, () => Copy(hex, value), Detail: hex, Flags: flags));

@@ -90,9 +90,10 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     {
         var own = Chords.WithShared(item.Actions(context));
         var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
-        if (item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key))
-            return ranking is null ? own : [.. own, ranking];
-        return [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title), .. ranking is null ? [] : new[] { ranking }];
+        IReadOnlyList<ResultAction> all = item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)
+            ? ranking is null ? own : [.. own, ranking]
+            : [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title), .. ranking is null ? [] : new[] { ranking }];
+        return Options.Actions.Consistent ? ActionContract.Apply(all) : all;
     }
 
     /// <summary>The rows a provider gives for the query's alias hits (<see cref="IAliasTargets.AliasResults"/>).</summary>

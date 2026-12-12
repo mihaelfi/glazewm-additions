@@ -191,6 +191,8 @@ internal static class LauncherKeys
 
     public static readonly LauncherKey Alternate = new("chord.alternate", "Its second action (new window, bring here, shell here, …)", [],
         Shown: [Words(Chords.Alternate)]);
+    public static readonly LauncherKey ConsistentAlternate = new("chord.alternate",
+        "Open another one: a new window or tab (on a window: bring it to this workspace)", [], Shown: [Words(Chords.Alternate)]);
     public static readonly LauncherKey Stay = new("chord.stay", "Stay on this workspace, or open in a new window", [], Shown: ["Shift+Enter"]);
     public static readonly LauncherKey Admin = new("chord.admin", "Run as administrator", [], Shown: [Words(Chords.Admin)]);
     public static readonly LauncherKey Workspace = new("chord.workspace", "Send to workspace N (Shift: stay here)", [], Shown: ["Ctrl+0–9"]);
@@ -217,10 +219,11 @@ internal static class LauncherKeys
 
     /// <summary>Every in-launcher line, in the cheat sheet's order. Scope prefixes come from <see cref="Scopes.List"/> and
     /// plugins' declared shortcuts from <paramref name="pluginKeys"/>.</summary>
-    public static IEnumerable<LauncherKey> All(bool emacsKeys, IEnumerable<(string Title, string Keys)>? pluginKeys = null)
+    public static IEnumerable<LauncherKey> All(bool emacsKeys, IEnumerable<(string Title, string Keys)>? pluginKeys = null,
+        bool consistent = false)
     {
         yield return Run;
-        yield return Alternate;
+        yield return consistent ? ConsistentAlternate : Alternate;
         yield return Stay;
         yield return Admin;
         yield return Actions;

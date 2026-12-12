@@ -79,6 +79,8 @@ internal static class SettingsIndex
         new("SwitchToEnglish", ["switchToEnglish"], "language layout input hebrew keyboard"),
         new("EmacsKeys", ["navigation.emacsKeys"], "emacs vim fzf ctrl+j ctrl+n ctrl+p move selection navigation"),
         new("WordStartActionFilter", ["navigation.wordStartActionFilter"], "actions ctrl+k filter initials word start"),
+        new("ConsistentActions", ["actions.consistent"],
+            "consistent chords shortcuts ctrl+enter ctrl+shift+enter same meaning every result order ctrl+k actions"),
         // Search & ranking
         new("ProviderGrid", ["search.providers", "search.sectionSizes"], "providers sources switch on off rows in all size prefix scope", "What the launcher searches"),
         new("SectionOrderList", ["search.sectionOrder"], "section order sort arrange move up down", "Order of the sections in All"),

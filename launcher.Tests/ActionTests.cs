@@ -148,6 +148,53 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public void Consistent_chords_give_Ctrl_Enter_one_meaning_and_admin_only_to_Ctrl_Shift_Enter()
+    {
+        ResultAction? Find(IReadOnlyList<ResultAction> list, KeyChord chord) => ResultAction.Find(list, chord, allowConfirm: false);
+
+        // A file: Ctrl+Enter no longer opens the location (Ctrl+Shift+E does), so it falls back to Open.
+        var file = ActionContract.Apply(Chords.WithShared(ActionKits.File(@"D:\Tools\setup.exe")));
+        Assert.Null(Find(file, KeyChord.CtrlEnter));
+        Assert.Equal("path.location", Find(file, Chords.Location)?.Id);
+        Assert.Equal("file.runAsAdmin", Find(file, KeyChord.CtrlShiftEnter)?.Id);
+
+        // A folder: the shell moves to Ctrl+Shift+C; its admin twin stays on Ctrl+Shift+Enter, Shift on a shell row is gone.
+        var folder = ActionContract.Apply(Chords.WithShared(ActionKits.Folder(@"D:\Projects")));
+        Assert.Null(Find(folder, KeyChord.CtrlEnter));
+        var shell = Find(folder, Chords.Shell)!;
+        Assert.Equal("shell.open", shell.Id);
+        Assert.Null(shell.Shifted);
+        Assert.Equal("shell.admin", Find(folder, KeyChord.CtrlShiftEnter)?.Id);
+
+        // Apps and windows keep theirs: another window, and Bring here.
+        var running = TestData.Window("e", "editor", "12");
+        Assert.Equal("app.newWindow", Find(ActionContract.Apply(ActionKits.App(_actions, App(), [running], Context())), KeyChord.CtrlEnter)?.Id);
+        Assert.Equal("window.bringHere", Find(ActionContract.Apply(ActionKits.Window(_actions, running, null, Context())), KeyChord.CtrlEnter)?.Id);
+
+        // Something else on Ctrl+Shift+Enter (a plain paste) loses it; a plugin's own action keeps what it declared.
+        var paste = new ResultAction("Paste as plain text", "", () => Task.CompletedTask, Shortcut: KeyChord.CtrlShiftEnter,
+            AlsoShortcut: Chords.PlainPaste);
+        var plugin = new ResultAction("Run task", "", () => Task.CompletedTask, Shortcut: KeyChord.CtrlEnter, Flags: ActionFlags.WaitForReply);
+        var mixed = ActionContract.Apply([new ResultAction("Open", "", () => Task.CompletedTask), paste, plugin]);
+        Assert.Equal("Paste as plain text", Find(mixed, Chords.PlainPaste)?.Title);
+        Assert.Null(mixed[1].Shortcut);
+        Assert.Equal("Run task", Find(mixed, KeyChord.CtrlEnter)?.Title);
+    }
+
+    [Fact]
+    public void Consistent_order_puts_the_ctrl_k_rows_in_one_order_with_the_default_first()
+    {
+        var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));
+        var window = ActionKits.Window(_actions, wm.Windows[0], @"C:\Program Files\Editor\editor.exe", new ActionContext(wm, null));
+        var ordered = ActionContract.Apply([.. window, .. ActionKits.Aliases(TestData.Aliases(TestData.Settings(_dir)), "app:editor", "Editor")]);
+        Assert.Equal(["window.focus", "window.bringHere", "window.moveTo", "window.location", "alias.add", "window.close", "window.endTask"],
+            ordered.Select(a => a.Id));
+
+        var file = ActionContract.Apply(ActionKits.File(@"D:\Projects\notes.md"));
+        Assert.Equal(["file.open", "path.location", "shell.menu", "path.copy"], file.Select(a => a.Id));
+    }
+
+    [Fact]
     public void Every_kit_action_has_a_stable_id_so_nothing_finds_it_by_its_wording()
     {
         var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));

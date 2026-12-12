@@ -784,6 +784,16 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   in the search box (with a selection it copies that text, as before); **Ctrl+Shift+E** runs Open file location;
   **Ctrl+Shift+C** opens the first shell of Open shell › (Terminal); **Ctrl+Shift+V** pastes a clipboard entry as plain
   text. These are an action's `AlsoShortcut`: the action list shows them next to its own shortcut, the footer doesn't.
+- **Consistent shortcuts** (`actions.consistent`, off by default, Settings › Keys; `ActionContract.cs`, applied last by
+  `SearchEngine.ActionsFor`): **Ctrl+↵** always opens another one: an app's new window, a favorite's new tab, a folder or
+  Explorer tab in a new Explorer window; on a window result it stays Bring to this workspace ("another" of a window
+  doesn't exist); where there's nothing to open again (a file, the calculator) it does what ↵ does. **Ctrl+Shift+↵** is only
+  ever "as administrator" (a rich clipboard entry's plain paste stays on Ctrl+Shift+V). The file location is Ctrl+Shift+E
+  and a shell Ctrl+Shift+C only (they lose Ctrl+↵), and Shift+↵ on a shell row no longer runs its administrator twin. The
+  Ctrl+K list has one order after the default: other ways to open, workspace and monitor, window state, administrator,
+  location and shell, copy, aliases and ranking, then close and destructive rows; Ctrl+1–0 then hit the same kind of row on
+  similar results. A plugin's own actions keep the chords it declared. The Keys list's Ctrl+↵ line follows the switch.
+- **Explorer tabs** also have **Open in new window** (another Explorer window on the tab's folder).
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
   submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
@@ -921,6 +931,7 @@ is the launcher's behaviour from before the key existed.
   "browserTabs": { "matchUrls": true, "siteIcons": true, "inferUrls": true },
   "favorites": { "folders": ["Launcher favorites"], "detectOpen": true },
   "navigation": { "emacsKeys": true, "wordStartActionFilter": true },
+  "actions": { "consistent": false },
   "accessibility": { "announceResults": true, "reduceMotion": false },
   "fileIndex": { "autoStart": true, "exePath": null },
   "clipboard": { "keepAfterRestart": true, "maxSizeMB": 1024, "keepEntries": 0, "keepDays": 0, "images": true, "files": true,
@@ -968,6 +979,8 @@ described below.
   like `hotkey`; an unusable value registers nothing (logged, and shown on the Keys page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
   `navigation.wordStartActionFilter` (default `true`): the Ctrl+K filter keeps word starts first (see Result actions).
+- `actions.consistent` (default `false`): one meaning per chord on every kind of result and one Ctrl+K order (see Result
+  actions, "Consistent shortcuts"). Off: each kind keeps its own Ctrl+↵ and order, as before.
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
 - `search.providers.webSearch` (default `true`) and `search.webSearchUrl` (default Bing): web search after `??`. An
   address that isn't http or https or lacks `{query}` is kept as written but searches with the default (the settings
@@ -1158,7 +1171,8 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
 - **Keys:** the keyboard shortcuts hotkey (`cheatSheetHotkey`): the same field and key capture as the launcher hotkey,
   "None" when unset, Change… and Clear, with its own status line. Keyboard: "Switch the keyboard to English while the
   launcher is open" (`switchToEnglish`), "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up" (`navigation.emacsKeys`)
-  and "Filter the Ctrl+K list by the start of each word" (`navigation.wordStartActionFilter`).
+  and "Filter the Ctrl+K list by the start of each word" (`navigation.wordStartActionFilter`), "Consistent shortcuts on
+  every result" (`actions.consistent`).
 - **Search & ranking:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known
   folders, Files and folders, Shortcut folders, Typed paths, Environment variables, Commands, Windows actions, Windows
   Settings, Calculator, Keyboard shortcuts, Web search, Clipboard history) with its switch, its rows in All (Known folders
@@ -1742,6 +1756,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     box; Ctrl+Shift+E opens the file location; Ctrl+Shift+C opens the first shell in the folder; Ctrl+Shift+V pastes a
     clipboard entry as plain text. They come as a second chord on the action, so every existing chord works as before and
     the footer is unchanged; Ctrl+K rows show both, and the Keys list names them.
+  - **Consistent shortcuts, a setting, off by default** (new `ActionContract.cs`, `Settings.cs` `ActionSettings`,
+    `SettingsStore.cs`, `Search.cs`, Keys page, `SettingsIndex.cs`, `LauncherKeys.cs`, IDs in `FavoriteSearchProvider.cs`,
+    `CalculatorSearchProvider.cs`, `OpenWith.cs`, `RankingActions.cs`): `actions.consistent` gives Ctrl+↵ one meaning
+    (another one; Bring here on windows), Ctrl+Shift+↵ only "as administrator", the location and shell only their
+    Ctrl+Shift chords, and the Ctrl+K list one order. Explorer tabs gained Open in new window; the calculator's paste also
+    answers Ctrl+Shift+V. Tests: the chords per kind with it on, the order, plugins' own chords kept.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

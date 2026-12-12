@@ -19,7 +19,7 @@ internal static class RankingActions
         var why = item.WithRankNote(usage.Explain(key, item.GroupKey, text, learn));
         var then = rawQuery ?? "";
         return new ResultAction(Title, "\uE8CB", null, Children: () => Children(usage, item, kind, text, key, why, then),
-            Flags: ActionFlags.NoShortcuts, Detail: why);
+            Flags: ActionFlags.NoShortcuts, Detail: why, Id: "ranking.menu");
     }
 
     private static IReadOnlyList<ResultAction> Children(UsageStore usage, ResultItem item, ResultKind kind, string text, string key,

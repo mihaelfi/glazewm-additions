@@ -79,6 +79,9 @@ internal sealed class LauncherSettings
     /// <summary>Screen reader announcements and reduced motion.</summary>
     public AccessibilitySettings Accessibility { get; set; } = new();
 
+    /// <summary>What the chords on results mean (<see cref="ActionContract"/>).</summary>
+    public ActionSettings Actions { get; set; } = new();
+
     /// <summary>Starting the GlazeIndex file index when it isn't running.</summary>
     public FileIndexSettings FileIndex { get; set; } = new();
 
@@ -395,6 +398,17 @@ internal sealed class NavigationSettings
     /// to looser matches when there are none (<see cref="ActionFilter"/>). Off: any match counts, as before
     /// ("end" also lists Close window).</summary>
     public bool WordStartActionFilter { get; set; } = true;
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>The chords on results and the Ctrl+K order.</summary>
+internal sealed class ActionSettings
+{
+    /// <summary>One meaning per chord on every kind of result and one Ctrl+K order (<see cref="ActionContract"/>): Ctrl+↵
+    /// opens another one, Ctrl+Shift+↵ is only "as administrator", the file location and a shell are Ctrl+Shift+E and
+    /// Ctrl+Shift+C. Off (the default): each kind keeps its own chords and order, as before.</summary>
+    public bool Consistent { get; set; }
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

@@ -231,6 +231,7 @@ internal sealed class SettingsStore : IDisposable
         favorites.Folders = FavoriteSettings.CleanFolders(favorites.Folders);
         s.Navigation ??= new();
         s.Accessibility ??= new();
+        s.Actions ??= new();
         var windowActions = s.WindowActions ??= new();
         windowActions.RestartTimeoutSeconds = Math.Clamp(windowActions.RestartTimeoutSeconds,
             WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds);

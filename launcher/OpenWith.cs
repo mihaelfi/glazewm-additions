@@ -79,14 +79,14 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         return
         [
             new ResultAction($"Open with {rule.Name}", Glyph, () => { Launch(rule.Exe, rule.Arguments, path); return Task.CompletedTask; },
-                Detail: "your Enter app"),
+                Detail: "your Enter app", Id: "file.openWithRule"),
             open with { Title = "Open with default app" },
         ];
     }
 
     /// <summary>The "Open with ›" row.</summary>
     public ResultAction Menu(string path) =>
-        new("Open with", Glyph, null, Children: () => Rows(path), Flags: ActionFlags.NoShortcuts);
+        new("Open with", Glyph, null, Children: () => Rows(path), Flags: ActionFlags.NoShortcuts, Id: "file.openWith");
 
     private IReadOnlyList<ResultAction> Rows(string path)
     {

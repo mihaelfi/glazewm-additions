@@ -419,6 +419,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Filter the Ctrl+K list by the start of each word: end finds End task, not Close window (initials such as raa for Run as administrator count too). When nothing matches that way, looser matches show. Off: any match counts, letter by letter."/>
           </CheckBox>
+          <CheckBox x:Name="ConsistentActions" Click="ConsistentActions_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Consistent shortcuts on every result: Ctrl+Enter always opens another one (a new window or tab; on a window it brings it here), Ctrl+Shift+Enter is only Run as administrator, Ctrl+Shift+E opens the file location and Ctrl+Shift+C a shell, and the Ctrl+K list has one order. Off: each kind keeps its own Ctrl+Enter (a file's location, a folder's Terminal, the calculator's paste)."/>
+          </CheckBox>
           <TextBlock x:Name="KeysStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 

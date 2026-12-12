@@ -405,6 +405,9 @@ internal static class ActionKits
         Func<Task> switchTo, Func<Task> selectTab)
     {
         var list = Tab(actions, host, ctx, "\uE8A7", switchTo, selectTab);
+        // Another Explorer window on the same folder (the # list's Duplicate this folder), as folder results have.
+        list.Add(new ResultAction("Open in new window", FolderGlyph, () => { Actions.OpenShellItem(tab.Path); return Task.CompletedTask; },
+            Flags: ActionFlags.NoUsage, Id: "folder.newWindow"));
         if (!tab.IsShellOnly && !tab.IsNetwork && Path.IsPathFullyQualified(tab.Path))
             list.Add(ShellMenu(tab.Path, "Open shell here", mainShortcuts: true));
         if (!tab.IsShellOnly) list.Add(CopyPath(tab.Path));
