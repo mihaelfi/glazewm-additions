@@ -376,6 +376,13 @@ internal static class FeatureCatalog
         {
             Intent = I("suggest", "help question", "", "suggest help|how to row"),
         },
+        F("settings.combine", "Show an open tab and its favorite as one row", "Combine duplicates in All: a page or file that's open shows once",
+            FeatureCategory.Settings, "combine merge duplicates duplicate twice same page tab favorite file editor one row",
+            "Ctrl+, › Search & ranking", "settings", new FeatureRoute.LauncherSetting("CombineDuplicates")) with
+        {
+            Intent = I("combine merge hide stop", "duplicate tab favorite file row", "twice same double",
+                "shows twice|same page twice|duplicate rows|tab and favorite|one row"),
+        },
 
         // ---- the bar ----
         F("bar.settings", "Customize the bar", "Graphs or compact cards, per screen setup", FeatureCategory.Bar,

@@ -184,6 +184,11 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                     page is null ? null : page.Contains("://", StringComparison.Ordinal) ? page : "https://" + page, inferredUrl: guess is not null),
                 Preview = PreviewTargets.ForTab(host, tab.IsActive, captures?.PictureFor(tab, browser)),
                 BadgeHere = host.WorkspaceName is not null && host.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
+                // Only the address bar's own URL is exact (never History's guess), in a profile that was told apart.
+                Destination = guess is null && tab.IsActive && !tab.IsPrivate && tab.Profile?.Directory is { } directory
+                    ? Destinations.Page(tab.Url, host.ProcessName, directory) : null,
+                IsOpenDestination = true,
+                DestinationSource = "tab",
             }, match, host);
         }
     }

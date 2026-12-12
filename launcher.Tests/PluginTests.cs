@@ -1092,6 +1092,27 @@ public sealed class PluginTests : IDisposable
     }
 
     [Fact]
+    public async Task An_editor_tab_names_its_file_as_an_open_destination_only_with_the_identity_capability()
+    {
+        var editor = TestData.Window("main.ts - repo-a - Visual Studio Code", "Code");
+        var wm = TestData.Snapshot(editor);
+        string tab = "[{\"id\":\"main.ts\",\"type\":\"tab\",\"title\":\"main.ts\",\"path\":\"C:\\\\src\\\\main.ts\",\"isFolder\":false,\"window\":{\"hwnd\":"
+            + editor.Handle + "}}]";
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(WithCapabilities("""{"identity":1}"""));
+        await plugin.PushAsync("tabs", tab);
+        await Until(() => _host.Rows("vscode", "tabs").Count == 1);
+        var row = Engine().Search(Query.Parse("main.ts"), wm).Single(r => r.Title == "main.ts");
+        Assert.Equal((Destinations.File(@"C:\src\main.ts"), true, "editor tab"), (row.Destination, row.IsOpenDestination, row.DestinationSource));
+
+        await using var old = await FakePlugin.ConnectAsync(_pipe);
+        await old.InitializeAsync(VsCode.Replace("\"id\":\"vscode\"", "\"id\":\"vscode2\"").Replace("\"prefix\":\"{\",", ""));
+        await old.PushAsync("tabs", tab.Replace("main.ts\"", "other.ts\"").Replace("main.ts", "other.ts"));
+        await Until(() => _host.Rows("vscode2", "tabs").Count == 1);
+        Assert.Null(Engine().Search(Query.Parse("other.ts"), wm).Single(r => r.Title == "other.ts").Destination);
+    }
+
+    [Fact]
     public async Task Project_folders_come_with_initialize_and_follow_project_set()
     {
         await using var plugin = await FakePlugin.ConnectAsync(_pipe);

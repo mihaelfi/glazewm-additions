@@ -330,6 +330,8 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             FixedTitleMatches = matches ?? (highlight is { Length: > 0 } h && h.Start + h.Length <= name.Length
                 ? Enumerable.Range(h.Start, h.Length).ToArray() : null),
             Actions = folder ? _ => ActionKits.Folder(path, excluded) : _ => ActionKits.File(path),
+            Destination = folder ? null : Destinations.File(path),
+            DestinationSource = "file",
         };
     }
 

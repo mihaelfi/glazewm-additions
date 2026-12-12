@@ -91,6 +91,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     public IReadOnlyList<ResultAction> ActionsFor(ResultItem item, ActionContext context)
     {
         var own = Chords.WithShared(WithWorkspaceTarget(item, item.Actions(context), context));
+        // A row combined into this one (search.combineDuplicates): its actions after this row's own.
+        if (item.CombinedWith is { } other) own = [.. own, .. Destinations.Joined(other, own, context)];
         var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
         if (PinToHome(item, context) is { } pin) own = [.. own, pin];
         if (RemoveFromRecent(item) is { } remove) own = [.. own, remove];
@@ -350,6 +352,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 }
             }
         }
+
+        if (!home && scope == SearchScope.All && options.Search.CombineDuplicates) CombineDuplicates(results);
 
         if (home && scope == SearchScope.All)
         {
@@ -666,9 +670,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             if (host is not null && entry.Result.TargetWindow is { } window
                 && (window.Handle == host.Handle || string.Equals(window.ProcessName, host.ProcessName, StringComparison.OrdinalIgnoreCase)))
                 continue;
-            var id = entry.Result.Item.Id;
-            if (hold.Id == id) displaced = entry;
-            else if (hold.Alternative == id) previous = entry;
+            var item = entry.Result.Item;
+            if (item.Is(hold.Id)) displaced = entry;
+            else if (item.Is(hold.Alternative)) previous = entry;
             var key = (Running(entry), word.Index);
             if (best is null || Better(key, entry, bestKey, best.Value))
             {
@@ -682,14 +686,49 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         static bool Better((bool Running, int Index) a, Ranked entry, (bool Running, int Index) b, Ranked current) =>
             a.Running != b.Running ? a.Running : a.Index != b.Index ? a.Index < b.Index : Ranked.Compare(entry, current) < 0;
     }
+    /// <summary>
+    /// Combines duplicate destinations in All (roadmap W5, <c>search.combineDuplicates</c>): an open tab or editor tab and
+    /// exactly one other row for the same page or file (a favorite, a file result) become one row, the open one, which
+    /// takes the better match and score of the two and the other's actions after its own (<see cref="Destinations"/>).
+    /// The other row's id stays reachable (<see cref="ResultItem.AlsoIds"/>), so a selection or held top on it stays put.
+    /// One dictionary pass over this search's rows; nothing is stored.
+    /// </summary>
+    private static void CombineDuplicates(List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> results)
+    {
+        var pairs = Destinations.Pairs(results.Select(entry => entry.Result.Item).ToList());
+        if (pairs.Count == 0) return;
+        var gone = new HashSet<int>();
+        foreach (var (open, other) in pairs)
+        {
+            var (a, b) = (results[open], results[other]);
+            if (a.Result.Pinned || b.Result.Pinned) continue;
+            var item = a.Result.Item;
+            var extra = b.Result.Item;
+            item.CombinedWith = extra;
+            item.AlsoIds = [extra.Id];
+            if (extra.DestinationSource == "favorite" && !item.Badge.StartsWith('★')) item.Badge = "★ " + item.Badge;
+            var match = b.Result.Match.CompareTo(a.Result.Match) > 0 ? b.Result.Match : a.Result.Match;
+            results[open] = a with
+            {
+                Result = a.Result with { Match = match },
+                Score = Math.Max(a.Score, b.Score),
+                Usage = Math.Max(a.Usage, b.Usage),
+                Lead = Math.Max(a.Lead, b.Lead),
+            };
+            gone.Add(other);
+        }
+        for (int i = results.Count - 1; i >= 0; i--)
+            if (gone.Contains(i)) results.RemoveAt(i);
+    }
+
     /// <summary>The previous top result when <paramref name="hold"/> keeps it first over <paramref name="challenger"/>
     /// (<see cref="TopHold.Keeps"/>); null to let the challenger lead.</summary>
     private static Ranked? Held(List<Ranked> keyed, Ranked challenger, TopHold hold)
     {
-        if (hold.Id is not { } id || challenger.Result.Item.Id == id) return null;
+        if (hold.Id is not { } id || challenger.Result.Item.Is(id)) return null;
         foreach (var entry in keyed)
         {
-            if (entry.Result.Item.Id != id) continue;
+            if (!entry.Result.Item.Is(id)) continue;
             bool sameGroup = Ranked.CompareGroup(entry, challenger) == 0;
             return TopHold.Keeps(hold.Hard, entry.Lead, challenger.Lead, sameGroup, entry.Score, challenger.Score) ? entry : null;
         }

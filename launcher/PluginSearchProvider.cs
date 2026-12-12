@@ -332,7 +332,23 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
             Preview = PreviewTargets.ForPlugin(window, item.Window, Picture(row, search, window), item.Preview?.Front == true),
             Actions = ctx => PluginActions.Build(_host, row, search, ctx, context.Query.Text, services),
+            Destination = Destination(row, window, services),
+            // A tab or editor tab is open in its window; a recent file isn't.
+            IsOpenDestination = window is not null,
+            DestinationSource = window is null ? row.Instance.Declaration.Name : config.Search.Scope == "tabs" ? "tab" : "editor tab",
         };
+    }
+
+    /// <summary>The exact page or file an item names (<see cref="Destinations"/>), only from a plugin that agreed to send
+    /// exact identities, never for a private item: a page needs its window's browser profile told apart.</summary>
+    private static string? Destination(PluginRow row, WmWindow? window, PluginServices services)
+    {
+        var item = row.Item;
+        if (item.Private || !row.Instance.Declaration.Has(PluginCapabilities.Identity)) return null;
+        if (WebPage(item.Url) is { } page)
+            return window is not null && services.ProfileForWindow?.Invoke(window) is { IsPrivate: false, Directory: { } directory }
+                ? Destinations.Page(page, window.ProcessName, directory) : null;
+        return item.IsFolder == true ? null : Destinations.File(item.Path);
     }
 
     /// <summary>The widest picture the launcher asks a plugin for, in pixels (the preview is at most 640 DIPs wide).</summary>

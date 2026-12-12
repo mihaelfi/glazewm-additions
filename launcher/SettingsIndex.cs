@@ -94,6 +94,8 @@ internal static class SettingsIndex
         new("LearnFromPicks", ["search.learnFromPicks"], "learn learned picks ranking order adapt smart frecency latch typed text first"),
         new("DemoteBuildFolders", ["search.demoteBuildFolders"],
             "rank lower demote dependency build folders node_modules bin obj dist target packages noise files ranking"),
+        new("CombineDuplicates", ["search.combineDuplicates"],
+            "combine merge duplicates duplicate same page tab favorite file editor one row twice"),
         new("BuildFoldersBox", ["search.buildFolders"],
             "dependency build folder names node_modules bin obj dist target packages .git noise list", "Dependency and build folder names"),
         new("ResetRanking", [], "reset forget clear learned ordering ranking picks pins unpin", "Reset learned ordering"),

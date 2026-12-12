@@ -115,6 +115,8 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 /// action (plugins' built-ins, the <c>#</c> list, the footer, the feature catalog) uses it, never the title.</param>
 /// <param name="BrowseFolder">Enter opens this folder for browsing inside the launcher instead of running anything (the
 /// <c>#</c> list's Search inside this folder); Esc comes back to the list.</param>
+/// <param name="CreditTo">The result a use of this action counts for, when it isn't the row it's on (an action of a row
+/// combined into another, <see cref="ResultItem.CombinedWith"/>).</param>
 internal sealed record ResultAction(
     string Title,
     string Glyph,
@@ -134,7 +136,8 @@ internal sealed record ResultAction(
     Func<Task>? Then = null,
     string? Id = null,
     KeyChord? AlsoShortcut = null,
-    string? BrowseFolder = null)
+    string? BrowseFolder = null,
+    ResultItem? CreditTo = null)
 {
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 

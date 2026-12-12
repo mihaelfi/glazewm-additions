@@ -21,7 +21,7 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public required string Id { get; init; }
     public required string Title { get; init; }
     public string Subtitle { get; init; } = "";
-    public string Badge { get; init; } = "";
+    public string Badge { get; set; } = "";
     /// <summary>The badge names the current workspace (a window here): drawn as the highlighted chip.</summary>
     public bool BadgeHere { get; init; }
     public string Glyph { get; init; } = "";
@@ -97,6 +97,22 @@ internal sealed class ResultItem : INotifyPropertyChanged
 
     /// <summary>An app with an open (or hidden) window, for choosing the other strong match under Top matches.</summary>
     public bool Running { get; init; }
+
+    /// <summary>The exact place this result opens or shows (<see cref="Destinations"/>: a page in a browser profile, a local
+    /// file), when it's known exactly; null otherwise. With <c>search.combineDuplicates</c>, All shows an open row and
+    /// one other row with the same destination as one row.</summary>
+    public string? Destination { get; init; }
+    /// <summary>This row is the destination already open (a tab, an editor tab): Enter switches to it.</summary>
+    public bool IsOpenDestination { get; init; }
+    /// <summary>What the row is, for its actions when they join another row ("favorite", "file").</summary>
+    public string? DestinationSource { get; init; }
+    /// <summary>The row combined into this one (its actions follow this row's in Ctrl+K); set by the engine.</summary>
+    public ResultItem? CombinedWith { get; set; }
+    /// <summary>Ids of rows combined into this one, so a selection or a held top result on either stays on it.</summary>
+    public IReadOnlyList<string>? AlsoIds { get; set; }
+
+    /// <summary>This row, or a row combined into it, has <paramref name="id"/>.</summary>
+    public bool Is(string? id) => id is not null && (Id == id || AlsoIds?.Contains(id) == true);
     /// <summary>Never the first selection (the home screen's tip): the list selects the next row, so Enter runs what it
     /// did before the row was there.</summary>
     public bool NotDefault { get; init; }

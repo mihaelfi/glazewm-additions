@@ -51,7 +51,7 @@ internal sealed class SelectionTracker(Func<DateTime>? clock = null)
         var keep = SelectionHold.KeepId(keepSelection, Moved, selected?.Id, selected?.IsHint == true, _now() - _started);
         if (keep is not null)
             for (int i = 0; i < rows.Count; i++)
-                if (!rows[i].IsHeader && rows[i].Id == keep) return i;
+                if (!rows[i].IsHeader && rows[i].Is(keep)) return i;
         // The chosen row is gone: the first result again, and later refreshes follow it.
         if (keep is not null) Moved = false;
         return Math.Max(0, ResultItem.FirstSelectable(rows));

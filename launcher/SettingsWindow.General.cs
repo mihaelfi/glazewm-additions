@@ -63,6 +63,7 @@ public partial class SettingsWindow
         LearnFromPicks.IsChecked = s.Search.LearnFromPicks;
         DemoteBuildFolders.IsChecked = s.Search.DemoteBuildFolders;
         FeatureSuggestions.IsChecked = s.Search.FeatureSuggestions;
+        CombineDuplicates.IsChecked = s.Search.CombineDuplicates;
         if (!BuildFoldersBox.IsKeyboardFocusWithin) BuildFoldersBox.Text = string.Join(", ", s.Search.BuildFolders);
         FocusBorderOn.IsChecked = s.FocusBorder.Enabled;
         FocusBorderWidthBox.Text = s.FocusBorder.Width.ToString();
@@ -314,6 +315,9 @@ public partial class SettingsWindow
 
     private void DemoteBuildFolders_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(DemoteBuildFolders, (s, on) => s.Search.DemoteBuildFolders = on, BuildFoldersStatus, clearOnSave: true);
+
+    private void CombineDuplicates_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(CombineDuplicates, (s, on) => s.Search.CombineDuplicates = on);
 
     private void BuildFolders_LostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) =>
         SaveBuildFolders(BuildFolderRule.Parse(BuildFoldersBox.Text));

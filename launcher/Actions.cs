@@ -115,11 +115,12 @@ internal sealed class Actions
         return outcome.Failed ? "That didn't work (see launcher.log)" : null;
     }
 
-    /// <summary>Records a pick of an action that worked (not for <see cref="ActionFlags.NoUsage"/>).</summary>
+    /// <summary>Records a pick of an action that worked (not for <see cref="ActionFlags.NoUsage"/>); an action from a row
+    /// combined into this one counts for that row (<see cref="ResultAction.CreditTo"/>).</summary>
     public void Commit(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
     {
         if (action.Run is null || action.Flags.HasFlag(ActionFlags.NoUsage)) return;
-        Record(item, action, wm, where);
+        Record(action.CreditTo ?? item, action, wm, where);
     }
 
     private void Record(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where) =>

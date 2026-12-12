@@ -487,6 +487,10 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Learn from what I pick: what you pick for what you type comes first next time among equally good matches; picked 3 times for the same text, it comes first for that text. Off: only how often and how lately you used it"/>
           </CheckBox>
+          <CheckBox x:Name="CombineDuplicates" Click="CombineDuplicates_Click" Margin="0,0,0,8">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Combine duplicates in All: an open tab and the favorite for the same page (same browser profile), or a file open in an editor tab and the same file from file search, show as one row. Enter switches to the open one; Ctrl+K also has the other's actions. Only exact matches; scopes and aliases show both as before. Off by default"/>
+          </CheckBox>
           <CheckBox x:Name="DemoteBuildFolders" Click="DemoteBuildFolders_Click">
             <TextBlock TextWrapping="Wrap"
                        Text="Rank files in dependency and build folders lower: file index results inside these folders come after everything else that matches (they still show under Files). Typing the folder's name or in: keeps them as usual"/>

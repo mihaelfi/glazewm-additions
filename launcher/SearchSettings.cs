@@ -29,6 +29,12 @@ internal sealed class SearchSettings
     /// Off by default (the offline benchmark's quality gate isn't met yet); Help (F1) works either way.</summary>
     public bool FeatureSuggestions { get; set; }
 
+    /// <summary>Combine duplicates in All (roadmap W5, <see cref="Destinations"/>): an open tab and the favorite for the same
+    /// page in the same browser profile, or an open editor tab and the file result for the same file, show as one row (the
+    /// open one; Enter switches to it, Ctrl+K has the other's actions too). Only for exact matches, and never in a scope or
+    /// for an alias. Off by default.</summary>
+    public bool CombineDuplicates { get; set; }
+
     /// <summary>The folder names <see cref="DemoteBuildFolders"/> looks for in a file's path (any level, any case).</summary>
     public List<string> BuildFolders { get; set; } = [.. BuildFolderRule.Defaults];
 
