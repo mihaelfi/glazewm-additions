@@ -25,7 +25,7 @@ internal static class FeatureQuestions
         ["settings.bar"] = ("bar.settings", "the catalog files the bar's settings under The bar"),
         ["present.keys"] = ("settings.present", "Present mode is a launcher setting in the catalog"),
         ["app.location"] = ("file.location", "one feature: Ctrl+Shift+E opens the location of an app, a file or a window"),
-        ["file.path"] = ("file.find", "no feature of its own for a partial path yet; file search is the closest"),
+        ["file.path"] = ("file.partial", "the catalog's file.path is Go to a typed path; finding by part of a path is file.partial"),
     };
 
     public static string CatalogId(string topic) => Labels.TryGetValue(topic, out var label) ? label.Id : topic;

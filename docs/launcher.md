@@ -1702,6 +1702,7 @@ vocabulary. Only ids are reported, never search text from a real machine.
 | Build | Scorer | dev first / top 3 (of 180) | holdout first / top 3 (of 36) | MRR dev / holdout | offers on 44 ordinary searches |
 |---|---|---|---|---|---|
 | `c87329b` (baseline) | D4 word search (Help as shipped) | 34 / 34 | 0 / 0 | 0.189 / 0.000 | — (no offers) |
+| + `file.partial`, app location | D4 word search (Help as shipped) | 35 / 35 | 0 / 0 | 0.194 / 0.000 | — (no offers) |
 
 Baseline timing (Release, warmed, one PC): D4 word search 0.036 ms median per question over 46 features (0.21 ms
 with 546); `SearchPerfTests` plain median 1.02 / 1.20 / 1.26 ms, p95 8.3–9.2 ms (three runs).
