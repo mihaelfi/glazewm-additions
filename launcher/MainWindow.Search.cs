@@ -70,6 +70,7 @@ public partial class MainWindow
     /// <summary>The latest search's top result, its text and scope (for <see cref="TopHold"/>), and the trace of top
     /// results while typing (for the pick log).</summary>
     private string? _topId;
+    private string? _alternativeId;
     private string _topText = "";
     private SearchScope _topScope;
     private readonly TypingTrace _trace = new();
@@ -104,9 +105,9 @@ public partial class MainWindow
         // sees selected is the one Enter runs; an automatic "Try *…" hint gives way to real results (SelectionTracker).
         var previous = Results.SelectedItem as ResultItem;
         // The top result doesn't jump while typing on or when late results come (TopHold).
-        var hold = TopHold.For(keepSelection, keepSelection && _selection.Moved, _topId, _topText, query.Text, _topScope == _scope);
+        var hold = TopHold.For(keepSelection, keepSelection && _selection.Moved, _topId, _topText, query.Text, _topScope == _scope, _alternativeId);
         var items = _search.Search(query, _wm, _scope, hold);
-        (_topId, _topText, _topScope) = (_search.LastTopId, query.Text, _scope);
+        (_topId, _alternativeId, _topText, _topScope) = (_search.LastTopId, _search.LastAlternativeId, query.Text, _scope);
         if (query.Text.Length == 0) _trace.Reset();
         _trace.Add(query.Text, _topId);
         foreach (var item in items) LoadIcon(item);

@@ -19,6 +19,169 @@ public sealed class RankingTests : IDisposable
 
     private static string[] Titles(IEnumerable<ResultItem> rows) => rows.Select(r => r.Title).ToArray();
 
+    // ---- the other strong match stays in reach while typing (roadmap R7) ----
+
+    private static readonly WmWindow EdgeOn12 = TestData.Window("Microsoft Edge", "msedge", "12") with { Id = "edge-12" };
+    private static readonly WmWindow EdgeOn11 = TestData.Window("Microsoft Edge", "msedge", "11") with { Id = "edge-11" };
+    private static readonly WmWindow CopilotApp = TestData.Window("Copilot", "copilot", "12") with { Id = "copilot-12" };
+    private const string ChatTab = "tab:edge-12:1.1";
+
+    /// <summary>The spec's setup: the real tab provider with "Copilot - chat" on 12, a window provider at priority 24 with
+    /// the desktop "Copilot" on 12, and the case's extra candidates.</summary>
+    private (SearchEngine Engine, WmSnapshot Wm) CopilotCase(int extra)
+    {
+        var tabs = new List<BrowserTabSearchProvider.BrowserTab> { new(EdgeOn12, 4242, "1.1", "Copilot - chat", IsActive: true) };
+        var windows = new List<WmWindow> { EdgeOn12, CopilotApp };
+        var desktop = new List<(string Title, WmWindow Window)> { ("Copilot", CopilotApp) };
+        var apps = new List<string>();
+        if (extra == 2)
+        {
+            for (int i = 1; i <= 5; i++)
+            {
+                var notes = TestData.Window($"Notes - Copilot {i}", "notes", "11") with { Id = $"notes-{i}" };
+                windows.Add(notes);
+                desktop.Add((notes.Title, notes));
+            }
+            for (int i = 1; i <= 4; i++) apps.Add($"Tools for Copilot {i}");
+        }
+        if (extra == 3)
+        {
+            windows.Add(EdgeOn11);
+            for (int i = 1; i <= 3; i++) tabs.Add(new(EdgeOn11, 4243, $"2.{i}", "Copilot", IsActive: i == 1));
+        }
+        var wm = TestData.Snapshot([.. windows]);
+        var tabProvider = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(), TestData.Actions(_dir)) { Tabs = tabs };
+        var windowProvider = new FakeProvider(ResultKind.Window, context => desktop.Select(d =>
+            new ProviderResult(TestData.Item(d.Title, "win:" + d.Window.Id), context.Match(d.Title), d.Window)), priority: 24);
+        var appProvider = new FakeProvider(ResultKind.App, context => apps.Select(a =>
+            new ProviderResult(TestData.Item(a, "app:" + a), context.Match(a))), priority: 12);
+        return (Engine(tabProvider, windowProvider, appProvider), wm);
+    }
+
+    private sealed record Step(string Text, string Top, string Second, List<ResultItem> Rows);
+
+    /// <summary>Types <paramref name="word"/> one letter at a time from <paramref name="from"/> letters, carrying the top
+    /// result (and the alternative) from one search to the next as the window does.</summary>
+    private static List<Step> TypeOut(SearchEngine engine, WmSnapshot wm, string word, int from = 2)
+    {
+        var steps = new List<Step>();
+        string? top = null, alternative = null;
+        string previous = "";
+        for (int n = from; n <= word.Length; n++)
+        {
+            var text = word[..n];
+            var rows = engine.Search(Query.Parse(text), wm, SearchScope.All,
+                TopHold.For(false, false, top, previous, text, sameScope: true, alternative));
+            var selectable = rows.Where(r => !r.IsHeader && r.ScopeLink is null).ToList();
+            steps.Add(new(text, selectable[0].Id, selectable.Count > 1 ? selectable[1].Id : "", rows));
+            (top, alternative, previous) = (engine.LastTopId, engine.LastAlternativeId, text);
+        }
+        return steps;
+    }
+
+    private static bool IsTab(string id) => id.StartsWith("tab:", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(1)]   // nothing else
+    [InlineData(2)]   // five "Notes - Copilot N" windows and four "Tools for Copilot N" apps fill the earlier sections
+    [InlineData(3)]   // three more tabs titled "Copilot" push the chat tab past the section's rows
+    public void Typing_copilot_keeps_the_tab_and_the_desktop_app_in_the_first_two_rows(int extra)
+    {
+        var (engine, wm) = CopilotCase(extra);
+
+        var steps = TypeOut(engine, wm, "copilot");
+
+        // The winner is the ranking's own (pins, the latch and TopHold included); the other family's match is second.
+        foreach (var step in steps)
+        {
+            Assert.True(IsTab(step.Top) != IsTab(step.Second), $"{step.Text}: {step.Top}, {step.Second}");
+            Assert.True(step.Top == "win:copilot-12" || step.Second == "win:copilot-12", step.Text);
+        }
+        // Once the desktop app wins, the tab that won until then is the one kept second.
+        for (int i = 1; i < steps.Count; i++)
+            if (steps[i].Top != steps[i - 1].Top && IsTab(steps[i - 1].Top))
+                Assert.Equal(steps[i - 1].Top, steps[i].Second);
+        Assert.Equal("win:copilot-12", steps[^1].Top);
+        Assert.Contains(steps, s => s.Top == ChatTab || extra == 3);
+        // Moved up under one header when it wasn't already second (case 1 needs nothing); each row shown once.
+        var rows = steps[^1].Rows;
+        Assert.Equal(extra == 1 ? "Top hit" : "Top matches", rows[0].Title);
+        Assert.True(rows[0].IsHeader);
+        Assert.Equal(rows.Where(r => !r.IsHeader).Select(r => r.Id).Distinct().Count(), rows.Count(r => !r.IsHeader));
+    }
+
+    private static List<ResultItem> Selectable(List<ResultItem> rows) => rows.Where(r => !r.IsHeader && r.ScopeLink is null).ToList();
+
+    [Fact]
+    public void Typed_in_one_go_the_best_match_of_the_other_kind_is_second_and_the_memory_ends_with_a_fresh_search()
+    {
+        var (engine, wm) = CopilotCase(3);
+
+        // Pasted whole: no history, so the best tab by the usual order (an exact "Copilot").
+        var pasted = Selectable(engine.Search(Query.Parse("copilot"), wm));
+        Assert.Equal("win:copilot-12", pasted[0].Id);
+        Assert.StartsWith("tab:edge-11:", pasted[1].Id);
+
+        // Typed: the chat tab that was winning stays second, also through a late refresh of the same text.
+        var typed = TypeOut(engine, wm, "copilot");
+        Assert.Equal(ChatTab, typed[^1].Second);
+        var refresh = Selectable(engine.Search(Query.Parse("copilot"), wm, SearchScope.All,
+            TopHold.For(true, false, engine.LastTopId, "copilot", "copilot", sameScope: true, engine.LastAlternativeId)));
+        Assert.Equal(ChatTab, refresh[1].Id);
+        // Backspace and type again (or switch scope): a fresh search, no memory.
+        var again = Selectable(engine.Search(Query.Parse("copilot"), wm, SearchScope.All,
+            TopHold.For(false, false, engine.LastTopId, "copilot", "copilo", sameScope: true, engine.LastAlternativeId)));
+        Assert.NotEqual(ChatTab, again[1].Id);
+    }
+
+    [Fact]
+    public void The_promoted_row_leaves_its_section_and_the_section_keeps_its_total()
+    {
+        var (engine, wm) = CopilotCase(3);
+
+        var rows = TypeOut(engine, wm, "copilot")[^1].Rows;
+
+        Assert.Single(rows, r => r.Id == ChatTab);
+        int header = rows.FindIndex(r => r.IsHeader && r.Title == "Browser tabs");
+        Assert.True(header > 2);
+        var section = rows.Skip(header + 1).TakeWhile(r => !r.IsHeader).ToList();
+        Assert.DoesNotContain(section, r => r.Id == ChatTab);
+        if (section.LastOrDefault() is { ScopeLink: not null } showAll) Assert.Equal("Show all 4 browser tabs", showAll.Title);
+        else Assert.Equal(3, section.Count); // all the other tabs fit
+    }
+
+    [Fact]
+    public void A_pin_still_decides_the_winner_and_the_other_kind_comes_second()
+    {
+        var (engine, wm) = CopilotCase(2);
+        var chat = Selectable(engine.Search(Query.Parse("copilot"), wm)).Single(r => r.Id == ChatTab);
+        _usage.Pin("copilot", chat.ItemKey, ResultKind.Tab);
+
+        var steps = TypeOut(engine, wm, "copilot");
+
+        Assert.Equal((ChatTab, "win:copilot-12"), (steps[^1].Top, steps[^1].Second));
+    }
+
+    [Fact]
+    public void Only_the_same_leading_word_qualifies()
+    {
+        var notes = Enumerable.Range(1, 5).Select(i => TestData.Window($"Notes - Copilot {i}", "notes", "11") with { Id = $"n{i}" }).ToList();
+        var wm = TestData.Snapshot([EdgeOn12, CopilotApp, .. notes]);
+        var tabs = new BrowserTabSearchProvider(new GlazeClient(), new WindowIdentity(), TestData.Actions(_dir))
+        {
+            Tabs = [new(EdgeOn12, 4242, "1.1", "Copy of the plan", IsActive: true)],
+        };
+        var windows = new FakeProvider(ResultKind.Window, context => notes.Append(CopilotApp).Select(w =>
+            new ProviderResult(TestData.Item(w.Title, "win:" + w.Id), context.Match(w.Title), w)), priority: 24);
+        var engine = Engine(tabs, windows);
+
+        var rows = engine.Search(Query.Parse("cop"), wm);
+
+        Assert.Equal("Top hit", rows[0].Title);
+        Assert.Null(engine.LastAlternativeId);
+        Assert.Equal("tab:edge-12:1.1", Selectable(rows)[0].Id); // "Copy of the plan": "Copilot" doesn't share its word
+    }
+
     [Fact]
     public void Tier_first_then_open_windows_elsewhere_then_here_then_score_then_title()
     {

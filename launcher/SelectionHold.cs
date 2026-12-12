@@ -65,7 +65,7 @@ internal sealed class SelectionTracker(Func<DateTime>? clock = null)
 /// the challenger leads by no more than <see cref="Ranking.StableLead"/>. After the user moved the selection with the
 /// arrows (<see cref="Hard"/>), a refresh can't change the top at all. A pin or latch always takes it.
 /// </summary>
-internal readonly record struct TopHold(string? Id, bool Hard = false)
+internal readonly record struct TopHold(string? Id, bool Hard = false, string? Alternative = null)
 {
     public static readonly TopHold None = default;
 
@@ -78,14 +78,15 @@ internal readonly record struct TopHold(string? Id, bool Hard = false)
 
     /// <summary>The hold for the next search: a refresh (<paramref name="refresh"/>) of the same text holds the top, hard
     /// when the user moved the selection off the first row; a new text that extends the previous one holds it softly;
-    /// anything else (a new scope, deleting, another text) starts fresh.</summary>
+    /// anything else (a new scope, deleting, another text) starts fresh. <paramref name="previousAlternative"/> (the other
+    /// strong match shown second, <see cref="SearchEngine.LastAlternativeId"/>) is carried along the same way.</summary>
     public static TopHold For(bool refresh, bool movedSelection, string? previousTopId, string previousText, string text,
-        bool sameScope)
+        bool sameScope, string? previousAlternative = null)
     {
         if (previousTopId is null || !sameScope || text.Length == 0) return None;
-        if (refresh) return new TopHold(previousTopId, movedSelection);
+        if (refresh) return new TopHold(previousTopId, movedSelection, previousAlternative);
         return previousText.Length > 0 && text.Length > previousText.Length && text.StartsWith(previousText, StringComparison.OrdinalIgnoreCase)
-            ? new TopHold(previousTopId) : None;
+            ? new TopHold(previousTopId, Alternative: previousAlternative) : None;
     }
 }
 

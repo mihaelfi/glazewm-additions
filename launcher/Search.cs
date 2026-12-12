@@ -160,6 +160,10 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// <summary>The id of the first ranked result of the latest search (the top hit in All), for <see cref="TopHold"/>.</summary>
     public string? LastTopId { get; private set; }
 
+    /// <summary>The other strong match the latest search showed second under Top matches (null: none), for
+    /// <see cref="TopHold"/>.</summary>
+    public string? LastAlternativeId { get; private set; }
+
     /// <summary>How many results the latest search ranked (for the pick log).</summary>
     public int LastCandidates { get; private set; }
 
@@ -174,6 +178,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     public List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope = SearchScope.All, TopHold hold = default)
     {
         var typed = query.Text;
+        LastAlternativeId = null;
         query = query with { Text = query.Text.ToLowerInvariant() };
         var terms = new SearchTerms(query.Text, query.Loose);
         var options = Options;
@@ -347,52 +352,81 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 best[entry.Kind] = (group.Top, group.Count + 1);
             }
 
-            // The top hit, then the sections without it.
+            // The top hit, then the sections without it. With a strong title winner from a browser tab or the desktop (an
+            // app or a window), the other family's strong match with the same leading name comes second, under Top matches
+            // (Alternative): typing on mustn't bury it under earlier sections or past its section's rows.
             var top = best.Values.Select(group => group.Top[0]).Aggregate((a, b) => Ranked.Compare(a, b) <= 0 ? a : b);
             if (Held(keyed, top, hold) is { } kept) top = kept;
             topId = top.Result.Item.Id;
-            topId = top.Result.Item.Id;
-            ranked.Add(ResultItem.Header("Top hit"));
-            ranked.Add(top.Result.Item);
-            List<Ranked> InSection(ResultKind kind, out int count)
+            var alternative = pinned.Count == 0 && PlainText(query, typed) ? Alternative(keyed, top, hold, caps) : null;
+            LastAlternativeId = alternative?.Result.Item.Id;
+            var sections = SectionRows(null);
+            // Already first after the winner: nothing to move.
+            if (alternative is { } other && sections.FirstOrDefault(row => !row.IsHeader && row.ScopeLink is null) is { } next
+                && !ReferenceEquals(next, other.Result.Item))
             {
-                if (!best.TryGetValue(kind, out var group)) { count = 0; return []; }
-                count = group.Count - (kind == top.Kind ? 1 : 0);
-                return group.Top.Where(entry => !ReferenceEquals(entry.Result.Item, top.Result.Item)).ToList();
+                ranked.Add(ResultItem.Header("Top matches"));
+                ranked.Add(top.Result.Item);
+                ranked.Add(other.Result.Item);
+                ranked.AddRange(SectionRows(other));
             }
-            // The sections in the user's order (SectionOrder): the built-in ones, and a section per plugin search.
-            var plugins = new Dictionary<string, IScopedProvider>(StringComparer.Ordinal);
-            var pluginKeys = new List<string>();
-            foreach (var provider in all.OfType<IScopedProvider>())
-                if (plugins.TryAdd(SectionOrder.ForPlugin(provider.Key), provider)) pluginKeys.Add(SectionOrder.ForPlugin(provider.Key));
-            foreach (var key in SectionOrder.Resolve(options.Search.SectionOrder, pluginKeys))
+            else
             {
-                if (plugins.TryGetValue(key, out var provider)) { AddPluginSection(provider); continue; }
-                if (Sections.ForKey(key) is not { Ordered: true } section) continue; // a plugin search that isn't connected
-                var (kind, name, sectionScope) = (section.Kind, section.Title, section.Scope);
-                int cap = caps[kind];
-                var inSection = InSection(kind, out int count);
-                if (count == 0) continue;
-                var prefix = Scopes.Chip(sectionScope).Prefix;
-                ranked.Add(ResultItem.Header(name, prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
-                ranked.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
-                // Files come 12 at a time from GlazeIndex, so their total isn't known here.
-                int total = count + (kind == top.Kind ? 1 : 0);
-                if (count > cap || kind == ResultKind.File && count >= cap)
-                    ranked.Add(ShowAll(kind == ResultKind.File ? "Show more files and folders" : $"Show all {total} {name.ToLowerInvariant()}", sectionScope));
+                ranked.Add(ResultItem.Header("Top hit"));
+                ranked.Add(top.Result.Item);
+                ranked.AddRange(sections);
             }
-            void AddPluginSection(IScopedProvider provider)
+
+            // The sections in the user's order (SectionOrder): the built-in ones, and a section per plugin search. A
+            // promoted row is left out of its section and takes one of its rows; the totals still count it.
+            List<ResultItem> SectionRows(Ranked? promoted)
             {
-                var kind = provider.Kind;
-                int cap = caps[kind];
-                var inSection = InSection(kind, out int count);
-                if (count == 0 || cap == 0) return;
-                var info = provider.ScopeInfo;
-                ranked.Add(ResultItem.Header(provider.SectionTitle, info.Prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
-                ranked.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
-                int total = count + (kind == top.Kind ? 1 : 0);
-                if (provider.HasMore) ranked.Add(ShowAll($"Show more in {provider.SectionTitle}", info.Scope));
-                else if (count > cap) ranked.Add(ShowAll($"Show all {total} in {provider.SectionTitle}", info.Scope));
+                var rows = new List<ResultItem>();
+                List<Ranked> InSection(ResultKind kind, out int count, out int cap)
+                {
+                    cap = caps[kind];
+                    if (!best.TryGetValue(kind, out var group)) { count = 0; return []; }
+                    count = group.Count - (kind == top.Kind ? 1 : 0);
+                    if (promoted is { } p && kind == p.Kind) { count--; cap = Math.Max(0, cap - 1); }
+                    return group.Top.Where(entry => !ReferenceEquals(entry.Result.Item, top.Result.Item)
+                        && !(promoted is { } shown && ReferenceEquals(entry.Result.Item, shown.Result.Item))).ToList();
+                }
+                int Shown(ResultKind kind) => (kind == top.Kind ? 1 : 0) + (promoted is { } p && p.Kind == kind ? 1 : 0);
+                var plugins = new Dictionary<string, IScopedProvider>(StringComparer.Ordinal);
+                var pluginKeys = new List<string>();
+                foreach (var provider in all.OfType<IScopedProvider>())
+                    if (plugins.TryAdd(SectionOrder.ForPlugin(provider.Key), provider)) pluginKeys.Add(SectionOrder.ForPlugin(provider.Key));
+                foreach (var key in SectionOrder.Resolve(options.Search.SectionOrder, pluginKeys))
+                {
+                    if (plugins.TryGetValue(key, out var provider)) { AddPluginSection(provider); continue; }
+                    if (Sections.ForKey(key) is not { Ordered: true } section) continue; // a plugin search that isn't connected
+                    var (kind, name, sectionScope) = (section.Kind, section.Title, section.Scope);
+                    var inSection = InSection(kind, out int count, out int cap);
+                    if (count == 0) continue;
+                    var prefix = Scopes.Chip(sectionScope).Prefix;
+                    var rowsBefore = rows.Count;
+                    rows.Add(ResultItem.Header(name, prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
+                    rows.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
+                    // Files come 12 at a time from GlazeIndex, so their total isn't known here.
+                    int total = count + Shown(kind);
+                    if (count > cap || kind == ResultKind.File && count >= cap)
+                        rows.Add(ShowAll(kind == ResultKind.File ? "Show more files and folders" : $"Show all {total} {name.ToLowerInvariant()}", sectionScope));
+                    if (rows.Count == rowsBefore + 1) rows.RemoveAt(rowsBefore); // only its header: everything is promoted
+                }
+                return rows;
+
+                void AddPluginSection(IScopedProvider provider)
+                {
+                    var kind = provider.Kind;
+                    var inSection = InSection(kind, out int count, out int cap);
+                    if (count == 0 || cap == 0) return;
+                    var info = provider.ScopeInfo;
+                    rows.Add(ResultItem.Header(provider.SectionTitle, info.Prefix is { } p ? $"{p} for all" : "Ctrl+Tab for all"));
+                    rows.AddRange(inSection.Take(cap).Select(entry => entry.Result.Item));
+                    int total = count + Shown(kind);
+                    if (provider.HasMore) rows.Add(ShowAll($"Show more in {provider.SectionTitle}", info.Scope));
+                    else if (count > cap) rows.Add(ShowAll($"Show all {total} in {provider.SectionTitle}", info.Scope));
+                }
             }
         }
         // A pinned row (a calculator result) already answers the query. Files never get it (GlazeIndex matches the words in
@@ -446,6 +480,64 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 Usage = 0,
             };
         }
+    }
+
+    /// <summary>Plain typed words, at least two letters: not loose, no <c>@N</c>, no file filters, not a path.</summary>
+    private static bool PlainText(Query query, string typed) =>
+        query.Text.Length >= 2 && !query.Loose && query.WorkspaceToken is null && !FileQuery.HasFilter(query.Text)
+        && !TypedPath.LooksLikePath(typed);
+
+    /// <summary>Destination families for <see cref="Alternative"/>: a browser tab, or the desktop (an app or its window).</summary>
+    private static int FamilyOf(ResultKind kind) => kind switch
+    {
+        ResultKind.Tab => 1,
+        ResultKind.App or ResultKind.Window => 2,
+        _ => 0,
+    };
+
+    /// <summary>A strong match on the row's own title: it starts with the query or the query is a whole word in it, not
+    /// through its subtitle or an alias.</summary>
+    private static bool StrongTitle(Ranked entry) =>
+        entry.Result.Match.Quality >= MatchQuality.Strong && entry.Result.Item.SubtitleMatchStart is null
+        && entry.Result.Item.MatchedAlias is null && !entry.Result.Item.IsHeader;
+
+    /// <summary>The title's first word (letters and digits), e.g. "Copilot" for "Copilot - chat".</summary>
+    internal static string? LeadingName(string title)
+    {
+        int start = 0;
+        while (start < title.Length && !char.IsLetterOrDigit(title[start])) start++;
+        int end = start;
+        while (end < title.Length && char.IsLetterOrDigit(title[end])) end++;
+        return end > start ? title[start..end] : null;
+    }
+
+    /// <summary>
+    /// The other strong match to show second under Top matches, or null. When the winner is a browser tab or a desktop
+    /// app or window matched strongly by its title, a row of the other family qualifies when its own title matches
+    /// strongly too and starts with the same whole word ("Copilot" and "Copilot - chat", not "Copy"); never the tab's own
+    /// browser window, and never from a section kept out of All. Among those: the winner just displaced (the hold's
+    /// previous top), then the alternative shown before (both only while typing on), else the best by the usual order.
+    /// No score changes, nothing stored: it's worked out from this search's rows each time.
+    /// </summary>
+    private static Ranked? Alternative(List<Ranked> keyed, Ranked top, TopHold hold, Dictionary<ResultKind, int> caps)
+    {
+        int family = FamilyOf(top.Kind);
+        if (family == 0 || !StrongTitle(top) || LeadingName(top.Result.Item.Title) is not { } lead) return null;
+        var host = top.Result.TargetWindow?.Handle ?? 0;
+        Ranked? best = null, displaced = null, previous = null;
+        foreach (var entry in keyed)
+        {
+            int other = FamilyOf(entry.Kind);
+            if (other == 0 || other == family || caps.GetValueOrDefault(entry.Kind) == 0 || !StrongTitle(entry)) continue;
+            if (!string.Equals(LeadingName(entry.Result.Item.Title), lead, StringComparison.OrdinalIgnoreCase)) continue;
+            // A tab and the browser window it's in are one place, not two.
+            if (host != 0 && entry.Result.TargetWindow?.Handle == host) continue;
+            var id = entry.Result.Item.Id;
+            if (hold.Id == id) displaced = entry;
+            else if (hold.Alternative == id) previous = entry;
+            if (best is null || Ranked.Compare(entry, best.Value) < 0) best = entry;
+        }
+        return displaced ?? previous ?? best;
     }
 
     /// <summary>The previous top result when <paramref name="hold"/> keeps it first over <paramref name="challenger"/>
