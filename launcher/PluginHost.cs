@@ -23,6 +23,14 @@ internal sealed class PluginInstance
     public Dictionary<string, DateTime> LastApplied { get; } = new(StringComparer.Ordinal);
     public DateTime LogWindow;
     public int LogLines, LogSuppressed;
+    /// <summary>The folders its window has open now (<c>project</c>); starts as the declaration's.</summary>
+    public IReadOnlyList<string> ProjectFolders { get; set; } = [];
+    /// <summary>The last accepted <c>item/activated</c> sequence; older or equal ones are stale.</summary>
+    public long LastSequence = -1;
+    /// <summary>An activation whose item wasn't in the list yet, checked again when the next list arrives (only the newest).</summary>
+    public ActivationNotice? PendingActivation;
+    public DateTime ActivationWindow;
+    public int ActivationsInWindow, ActivationsAccepted, ActivationsIgnored;
 }
 
 /// <summary>One item as the launcher shows it: the item, the instance that sent it and its type.</summary>
@@ -265,6 +273,7 @@ internal sealed partial class PluginHost : IDisposable
             Order = Interlocked.Increment(ref _order),
             ProcessId = processId ?? declaration.Pid,
             IsStdio = manifest is not null,
+            ProjectFolders = declaration.ProjectFolders ?? [],
         };
         bool enabled = IsEnabled(declaration.Id);
         lock (_gate)
@@ -279,14 +288,19 @@ internal sealed partial class PluginHost : IDisposable
             $"{declaration.Searches.Count} searches, {declaration.Types.Count} types{(enabled ? "" : ", switched off")})" +
             (problems.Warnings.Count > 0 ? $"; warnings: {string.Join("; ", problems.Warnings.Take(5))}" : ""));
         RebuildProviders();
-        await connection.RespondAsync(id, new JsonObject
+        var reply = new JsonObject
         {
             ["protocolVersion"] = Math.Min(theirs, PluginParser.ProtocolVersion),
             ["launcher"] = new JsonObject { ["name"] = "GlazeLauncher", ["version"] = LauncherVersion },
             ["enabled"] = enabled,
             ["limits"] = new JsonObject { ["maxItems"] = PluginParser.MaxItems, ["maxMessageBytes"] = PluginParser.MaxMessageBytes },
             ["warnings"] = new JsonArray([.. problems.Warnings.Select(w => (JsonNode?)JsonValue.Create(w))]),
-        });
+        };
+        // Only to a plugin that asked: the capabilities this connection uses, each at the agreed version.
+        if (parameters.TryGetProperty("capabilities", out _))
+            reply["capabilities"] = new JsonObject((declaration.Capabilities ?? new Dictionary<string, int>())
+                .Select(c => KeyValuePair.Create(c.Key, (JsonNode?)JsonValue.Create(c.Value))));
+        await connection.RespondAsync(id, reply);
         PluginsChanged?.Invoke();
         return instance;
     }
@@ -303,6 +317,12 @@ internal sealed partial class PluginHost : IDisposable
                 return;
             case "log" when id is null:
                 OnLog(instance, parameters);
+                return;
+            case "item/activated" when id is null:
+                OnActivated(instance, parameters);
+                return;
+            case "project/set" when id is null:
+                OnProjectSet(instance, parameters);
                 return;
             case "initialize" when id is { } again:
                 await instance.Rpc.RespondErrorAsync(again, PluginRpcException.InvalidRequest, "Already initialized");
@@ -358,6 +378,14 @@ internal sealed partial class PluginHost : IDisposable
             _rows.Remove((instance.Declaration.Id, search.Id));
         }
         ResultsChanged?.Invoke();
+        // An activation that arrived before its item: the list it was waiting for is here now (one more look, then dropped).
+        ActivationNotice? waiting;
+        lock (_gate)
+        {
+            waiting = instance.PendingActivation is { } p && p.Search == search.Id ? p : null;
+            if (waiting is not null) instance.PendingActivation = null;
+        }
+        if (waiting is not null) Accept(instance, waiting, retry: false);
     }
 
     private void OnLog(PluginInstance instance, JsonElement parameters)
@@ -376,6 +404,95 @@ internal sealed partial class PluginHost : IDisposable
         }
         var level = PluginParser.Str(parameters, "level") ?? "info";
         Log.Info($"plugin {instance.Rpc.Name} ({level}): {PluginParser.Cut(PluginParser.Str(parameters, "message"), 1000)}");
+    }
+
+    // ---- capabilities: the item in front and the project ----
+
+    /// <summary>An item the user brought to the front, checked against the instance's current list (raised off the UI thread).
+    /// Nothing about it is stored or logged.</summary>
+    public event Action<PluginActivation>? ItemActivated;
+
+    /// <summary>More <c>item/activated</c> notifications than this in a second are dropped (a reconnect or tab-switch storm).</summary>
+    public const int MaxActivationsPerSecond = 20;
+
+    private void OnActivated(PluginInstance instance, JsonElement parameters)
+    {
+        if (!instance.Declaration.Has(PluginCapabilities.ActiveItem) || !IsEnabled(instance.Declaration.Id))
+        {
+            IgnoreActivation(instance, "item/activated without the activeItem capability, or switched off");
+            return;
+        }
+        var notice = PluginContext.ParseActivation(parameters, out var problem);
+        if (notice is null || notice.Version != 1)
+        {
+            IgnoreActivation(instance, problem ?? $"item/activated version {notice?.Version} isn't known");
+            return;
+        }
+        var now = DateTime.UtcNow;
+        lock (_gate)
+        {
+            if (now - instance.ActivationWindow > TimeSpan.FromSeconds(1)) { instance.ActivationWindow = now; instance.ActivationsInWindow = 0; }
+            if (++instance.ActivationsInWindow > MaxActivationsPerSecond) { instance.ActivationsIgnored++; return; }
+        }
+        Accept(instance, notice, retry: true);
+    }
+
+    /// <summary>Accepts <paramref name="notice"/> when its item is in the current list, newer than the last one, not private
+    /// and in the profile it names. With <paramref name="retry"/>, an item not listed yet waits for the search's next list.</summary>
+    private void Accept(PluginInstance instance, ActivationNotice notice, bool retry)
+    {
+        PluginActivation? accepted;
+        lock (_gate)
+        {
+            if (instance.Rpc.IsClosed) return;
+            var search = instance.Declaration.Searches.FirstOrDefault(s => s.Id == notice.Search && s.Mode == PluginSearchMode.Push);
+            var item = search is not null && instance.Lists.TryGetValue(search.Id, out var list) ? list.FirstOrDefault(i => i.Id == notice.Item) : null;
+            if (search is not null && item is null && retry && notice.Sequence > instance.LastSequence && !notice.Private)
+            {
+                instance.PendingActivation = notice;
+                return;
+            }
+            if (search is null || item is null || notice.Private || item.Private || notice.Sequence <= instance.LastSequence
+                || notice.Profile is not null && item.Profile is not null && notice.Profile != item.Profile)
+            {
+                instance.ActivationsIgnored++;
+                return;
+            }
+            instance.LastSequence = notice.Sequence;
+            if (instance.PendingActivation is { } pending && pending.Sequence <= notice.Sequence) instance.PendingActivation = null;
+            instance.ActivationsAccepted++;
+            accepted = new PluginActivation(instance.Declaration.Id, instance, search.Id, item, notice.Sequence, notice.Cause, notice.Window,
+                DateTime.UtcNow);
+        }
+        ItemActivated?.Invoke(accepted);
+    }
+
+    /// <summary>Counts an ignored activation; the first problem of a connection is logged (never the item).</summary>
+    private void IgnoreActivation(PluginInstance instance, string reason)
+    {
+        bool first;
+        lock (_gate) first = instance.ActivationsIgnored++ == 0;
+        if (first) Log.Info($"plugin {instance.Rpc.Name}: {reason}; ignored (further ones are only counted)");
+    }
+
+    private void OnProjectSet(PluginInstance instance, JsonElement parameters)
+    {
+        if (!instance.Declaration.Has(PluginCapabilities.Project)) return;
+        var folders = PluginCapabilities.ProjectFolders(parameters);
+        lock (_gate) instance.ProjectFolders = folders;
+    }
+
+    /// <summary>The folders each connected, switched-on instance has open (<c>project</c>), in connection order.</summary>
+    public IReadOnlyList<(string PluginId, PluginInstance Instance, IReadOnlyList<string> Folders)> Projects()
+    {
+        var projects = new List<(string, PluginInstance, IReadOnlyList<string>)>();
+        lock (_gate)
+            foreach (var entry in _entries.Values)
+                if (IsEnabled(entry.Id))
+                    foreach (var instance in entry.Instances)
+                        if (!instance.Rpc.IsClosed && instance.ProjectFolders.Count > 0)
+                            projects.Add((entry.Id, instance, instance.ProjectFolders));
+        return projects;
     }
 
     private void Remove(PluginInstance instance, string? reason)
@@ -555,7 +672,20 @@ internal sealed partial class PluginHost : IDisposable
         try
         {
             var reply = await request;
-            return reply.ValueKind == JsonValueKind.Object ? PluginParser.ParseWindow(reply, "focus") : null;
+            if (reply.ValueKind != JsonValueKind.Object) return null;
+            // focusAck: a reply may say the item was closed meanwhile, or that the app refused; both fail the action.
+            if (instance.Declaration.Has(PluginCapabilities.FocusAck))
+                switch (PluginContext.ParseOutcome(reply))
+                {
+                    case PluginOutcome.Closed:
+                        Log.Info($"plugin {instance.Rpc.Name}: {actionId}: the item was closed");
+                        ItemGone(row, searchId);
+                        throw new ActionFailedException($"{name}: {PluginParser.Cut(PluginParser.Str(reply, "message"), 200) ?? "it was closed"}");
+                    case PluginOutcome.Refused:
+                        Log.Info($"plugin {instance.Rpc.Name}: {actionId}: refused");
+                        throw new ActionFailedException($"{name}: {PluginParser.Cut(PluginParser.Str(reply, "message"), 200) ?? "it couldn't do that now"}");
+                }
+            return PluginParser.ParseWindow(reply, "focus");
         }
         catch (PluginRpcException e)
         {
@@ -796,6 +926,12 @@ internal sealed partial class PluginHost : IDisposable
                 string.Join(", ", s.Searches.Select(x => $"{x.Id} [{x.Mode}, prefix {x.Prefix?.ToString() ?? "none"}, {x.SectionSize} rows, " +
                     $"{(x.Mode == "push" ? Rows(s.Id, x.Id).Count + " items" : "query")}]")) +
                 (s.Problems.Count > 0 ? "; problems: " + string.Join("; ", s.Problems) : ""));
+        lock (_gate)
+            foreach (var instance in _entries.Values.SelectMany(e => e.Instances))
+                if (instance.Declaration.Capabilities is { Count: > 0 } caps)
+                    Log.Info($"plugins: {instance.Rpc.Name} capabilities {string.Join(", ", caps.Select(c => $"{c.Key} {c.Value}"))}; " +
+                        $"activations {instance.ActivationsAccepted} accepted, {instance.ActivationsIgnored} ignored; " +
+                        $"{instance.ProjectFolders.Count} project folders");
     }
 
     // ---- lifetime ----

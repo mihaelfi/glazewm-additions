@@ -924,6 +924,194 @@ public sealed class PluginTests : IDisposable
         Assert.Equal(["main.ts"], _host.Rows("vscode", "tabs").Select(r => r.Item.Title));
     }
 
+    // ---- capabilities (W3): exact identity, the item in front, focus outcomes, project folders ----
+
+    /// <summary>The VS Code declaration with <paramref name="capabilities"/> (JSON) and an optional project.</summary>
+    private static string WithCapabilities(string capabilities, string? project = null) =>
+        VsCode.Replace("\"protocolVersion\":1,", $"\"protocolVersion\":1,\"capabilities\":{capabilities},"
+            + (project is null ? "" : $"\"project\":{project},"));
+
+    private const string AllCapabilities = """{"activeItem":1,"focusAck":1,"identity":1,"project":1}""";
+
+    private static string Activation(long sequence, string item, string search = "tabs", string extra = "", bool isPrivate = false) =>
+        "{\"jsonrpc\":\"2.0\",\"method\":\"item/activated\",\"params\":{\"version\":1,\"sequence\":" + sequence + ",\"search\":\"" + search
+        + "\",\"item\":\"" + item + "\",\"private\":" + (isPrivate ? "true" : "false") + ",\"cause\":\"user\"" + extra + "}}";
+
+    [Fact]
+    public async Task Capabilities_are_agreed_only_with_a_plugin_that_asks_and_unknown_ones_are_left_out()
+    {
+        await using var old = await FakePlugin.ConnectAsync(_pipe);
+        var reply = (await old.InitializeAsync(VsCode)).GetProperty("result");
+        Assert.False(reply.TryGetProperty("capabilities", out _));   // an old plugin sees the reply it always did
+
+        await using var next = await FakePlugin.ConnectAsync(_pipe);
+        reply = (await next.InitializeAsync(WithCapabilities("""{"activeItem":3,"identity":1,"teleport":1,"focusAck":"yes"}"""))).GetProperty("result");
+        var agreed = reply.GetProperty("capabilities");
+        Assert.Equal(1, agreed.GetProperty("activeItem").GetInt32());            // the lower version
+        Assert.Equal(1, agreed.GetProperty("identity").GetInt32());
+        Assert.False(agreed.TryGetProperty("teleport", out _));                   // not known: left out silently
+        Assert.False(agreed.TryGetProperty("focusAck", out _));                   // not a number: left out with a warning
+        Assert.Contains(reply.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("focusAck"));
+    }
+
+    [Fact]
+    public async Task An_activation_names_a_listed_item_once_in_order_and_waits_for_a_list_that_comes_later()
+    {
+        var seen = new List<PluginActivation>();
+        _host.ItemActivated += a => { lock (seen) seen.Add(a); };
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(WithCapabilities(AllCapabilities));
+
+        // Before the list: kept until the list arrives.
+        await plugin.SendRawAsync(Activation(1, "b.ts"));
+        await plugin.PushAsync("tabs", Tabs("a.ts", "b.ts"));
+        await Until(() => { lock (seen) return seen.Count == 1; });
+        Assert.Equal(("b.ts", 1L, ActivationCause.User), (seen[0].Item.Id, seen[0].Sequence, seen[0].Cause));
+
+        await plugin.SendRawAsync(Activation(1, "a.ts"));                        // stale sequence
+        await plugin.SendRawAsync(Activation(2, "nope.ts"));                     // not listed: waits, then dropped
+        await plugin.SendRawAsync(Activation(3, "a.ts", isPrivate: true));       // private
+        await plugin.SendRawAsync(Activation(4, "a.ts", search: "recent"));      // not in that list
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"item/activated","params":{"sequence":"x","search":"tabs","item":"a.ts"}}""");
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"item/activated","params":{"version":2,"sequence":5,"search":"tabs","item":"a.ts","private":false}}""");
+        await plugin.SendRawAsync(Activation(6, "a.ts"));
+        await Until(() => { lock (seen) return seen.Count == 2; });
+        await plugin.PushAsync("tabs", Tabs("a.ts", "b.ts"));                   // the next list doesn't revive nope.ts
+        await Task.Delay(300);
+        lock (seen) Assert.Equal(["b.ts", "a.ts"], seen.Select(a => a.Item.Id));
+        Assert.Equal(6, seen[1].Sequence);
+    }
+
+    [Fact]
+    public async Task Activations_need_the_capability_a_known_privacy_and_the_items_profile()
+    {
+        var seen = new List<PluginActivation>();
+        _host.ItemActivated += a => { lock (seen) seen.Add(a); };
+        await using var old = await FakePlugin.ConnectAsync(_pipe);
+        await old.InitializeAsync(VsCode);                                       // no capabilities: ignored as before
+        await old.PushAsync("tabs", Tabs("a.ts"));
+        await Until(() => _host.Rows("vscode", "tabs").Count == 1);
+        await old.SendRawAsync(Activation(1, "a.ts"));
+
+        await using var browser = await FakePlugin.ConnectAsync(_pipe);
+        await browser.InitializeAsync(Browser.Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"capabilities\":" + AllCapabilities + ","));
+        await browser.PushAsync("tabs", """
+            [{"id":"t1","type":"tab","title":"Docs","url":"https://docs.example/a","profile":"p1"},
+             {"id":"t2","type":"tab","title":"Mail","url":"https://mail.example/","profile":"p1","private":true}]
+            """);
+        await Until(() => _host.Rows("browser", "tabs").Count == 2);
+        await browser.SendRawAsync("""{"jsonrpc":"2.0","method":"item/activated","params":{"sequence":1,"search":"tabs","item":"t1","cause":"user"}}""");   // privacy not said
+        await browser.SendRawAsync(Activation(2, "t1", extra: ",\"profile\":\"p2\""));   // another profile's t1
+        await browser.SendRawAsync(Activation(3, "t2"));                         // a private item
+        await browser.SendRawAsync(Activation(4, "t1", extra: ",\"profile\":\"p1\""));
+        await Until(() => { lock (seen) return seen.Count == 1; });
+        await Task.Delay(200);
+        lock (seen) Assert.Equal(("browser", "t1", 4L), (seen.Single().PluginId, seen[0].Item.Id, seen[0].Sequence));
+    }
+
+    [Fact]
+    public async Task A_flood_of_activations_is_cut_and_a_closed_connection_raises_none()
+    {
+        int count = 0;
+        _host.ItemActivated += _ => Interlocked.Increment(ref count);
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(WithCapabilities(AllCapabilities));
+        await plugin.PushAsync("tabs", Tabs("a.ts"));
+        await Until(() => _host.Rows("vscode", "tabs").Count == 1);
+        await plugin.SendRawAsync(string.Join("\n", Enumerable.Range(1, 60).Select(i => Activation(i, "a.ts"))));
+        await Task.Delay(400);
+        Assert.InRange(count, 1, PluginHost.MaxActivationsPerSecond);
+
+        await plugin.SendRawAsync(Activation(1000, "b.ts"));                     // waiting for a list…
+        await plugin.DisposeAsync();
+        await Until(() => _host.Rows("vscode", "tabs").Count == 0);
+        int before = count;
+        await Task.Delay(200);
+        Assert.Equal(before, count);                                             // …that never comes
+    }
+
+    [Fact]
+    public async Task A_focus_outcome_closed_or_refused_fails_the_action_only_for_a_plugin_that_agreed_to_send_it()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(WithCapabilities("""{"focusAck":1}"""));
+        await plugin.PushAsync("tabs", Tabs("open.ts", "closed.ts", "busy.ts"));
+        await Until(() => _host.Rows("vscode", "tabs").Count == 3);
+        plugin.OnRequest = request => request.GetProperty("params").GetProperty("item").GetProperty("id").GetString() switch
+        {
+            "closed.ts" => new JsonObject { ["outcome"] = "closed" },
+            "busy.ts" => new JsonObject { ["outcome"] = "refused", ["message"] = "A dialog is open" },
+            _ => new JsonObject { ["outcome"] = "focused" },
+        };
+        plugin.AnswerRequests();
+        var rows = _host.Rows("vscode", "tabs");
+        Assert.Null(await _host.InvokeAsync(rows[0], "tabs", "focus", false, ""));
+        var refused = await Assert.ThrowsAsync<ActionFailedException>(() => _host.InvokeAsync(rows[2], "tabs", "focus", false, ""));
+        Assert.Equal("VS Code: A dialog is open", refused.Message);
+        await Assert.ThrowsAsync<ActionFailedException>(() => _host.InvokeAsync(rows[1], "tabs", "focus", false, ""));
+        Assert.Equal(["open.ts", "busy.ts"], _host.Rows("vscode", "tabs").Select(r => r.Item.Title));
+
+        // An old plugin's reply with the same field is read as before: success.
+        await using var old = await FakePlugin.ConnectAsync(_pipe);
+        await old.InitializeAsync(VsCode.Replace("\"id\":\"vscode\"", "\"id\":\"vscode2\""));
+        await old.PushAsync("tabs", Tabs("closed.ts"));
+        await Until(() => _host.Rows("vscode2", "tabs").Count == 1);
+        old.OnRequest = _ => new JsonObject { ["outcome"] = "closed" };
+        old.AnswerRequests();
+        Assert.Null(await _host.InvokeAsync(_host.Rows("vscode2", "tabs")[0], "tabs", "focus", false, ""));
+    }
+
+    [Fact]
+    public void Identity_is_exact_url_and_profile_or_a_local_path_and_never_a_private_item()
+    {
+        var problems = new PluginProblems();
+        var withIdentity = Browser.Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"capabilities\":{\"identity\":1},");
+        var d = PluginParser.ParseDeclaration(JsonDocument.Parse(withIdentity).RootElement, problems)!;
+        var plain = PluginParser.ParseDeclaration(JsonDocument.Parse(Browser).RootElement, new PluginProblems())!;
+        const string Items = """
+            [{"id":"1","type":"tab","title":"a","url":"HTTPS://Docs.Example:8443/A?b=1&a=2#x","profile":"p1"},
+             {"id":"2","type":"tab","title":"b","url":"https://docs.example:8443/A?a=2&b=1#x","profile":"p1"},
+             {"id":"3","type":"tab","title":"c","url":"https://docs.example:8443/A?b=1&a=2#x","profile":"p2"},
+             {"id":"4","type":"tab","title":"d","url":"https://docs.example/","profile":"p1","private":true}]
+            """;
+        var items = PluginParser.ParseItems(JsonDocument.Parse(Items).RootElement, d, d.Searches[0], 100, out _, []);
+        var keys = items.Select(i => PluginContext.IdentityKey(i, d)).ToList();
+        Assert.Equal("url:https://docs.example:8443/A?b=1&a=2#x|p1", keys[0]);   // scheme and host lower case, the rest as given
+        Assert.NotEqual(keys[0], keys[1]);                                        // query order is part of the page
+        Assert.NotEqual(keys[0], keys[2]);                                        // another profile
+        Assert.Null(keys[3]);                                                     // private
+
+        // Without the capability: no profile, no key.
+        var old = PluginParser.ParseItems(JsonDocument.Parse(Items).RootElement, plain, plain.Searches[0], 100, out _, []);
+        Assert.All(old, i => Assert.Null(i.Profile));
+        Assert.All(old, i => Assert.Null(PluginContext.IdentityKey(i, plain)));
+
+        var vs = PluginParser.ParseDeclaration(JsonDocument.Parse(WithCapabilities("""{"identity":1}""")).RootElement, new PluginProblems())!;
+        var file = PluginParser.ParseItems(JsonDocument.Parse(Tabs("Main.ts")).RootElement, vs, vs.Searches[0], 10, out _, [])[0];
+        Assert.Equal(PluginContext.PathKey(@"c:\SRC\main.ts"), PluginContext.IdentityKey(file, vs));
+    }
+
+    [Fact]
+    public async Task Project_folders_come_with_initialize_and_follow_project_set()
+    {
+        await using var plugin = await FakePlugin.ConnectAsync(_pipe);
+        await plugin.InitializeAsync(WithCapabilities("""{"project":1}""", """{"folders":["C:\\src\\app","relative\\no","C:\\src\\app"]}"""));
+        await Until(() => _host.Projects().Count == 1);
+        Assert.Equal([@"C:\src\app"], _host.Projects()[0].Folders);
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"project/set","params":{"folders":["D:\\work\\api","C:\\src\\app"]}}""");
+        await Until(() => _host.Projects()[0].Folders.Count == 2);
+        await plugin.SendRawAsync("""{"jsonrpc":"2.0","method":"project/set","params":{"folders":[]}}""");
+        await Until(() => _host.Projects().Count == 0);
+
+        // Without the capability the field and the message are ignored.
+        await using var old = await FakePlugin.ConnectAsync(_pipe);
+        await old.InitializeAsync(VsCode.Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"project\":{\"folders\":[\"C:\\\\x\"]},")
+            .Replace("\"id\":\"vscode\"", "\"id\":\"vscode2\""));
+        await old.SendRawAsync("""{"jsonrpc":"2.0","method":"project/set","params":{"folders":["C:\\y"]}}""");
+        await Task.Delay(200);
+        Assert.Empty(_host.Projects());
+    }
+
     [Fact]
     public async Task Invoke_without_an_answer_goes_on_after_the_wait()
     {

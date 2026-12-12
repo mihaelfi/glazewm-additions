@@ -41,19 +41,27 @@ internal sealed record PluginSearch(string Id, string Title, string Chip, char? 
 
 /// <param name="Supersedes">Built-in providers this plugin replaces for its own process (<see cref="PluginParser.Supersedable"/>),
 /// when it also gave <c>plugin.pid</c>: the browser extension replaces the built-in tab rows of its browser.</param>
+/// <param name="Capabilities">The optional capabilities both sides speak (<see cref="PluginCapabilities"/>), each at the agreed
+/// version; null or empty for a plugin that declared none.</param>
+/// <param name="ProjectFolders">The folders the plugin's window has open (<c>project</c>, with that capability).</param>
 internal sealed record PluginDeclaration(int ProtocolVersion, string Id, string Name, string? Version, PluginIcon? Icon, string? Instance,
     int? Pid, IReadOnlyList<PluginSearch> Searches, IReadOnlyList<PluginType> Types, IReadOnlyList<string> UrlSchemes,
-    IReadOnlyList<string>? Supersedes = null)
+    IReadOnlyList<string>? Supersedes = null, IReadOnlyDictionary<string, int>? Capabilities = null,
+    IReadOnlyList<string>? ProjectFolders = null)
 {
+    public bool Has(string capability) => Capabilities?.ContainsKey(capability) == true;
+
     /// <summary>A local type by id, or a base type used directly ("path").</summary>
     public PluginType? TypeFor(string id) =>
         Types.FirstOrDefault(t => t.Id == id) ?? (PluginParser.BaseByName(id) is { } b and not PluginBase.None ? new PluginType(id, b, [], null, null) : null);
 }
 
 /// <param name="Preview">The plugin can send a picture of the item (<c>preview</c> request).</param>
+/// <param name="Profile">With the identity capability: the opaque key of the browser profile the page is open in.</param>
+/// <param name="Private">With the identity capability: a private (InPrivate, incognito) item, never remembered or paired.</param>
 internal sealed record PluginItem(string Id, string Type, string Title, string Subtitle, IReadOnlyList<string> Keywords, PluginIcon? Icon,
     string Badge, int[]? Highlight, WindowRef? Window, IReadOnlyList<string>? Actions, JsonElement? Data,
-    string? Path, bool? IsFolder, string? Url, string? Text, PluginPreview? Preview = null);
+    string? Path, bool? IsFolder, string? Url, string? Text, PluginPreview? Preview = null, string? Profile = null, bool Private = false);
 
 /// <summary>An item's <c>preview</c> hint.</summary>
 /// <param name="CapturedAt">When the plugin's picture was taken (Unix ms); null when it has none yet but may take one on request.
@@ -159,9 +167,13 @@ internal static class PluginParser
                 else if (!supersedes.Contains(name2)) supersedes.Add(name2);
             }
 
+        var capabilities = PluginCapabilities.Negotiate(root, problems.Warnings);
+        IReadOnlyList<string>? project = capabilities.ContainsKey(PluginCapabilities.Project) && root.TryGetProperty("project", out var pj)
+            ? PluginCapabilities.ProjectFolders(pj) : null;
+
         if (problems.Errors.Count > 0) return null;
         return new PluginDeclaration(version, id!, name!.Trim(), Cut(Str(plugin, "version"), 40), icon, instance, pid, searches, types, schemes,
-            supersedes.Count > 0 ? supersedes : null);
+            supersedes.Count > 0 ? supersedes : null, capabilities.Count > 0 ? capabilities : null, project);
     }
 
     /// <summary>Built-in providers a plugin may replace for its own process (<c>supersedes</c>).</summary>
@@ -499,9 +511,18 @@ internal static class PluginParser
                 pv.TryGetProperty("capturedAt", out var ca) && ca.ValueKind == JsonValueKind.Number && ca.TryGetInt64(out long at) && at > 0 ? at : null,
                 Bool(pv, "front", false));
 
+        // Identity details only from a plugin that agreed to send them; a profile key is opaque and short.
+        string? profile = null;
+        bool isPrivate = false;
+        if (declaration.Has(PluginCapabilities.Identity))
+        {
+            profile = Str(e, "profile") is { Length: > 0 and <= PluginCapabilities.MaxProfile } pk ? pk : null;
+            isPrivate = Bool(e, "private", false);
+        }
+
         return new PluginItem(Cut(id, 256)!, type.Id, Cut(OneLine(title), 300)!.Trim(), Cut(OneLine(Str(e, "subtitle") ?? ""), 300)!.Trim(),
             keywords, ParseIcon(e, "icon"), Cut(OneLine(Str(e, "badge") ?? ""), 12)!, highlight, ParseWindow(e, "window"), actions, data,
-            path, isFolder, url, text, preview);
+            path, isFolder, url, text, preview, profile, isPrivate);
     }
 
     // ---- manifests ----

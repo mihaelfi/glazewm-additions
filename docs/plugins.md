@@ -139,6 +139,8 @@ closes the connection. A stdio plugin sends it as soon as it starts (it has 5 s 
 | `types` | no* | Its result types and their actions: [Result types](#result-types-and-actions). *Same rule as `searches`. |
 | `urlSchemes` | no | Extra URL schemes the `url` base may open for this plugin's items (`vscode`, `obsidian`). `http`, `https` and `mailto` are always allowed. |
 | `supersedes` | no | Built-in providers this plugin replaces for its own process, `plugin.pid` (needed). Only `"browserTabs"` so far: while this plugin is connected and switched on, the launcher's own Browser tabs rows for windows of that process are left out (the browser extension lists them itself, with every tab's URL). Anything else is ignored with a warning. Added 2026-12-07. |
+| `capabilities` | no | Optional additions the plugin speaks, each with its version: `{"activeItem":1,"focusAck":1,"identity":1,"project":1}`. See [Capabilities](#capabilities). Added 2026-12-12. |
+| `project` | no | With the `project` capability: `{"folders": ["C:\\src\\app"]}`, the folders its window has open. |
 
 ### The reply
 
@@ -156,6 +158,9 @@ closes the connection. A stdio plugin sends it as soon as it starts (it has 5 s 
   is instant), but the host ignores `results/set` and sends no `search` or `invoke`. A disabled plugin should stop doing work
   for the launcher (watching tabs) until `setEnabled` says otherwise.
 - `limits`: the host's [limits](#limits-and-timeouts), so a plugin can trim instead of being cut off.
+- `capabilities`: only when the plugin sent `capabilities`: the ones this connection uses, each at the lower of the two
+  versions (`{"activeItem":1,"identity":1}`). A capability missing here isn't used; a launcher from before 2026-12-12 sends
+  no `capabilities` at all, so the plugin falls back to plain protocol 1.
 
 If the declaration is invalid, the reply is an error and the host closes the connection. The error's `data` lists every
 problem (`{"problems": ["searches[0].prefix: '>' is used by Commands", ...]}`); the same list is in the launcher's log and
@@ -406,6 +411,8 @@ What a search returns: a list of items.
 | `actions` | no | Limits this item to some of its type's actions (plugin and built-in ids), keeping the type's order: a read-only tab without `close`. Can't add actions. |
 | `data` | no | Any JSON (at most 4 KB serialized). The launcher doesn't read it; it's sent back in `invoke`. |
 | `preview` | no | `{"capturedAt": <Unix ms> \| null, "front": bool}`: the plugin can send a picture of the item for the launcher's preview (see [Previews](#previews)). `capturedAt`: when its picture was taken, `null` when it has none yet but may take one when asked; a new value means a new picture. `front`: the item is what its `window` shows now (a browser's tab in front), so the live window preview is exact and no picture is asked for. Added 2026-12-07. |
+| `profile` | no | With the `identity` [capability](#capabilities): an opaque key of the browser profile the page is open in (at most 64 characters; not the profile's name). |
+| `private` | no | With the `identity` capability: `true` for an InPrivate or incognito item. Such an item is never remembered, paired or used as a destination. Default `false`. |
 | *base fields* | per type | `path` / `isFolder`, `url`, `window`, `text`, as the type's base needs. An item missing its base's required field loses the built-ins (an untitled editor has no `path`), but keeps the plugin's actions. |
 
 Strings are shown as plain text, never as markup. Invalid items (no `id`, no `title`, unknown `type`, a duplicate `id`) are
@@ -579,6 +586,50 @@ The reply:
 | `log` | plugin → launcher | notification | `{"level": "info" \| "warn" \| "error", "message": "..."}`: written to `launcher.log` as `plugin vscode[glazewm-additions]: ...`. At most 20 lines a minute per connection; the rest are counted and summarized. |
 | `shutdown` | launcher → plugin | request | Stdio only: finish up and reply `{}`; an `exit` notification follows. |
 | `exit` | launcher → plugin | notification | Stdio: exit now. Pipe: sent when the launcher quits, just before it closes the connection (reconnect later as usual). |
+| `item/activated` | plugin → launcher | notification | With `activeItem`: see [Capabilities](#capabilities). |
+| `project/set` | plugin → launcher | notification | With `project`: `{"folders": [...]}`, replacing the folders from `initialize`. |
+
+## Capabilities
+
+Optional, versioned additions to protocol 1 (added 2026-12-12), negotiated one by one in `initialize`: the plugin lists
+what it speaks, the reply lists what the launcher accepts, each at the lower version. Each works on its own. An old
+plugin (no `capabilities`) and an old launcher (no `capabilities` in the reply) keep the protocol exactly as it was; a
+capability the launcher doesn't know is left out silently, and a value that isn't a positive integer with a warning.
+
+```json
+→ {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,
+     "capabilities":{"activeItem":1,"focusAck":1,"identity":1,"project":1},
+     "project":{"folders":["C:\\src\\app"]}, "plugin":{...}, "searches":[...], "types":[...]}}
+← {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"capabilities":{"activeItem":1,"focusAck":1,"identity":1,"project":1}, ...}}
+```
+
+| Capability | What the plugin does | What the launcher does with it |
+|---|---|---|
+| `identity` | Its items' `url` and `path` are exact (the page's full URL, the file's full local path), with a `profile` key on pages and `private: true` on private items. The profile key is opaque: a random value the plugin keeps per browser profile, not the profile's name. | Tells duplicate destinations apart (a page open in two profiles, a file open in two editors) and pairs a tab with a favorite or an editor tab with a file. In memory only; never logged or stored. |
+| `activeItem` | Sends `item/activated` when the user brings one of its listed items to the front. | Keeps the newest one per connection for features that return to the exact tab or document. |
+| `focusAck` | Answers a focus request with how it ended: `{"outcome":"focused"}`, `"closed"` (the item is gone), `"refused"` (the app can't now; optional `message` for the user) or `"unknown"`. | `closed` and `refused` fail the action (nothing is counted as used; a closed item is hidden until the next list). Without the capability the field is ignored, as before. |
+| `project` | Says which folders its window has open: `project` in `initialize`, then `project/set` when they change. | Matches the window to a local checkout. Fully qualified local paths only, at most 32. |
+
+**`item/activated`** (plugin → launcher, notification):
+
+```json
+{"jsonrpc":"2.0","method":"item/activated","params":{"version":1,"sequence":42,"search":"tabs","item":"t7",
+  "window":"w2","profile":"p1","private":false,"cause":"user"}}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `version` | no | `1` (default). Another version is ignored. |
+| `sequence` | yes | A number that grows with each notification on this connection. One not above the last accepted one is stale and ignored. |
+| `search`, `item` | yes | The push search and the item id, as in its list. |
+| `window` | no | The plugin's own id for the window the item is in (at most 64 characters). The launcher still resolves the item's `window` reference itself. |
+| `profile` | no | The item's profile key; when both it and the item give one, they must be equal. |
+| `private` | yes | `false` for an ordinary item. Missing or `true`: ignored (a source that can't tell is treated as private). |
+| `cause` | no | `user` (the user switched to it), `launcher` (an `invoke` from the launcher did) or anything else (`other`: a script, a link). |
+
+The launcher accepts it only for an item in the connection's current list. One that names an item not listed yet waits for
+that search's next list, once, and is dropped otherwise. More than 20 a second per connection are dropped. A disconnect
+forgets everything about the connection. The launcher never asks the plugin to focus something it doesn't list now.
 
 ## Errors
 
@@ -636,6 +687,8 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
   `scope`, and the [browser extension relay](#browser-extension-relay). 2026-12-12: an action's `detail` and `shifted`, a
   type's `windowActions` (on by default: url items in a known window get the window's move actions), and plugins' declared
   shortcuts in the Keys list. A query search that keeps timing out shows a muted "isn't answering" row in its own scope.
+  2026-12-12 (later): [capabilities](#capabilities) (`identity`, `activeItem`, `focusAck`, `project`), the items' `profile`
+  and `private`, and the `item/activated` and `project/set` notifications.
 
 ## Security and privacy
 
@@ -657,6 +710,9 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
 - **The launcher keeps little:** pushed items live in memory only. `usage.json` stores the usage key
   `plugin:<plugin id>:<search id>:<item id>` of items you ran (so frecency and aliases work); nothing else is written. The log
   records connections, counts and errors, never titles or item contents.
+- **Capabilities keep the same rule:** identity details (`url`, `path`, `profile`), activations and project folders live in
+  memory only, per connection, and are never logged (the `plugins` pipe command logs only counts). Private items and
+  activations whose privacy isn't said are dropped.
 - A plugin should keep private data out of item ids and should honour `setEnabled` (stop watching when it's off).
 
 ## Manifest folder (stdio plugins)
