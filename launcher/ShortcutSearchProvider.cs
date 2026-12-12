@@ -127,7 +127,11 @@ internal static class ShortcutActions
             case ShortcutKind.Folder:
                 list.Add(ActionKits.OpenFolder("Open", s.Target,
                     s.IsNetwork ? () => OpenInExplorer(s.Target) : () => Actions.OpenPath(s.Target)));
-                if (!s.IsNetwork) list.Add(ActionKits.ShellMenu(s.Target, "Open shell here", mainShortcuts: true));
+                if (!s.IsNetwork)
+                {
+                    list.AddRange(ActionKits.FolderWith(s.Target));
+                    list.Add(ActionKits.ShellMenu(s.Target, "Open shell here", mainShortcuts: true));
+                }
                 list.Add(ActionKits.ShowInFolder(s.Target));
                 list.Add(ActionKits.CopyPath(s.Target));
                 list.Add(ShowShortcut(s.File));

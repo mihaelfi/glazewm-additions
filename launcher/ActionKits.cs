@@ -386,11 +386,16 @@ internal static class ActionKits
     public static IReadOnlyList<ResultAction> Folder(string path, bool excluded = false) =>
     [
         OpenFolder("Open", path, () => Actions.OpenPath(path)),
+        .. FolderWith(path),
         ShellMenu(path, "Open shell here", mainShortcuts: true),
         ShowInFolder(path),
         CopyPath(path),
         IndexExclusion(path, excluded),
     ];
+
+    /// <summary>"Open folder with ›" (<see cref="OpenWith.FolderMenu"/>) for a folder on this PC; none in tests without it.</summary>
+    internal static IEnumerable<ResultAction> FolderWith(string path) =>
+        OpenWith.Shared is { } openWith && Path.IsPathFullyQualified(path) ? [openWith.FolderMenu(path)] : [];
 
     /// <summary>What "@N" opens for a result that isn't an app: a new window where the result has that variant (a favorite,
     /// a folder in Explorer-tab mode, whose own Enter would use a window that may be elsewhere), else its Enter.</summary>
@@ -416,8 +421,9 @@ internal static class ActionKits
     /// indexed folder has when it's a real path: a shell in it (not on a network share), its location and Copy path.</summary>
     public static IReadOnlyList<ResultAction> KnownFolder(string path)
     {
-        var list = new List<ResultAction>(4) { OpenFolder("Open", path, () => Actions.OpenShellItem(path)) };
+        var list = new List<ResultAction>(5) { OpenFolder("Open", path, () => Actions.OpenShellItem(path)) };
         if (!Path.IsPathFullyQualified(path)) return list;
+        list.AddRange(FolderWith(path));
         if (!path.StartsWith(@"\\", StringComparison.Ordinal)) list.Add(ShellMenu(path, "Open shell here", mainShortcuts: true));
         list.Add(ShowInFolder(path));
         list.Add(CopyPath(path));
@@ -486,7 +492,10 @@ internal static class ActionKits
         list.Add(new ResultAction("Open in new window", FolderGlyph, () => { Actions.OpenShellItem(tab.Path); return Task.CompletedTask; },
             Flags: ActionFlags.NoUsage, Id: "folder.newWindow"));
         if (!tab.IsShellOnly && !tab.IsNetwork && Path.IsPathFullyQualified(tab.Path))
+        {
+            list.AddRange(FolderWith(tab.Path));
             list.Add(ShellMenu(tab.Path, "Open shell here", mainShortcuts: true));
+        }
         if (!tab.IsShellOnly) list.Add(CopyPath(tab.Path));
         return list;
     }

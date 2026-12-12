@@ -201,6 +201,55 @@ internal sealed class OpenWith(SettingsStore settings, ShellIndex shell, IndexCl
         return saved;
     }
 
+    // ---- folders --------------------------------------------------------------------------------------
+
+    /// <summary>The editors that open a folder, by their program's file name.</summary>
+    private static readonly (string Stem, string Name)[] FolderIdes =
+        [("code", "VS Code"), ("code - insiders", "VS Code Insiders"), ("rider64", "Rider"), ("rider", "Rider"), ("devenv", "Visual Studio")];
+
+    /// <summary>"Open folder with ›" on every folder kind: the user's apps for folders (rules for <c>&lt;folder&gt;</c>),
+    /// then the installed VS Code, Rider and Visual Studio (from the Start menu, and VS Code where the launcher finds it).
+    /// Built when opened, like Open with ›.</summary>
+    public ResultAction FolderMenu(string folder) =>
+        new("Open folder with", Glyph, null, Children: () => FolderRows(folder), Flags: ActionFlags.NoShortcuts, Id: "folder.openWith");
+
+    internal IReadOnlyList<ResultAction> FolderRows(string folder)
+    {
+        var rows = new List<ResultAction>();
+        var exes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in settings.Current.OpenWith.Where(r => r.Extensions.Contains(OpenWithRule.FolderExtension)))
+        {
+            if (!File.Exists(rule.Exe)) { rows.Add(new ResultAction(rule.Name, Glyph, null, Detail: $"not found: {rule.Exe}", Flags: ActionFlags.Disabled)); continue; }
+            exes.Add(rule.Exe);
+            var r = rule;
+            rows.Add(new ResultAction(rule.Name, Glyph, () => { Launch(r.Exe, r.Arguments, folder); return Task.CompletedTask; }, Detail: "your app"));
+        }
+        var apps = shell.Apps.Where(a => !a.HasArguments).Select(a => (a.Name, Exe: ExeOf(a))).Where(a => a.Exe is not null)
+            .Select(a => (a.Name, Exe: a.Exe!)).ToList();
+        if (Actions.FindVsCode() is { } code) apps.Add(("VS Code", code));
+        foreach (var (name, exe) in FolderEditors(apps))
+        {
+            if (!exes.Add(exe)) continue;
+            var e = exe;
+            rows.Add(new ResultAction(name, AppGlyph, () => { Launch(e, OpenWithRule.DefaultArguments, folder); return Task.CompletedTask; },
+                Detail: "installed editor"));
+        }
+        if (rows.Count == 0)
+            rows.Add(new ResultAction("No editor for folders found", "", null, Flags: ActionFlags.Disabled,
+                Detail: "add one in Settings › Open with, file type: folder"));
+        return rows;
+    }
+
+    /// <summary>The installed editors that open folders among <paramref name="apps"/>, VS Code first, one per program.</summary>
+    internal static IReadOnlyList<(string Name, string Exe)> FolderEditors(IEnumerable<(string Name, string Exe)> apps)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return apps.Select(a => (a.Name, a.Exe, Order: Array.FindIndex(FolderIdes, i => i.Stem.Equals(Path.GetFileNameWithoutExtension(a.Exe), StringComparison.OrdinalIgnoreCase))))
+            .Where(a => a.Order >= 0 && seen.Add(a.Exe))
+            .OrderBy(a => a.Order).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(a => (a.Name, a.Exe)).ToList();
+    }
+
     // ---- IDEs for solutions --------------------------------------------------------------------------
 
     /// <summary>The extensions <see cref="SolutionIdes"/> knows: Visual Studio solutions, old and new format.</summary>

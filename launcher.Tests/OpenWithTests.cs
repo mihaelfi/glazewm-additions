@@ -79,4 +79,30 @@ public sealed class OpenWithTests
         Assert.Empty(OpenWith.SolutionIdes(".csproj", Apps));
         Assert.Empty(OpenWith.SolutionIdes(".sln", [("Notepad", @"C:\Windows\System32\notepad.exe")]));   // none installed
     }
+
+    [Fact]
+    public void A_folder_lists_VS_Code_Rider_and_Visual_Studio_once_each_in_that_order()
+    {
+        var editors = OpenWith.FolderEditors([.. Apps, ("VS Code", @"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe")]);
+        Assert.Equal(["Visual Studio Code", "Rider 2025.3", "Visual Studio 2019", "Visual Studio 2022"], editors.Select(e => e.Name));
+        Assert.Empty(OpenWith.FolderEditors([("Notepad", @"C:\Windows\System32\notepad.exe")]));
+    }
+
+    [Fact]
+    public void Folders_get_Open_folder_with_when_the_launcher_has_its_Open_with()
+    {
+        using var dir = new TempDir();
+        try
+        {
+            OpenWith.Shared = null;
+            Assert.DoesNotContain(ActionKits.Folder(@"D:\Projects"), a => a.Id == "folder.openWith");
+            OpenWith.Shared = new OpenWith(TestData.Settings(dir), TestData.Shell(), new IndexClient());
+            var folder = ActionKits.Folder(@"D:\Projects");
+            Assert.Equal("folder.openWith", folder[1].Id);
+            Assert.NotNull(folder[1].Children);
+            Assert.True(folder[1].Flags.HasFlag(ActionFlags.NoShortcuts));
+            Assert.Empty(ActionKits.FolderWith("Projects"));   // only full paths
+        }
+        finally { OpenWith.Shared = null; }
+    }
 }

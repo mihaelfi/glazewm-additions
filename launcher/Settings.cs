@@ -597,11 +597,16 @@ internal sealed class OpenWithRule
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
-    /// <summary>".md", "md", "*.md" → ".md"; "*" stays; anything else → null.</summary>
+    /// <summary>The "extension" of folders: a rule with it is offered in Open folder with › on every folder.</summary>
+    public const string FolderExtension = "<folder>";
+
+    /// <summary>".md", "md", "*.md" → ".md"; "*" stays; "folder" or "&lt;folder&gt;" → <see cref="FolderExtension"/>;
+    /// anything else → null.</summary>
     public static string? NormalizeExtension(string? text)
     {
         var t = (text ?? "").Trim().ToLowerInvariant();
         if (t is "*" or "*.*") return "*";
+        if (t is "folder" or "folders" or FolderExtension) return FolderExtension;
         if (t.StartsWith("*.", StringComparison.Ordinal)) t = t[1..];
         if (!t.StartsWith('.')) t = "." + t;
         return t.Length > 1 && t.IndexOfAny([.. Path.GetInvalidFileNameChars(), ' ', '*', '.'], 1) < 0 ? t : null;

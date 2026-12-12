@@ -408,6 +408,7 @@ internal static class EnvActions
         if (state == PathState.Folder)
         {
             list.Add(ActionKits.OpenFolder("Open", value, () => Actions.OpenPath(value)));
+            list.AddRange(ActionKits.FolderWith(value));
             list.Add(CopyValue(v));
             list.Add(CopyName(v));
             if (!network) list.Add(ActionKits.ShellMenu(value, "Open shell here", mainShortcuts: true));
@@ -429,7 +430,8 @@ internal static class EnvActions
 
     public static IReadOnlyList<ResultAction> ForFolder(string path, bool network)
     {
-        var list = new List<ResultAction>(4) { ActionKits.OpenFolder("Open", path, () => Actions.OpenPath(path)) };
+        var list = new List<ResultAction>(5) { ActionKits.OpenFolder("Open", path, () => Actions.OpenPath(path)) };
+        list.AddRange(ActionKits.FolderWith(path));
         if (!network) list.Add(ActionKits.ShellMenu(path, "Open shell here", mainShortcuts: true));
         list.Add(ActionKits.CopyPath(path));
         return list;

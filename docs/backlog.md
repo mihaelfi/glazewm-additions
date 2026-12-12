@@ -71,6 +71,9 @@ and the calculator's pinned row on ordinary names.
   - Search & ranking › Open windows first off: the home screen's Open windows go by workspace, this one's first.
   - The chips read Open windows and Windows settings and still fit (scrolling) at 560 px; the home footer with `$ Windows
     settings`.
+  - Ctrl+K › Open folder with › on an indexed folder, `downloads`, an Explorer tab and a folder shortcut: the installed
+    VS Code / Rider / Visual Studio open that folder; an `openWith` rule with file type `folder` comes first. With none
+    installed, one muted row says how to add one.
 - **Roadmap bug fixes R1–R7 (2026-12-12)** · `verify`. With the real keyboard, mouse, apps and GlazeIndex:
   - R7: with Copilot open both as the desktop app and as an Edge tab, type `co` → `cop` → `copilot` in All: the winner
     may change, but the other one stays second (under "Top matches" when it had to be moved); ↓ then Enter runs it.
@@ -382,8 +385,6 @@ and actions around it.
   Search page's prefix column in sync. (The provider order half was done 2026-12-07.)
 - **Folder browsing** · `idea` · S each: remember the last sort, show hidden items on request. (Browsing to a typed path
   was done 2026-12-07 with "Paths and environment variables".)
-- **Open with on folders** · `idea` · S. Open with › on folders (VS Code on a folder), if wanted.
-
 ### Result order
 
 Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand
@@ -407,7 +408,7 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
-  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog; This window / Actions / Help buttons; searchable Help on F1; coverage test and point-of-use hints.
+  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog; This window / Actions / Help buttons; searchable Help on F1; coverage test and point-of-use hints; Open folder with ›.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.
