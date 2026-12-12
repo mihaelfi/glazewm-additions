@@ -113,6 +113,9 @@ internal static class FeatureCatalog
             availability: Wm),
 
         // ---- search and results ----
+        F("app.find", "Find an app", "Start menu apps and programs, and their open windows", FeatureCategory.Search,
+            "app application program start launch run open", ". then a name", "scope..", new FeatureRoute.Scope(SearchScope.Apps),
+            "app.open", availability: Scope(SearchScope.Apps, "Apps")),
         F("app.new", "Open another window of an app", "Start a new instance even when it's running", FeatureCategory.Search,
             "new another second instance window copy", "Ctrl+Enter on a running app", "chord.alternate",
             new FeatureRoute.Scope(SearchScope.Apps), "app.newWindow"),
@@ -178,7 +181,7 @@ internal static class FeatureCatalog
         // ---- browser ----
         F("tab.find", "Find an open tab", "Browser and Explorer tabs, by title or address", FeatureCategory.Browser,
             "tab browser chrome edge page website explorer", "^ then a name", "scope.^", new FeatureRoute.Scope(SearchScope.Tabs),
-            availability: Scope(SearchScope.Tabs, "Tabs")),
+            "tab.switch", availability: Scope(SearchScope.Tabs, "Tabs")),
         F("tab.favorite", "Find a browser favorite", "Bookmarks in the folders you choose", FeatureCategory.Browser,
             "favorite bookmark link saved", "^ then a name", "scope.^", new FeatureRoute.LauncherSetting("FavoriteFolderList")),
         F("web.search", "Search the web", "Open a web search for the text", FeatureCategory.Browser,
@@ -225,6 +228,39 @@ internal static class FeatureCatalog
             "keys keyboard shortcuts hotkeys bindings cheat sheet", "! then a word", "scope.!", new FeatureRoute.Keys(""),
             availability: Scope(SearchScope.Keys, "Keys")),
     ];
+
+    /// <summary>Keys and action families with no feature of their own, and why (roadmap D4: everything user-facing has a
+    /// feature or a reason). The coverage test fails on anything in neither.</summary>
+    public static readonly IReadOnlyDictionary<string, string> NotTopics = new Dictionary<string, string>
+    {
+        ["run"] = "Enter: every feature's example uses it",
+        ["chord.stay"] = "Shift: shown with each action it changes (\"+ ⇧ stay\")",
+        ["chord.workspace"] = "Ctrl+1–9: part of window.move and workspace.launch",
+        ["actions.row"] = "Ctrl+1–0 in the action list: its footer shows it",
+        ["selection.move"] = "moving the selection is basic navigation",
+        ["selection.emacsDown"] = "moving the selection is basic navigation",
+        ["selection.emacsUp"] = "moving the selection is basic navigation",
+        ["selection.page"] = "moving the selection is basic navigation",
+        ["selection.tab"] = "moving the selection is basic navigation",
+        ["right"] = "→: file.browse and search.actions teach it",
+        ["scope.cycle"] = "Ctrl+Tab: the scope chips and every footer show it",
+        ["scope.all"] = "Backspace back to All: the footer of an empty scope shows it",
+        ["actions.back"] = "← back: the action list's footer shows it",
+        ["browse.up"] = "part of file.browse (its steps say ← goes up)",
+        ["browse.sort"] = "part of file.browse (its steps say Ctrl+S sorts)",
+        ["help"] = "F1 is Help itself",
+        ["escape"] = "Esc: every footer shows it",
+        // Action families (the part of an action id before the dot).
+        ["workspace"] = "the workspace rows inside Move to / Open on workspace ›",
+        ["explorer"] = "the # list's Explorer rows: part of window.move's list",
+        ["index"] = "Exclude from the index: a GlazeIndex setting, on File index too",
+        ["calc"] = "the calculator's own rows: part of calc.convert",
+        ["command"] = "running a command: part of search.commands",
+        ["clipboard"] = "the clipboard's own rows: part of clipboard.find",
+        ["favorite"] = "a favorite's own rows: part of tab.favorite",
+        ["files"] = "Start file search: shown only when file search is down",
+        ["folder"] = "opening a folder (here or in a new window): part of file.find",
+    };
 
     /// <summary>The features now: the built-in ones, then one per plugin scope (from its chip, prefix and placeholder).</summary>
     public static IReadOnlyList<FeatureDefinition> For(IEnumerable<ScopeInfo> pluginScopes) =>

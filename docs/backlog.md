@@ -63,6 +63,9 @@ and the calculator's pinned row on ordinary names.
     each back exactly (text, caret, selected row). In Help type `move current window`, `zip`, `timer`, `launcher width`,
     `nickname`: the right row first; Enter prepares it (nothing runs, nothing moves); `#`, `??`, `@3`, `*` stay literal.
     `help`, `tips` and `shortcuts` in All open it. With Keys off, Help still opens. Narrator reads the rows.
+  - Hints: on a fresh settings file a file row ends its footer with "@3 after the text opens it on workspace 3"; after
+    `report @3` it's the Ctrl+C one; after Ctrl+C the F1 one. A narrow launcher drops the hint before other parts.
+    Settings › Home screen › Show the hints again brings them back; with the first-run tip already dismissed there are none.
   - Settings › General › Workspaces left to right re-syncs the workspaces; Files & folders › Shell listed first: Command
     Prompt makes Ctrl+↵ on a folder open cmd; File search from 2 letters finds files at `ab`.
   - Search & ranking › Open windows first off: the home screen's Open windows go by workspace, this one's first.
@@ -404,7 +407,7 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
-  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog; This window / Actions / Help buttons; searchable Help on F1.
+  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer; Ctrl+C, Ctrl+Shift+E/C/V; the consistent-shortcuts setting; known folders' actions; window rows like `#`, Copy name, env aliases, command keys; `@N` for every kind; Remove from Recent; Pin to Home and clipboard Keep; plugin parity (detail, shifted, window actions on extension tabs); one set of verbs and chip names; status rows; the settings that had no control; the feature catalog; This window / Actions / Help buttons; searchable Help on F1; coverage test and point-of-use hints.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.

@@ -339,6 +339,11 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Show the tip on top of the home screen: F1 lists every key, Ctrl+K acts on a result. It goes away by itself once you use either key, or with Ctrl+K › Hide this tip."/>
           </CheckBox>
+          <CheckBox x:Name="HomeHints" Click="HomeHints_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="One hint at a time at the end of the footer, for something the keys there don't show (@3 opens it on workspace 3, Ctrl+C copies its path, F1 Help). Each goes away for good once you've used it."/>
+          </CheckBox>
+          <Button x:Name="HomeHintsReset" Content="Show the hints again" HorizontalAlignment="Left" Margin="0,8,0,0" Click="HomeHintsReset_Click"/>
           <ContentControl Style="{StaticResource Section}" Content="PINNED"/>
           <DockPanel>
             <Button x:Name="HomePinsClear" DockPanel.Dock="Right" Content="Unpin all" Margin="8,0,0,0" Click="HomePinsClear_Click"

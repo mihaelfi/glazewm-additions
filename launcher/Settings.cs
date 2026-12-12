@@ -469,6 +469,12 @@ internal sealed class HomeSettings
     /// selected result's and Help. Off: the scope chips and the footer's drawn hints only, as before.</summary>
     public bool DiscoveryButtons { get; set; } = true;
 
+    /// <summary>One-line hints at the point of use (<see cref="GlazeLauncher.Hints"/>); unset follows <see cref="KeysTip"/>.</summary>
+    public bool? Hints { get; set; }
+
+    /// <summary>The hints already retired (their feature was used); Settings › Home screen clears it.</summary>
+    public List<string> SeenHints { get; set; } = [];
+
     /// <summary>Results pinned to the top of the home screen (Ctrl+K › Pin to Home), in order: each by its usage key, with
     /// its title for when it isn't found. Empty by default.</summary>
     public List<HomePin> Pinned { get; set; } = [];

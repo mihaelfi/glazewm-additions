@@ -148,6 +148,13 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   chords results' actions use are named once in `Chords` (Ctrl+↵ second action, Ctrl+Shift+↵ administrator, Ctrl+W close,
   Ctrl+Delete remove…). GlazeWM's own keys are all Alt or Alt+Shift (the installer's config; a hand-edited one may add
   Alt+Ctrl+Shift), so none of the launcher's Ctrl chords clash.
+- **One hint at a time** (`home.hints`, `home.seenHints`; `Hints.cs`; roadmap D4): at the end of the footer, where
+  there's room (it's the first part left out when there isn't), never with a confirmation or an error, one line for
+  something the footer's keys don't show: on a Recent row "Ctrl+Del takes it off Recent", on something that opens a
+  window "@3 after the text opens it on workspace 3", on a file "Ctrl+C copies its path or address", with nothing found
+  "?? first searches the web", else "F1 Help…". Each retires for good the first time its feature is used (Ctrl+Del on a
+  home row, `@N`, Ctrl+C, `??`, F1). Settings › Home screen: the switch and "Show the hints again". `home.hints` unset
+  follows `home.keysTip`, so an install that already dismissed the first-run tip gets no hints until they're turned on.
 - **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 is Help (every
   key, and what the launcher can do), Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
   it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › Home
@@ -1028,6 +1035,8 @@ described below.
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
 - `home.pinned` (default `[]`): results pinned to the home screen, in order, each `{ "key": "<usage key>", "title": "…" }`
   (the title shows while the result isn't there); up to 20, a repeated key dropped.
+- `home.hints` (default unset: follows `home.keysTip`) and `home.seenHints` (default `[]`, the hints already retired:
+  `remove`, `onWorkspace`, `copy`, `webSearch`, `help`): the one-line hints (Using it).
 - `home.hiddenRecent` (default `[]`): paths taken off the home screen with Remove from Recent; Recently opened leaves them
   out (up to 500, oldest dropped first). Settings › Home screen › Show them again empties it.
 - `search.providers.webSearch` (default `true`) and `search.webSearchUrl` (default Bing): web search after `??`. An
@@ -1875,6 +1884,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     today's syntax as examples, the key from the key table, and a route that only prepares a view (a scope with text, the
     `#` list or Ctrl+K at an action, a settings control, the Keys list, or steps for the bar). Plugin scopes join it from
     their chip. No UI yet: Help (D3) reads it. Tests check every key, control, scope and action it names exists.
+  - **Every feature accounted for, and hints at the point of use** (roadmap D4; `FeatureCatalog.NotTopics`, a new
+    "Find an app" feature, new `Hints.cs`, `HomeSettings.Hints`/`SeenHints`, `SettingsStore.cs`, the footer in
+    `MainWindow.Search.cs`, `.Actions.cs`, `.Help.cs`, Home screen page): a test fails when a key or a Ctrl+K action
+    family has neither a feature nor a written reason; the one-line hints are in Using it. Left from D4: the settings
+    pages aren't checked one by one (each has its controls in `SettingsIndex`), and the first-run tip stays as it was
+    (its F1 and Ctrl+K still retire it together).
   - **Searchable Help on F1** (roadmap D3; new `MainWindow.Help.cs` and `HelpSearch.cs`, `MainWindow.Input.cs`,
     `.Search.cs`, `.Actions.cs`, `.Scopes.cs`, `.xaml.cs`, `SettingsWindow.Find.cs` `ShowSetting`, `App.xaml.cs` `help` and
     `setting:<control>` commands, a `Help` command with the words `help`, `tips`, `shortcuts`, `KeysTip.cs`, the installer's

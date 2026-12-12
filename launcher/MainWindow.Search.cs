@@ -110,6 +110,8 @@ public partial class MainWindow
         var previous = Results.SelectedItem as ResultItem;
         // The top result doesn't jump while typing on or when late results come (TopHold).
         var hold = TopHold.For(keepSelection, keepSelection && _selection.Moved, _topId, _topText, query.Text, _topScope == _scope, _alternativeId);
+        if (query.WorkspaceToken is not null) HintUsed(Hints.OnWorkspace);
+        if (query.Text.StartsWith("??", StringComparison.Ordinal)) HintUsed(Hints.WebSearch);
         var items = _search.Search(query, _wm, _scope, hold);
         (_topId, _alternativeId, _topText, _topScope) = (_search.LastTopId, _search.LastAlternativeId, query.Text, _scope);
         if (query.Text.Length == 0) _trace.Reset();
@@ -230,6 +232,18 @@ public partial class MainWindow
         // Files: how the file results are sorted when not by relevance, and whether GlazeIndex's answer is incomplete.
         if (_scope == SearchScope.Files && !InActionMode && !Browsing && FileStatus?.Invoke(CurrentQuery.Text) is { } status)
             Footer.Text = status + "   " + Footer.Text;
+        // One hint where there's room (the footer leaves out its last parts first), never over a confirmation or an error.
+        if (!InHelp && !InActionMode && _settings?.Current is { } current && _confirm.Armed is null && _rowError is null
+            && Hints.For(current.Home, QueryBox.Text, Results.SelectedItem as ResultItem, _footerActions,
+                current.Search.Providers.WebSearch) is { } hint)
+            Footer.Text += "   " + hint;
+    }
+
+    /// <summary>A hint's feature was used: the hint retires for good (<c>home.seenHints</c>).</summary>
+    private void HintUsed(string? id)
+    {
+        if (id is null || _settings is not { } settings || settings.Current.Home.SeenHints.Contains(id)) return;
+        if (settings.Update(s => s.Home.SeenHints.Add(id))) Log.Info($"hints: '{id}' used, retired");
     }
 
     /// <summary>The file index's note for a text (<see cref="FileSearchProvider.StatusFor"/>); set by the app.</summary>

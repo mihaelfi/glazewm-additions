@@ -43,6 +43,7 @@ public partial class MainWindow
     private void EnterHelp()
     {
         KeysTipUsed();
+        HintUsed(Hints.Help);
         if (_armed is not null) _armed.IsArmed = false;
         _armed = null;
         _confirm.Cancel();

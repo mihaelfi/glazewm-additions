@@ -63,6 +63,7 @@ public sealed class FeatureCatalogTests : IDisposable
                 ActionKits.App(actions, app, [], new ActionContext(wm, null)), ActionKits.App(actions, app, [window], new ActionContext(wm, null)),
                 ActionKits.Window(actions, window, @"C:\e.exe", new ActionContext(wm, null)),
                 ActionKits.File(@"D:\x.txt"), ActionKits.Folder(@"D:\x"),
+                ActionKits.Tab(actions, window, new ActionContext(wm, null), "", () => Task.CompletedTask, () => Task.CompletedTask),
             }
             .SelectMany(Flatten).Select(a => a.Id).OfType<string>()
             // Added by the engine, the front window's monitor and state rows (with GlazeWM), and Open with (with its rules).
@@ -101,6 +102,56 @@ public sealed class FeatureCatalogTests : IDisposable
         Assert.Equal(FeatureState.Available, tabs.StateIn(FeatureContext.Everything).State);
         Assert.Contains("#", FeatureCatalog.BuiltIn.Single(f => f.Id == "window.move").StateIn(none).Why);
         Assert.Equal(FeatureState.NeedsContext, FeatureCatalog.BuiltIn.Single(f => f.Id == "search.alias").StateIn(FeatureContext.Everything).State);
+    }
+
+    // ---- coverage and hints (roadmap D4) ----
+
+    [Fact]
+    public void Every_key_has_a_feature_or_a_reason()
+    {
+        var taught = FeatureCatalog.BuiltIn.Select(f => f.ShortcutId).OfType<string>().ToHashSet();
+        foreach (var key in LauncherKeys.All(emacsKeys: true).Concat(LauncherKeys.Handled))
+            Assert.True(taught.Contains(key.Id) || FeatureCatalog.NotTopics.ContainsKey(key.Id), $"'{key.Id}' has no feature and no reason");
+    }
+
+    [Fact]
+    public void Every_action_family_has_a_feature_or_a_reason()
+    {
+        var actions = TestData.Actions(_dir);
+        var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));
+        var window = wm.Windows[0];
+        var app = new AppEntry { Name = "Editor", Id = @"C:\e.exe", TargetPath = @"C:\e.exe", CanRunAsAdmin = true, MatchIds = ["editor"] };
+        var ids = new[]
+            {
+                ActionKits.App(actions, app, [window], new ActionContext(wm, null)), ActionKits.Window(actions, window, @"C:\e.exe", new ActionContext(wm, null)),
+                ActionKits.File(@"D:\x.txt"), ActionKits.Folder(@"D:\x"),
+                ActionKits.Tab(actions, window, new ActionContext(wm, null), "", () => Task.CompletedTask, () => Task.CompletedTask, "https://x.example"),
+            }
+            .SelectMany(list => list).Select(a => a.Id).OfType<string>();
+        var families = ids.Select(id => id.Split('.')[0]).ToHashSet();
+        var taught = FeatureCatalog.BuiltIn.Select(f => f.ActionId).OfType<string>().Select(id => id.Split('.')[0]).ToHashSet();
+        foreach (var family in families)
+            Assert.True(taught.Contains(family) || FeatureCatalog.NotTopics.ContainsKey(family), $"actions '{family}.*' have no feature and no reason");
+    }
+
+    [Fact]
+    public void Hints_teach_one_thing_at_a_time_and_retire_once_used()
+    {
+        var home = new HomeSettings();
+        var file = new ResultItem { Id = "f", Title = "a.txt", UsageKey = "path:a", LaunchTarget = @"C:\a.txt", Actions = _ => [] };
+        Assert.Equal(Hints.All[Hints.OnWorkspace].Text, Hints.For(home, "a", file, Chords.WithShared(ActionKits.File(@"C:\a.txt")), webSearch: true));
+        home.SeenHints.Add(Hints.OnWorkspace);
+        Assert.Equal(Hints.All[Hints.Copy].Text, Hints.For(home, "a", file, Chords.WithShared(ActionKits.File(@"C:\a.txt")), webSearch: true));
+        Assert.Equal(Hints.All[Hints.WebSearch].Text, Hints.For(home, "zzz", null, null, webSearch: true));
+        Assert.Equal(Hints.All[Hints.Help].Text, Hints.For(home, "zzz", null, null, webSearch: false));
+
+        // An install that dismissed the first-run tip gets no hints until it turns them on.
+        Assert.Null(Hints.For(new HomeSettings { KeysTip = false }, "a", file, null, webSearch: true));
+        Assert.NotNull(Hints.For(new HomeSettings { KeysTip = false, Hints = true }, "a", file, null, webSearch: true));
+
+        Assert.Equal(Hints.OnWorkspace, Hints.RetiredBy(new ResultAction("x", "", null, Id: "open.onTarget"), viaShortcut: false));
+        Assert.Equal(Hints.Copy, Hints.RetiredBy(ActionKits.CopyPath(@"C:\a") with { AlsoShortcut = Chords.Copy }, viaShortcut: true));
+        Assert.All(Hints.All.Values, h => Assert.Contains(FeatureCatalog.BuiltIn, f => f.Id == h.Feature));
     }
 
     // ---- Help (roadmap D3) ----

@@ -315,6 +315,7 @@ public partial class MainWindow
 
         var wm = _wm;
         var where = PickFor(item);
+        HintUsed(Hints.RetiredBy(action, viaShortcut: false));
         ResultRun?.Invoke(item, action);
         if (action.Flags.HasFlag(ActionFlags.WaitForReply))
         {
@@ -478,6 +479,7 @@ public partial class MainWindow
         if (InActionMode) { item = _actionItem; actions = _levels[^1].Actions; }
         else actions = SelectedActions(out item);
         if (item is null || ResultAction.Find(actions, chord, allowConfirm: false) is not { } action) return false;
+        if (chord == Chords.Copy) HintUsed(Hints.Copy);
         _ = Execute(item, action, null);
         return true;
     }
