@@ -331,17 +331,18 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         [
             .. pastes,
             entry.Pinned
-                ? new ResultAction("Unpin", UnpinGlyph, () => { history.SetPinned(entry.Id, false); return Task.CompletedTask; },
-                    Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen)
-                : new ResultAction("Pin (never removed by the limits)", PinGlyph,
-                    () => { history.SetPinned(entry.Id, true); return Task.CompletedTask; }, Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen),
+                ? new ResultAction("Stop keeping", UnpinGlyph, () => { history.SetPinned(entry.Id, false); return Task.CompletedTask; },
+                    Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen, Detail: "the limits may remove it again", Id: "clipboard.unkeep")
+                : new ResultAction("Keep", PinGlyph,
+                    () => { history.SetPinned(entry.Id, true); return Task.CompletedTask; }, Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen,
+                    Detail: "never removed by the limits", Id: "clipboard.keep"),
             new ResultAction("Delete entry", DeleteGlyph, () =>
                 {
                     history.Delete(entry.Id);
                     Aliases?.RemoveTarget(AliasKeyOf(entry.Id));
                     return Task.CompletedTask;
                 },
-                Shortcut: new KeyChord(Key.Delete, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen),
+                Shortcut: new KeyChord(Key.Delete, ModifierKeys.Control), Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen, Id: "clipboard.delete"),
             .. ClipboardCommandProvider.Commands.Select(c => ClipboardCommandProvider.ClearAction(history, c, recordUsage: false)),
         ];
     }
@@ -428,6 +429,6 @@ internal sealed class ClipboardCommandProvider(ClipboardHistory history) : ISear
                 () => { history.Clear(command.Within); return Task.CompletedTask; },
                 Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.RestoreFocus | (recordUsage ? 0 : ActionFlags.NoUsage),
                 ConfirmTitle: command.Within is null
-                    ? ConfirmText.Again("clear the clipboard history (pinned entries stay)")
-                    : ConfirmText.Again($"clear the clipboard history {command.Range} (pinned entries stay)"));
+                    ? ConfirmText.Again("clear the clipboard history (kept entries stay)")
+                    : ConfirmText.Again($"clear the clipboard history {command.Range} (kept entries stay)"));
 }

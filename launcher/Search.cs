@@ -90,6 +90,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     {
         var own = Chords.WithShared(WithWorkspaceTarget(item, item.Actions(context), context));
         var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
+        if (PinToHome(item, context) is { } pin) own = [.. own, pin];
         if (RemoveFromRecent(item) is { } remove) own = [.. own, remove];
         IReadOnlyList<ResultAction> all = item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)
             ? ranking is null ? own : [.. own, ranking]
@@ -97,7 +98,47 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         return Options.Actions.Consistent ? ActionContract.Apply(all) : all;
     }
 
-    private const string RecentList = "Recent";
+    private const string RecentList = "Recent", PinnedList = "Pinned";
+
+    /// <summary>The score a pinned key gets in the home screen's <see cref="SearchContext.Recents"/>: above any use.</summary>
+    public const double PinScore = 1e9;
+
+    /// <summary>The kinds Pin to Home offers (what a provider lists on the home screen by its key).</summary>
+    private static readonly HashSet<ResultKind> Pinnable =
+        [ResultKind.App, ResultKind.File, ResultKind.Command, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Setting,
+            ResultKind.Path, ResultKind.Env];
+
+    /// <summary>A pin whose result isn't there now (a file gone, a plugin away): its title, and Unpin.</summary>
+    private ResultItem Unavailable(HomePin pin) => new()
+    {
+        Id = "pin:" + pin.Key,
+        Title = pin.Title.Length > 0 ? pin.Title : pin.Key,
+        Subtitle = "Pinned · not available now",
+        Glyph = Glyphs.Pin,
+        UsageKey = pin.Key,
+        Actions = _ => [PinAction(pin.Key, pin.Title, pinned: true, "") with { Title = "Unpin from Home" }],
+    };
+
+    /// <summary>Pin to Home / Unpin from Home (Ctrl+K): the result keeps a row on top of the home screen, in pin order.</summary>
+    private ResultAction? PinToHome(ResultItem item, ActionContext context)
+    {
+        if (settings is null || item.IsHeader || item.ScopeLink is not null || item.LooseSuggestion || item.UsageKey.Length == 0) return null;
+        bool pinned = Options.Home.Pinned.Any(p => p.Key == item.UsageKey);
+        if (!pinned && (item.Kind is not { } kind || !Pinnable.Contains(kind) || Options.Home.Pinned.Count >= HomeSettings.MaxPinned)) return null;
+        return PinAction(item.UsageKey, item.AliasTitle ?? item.Title, pinned, context.Query ?? "");
+    }
+
+    private ResultAction PinAction(string key, string title, bool pinned, string then) => pinned
+        ? new ResultAction("Unpin from Home", Glyphs.Unpin, () =>
+            {
+                settings?.Update(s => s.Home.Pinned.RemoveAll(p => p.Key == key));
+                return Task.CompletedTask;
+            }, Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage, ThenQuery: then, Id: "home.unpin")
+        : new ResultAction("Pin to Home", Glyphs.Pin, () =>
+            {
+                settings?.Update(s => s.Home.Pinned.Add(new HomePin { Key = key, Title = title }));
+                return Task.CompletedTask;
+            }, Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage, ThenQuery: then, Detail: "on top of the home screen", Id: "home.pin");
 
     /// <summary>Remove from Recent (Ctrl+Delete) on a home screen row of Recent or Recently opened: its score goes (it
     /// comes back once used again), and a path is also hidden from Recently opened (<c>home.hiddenRecent</c>).</summary>
@@ -225,6 +266,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var recents = home
             ? usage.Top(currentWs, int.MaxValue).ToDictionary(entry => entry.Key, entry => entry.Score)
             : [];
+        // Pinned to Home: providers list a home row for a key in Recents, so the pins go in too (ahead of everything).
+        var pins = home && scope == SearchScope.All ? options.Home.Pinned : [];
+        foreach (var pin in pins) recents[pin.Key] = PinScore;
         var view = home ? QueryView.Empty : usage.ForQuery(query.Text, learn);
         var context = new SearchContext(query, wm, recents, home ? AliasBook.NoHits : aliases.Match(query.Text), scope)
         {
@@ -307,7 +351,13 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
         if (home && scope == SearchScope.All)
         {
-            var recentItems = results.Where(entry => entry.Result.TargetWindow is null && entry.Result.HomeSection is null && entry.Score > 0)
+            var pinKeys = pins.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+            var pinnedItems = pins.Select(pin => results.Where(entry => entry.Result.Item.UsageKey == pin.Key
+                    && entry.Result.TargetWindow is null && entry.Result.HomeSection is null).Select(entry => entry.Result.Item)
+                    .FirstOrDefault() ?? Unavailable(pin))
+                .ToList();
+            var recentItems = results.Where(entry => entry.Result.TargetWindow is null && entry.Result.HomeSection is null && entry.Score > 0
+                    && !pinKeys.Contains(entry.Result.Item.UsageKey))
                 .OrderByDescending(entry => entry.Score)
                 .Take(options.Home.Recent).Select(entry => entry.Result.Item).ToList();
             // Provider sections such as "Recently opened" (Windows' Recent items), without what Recent already shows.
@@ -323,6 +373,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
                 .Take(options.Home.OpenWindows).Select(entry => entry.Result.Item).ToList();
             var rows = pinned;
+            foreach (var item in pinnedItems) item.HomeList = PinnedList;
+            if (pinnedItems.Count > 0) rows.AddRange([ResultItem.Header(PinnedList), .. pinnedItems]);
             foreach (var item in recentItems) item.HomeList = RecentList;
             foreach (var (name, items) in homeSections) foreach (var item in items) item.HomeList = name;
             if (recentItems.Count > 0) rows.AddRange([ResultItem.Header(RecentList), .. recentItems]);

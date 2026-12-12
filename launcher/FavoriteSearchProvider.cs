@@ -137,8 +137,10 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
         var favorites = _favorites;
         // The home screen (All, nothing typed): only with home.favorites, and only favorites in Recent's frecency.
         bool recent = context.IsHome && !context.ListAll;
-        if (recent && !(_settings?.Current.Home.Favorites ?? false) || context.Query.WorkspaceToken is not null && context.IsHome
-            || favorites.Count == 0) yield break;
+        bool inRecent = _settings?.Current.Home.Favorites ?? false;
+        // Off, the home screen still lists a favorite pinned to it.
+        if (recent && !inRecent && !favorites.Any(f => context.Recents.GetValueOrDefault(f.Key) >= SearchEngine.PinScore)
+            || context.Query.WorkspaceToken is not null && context.IsHome || favorites.Count == 0) yield break;
 
         bool detect = Options.DetectOpen;
         var icons = SiteIconsOn ? _siteIcons : null;
@@ -153,7 +155,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
 
         foreach (var favorite in favorites)
         {
-            if (recent && !context.Recents.ContainsKey(favorite.Key)) continue;
+            if (recent && (inRecent ? !context.Recents.ContainsKey(favorite.Key) : context.Recents.GetValueOrDefault(favorite.Key) < SearchEngine.PinScore))
+                continue;
             var url = UrlMatch.WithoutScheme(favorite.Url);
             var prefix = $"{favorite.Browser.Name} favorite"
                 + (_multiProfile.Contains(favorite.Browser.Name) ? $" ({favorite.ProfileName})" : "") + " · ";

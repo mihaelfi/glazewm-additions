@@ -655,6 +655,34 @@ public sealed class RankingTests : IDisposable
     }
 
     [Fact]
+    public async Task Pin_to_Home_keeps_a_result_on_top_of_the_home_screen()
+    {
+        for (int i = 0; i < 3; i++) _usage.Record("r1", "11");
+        _usage.Record("r2", "11");
+        var settings = TestData.Settings(_dir);
+        var engine = new SearchEngine([new FakeProvider(ResultKind.App, TestData.Hit("r1", MatchQuality.None), TestData.Hit("r2", MatchQuality.None))],
+            _usage, TestData.Aliases(settings), settings);
+        var r2 = engine.Search(Query.Parse(""), TestData.Snapshot()).Single(r => r.Title == "r2");
+
+        var pin = engine.ActionsFor(r2, new ActionContext(TestData.Snapshot(), null) { Query = "" }).Single(a => a.Id == "home.pin");
+        Assert.Equal("", pin.ThenQuery);
+        await pin.Run!();
+        Assert.Equal(["Pinned", "r2", "Recent", "r1"], Titles(engine.Search(Query.Parse(""), TestData.Snapshot())));
+
+        // A pin whose result is gone stays as a row that can be unpinned; Unpin takes it off.
+        Assert.True(settings.Update(s => s.Home.Pinned.Add(new HomePin { Key = "app:gone", Title = "Gone app" })));
+        var rows = engine.Search(Query.Parse(""), TestData.Snapshot());
+        Assert.Equal(["Pinned", "r2", "Gone app", "Recent", "r1"], Titles(rows));
+        var gone = rows.Single(r => r.Title == "Gone app");
+        await gone.Actions(new ActionContext(TestData.Snapshot(), null))[0].Run!();
+        var unpin = engine.ActionsFor(rows.Single(r => r.Title == "r2"), new ActionContext(TestData.Snapshot(), null) { Query = "" })
+            .Single(a => a.Id == "home.unpin");
+        await unpin.Run!();
+        Assert.Empty(settings.Current.Home.Pinned);
+        Assert.Equal(["Recent", "r1", "r2"], Titles(engine.Search(Query.Parse(""), TestData.Snapshot())));
+    }
+
+    [Fact]
     public void Pinned_results_come_first()
     {
         var pinned = new ProviderResult(TestData.Item("Pinned"), default, Pinned: true);

@@ -438,7 +438,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     never removed by the limits or the clears) and the three clears below. Pasting moves the entry to the top again.
   - **Clear:** "Clear clipboard history: last hour", "…: last day" and "Clear clipboard history" (all) are commands under
     `>` and in an entry's Ctrl+K (↵ twice; `Clipboard · 12 entries from the last hour`; inert when there's nothing to
-    clear; aliases work), and buttons on the Settings window's Clipboard page. **Pinned entries stay.**
+    clear; aliases work), and buttons on the Settings window's Clipboard page. **Kept (pinned) entries stay.**
   - **What's kept:** Unicode text up to 1,000,000 characters; images (the clipboard's `PNG` format, else `CF_DIB`) up to
     64 megapixels, stored as PNG files named by a hash of their pixels; copied files (`CF_HDROP`) as their paths (up to
     10,000). A copy with both text and an image (Excel cells) keeps the text. **Formatting** (`clipboard.richText`, on):
@@ -773,6 +773,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Environment variable (`%`) | A folder: Open · Copy value · Copy `%NAME%` · Open shell here › · Open file location. A file: as an indexed file, then Copy `%NAME%`. Other values: Copy value (↵) · Copy `%NAME%`. All: Edit environment variables · aliases (an extended kind, with `aliasesEverywhere`) |
 | Command (`>`) | Run (↵) · for a GlazeWM command, Copy command; its subtitle names the key GlazeWM's config binds to it (`GlazeWM · focused window · Alt+F`), once the Keys scope has read the config |
 | A home screen row in Recent or Recently opened | Also: Remove from Recent (Ctrl+Delete; the launcher stays open and the home screen redraws). Recent: its score goes, so it leaves Recent until you use it again (what was learned for typed text, and pins, stay). A file or folder also goes on `home.hiddenRecent`, which keeps it out of Recently opened; Windows' own Recent items aren't touched. Settings › Home screen › Show them again clears that list |
+| An app, file, folder, favorite, shortcut, command, Settings page or environment variable | Also: Pin to Home (Ctrl+K; up to 20): a "Pinned" section on top of the home screen, in pin order, above Recent; Unpin from Home takes it off. A pin whose result isn't there now (a file gone) shows as "not available now" with Unpin. Pins live in `home.pinned` in settings.json, so Reset learned ordering leaves them. Not the same as Ranking › Pin first for 'text' (first for one typed text) or a clipboard entry's Keep |
 | Every result that can have aliases (see Aliases) | Also, last: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it). Added by `SearchEngine.ActionsFor` from the result's `AliasKey` |
 | Browser tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Copy URL (when the URL is known; "Copy URL (guessed from History)" for a background tab) |
 | Explorer tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
@@ -780,7 +781,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Shortcut (shortcut folders) | Folder target: Open (↵, `folders.openIn`, Shift+↵ new window in `tab` mode) · Open shell here › (local only, Ctrl+↵) · Open file location · Copy path · Open shortcut location. File or app target: Open (↵, the `.lnk`) · for a local target the indexed file's other actions on the target (Open file location Ctrl+↵, Open with ›, Run as administrator Ctrl+Shift+↵ for programs, Open shell in its folder ›, Copy path); for a network target Open file location (Ctrl+↵) and Copy path · Open shortcut location. Web link: Open (↵) · Copy URL · Open file location (Ctrl+↵, the `.url`). Plain file: as an indexed file. All: aliases |
 | Go to workspace | Switch to the workspace (↵) |
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
-| Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · for a Rich entry: Paste as plain text (Ctrl+Shift+↵; Shift: Copy as plain text) and Copy as plain text, swapped with Paste / Copy (as "Paste with formatting" / "Copy with formatting") by `clipboard.pastePlainByDefault` · Pin / Unpin · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history: last hour / last day / all (↵ twice; pinned entries stay) |
+| Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · for a Rich entry: Paste as plain text (Ctrl+Shift+↵; Shift: Copy as plain text) and Copy as plain text, swapped with Paste / Copy (as "Paste with formatting" / "Copy with formatting") by `clipboard.pastePlainByDefault` · Keep (never removed by the limits) / Stop keeping · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history: last hour / last day / all (↵ twice; kept entries stay) |
 | Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
 
 - **Chords every kind shares** (`Chords`, added by `SearchEngine.ActionsFor` where the result doesn't use the chord
@@ -995,6 +996,8 @@ described below.
 - `actions.consistent` (default `false`): one meaning per chord on every kind of result and one Ctrl+K order (see Result
   actions, "Consistent shortcuts"). Off: each kind keeps its own Ctrl+↵ and order, as before.
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
+- `home.pinned` (default `[]`): results pinned to the home screen, in order, each `{ "key": "<usage key>", "title": "…" }`
+  (the title shows while the result isn't there); up to 20, a repeated key dropped.
 - `home.hiddenRecent` (default `[]`): paths taken off the home screen with Remove from Recent; Recently opened leaves them
   out (up to 500, oldest dropped first). Settings › Home screen › Show them again empties it.
 - `search.providers.webSearch` (default `true`) and `search.webSearchUrl` (default Bing): web search after `??`. An
@@ -1797,6 +1800,10 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     `home.hiddenRecent`, `SettingsStore.cs`, `FileSearchProvider.Recents`, Home screen page, `SettingsIndex.cs`): Ctrl+Delete
     (or Ctrl+K) on a home screen row of Recent or Recently opened takes it off; a mistaken or private file no longer stays
     for weeks. Ranking › Forget usage stays as the full reset.
+  - **Pin to Home** (`Search.cs` `PinToHome`/`Unavailable`/`PinScore`, `Settings.cs` `home.pinned`/`HomePin`, `SettingsStore.cs`,
+    `FavoriteSearchProvider.cs`, Home screen page "Unpin all", `SettingsIndex.cs`): any app, file, folder, favorite,
+    shortcut, command, Settings page or env variable can be pinned on top of the home screen. The clipboard's Pin is now
+    **Keep** / **Stop keeping** (same stored flag), so "pin" means only the home screen and Ranking's "Pin first for".
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

@@ -446,11 +446,24 @@ internal sealed class HomeSettings
     /// turns it back on.</summary>
     public bool KeysTip { get; set; } = true;
 
-    public const int MaxHidden = 500;
+    public const int MaxHidden = 500, MaxPinned = 20;
+
+    /// <summary>Results pinned to the top of the home screen (Ctrl+K › Pin to Home), in order: each by its usage key, with
+    /// its title for when it isn't found. Empty by default.</summary>
+    public List<HomePin> Pinned { get; set; } = [];
 
     /// <summary>Paths taken off the home screen with Remove from Recent: "Recently opened" (Windows' Recent items) leaves
     /// them out. Windows' own list isn't touched. Settings › Home screen shows them again.</summary>
     public List<string> HiddenRecent { get; set; } = [];
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>One result pinned to the home screen.</summary>
+internal sealed class HomePin
+{
+    public string Key { get; set; } = "";
+    public string Title { get; set; } = "";
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

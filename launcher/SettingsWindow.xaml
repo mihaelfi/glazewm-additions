@@ -334,6 +334,12 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Show the tip on top of the home screen: F1 lists every key, Ctrl+K acts on a result. It goes away by itself once you use either key, or with Ctrl+K › Hide this tip."/>
           </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="PINNED"/>
+          <DockPanel>
+            <Button x:Name="HomePinsClear" DockPanel.Dock="Right" Content="Unpin all" Margin="8,0,0,0" Click="HomePinsClear_Click"
+                    AutomationProperties.Name="Unpin everything pinned to the home screen"/>
+            <TextBlock x:Name="HomePinsText" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
           <ContentControl Style="{StaticResource Section}" Content="REMOVED FROM RECENTLY OPENED"/>
           <DockPanel>
             <Button x:Name="HiddenRecentReset" DockPanel.Dock="Right" Content="Show them again" Margin="8,0,0,0" Click="HiddenRecentReset_Click"

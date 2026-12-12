@@ -68,6 +68,7 @@ internal static class SettingsIndex
         new("HomeWindowsBox", ["home.openWindows"], "rows window switcher alt+tab"),
         new("HomeFavorites", ["home.favorites"], "bookmarks favourites recent"),
         new("HomeKeysTip", ["home.keysTip"], "tip hint help f1 ctrl+k first run"),
+        new("HomePinsClear", ["home.pinned"], "pin pinned pins home screen top unpin", "Pinned to the home screen"),
         new("HiddenRecentReset", ["home.hiddenRecent"], "removed hidden recent recently opened files show again restore", "Removed from Recently opened"),
         // Appearance
         new("WidthBox", ["windowWidth"], "launcher size wide window width pixels"),

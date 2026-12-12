@@ -661,12 +661,13 @@ public sealed class ClipboardHistoryTests : IDisposable
         var (provider, _, _) = Provider(history);
 
         var actions = provider.ActionsFor(history.Entries[0]);
-        var pin = actions.Single(a => a.Title.StartsWith("Pin"));
+        var pin = actions.Single(a => a.Id == "clipboard.keep");
+        Assert.Equal(("Keep", "never removed by the limits"), (pin.Title, pin.Detail));
         Assert.True(pin.Flags.HasFlag(ActionFlags.KeepOpen));
         await pin.Run!();
         history.Flush();
         Assert.True(history.Entries[0].Pinned);
-        Assert.Contains(provider.ActionsFor(history.Entries[0]), a => a.Title == "Unpin");
+        Assert.Contains(provider.ActionsFor(history.Entries[0]), a => a.Title == "Stop keeping");
 
         var delete = provider.ActionsFor(history.Entries[0]).Single(a => a.Title == "Delete entry");
         Assert.Equal(new KeyChord(System.Windows.Input.Key.Delete, System.Windows.Input.ModifierKeys.Control), delete.Shortcut);

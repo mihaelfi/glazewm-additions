@@ -48,6 +48,10 @@ public partial class SettingsWindow
             ? "None. Ctrl+Delete (Remove from Recent) on a home screen row takes it off; Windows' own list stays as it is."
             : $"{s.Home.HiddenRecent.Count} files and folders are left out of Recently opened.";
         HiddenRecentReset.IsEnabled = s.Home.HiddenRecent.Count > 0;
+        HomePinsText.Text = s.Home.Pinned.Count == 0
+            ? "None. Ctrl+K › Pin to Home on an app, file, folder, favorite, command or setting keeps it on top of the home screen."
+            : "Pinned: " + string.Join(", ", s.Home.Pinned.Select(p => p.Title.Length > 0 ? p.Title : p.Key));
+        HomePinsClear.IsEnabled = s.Home.Pinned.Count > 0;
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
         LearnFromPicks.IsChecked = s.Search.LearnFromPicks;
         DemoteBuildFolders.IsChecked = s.Search.DemoteBuildFolders;
@@ -349,6 +353,11 @@ public partial class SettingsWindow
 
     private void HomeFavorites_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(HomeFavorites, (s, on) => s.Home.Favorites = on);
+
+    private void HomePinsClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_settings.Update(s => s.Home.Pinned.Clear())) HomeStatus.Text = NotSaved;
+    }
 
     private void HiddenRecentReset_Click(object sender, RoutedEventArgs e)
     {
