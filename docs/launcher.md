@@ -127,6 +127,12 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
 - **F1** shows the Keys cheat sheet (`!`) from anywhere in the launcher (the action list and folder browsing close
   first); F1 again goes back to All.
+- **One key table** (`LauncherKeys.cs`): every key the launcher handles inside its window is one entry there, with the
+  launcher state it needs. The key handling asks it what a key does, the "Inside the launcher" part of the Keys list is
+  generated from it (with each plugin's declared shortcuts after it), and the footer's fixed parts come from it. The
+  chords results' actions use are named once in `Chords` (Ctrl+↵ second action, Ctrl+Shift+↵ administrator, Ctrl+W close,
+  Ctrl+Delete remove…). GlazeWM's own keys are all Alt or Alt+Shift (the installer's config; a hand-edited one may add
+  Alt+Ctrl+Shift), so none of the launcher's Ctrl chords clash.
 - **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 lists every
   key, Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
   it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › Home
@@ -1718,6 +1724,13 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     plugin built-in map, the `#` list's shared rows and the footer find actions by ID, not by title. All second-Enter
     texts read "Press ↵ again to …" (some said "Press Enter again"); the administrator shield is the same glyph everywhere.
     Test: every kit action has an ID.
+  - **One key table** (new `LauncherKeys.cs`: `LauncherKeys`, `Chords`, `KeyBinding`; `MainWindow.Input.cs`, `KeyCatalog.cs`,
+    `KeySearchProvider.cs`, `PluginHost.DeclaredShortcuts`, the footers in `MainWindow.Search.cs`, `.Actions.cs`,
+    `.Browse.cs`, `Sections.cs`): `HandleKey` asks the table what a key does in the launcher's state, the Keys list (`!`,
+    F1) is generated from the same table, and the footer's fixed parts ("Ctrl+Tab scope", "Esc close") come from it. So
+    a key can't be handled without being listed, or listed without being handled. The list gained `??` (web search),
+    `@N`, the path starts and ← in Ctrl+K, and each plugin's declared shortcuts ("VS Code: Close editor"). AltGr (Ctrl+Alt)
+    still never moves the selection. Tests: every handled key is listed, the table's answers per state, plugin keys.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

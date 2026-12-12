@@ -368,7 +368,7 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
   One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
   Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
   "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
-  glyphs and confirm wording.
+  glyphs and confirm wording; one key table (`LauncherKeys`) for the key handling, the Keys list and the footer.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.
@@ -409,8 +409,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   Add alias…), submenus and drill-down results, more base types (`command` for a GlazeWM command, `app`), icons as data, a
   plugin's own home-screen section, a plugin describing its own settings. Also: a Settings button to open the plugins folder.
 - **Keys cheat sheet follow-ups** · `idea` · S each:
-  - **`InLauncher` from the key handling itself.** The in-launcher key list is written next to `MainWindow.HandleKey` and
-    kept in step by hand; a table both read would keep them from drifting (also a review follow-up below).
   - **WorkspaceManager and `GLAZEWM_CONFIG_PATH`.** The cheat sheet honours GlazeWM's config-path override; the workspace
     sync still writes `%USERPROFILE%\.glzr\glazewm\config.yaml` only.
   - **GlazeWM's `general` commands.** `startup_commands` and the window rules aren't keys, but a "what runs at start"
@@ -533,7 +531,6 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     file by file while the browser writes (an unreadable copy is caught; a consistent-but-stale one isn't).
   - **No static `Shared` instances** · M. `OpenWith.Shared`, `ExplorerFolders.Shared`, `WorkspaceGroups.LeftToRight`,
     `IndexStarter` as instances passed in, so tests could run in parallel.
-  - **One key table for `HandleKey` and the cheat sheet's `InLauncher`** · M.
 - **Change logs out of the area docs** · `idea` · M (2026-12-07 review). `launcher.md` (about 220 KB after the 2026-12-07
   trim), `zebar.md` and `plugins.md` are still mostly change log; moving the logs to `docs/history/` by month would leave
   the current state easy to find.

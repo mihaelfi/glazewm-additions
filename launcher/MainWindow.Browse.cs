@@ -141,8 +141,8 @@ public partial class MainWindow
         if (QueryBox.Text.Length == 0) parts.Add("← up");
         parts.Add("Ctrl+S sort");
         parts.Add("Ctrl+Shift+S reverse");
-        if (actions.Count > 1) parts.Add("Ctrl+K actions");
-        parts.Add("Esc back");
+        if (actions.Count > 1) parts.Add(LauncherKeys.ActionsHint);
+        parts.Add(LauncherKeys.BackHint);
         Footer.Text = string.Join("   ", parts);
     }
 }

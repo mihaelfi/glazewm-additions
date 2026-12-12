@@ -219,7 +219,8 @@ internal static class KeyCatalog
     /// <summary>The launcher's own keys, from its settings: what opens it, the workspace keys it registers, and the keys
     /// inside it. <paramref name="launcherHotkey"/> is the key that actually opens it (the settings' one unless Windows
     /// refused it).</summary>
-    public static List<KeyEntry> LauncherKeys(LauncherSettings settings, string? launcherHotkey = null)
+    public static List<KeyEntry> LauncherKeys(LauncherSettings settings, string? launcherHotkey = null,
+        IEnumerable<(string Title, string Keys)>? pluginKeys = null)
     {
         var entries = new List<KeyEntry>();
         void Add(string group, string title, params string[] combos) =>
@@ -239,41 +240,15 @@ internal static class KeyCatalog
         Add(workspaces, "Sync workspaces to monitors", "Ctrl+Alt+R");
 
         const string inside = InsideGroup;
-        foreach (var (title, combos) in InLauncher(settings.Navigation.EmacsKeys)) Add(inside, title, combos);
+        foreach (var (title, combos) in InLauncher(settings.Navigation.EmacsKeys, pluginKeys)) Add(inside, title, combos);
         return entries;
     }
 
-    /// <summary>The keys <c>MainWindow.HandleKey</c> handles, in words. Keep this in step with it.</summary>
-    internal static IEnumerable<(string Title, string[] Combos)> InLauncher(bool emacsKeys)
-    {
-        yield return ("Run the selected result's default action", ["Enter"]);
-        yield return ("Its second action (new window, bring here, shell here, …)", ["Ctrl+Enter"]);
-        yield return ("Stay on this workspace, or open in a new window", ["Shift+Enter"]);
-        yield return ("Run as administrator", ["Ctrl+Shift+Enter"]);
-        yield return ("Actions for the selected result", ["Ctrl+K", "→"]);
-        yield return ("Send to workspace N (Shift: stay here); in the actions, run row N", ["Ctrl+0–9"]);
-        yield return ("Close the selected window", ["Ctrl+W"]);
-        yield return ("Forget the selected clipboard entry", ["Ctrl+Del"]);
-        yield return ("Move the selection", ["↑", "↓", "Tab", "Shift+Tab"]);
-        if (emacsKeys)
-        {
-            yield return ("Move the selection down", ["Ctrl+J", "Ctrl+N"]);
-            yield return ("Move the selection up", ["Ctrl+P"]);
-        }
-        yield return ("Move the selection by a page", ["PgUp", "PgDn"]);
-        yield return ("Next / previous scope", ["Ctrl+Tab", "Ctrl+Shift+Tab"]);
-        foreach (var (prefix, placeholder) in Scopes.List.Select(s => (s.Prefix, s.Placeholder)))
-            if (prefix is { } p) yield return ($"{placeholder.TrimEnd('…', '.')} (type {p} first)", [p.ToString()]);
-        yield return ("Loose search: any word order, looser matching (type * first, also after a scope's prefix)", [Query.LoosePrefix.ToString()]);
-        yield return ("Actions for the window that was in front (type # first; #3 ↵ moves it to workspace 3)", [FrontWindowSource.Prefix.ToString()]);
-        yield return ("Back to All (in an empty search box)", ["Bksp"]);
-        yield return ("Browse a folder inside the launcher", ["→"]);
-        yield return ("Up a folder while browsing", ["←", "Bksp"]);
-        yield return ("Sort / reverse the sort while browsing", ["Ctrl+S", "Ctrl+Shift+S"]);
-        yield return ("Launcher settings", ["Ctrl+,"]);
-        yield return ("Keys: this list (again: back to All)", ["F1"]);
-        yield return ("Back a level, or close", ["Esc"]);
-    }
+    /// <summary>The keys inside the launcher, in words: from the one key table <see cref="GlazeLauncher.LauncherKeys"/>,
+    /// which <c>MainWindow.HandleKey</c> runs, so the list can't drift from the key handling.</summary>
+    internal static IEnumerable<(string Title, string[] Combos)> InLauncher(bool emacsKeys,
+        IEnumerable<(string Title, string Keys)>? pluginKeys = null) =>
+        GlazeLauncher.LauncherKeys.All(emacsKeys, pluginKeys).Select(k => (k.Title, k.Combos.ToArray()));
 
     /// <summary>Text above <paramref name="oneBasedLine"/>: the comment lines right above it, first sentence only.</summary>
     private static string? CommentAbove(string[] lines, int oneBasedLine)

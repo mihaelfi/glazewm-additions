@@ -10,7 +10,8 @@ internal sealed class KeySearchProvider(
     SettingsStore? settings,
     Func<string, Task> runCommand,
     Func<string?>? launcherHotkey = null,
-    KeyCatalogCache? cache = null) : IRefreshableSearchProvider, IAliasTargets
+    KeyCatalogCache? cache = null,
+    Func<IReadOnlyList<(string Title, string Keys)>>? pluginKeys = null) : IRefreshableSearchProvider, IAliasTargets
 {
     public const string Glyph = "\uE765"; // keyboard
     private const string CopyGlyph = "\uE8C8";
@@ -35,7 +36,7 @@ internal sealed class KeySearchProvider(
     /// <summary>Every row in list order: the launcher's global keys, GlazeWM's, then the keys inside the launcher.</summary>
     internal IReadOnlyList<KeyEntry> Entries()
     {
-        var launcher = KeyCatalog.LauncherKeys(Options, launcherHotkey?.Invoke());
+        var launcher = KeyCatalog.LauncherKeys(Options, launcherHotkey?.Invoke(), pluginKeys?.Invoke());
         return
         [
             .. launcher.Where(e => e.Group != KeyCatalog.InsideGroup),

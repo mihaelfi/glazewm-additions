@@ -68,8 +68,8 @@ internal static class Scopes
             if (info.Prefix is { } p && available.Contains(info.Scope)) parts.Add($"{p} {info.Name}");
         if (frontWindow) parts.Add($"{FrontWindowSource.Prefix} this window");
         parts.Add($"{Query.LoosePrefix} loose");
-        parts.Add("Ctrl+Tab scope");
-        parts.Add("Esc close");
+        parts.Add(LauncherKeys.ScopeHint);
+        parts.Add(LauncherKeys.CloseHint);
         return string.Join("   ", parts);
     }
 

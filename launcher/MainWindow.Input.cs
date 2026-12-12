@@ -22,7 +22,8 @@ public partial class MainWindow
     /// <summary>Launcher keys; returns false for keys the search box should get.</summary>
     private bool HandleKey(Key key, ModifierKeys mods)
     {
-        bool ctrl = mods.HasFlag(ModifierKeys.Control), shift = mods.HasFlag(ModifierKeys.Shift);
+        bool shift = mods.HasFlag(ModifierKeys.Shift);
+        bool ctrl = mods.HasFlag(ModifierKeys.Control);
 
         // A pending confirmation only survives a second Enter.
         if ((_armed is not null || _confirm.Armed is not null) && key is not (Key.Enter or Key.LeftShift or Key.RightShift))
@@ -34,52 +35,48 @@ public partial class MainWindow
             if (key == Key.Escape) return true;
         }
 
-        // Ctrl+J / Ctrl+N down, Ctrl+P up (navigation.emacsKeys): the results, folder browsing and the action list.
-        if (NavigationKeys.Step(key, mods, _settings?.Current.Navigation.EmacsKeys ?? true) is { } step)
+        // What the key does comes from the one key table (LauncherKeys), which the Keys list and the footer also read.
+        var state = new KeyState(InActionMode, Browsing, QueryBox.Text.Length == 0,
+            QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length, _scope != SearchScope.All,
+            _settings?.Current.Navigation.EmacsKeys ?? true);
+        switch (LauncherKeys.Match(key, mods, state))
         {
-            Move(step, wrap: true);
-            return true;
-        }
-
-        switch (key)
-        {
-            case Key.Escape:
+            case KeyCommand.Escape:
                 if (InActionMode) Back();
                 else if (Browsing) CloseBrowse(restore: true);
                 else HideLauncher(restoreFocus: true, "Esc");
                 return true;
-            case Key.OemComma when ctrl && !shift:
+            case KeyCommand.Settings:
                 SettingsRequested?.Invoke();
                 return true;
-            case Key.F1 when mods == ModifierKeys.None:
+            case KeyCommand.Help:
                 ShowKeysHelp();
                 return true;
-            case Key.S when ctrl && Browsing && !InActionMode:
+            case KeyCommand.BrowseSort or KeyCommand.BrowseSortReverse:
                 if (shift) _browser.ReverseSort();
                 else _browser.NextSort();
                 Refresh(keepSelection: true);
                 return true;
-            case Key.Left or Key.Back when Browsing && !InActionMode && QueryBox.Text.Length == 0:
+            case KeyCommand.BrowseUp:
                 BrowseUp();
                 return true;
-            case Key.Down: Move(1, wrap: true); return true;
-            case Key.Up: Move(-1, wrap: true); return true;
-            case Key.Tab when ctrl:
+            case KeyCommand.SelectNext: Move(1, wrap: true); return true;
+            case KeyCommand.SelectPrevious: Move(-1, wrap: true); return true;
+            case KeyCommand.NextScope or KeyCommand.PreviousScope:
                 if (!InActionMode && !Browsing) CycleScope(shift ? -1 : 1);
                 return true;
-            case Key.Tab: Move(shift ? -1 : 1, wrap: true); return true;
-            case Key.Back when _scope != SearchScope.All && !InActionMode && !Browsing && QueryBox.Text.Length == 0:
+            case KeyCommand.BackToAll:
                 SetScope(SearchScope.All);
                 return true;
-            case Key.PageDown: Move(8); return true;
-            case Key.PageUp: Move(-8); return true;
-            case Key.Enter:
+            case KeyCommand.PageDown: Move(8); return true;
+            case KeyCommand.PageUp: Move(-8); return true;
+            case KeyCommand.Enter:
                 HandleEnter(mods);
                 return true;
-            case Key.K when ctrl && !shift:
+            case KeyCommand.Actions:
                 OpenActions();
                 return true;
-            case Key.Right when !ctrl && QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length:
+            case KeyCommand.Right:
                 if (!InActionMode)
                 {
                     // Folders open inside the launcher (Ctrl+K still lists their actions); everything else lists actions.
@@ -92,15 +89,12 @@ public partial class MainWindow
                 else if (ActionList.SelectedItem is ActionRow { Action.IsSubmenu: true } row) OpenSubmenu(row.Action);
                 else return false;
                 return true;
-            case Key.Left when InActionMode && QueryBox.Text.Length == 0:
+            case KeyCommand.ActionsBack:
                 Back();
                 return true;
-        }
-
-        if (ctrl && InActionMode && KeyChord.From(key, mods).Key is >= Key.D0 and <= Key.D9 and var digit)
-        {
-            RunNumberedRow(digit - Key.D0, shift);
-            return true;
+            case KeyCommand.RunRow:
+                RunNumberedRow(KeyChord.From(key, mods).Key - Key.D0, shift);
+                return true;
         }
 
         return ctrl && TryShortcut(key, mods);
@@ -176,12 +170,9 @@ internal static class NavigationKeys
     /// <summary>+1 (down), -1 (up), or null when the chord isn't one of them or the keys are off.</summary>
     public static int? Step(Key key, ModifierKeys modifiers, bool enabled)
     {
-        if (!enabled || modifiers != ModifierKeys.Control) return null;
-        return key switch
-        {
-            Key.J or Key.N => 1,
-            Key.P => -1,
-            _ => null,
-        };
+        var state = new KeyState(false, false, false, false, false, enabled);
+        if (LauncherKeys.EmacsDown.Bindings.Any(b => b.Matches(key, modifiers, state))) return 1;
+        if (LauncherKeys.EmacsUp.Bindings.Any(b => b.Matches(key, modifiers, state))) return -1;
+        return null;
     }
 }

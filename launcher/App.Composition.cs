@@ -144,7 +144,8 @@ public partial class App
                 new PathSearchProvider(pathRows, environment),
                 new EnvSearchProvider(environment, pathRows, files.Existence),
                 // The cheat sheet (!): reads GlazeWM's config.yaml (never writes it); Enter sends a binding's commands as they are.
-                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text),
+                new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text,
+                    pluginKeys: plugins.DeclaredShortcuts),
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
                 new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero) { Aliases = aliases },
                 // The calculator (=, and math typed in All): its own parser, no eval; Enter copies the result.

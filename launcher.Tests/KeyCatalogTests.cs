@@ -1,3 +1,5 @@
+using System.Windows.Input;
+
 namespace GlazeLauncher.Tests;
 
 /// <summary>The keyboard-shortcut cheat sheet: <see cref="KeyCatalog"/> (ported from the older launcher's
@@ -271,6 +273,60 @@ public sealed class KeyCatalogTests : IDisposable
         Assert.Contains("Ctrl+K", keys);
         Assert.Contains("Ctrl+P", keys);
         Assert.Contains("F1", keys);
+        Assert.Contains("??", keys);   // web search and @N were missing from the hand-written list
+        Assert.Contains("@N", keys);
+    }
+
+    [Fact]
+    public void Every_key_the_launcher_handles_is_in_the_list_it_shows()
+    {
+        var shown = LauncherKeys.All(emacsKeys: true).Select(k => k.Id).ToHashSet();
+        var listed = LauncherKeys.All(emacsKeys: true).SelectMany(k => k.Combos).ToHashSet();
+        foreach (var entry in LauncherKeys.Handled)
+        {
+            // Tab is shown under "Move the selection"; Ctrl+0–9 is one line for twenty chords.
+            Assert.True(shown.Contains(entry.Id) || entry.Bindings.All(b => listed.Contains(b.Label)), $"{entry.Id} isn't listed");
+            Assert.NotEmpty(entry.Bindings);
+        }
+        Assert.DoesNotContain(LauncherKeys.All(emacsKeys: false), k => k.EmacsOnly);
+    }
+
+    private static readonly KeyState Results = new(InActions: false, Browsing: false, QueryEmpty: false, CaretAtEnd: true, InScope: false, EmacsKeys: true);
+
+    [Theory]
+    [InlineData(Key.K, ModifierKeys.Control, "Actions")]
+    [InlineData(Key.F1, ModifierKeys.None, "Help")]
+    [InlineData(Key.Tab, ModifierKeys.Shift, "SelectPrevious")]
+    [InlineData(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift, "PreviousScope")]
+    [InlineData(Key.Enter, ModifierKeys.Control | ModifierKeys.Shift, "Enter")]
+    [InlineData(Key.P, ModifierKeys.Control | ModifierKeys.Alt, "None")]   // AltGr+P types a letter
+    [InlineData(Key.D3, ModifierKeys.Control, "None")]                     // on the results: the actions' Ctrl+3
+    [InlineData(Key.Back, ModifierKeys.None, "None")]                       // text to delete
+    [InlineData(Key.S, ModifierKeys.Control, "None")]                       // only while browsing
+    [InlineData(Key.W, ModifierKeys.Control, "None")]                       // the selected result's Close
+    public void The_key_table_says_what_a_key_does_on_the_results(Key key, ModifierKeys mods, string command)
+    {
+        Assert.Equal(Enum.Parse<KeyCommand>(command), LauncherKeys.Match(key, mods, Results));
+    }
+
+    [Fact]
+    public void The_key_table_follows_the_launchers_state()
+    {
+        Assert.Equal(KeyCommand.RunRow, LauncherKeys.Match(Key.NumPad3, ModifierKeys.Control, Results with { InActions = true }));
+        Assert.Equal(KeyCommand.ActionsBack, LauncherKeys.Match(Key.Left, ModifierKeys.None, Results with { InActions = true, QueryEmpty = true }));
+        Assert.Equal(KeyCommand.BackToAll, LauncherKeys.Match(Key.Back, ModifierKeys.None, Results with { InScope = true, QueryEmpty = true }));
+        Assert.Equal(KeyCommand.BrowseUp, LauncherKeys.Match(Key.Back, ModifierKeys.None, Results with { Browsing = true, QueryEmpty = true }));
+        Assert.Equal(KeyCommand.BrowseSortReverse, LauncherKeys.Match(Key.S, ModifierKeys.Control | ModifierKeys.Shift, Results with { Browsing = true }));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.Right, ModifierKeys.None, Results with { CaretAtEnd = false }));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.J, ModifierKeys.Control, Results with { EmacsKeys = false }));
+    }
+
+    [Fact]
+    public void Plugins_declared_shortcuts_are_listed_inside_the_launcher()
+    {
+        var keys = KeyCatalog.LauncherKeys(new LauncherSettings(), pluginKeys: [("VS Code: Close editor", "Ctrl+W")]);
+        var entry = keys.Single(e => e.Title == "VS Code: Close editor");
+        Assert.Equal((KeyCatalog.InsideGroup, "Ctrl+W"), (entry.Group, entry.KeysText));
     }
 
     // ---- the provider and the ! scope ----

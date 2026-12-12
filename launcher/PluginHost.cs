@@ -446,6 +446,22 @@ internal sealed partial class PluginHost : IDisposable
         lock (_gate) return _entries.GetValueOrDefault(pluginId)?.QueryTimeouts >= 5;
     }
 
+    /// <summary>The shortcuts the plugins that are on declare on their actions, for the Keys list and Help: "VS Code:
+    /// Close editor" with "Ctrl+W". One line per plugin, title and chord (a chord several types share is listed once).</summary>
+    public IReadOnlyList<(string Title, string Keys)> DeclaredShortcuts()
+    {
+        lock (_gate)
+        {
+            return _entries.Values.OrderBy(e => e.Id, StringComparer.Ordinal)
+                .Where(e => e.Instances.Count > 0 && IsEnabled(e.Id) && e.Declaration is not null)
+                .SelectMany(e => e.Declaration!.Types.SelectMany(t => t.Actions)
+                    .Where(a => a.Shortcut is not null)
+                    .Select(a => (Title: $"{e.Declaration!.Name}: {a.Title}", Keys: LauncherKeys.Words(a.Shortcut!.Value))))
+                .Distinct()
+                .ToList();
+        }
+    }
+
     /// <summary>A query search: asks every instance at once and joins their answers in connection order.</summary>
     public async Task<(IReadOnlyList<PluginRow> Rows, bool More)> QueryAsync(string pluginId, PluginSearch search, string text, int limit,
         bool ownScope, CancellationToken cancel, bool loose = false)

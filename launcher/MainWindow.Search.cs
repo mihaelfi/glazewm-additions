@@ -221,13 +221,13 @@ public partial class MainWindow
         {
             ShowEnterHint(suggestion, null);
             suggestion.EnterHint = "↵ Search loosely";
-            Footer.Text = "↵ search with * (any order)   Ctrl+Tab scope   Esc close";
+            Footer.Text = $"↵ search with * (any order)   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}";
             return;
         }
         if (Results.SelectedItem is ResultItem { ScopeLink: not null } link)
         {
             ShowEnterHint(link, null);
-            Footer.Text = "↵ or → show all   Ctrl+Tab scope   Esc close";
+            Footer.Text = $"↵ or → show all   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}";
             return;
         }
         var actions = SelectedActions(out var item);
@@ -241,7 +241,7 @@ public partial class MainWindow
         if (item is { OpensActions: true } && actions.Count > 0)
         {
             item.EnterHint = "↵ Actions";
-            Footer.Text = "↵ actions" + (actions[0].Id == "window.moveTo" ? "   Ctrl+1‒9 move to workspace" : "") + "   Esc close";
+            Footer.Text = "↵ actions" + (actions[0].Id == "window.moveTo" ? "   Ctrl+1‒9 move to workspace" : "") + "   " + LauncherKeys.CloseHint;
             return;
         }
         if (item is null || actions.Count == 0)
@@ -251,10 +251,10 @@ public partial class MainWindow
             {
                 (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes(), _front?.Enabled == true,
                     _settings?.Current.Search.Providers.WebSearch == true),
-                (SearchScope.All, _) => $"No matches   {LooseHint}Esc close",
-                (SearchScope.Clipboard, 0) => "Nothing copied yet: text, images and files you copy show here   Ctrl+Tab scope   Esc close",
-                (_, 0) => "Type to search   Backspace all results   Ctrl+Tab scope   Esc close",
-                _ => $"No {scopeName} match   {LooseHint}Ctrl+Tab scope   Esc close",
+                (SearchScope.All, _) => $"No matches   {LooseHint}{LauncherKeys.CloseHint}",
+                (SearchScope.Clipboard, 0) => $"Nothing copied yet: text, images and files you copy show here   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
+                (_, 0) => $"Type to search   {LauncherKeys.AllHint}   {LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
+                _ => $"No {scopeName} match   {LooseHint}{LauncherKeys.ScopeHint}   {LauncherKeys.CloseHint}",
             };
             return;
         }
@@ -263,7 +263,7 @@ public partial class MainWindow
         // (a launcher key in the cheat sheet) isn't offered on ↵.
         var parts = new List<string>();
         if (!actions[0].IsInert) parts.Add("↵ " + actions[0].Title);
-        if (actions.Count > 1) parts.Add("Ctrl+K actions");
+        if (actions.Count > 1) parts.Add(LauncherKeys.ActionsHint);
         foreach (var action in actions.Skip(1))
         {
             if (action.IsInert) continue; // e.g. "Run as administrator" on a Store app: listed in Ctrl+K with the reason
@@ -285,7 +285,7 @@ public partial class MainWindow
         else if (item.CompletePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ list it");
         // Not for the calculator's row: "* any order" means nothing to "12 * 7".
         if (LooseHint.Length > 0 && !CalculatorSearchProvider.IsRow(item)) parts.Add(LooseHint.TrimEnd());
-        parts.Add("Ctrl+Tab scope");
+        parts.Add(LauncherKeys.ScopeHint);
         Footer.Text = string.Join("   ", parts);
     }
 

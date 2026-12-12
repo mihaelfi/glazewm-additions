@@ -240,12 +240,12 @@ public partial class MainWindow
         bool input = _levels.Count > 0 && _levels[^1].Input is not null;
         if (ActionList.SelectedItem is not ActionRow row)
         {
-            Footer.Text = input ? "Type, then ↵   Esc back" : "No matching actions   ← back   Esc back";
+            Footer.Text = input ? $"Type, then ↵   {LauncherKeys.BackHint}" : $"No matching actions   {LauncherKeys.LeftBackHint}   {LauncherKeys.BackHint}";
             return;
         }
         if (row.Action.IsInert)
         {
-            Footer.Text = "Esc back";
+            Footer.Text = LauncherKeys.BackHint;
             return;
         }
         if (row.IsArmed)
@@ -255,10 +255,10 @@ public partial class MainWindow
         }
         var parts = new List<string> { row.Action.IsSubmenu ? "↵ or → open" : "↵ run" };
         if (row.Action.Shifted is { } shifted) parts.Add("Shift+↵ " + shifted.Title);
-        if (ActionList.Items.Count > 1) parts.Add("Ctrl+1‒0 row");
+        if (ActionList.Items.Count > 1) parts.Add(LauncherKeys.RowHint);
         // ← only goes back with an empty box; in a text-entry level it moves the caret otherwise.
-        if (!input || QueryBox.Text.Length == 0) parts.Add("← back");
-        parts.Add("Esc back");
+        if (!input || QueryBox.Text.Length == 0) parts.Add(LauncherKeys.LeftBackHint);
+        parts.Add(LauncherKeys.BackHint);
         Footer.Text = string.Join("   ", parts);
     }
 
