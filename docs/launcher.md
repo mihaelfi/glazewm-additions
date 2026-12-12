@@ -1771,7 +1771,9 @@ change was checked with is in the git history of this file. The limits and behav
   need). "How to…" in All is off by default for that reason. It reads English only; other scripts are ignored, not
   matched. The typo rule needs five letters and one known word one edit away, so a typo in a short word or between two
   known words isn't read. Single words never get an offer; questions starting with a scope prefix (`?`, `.`, `<`…) go to
-  that scope as before. Not yet checked by hand: the backlog's Check by hand.
+  that scope as before. Help knows the launcher's features, not Windows' own settings: `make text bigger` in Help lists
+  loosely related features (in All the Windows Text size page answers it). Not yet checked by hand: the backlog's Check
+  by hand.
 - **The learned order** (`ranking.db`): the item keys in the query pairs and the pick log are salted hashes, but the
   salt is in the same file, so they only hide titles and paths from a casual look; the scores keep plain keys (as
   `usage.json` did) because the home screen's Recent rows need them. A window counts by its title, so a window whose title
@@ -1852,6 +1854,10 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-12), `<install>.before-everyday-language-20261212-143541` before everyday language (roadmap
+  S1–S4), with `%LOCALAPPDATA%\GlazeLauncher\ranking.db` (and `-wal`, `-shm`) and `settings.json`
+  `.before-everyday-language-20261212-143541`. The live `settings.json` has `search.featureSuggestions` turned on for the
+  trial (the backup has it as before).
 - On the work PC (2026-12-12), `<install>.before-roadmap-fixes-20261212-105104` before the roadmap bug fixes R1–R7 (see
   the change log); GlazeIndex's backup is in [indexer.md](indexer.md#backups).
 - At home, `.glzr\launcher\before-tab-profiles-20261211-121849\` holds the launcher before tab subtitle search and profile badges.
@@ -1896,6 +1902,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
   - **After the live check** (`FeatureMatcher.cs`): `move window to other screen` showed "Try *…" because Move this window
     tied with Move a window to another monitor; a question that names a monitor or a workspace now costs a feature that
     only knows the other one 40 points, as the opposite direction does, and the matched words name a phrase once.
+  - Deployed on the work PC (`0.1.0+096bbd9`) and checked live through the pipe and UI Automation with the offer on:
+    `move window to other screen` and `send this window to the other screen` end in How to: Move a window to another
+    monitor, `transfre this window to another workspace` in How to: Move this window; `make text bigger` (the Windows
+    Text size page), `open downloads`, `co`, `outlook` and `cot` show the same rows as before with no offer; in Help
+    (`help` over the pipe) the paraphrase, `move to monitor two` and `clipbaord history` put the right feature first. A
+    snapshot showed the row and its footer. Smoke check passed.
 - **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 plus roadmap D1–D4, one commit each; decisions
   agreed with the user 2026-12-12):
   - **Stable action IDs, one glyph per verb, one confirm wording** (`ResultActions.cs` `ResultAction.Id`, new `Glyphs.cs`
