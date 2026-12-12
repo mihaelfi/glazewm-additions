@@ -307,8 +307,9 @@ and the calculator's pinned row on ordinary names.
 
 ### Bar (`zebar.md` and `zebar-collector.md`, Known issues)
 
-- **Bar workflows W9–W11 (2026-12-12)** · `verify`. Built and checked headlessly only; needs the new collector, `dist\`
-  and the `windows` entry in the installed `zpack.json` together, then a Zebar restart. With 1, 3 and 4 monitors and the
+- **Bar workflows W9–W11 (2026-12-12)** · `verify`. Deployed 2026-12-12 (`dist\`, collector, `windows` in the installed
+  `zpack.json`; backups `.before-bar-workflows-20261212-182504`); the collector side passed live. After a Zebar restart
+  (tray → Exit, start again), with 1, 3 and 4 monitors and the
   screen profiles you use:
   - W9: fill a narrow bar with workspaces, Alt+N to the last and back to the first; the shown one stays in view, a
     faint fade marks the clipped side, the wheel over the strip scrolls it sideways; a manual scroll stays while

@@ -238,14 +238,17 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 - The internet status follows Windows' connectivity assessment. A live link with internet access removed still
   needs a hands-on check.
-- The 2026-12-11 collector runs with the matching widgets. Its executable and settings backups end in
+- The 2026-12-12 collector (W11: `started`, `/process/windows`) runs since the deploy that day; its executable and
+  settings backups end in `.before-bar-workflows-20261212-182504`.
+- The 2026-12-11 collector ran with the matching widgets until then. Its executable and settings backups end in
   `.before-internet-status-20261211-201813`. The earlier home backups end in `.before-settings-search-20261209-212547`.
 - The previous home executable and settings have the suffix `.before-office-release-20261204-232749`. The shared
   backup paths are listed in [Zebar](zebar.md#backups).
 - Disk history is in memory and starts filling after each collector restart.
 - Volumes with no usable Windows logical disk counter show unavailable rates.
 - `/process/windows` trusts the latest one-second sample for protected processes (the system won't give their start
-  time); a PID reused within that second could still pass until the next sample. Not yet called on a live PC.
+  time); a PID reused within that second could still pass until the next sample. Checked live on 2026-12-12: protected
+  processes answered from the sample, a wrong start time gave 410, and the handles matched GlazeWM's.
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log

@@ -474,13 +474,15 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
-- **W9–W11 (2026-12-12)** were checked with unit tests and headless Edge only (the real bar and popup pages with stubbed
+- **W9–W11 (2026-12-12)** were checked with unit tests and headless Edge (the real bar and popup pages with stubbed
   Zebar, GlazeWM and Tauri and a fake collector; screenshots and measurements of the strip, the picker's states and a
-  process row), not yet in live Zebar. Open: the Menu key and Shift+F10 reaching a workspace button (the bar window
+  process row). **Deployed on 2026-12-12** (`dist\`, the collector and the `windows` entry in the installed
+  `zpack.json`); the new collector answered every endpoint and the smoke check passed, and `/process/windows` matched
+  GlazeWM's own window handles for Edge, the GitHub app and Explorer. The bar still ran the previous `dist\` until
+  Zebar restarts. Open after the restart: the Menu key and Shift+F10 reaching a workspace button (the bar window
   must have focus), the picker's placement under the button on a second monitor and at 125 % / 150 %, a real
-  `focus --container-id` for a minimized and a floating window, `/process/windows` on a real browser worker, an elevated
-  and a protected process, and a service. The installed `zpack.json` needs the new `windows` widget entry (Zebar
-  restart). The Settings popup's new Workspaces section was not seen live.
+  `focus --container-id` for a minimized and a floating window, Show windows on a browser worker, an elevated app and a
+  service, and the Settings popup's new Workspaces section.
 - **Going back:** the picker opened from a process row doesn't return to the popup it came from; Esc just closes it.
 - The internet badge still needs a hands-on check in Zebar with a Wi-Fi or Ethernet link whose internet access
   has dropped. Windows decides when its status changes.
@@ -553,6 +555,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `dist.before-bar-workflows-20261212-182504` holds the widget output before W9–W11. The collector, settings and the
+  installed `zpack.json` were backed up next to their originals with the same suffix
+  (`settings.before-bar-workflows-20261212-182504.json`).
 - `dist.before-internet-status-20261211-201813` holds the previous widget output. The collector and settings
   were backed up next to their originals with the same suffix.
 - At home, `dist.before-settings-search-20261209-212547` holds the previous widget output. The collector, timer,
