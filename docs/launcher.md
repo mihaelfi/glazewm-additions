@@ -159,6 +159,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   provider with many loose matches never pushes another's strong match off the list; the top hit is the single best.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
+  The second selectable row can belong to an earlier section even if a later section has a stronger match.
+  [R7](roadmap/r7-result-continuity.md) proposes keeping one competing destination near the winner.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Env `%` ·
   Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
   lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them). Typing a prefix first in the All scope
@@ -1504,6 +1506,9 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues
 
+- **Result continuity.** A former top tab that still matches can fall below other sections or outside the tab cap.
+  See [R7 and its synthetic cases](roadmap/r7-result-continuity.md). The work PC's exact cause is unconfirmed.
+
 - **Feature discovery.** `#` opens actions directly, so it has no scope chip. With the default scopes the home prefix
   legend runs out of room before `# this window`. A selected recent normally replaces that legend with its action hints.
   The optional This window home row changes Enter's default. See the [audit](launcher-audit-2026-12-12.md#feature-discovery).
@@ -1588,7 +1593,7 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
-The 2026-12-12 audit changed documentation only. No live backup was needed.
+The 2026-12-12 audit and R7 design changed documentation only. No live backup was needed.
 
 Live files are backed up before each change (the rule in `PROJECT_STATE.md`). On the work PC the installed folder is
 copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy since 2026-11-30); at home, up to
@@ -1614,6 +1619,8 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- Added [R7](roadmap/r7-result-continuity.md) to the roadmap, this guide and backlog. Three temporary Release cases
+  put the same tab second, eleventh or outside All after a winner change. Implementation and live verification pending.
 - Added the [task index and briefs](roadmap/README.md), [search topics](roadmap/topics.md) and
   [synthetic fixture](roadmap/queries.tsv). Implementation and benchmark runs are pending. No live changes or backups.
 - Extended the [audit](launcher-audit-2026-12-12.md#feature-discovery), this guide and the backlog with a discovery

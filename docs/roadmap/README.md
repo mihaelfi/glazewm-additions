@@ -22,6 +22,7 @@ Replace R1 with the selected ID on subsequent runs. Each brief links the relevan
 - [ ] [R4 · Cycle through every window of an app](r4-window-cycle.md)
 - [ ] [R5 · Resolve page aliases across browser providers](r5-page-alias.md)
 - [ ] [R6 · Record useful actions only after the outcome](r6-action-outcome.md)
+- [ ] [R7 · Keep the other strong match in reach as you type](r7-result-continuity.md) ← R1
 
 ## 2 · Make existing features visible
 

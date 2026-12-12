@@ -290,7 +290,7 @@ and the calculator's pinned row on ordinary names.
 
 **[Launcher and Zebar roadmap](roadmap/README.md)** · 2026-12-12 · Design handoff only. Start with
 [R1, Enter on delayed results](roadmap/r1-selection.md). Each brief lists its dependencies and checks.
-R covers the six bugs below, D discovery, S everyday language, P opt-in learning and W desktop workflows.
+R covers six audit bugs and result continuity, D discovery, S everyday language, P opt-in learning and W desktop workflows.
 X contains optional experiments on local semantic matching, voice, next-app suggestions and saved workflows.
 No implementation or trial is complete as part of this handoff.
 
@@ -447,6 +447,10 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   needed for that often; a settings switch for the extra rows `*` shows.
 
 ### Launcher bugs and review follow-ups
+
+- **A strong tab disappears as typing continues** · `bug` · M · 2026-12-12 · [R7](roadmap/r7-result-continuity.md).
+  A desktop app and tab can both be good choices. Reproduced section displacement and truncation at the full word.
+  Check the reported earlier transition separately. Keep one strong alternative reachable without changing the winner.
 
 The [2026-12-12 usability audit](launcher-audit-2026-12-12.md#reproduced-problems) has reproduction steps for these
 six findings. All were reproduced with synthetic inputs. Fixes and live checks are pending.

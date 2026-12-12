@@ -13,4 +13,6 @@
 
 ## Prove it
 
+Include [R7's typing sequences](r7-result-continuity.md). Check the chosen destination's visibility across prefixes as well as the final first-choice rate. A better top-one score can conceal a disappearing alternative.
+
 Build deterministic traces with conflicting workspaces, stale candidates, repeats, explicit aliases, exact and weak matches, and excluded actions. Record baseline versus experiment counts and thresholds in the area log. A negative result is useful. It does not authorize larger boosts, telemetry uploads or default changes.
