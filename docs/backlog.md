@@ -364,6 +364,11 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
 
 ### Actions on results
 
+- **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 and roadmap D1–D4) · `in progress` · L.
+  One commit per item, decisions agreed with the user 2026-12-12: an optional setting for consistent chords and a fixed
+  Ctrl+K order (off by default), F1 opens a searchable Help, This window / Actions / Help buttons on by default,
+  "Recently opened" items hidden through a launcher list, clipboard Pin renamed Keep. Done so far: stable action IDs,
+  glyphs and confirm wording.
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.

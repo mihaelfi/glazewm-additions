@@ -413,7 +413,7 @@ internal static class PluginActions
                 focus = await host.InvokeAsync(row, searchId, action.Id, shift, query);
             },
             Shortcut: action.Shortcut, Flags: flags,
-            ConfirmTitle: action.Confirm ? action.ConfirmTitle ?? $"Press Enter again to {action.Title.ToLowerInvariant()}" : null,
+            ConfirmTitle: action.Confirm ? action.ConfirmTitle ?? ConfirmText.Again(action.Title.ToLowerInvariant()) : null,
             Glance: action.Glance,
             Then: () => focus is not null || action.FocusWindow ? FocusAsync(focus ?? row.Item.Window, ctx, services) : Task.CompletedTask);
     }
@@ -455,7 +455,7 @@ internal static class PluginActions
                 yield return ("path.openLocation", ActionKits.ShowInFolder(path) with { Shortcut = KeyChord.CtrlEnter });
                 if (OpenWith.Shared is { } openWith) yield return ("path.openWith", openWith.Menu(path));
                 if (ActionKits.Runnable.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-                    yield return ("path.runAsAdmin", new ResultAction("Run as administrator", "\uE7EF", () => Actions.RunFileAsAdmin(path),
+                    yield return ("path.runAsAdmin", new ResultAction("Run as administrator", Glyphs.Admin, () => Actions.RunFileAsAdmin(path),
                         Shortcut: KeyChord.CtrlShiftEnter));
                 yield return ("path.terminal", ActionKits.ShellMenu(Path.GetDirectoryName(path) ?? path, "Open shell in its folder", mainShortcuts: false));
                 yield return ("path.copyPath", ActionKits.CopyPath(path));
@@ -488,17 +488,14 @@ internal static class PluginActions
         }
     }
 
-    private static string? WindowActionId(ResultAction action) => action.Title switch
+    /// <summary>The protocol's built-in id for a window action (its launcher <see cref="ResultAction.Id"/>, with two
+    /// renames the protocol keeps for compatibility).</summary>
+    private static string? WindowActionId(ResultAction action) => action.Id switch
     {
-        "Focus window" => "window.focus",
-        var t when t.StartsWith("Move to workspace ", StringComparison.Ordinal) => "window.focus", // "@N" in the query
-        "Bring to this workspace" => "window.bringHere",
-        "Move to workspace" => "window.moveTo",
-        "Open file location" => "window.openLocation",
-        "Open another as administrator" => "window.runAsAdmin",
-        "Restart as administrator" => "window.restartAsAdmin",
-        "Close window" => "window.close",
-        "End task" => "window.endTask",
+        "window.focus" or "window.moveToTarget" => "window.focus", // "@N" in the query moves it instead
+        "window.location" => "window.openLocation",
+        "window.bringHere" or "window.moveTo" or "window.runAsAdmin" or "window.restartAsAdmin" or "window.close"
+            or "window.endTask" => action.Id,
         _ => null,
     };
 }

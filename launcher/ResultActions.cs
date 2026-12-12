@@ -108,6 +108,8 @@ internal readonly record struct KeyChord(Key Key, ModifierKeys Modifiers)
 /// <param name="ThenQuery">With <see cref="ActionFlags.KeepOpen"/>: the query the launcher shows afterwards.</param>
 /// <param name="Glance">What Enter does, said short for the selected row's hint ("Switch to ws 31"); null uses the title.</param>
 /// <param name="Then">With <see cref="ActionFlags.WaitForReply"/>: runs after the launcher has closed (focus a window).</param>
+/// <param name="Id">A stable name for what it does ("window.close"), independent of its wording: code that looks for an
+/// action (plugins' built-ins, the <c>#</c> list, the footer, the feature catalog) uses it, never the title.</param>
 internal sealed record ResultAction(
     string Title,
     string Glyph,
@@ -124,7 +126,8 @@ internal sealed record ResultAction(
     string? InputPlaceholder = null,
     string? ThenQuery = null,
     string? Glance = null,
-    Func<Task>? Then = null)
+    Func<Task>? Then = null,
+    string? Id = null)
 {
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
@@ -195,7 +198,7 @@ internal sealed class ResultConfirmation
         }
         Cancel();
         Armed = item;
-        item.ArmedTitle = action.ConfirmTitle ?? "Press Enter again: " + action.Title;
+        item.ArmedTitle = ConfirmText.For(action);
         return false;
     }
 

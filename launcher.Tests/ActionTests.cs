@@ -119,6 +119,31 @@ public sealed class ActionTests : IDisposable
 
     private static string[] Titles(IEnumerable<ResultAction> actions) => actions.Select(a => a.Title).ToArray();
 
+    private static IEnumerable<ResultAction> Flatten(IEnumerable<ResultAction> actions, int depth = 0) =>
+        actions.SelectMany(a => depth < 2 && a.Children is { } children && !a.Flags.HasFlag(ActionFlags.Disabled)
+            ? [a, .. Flatten(children(), depth + 1)] : new[] { a });
+
+    [Fact]
+    public void Every_kit_action_has_a_stable_id_so_nothing_finds_it_by_its_wording()
+    {
+        var wm = TestData.Snapshot(TestData.Window("e", "editor", "12"));
+        var window = wm.Windows[0];
+        var kits = new[]
+        {
+            ActionKits.App(_actions, App(), [], Context()),
+            ActionKits.App(_actions, App(), [window], new ActionContext(wm, null)),
+            ActionKits.App(_actions, App(), [window], new ActionContext(wm, "13")),
+            ActionKits.Window(_actions, window, @"C:\Program Files\Editor\editor.exe", new ActionContext(wm, null)),
+            ActionKits.Window(_actions, window, null, new ActionContext(wm, "13")),
+            ActionKits.File(@"C:\Tools\x.exe"),
+            ActionKits.Folder(@"D:\Projects"),
+            ActionKits.Folder(@"D:\Projects", excluded: true),
+            ActionKits.Tab(_actions, window, new ActionContext(wm, null), "", () => Task.CompletedTask, () => Task.CompletedTask, "https://x.example"),
+        };
+        foreach (var kit in kits)
+            Assert.All(Flatten(kit), a => Assert.False(string.IsNullOrEmpty(a.Id), $"'{a.Title}' has no Id"));
+    }
+
     [Fact]
     public void App_not_running_opens()
     {

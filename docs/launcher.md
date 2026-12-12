@@ -864,6 +864,10 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 - **Text-entry levels and keep-open actions** are general: a `ResultAction` with `Input` builds its rows from the typed text,
   `ActionFlags.KeepOpen` runs an action without hiding the launcher (then searches `ThenQuery`, or rebuilds the list), and
   `ActionFlags.Disabled` marks an informational row.
+- **Action IDs** (`ResultAction.Id`): each built-in action has a stable ID such as `window.close`, `app.newWindow` or
+  `path.copy`, independent of its wording. Code that looks for an action (the plugin protocol's built-in IDs, the `#`
+  list's shared rows, the footer) uses the ID, so titles can change freely. Icons come from `Glyphs` (one per verb), and
+  second-Enter texts from `ConfirmText` ("Press ↵ again to …").
 
 ## Settings file
 
@@ -1705,6 +1709,15 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-12
+- **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 plus roadmap D1–D4, one commit each; decisions
+  agreed with the user 2026-12-12):
+  - **Stable action IDs, one glyph per verb, one confirm wording** (`ResultActions.cs` `ResultAction.Id`, new `Glyphs.cs`
+    with `Glyphs` and `ConfirmText`, `ActionKits.cs`, `PluginSearchProvider.cs`, `MainWindow.Search.cs`,
+    `ClipboardSearchProvider.cs`, `WindowsActionSearchProvider.cs`, `RankingActions.cs`, `PathSearchProvider.cs`,
+    `SettingsPageSearchProvider.cs`): every kit action has an ID (`window.close`, `app.newWindow`, `path.copy`…), and the
+    plugin built-in map, the `#` list's shared rows and the footer find actions by ID, not by title. All second-Enter
+    texts read "Press ↵ again to …" (some said "Press Enter again"); the administrator shield is the same glyph everywhere.
+    Test: every kit action has an ID.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

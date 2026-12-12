@@ -418,7 +418,7 @@ internal static class EnvActions
     /// is marked private so no clipboard history (the launcher's or Windows') keeps it.</summary>
     internal static ResultAction CopyValue(EnvVar v) => v.Secret
         ? new ResultAction("Copy value", CopyGlyph, () => { Actions.CopyPrivateText(v.Value); return Task.CompletedTask; },
-            Detail: "hidden", ConfirmTitle: $"Press \u21B5 again to copy the secret value of {v.Name}",
+            Detail: "hidden", ConfirmTitle: ConfirmText.Again($"copy the secret value of {v.Name}"),
             Flags: ActionFlags.Confirm | ActionFlags.NoUsage, Glance: "Copy value")
         : new ResultAction("Copy value", CopyGlyph, () => { Actions.CopyText(v.Value); return Task.CompletedTask; },
             Detail: v.Value, Glance: "Copy value");

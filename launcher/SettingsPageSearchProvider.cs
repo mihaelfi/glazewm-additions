@@ -113,7 +113,7 @@ internal sealed class SettingsPageSearchProvider : IRefreshableSearchProvider, I
     }
 
     private const string OpenGlyph = "\uE8A7";  // OpenInNewWindow
-    private const string AdminGlyph = "\uEA18"; // Shield
+    private const string AdminGlyph = Glyphs.Admin;
     private const string CopyGlyph = "\uE8C8";  // Copy
 
     /// <summary>Enter opens it (elevated when it needs an administrator); Ctrl+Shift+Enter runs a classic tool as

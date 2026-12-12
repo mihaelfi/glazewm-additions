@@ -25,21 +25,21 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Actio
     public static readonly WindowsAction[] All =
     [
         new(SessionAction.Lock, "lock", "Lock", "\uE72E", ["lock screen", "lock computer"]),
-        new(SessionAction.Sleep, "sleep", "Sleep", "\uE708", ["suspend", "standby"], "Press Enter again to sleep"),
-        new(SessionAction.Hibernate, "hibernate", "Hibernate", "\uE823", ["suspend to disk"], "Press Enter again to hibernate"),
+        new(SessionAction.Sleep, "sleep", "Sleep", "\uE708", ["suspend", "standby"], "Press ↵ again to sleep"),
+        new(SessionAction.Hibernate, "hibernate", "Hibernate", "\uE823", ["suspend to disk"], "Press ↵ again to hibernate"),
         new(SessionAction.ShutDown, "shutdown", "Shut down", "\uE7E8", ["shutdown", "power off", "poweroff", "turn off"],
-            "Press Enter again to shut down", EndsSession: true),
-        new(SessionAction.Restart, "restart", "Restart", "\uE777", ["reboot"], "Press Enter again to restart", EndsSession: true),
+            "Press ↵ again to shut down", EndsSession: true),
+        new(SessionAction.Restart, "restart", "Restart", "\uE777", ["reboot"], "Press ↵ again to restart", EndsSession: true),
         new(SessionAction.SignOut, "signout", "Sign out", "\uF3B1", ["log off", "logoff", "log out", "sign off"],
-            "Press Enter again to sign out", EndsSession: true),
+            "Press ↵ again to sign out", EndsSession: true),
         new(SessionAction.ScreenOff, "screenoff", "Turn off screen", "\uE7F4", ["screen off", "monitor off", "display off"]),
         new(SessionAction.LockAndScreenOff, "lockscreenoff", "Lock and turn off screen", "\uE72E",
             ["lock screen off", "lock monitor off", "away"]),
         new(SessionAction.OpenRecycleBin, "openbin", "Open Recycle Bin", "\uE74D", ["trash", "recycle bin", "deleted files"]),
         new(SessionAction.EmptyRecycleBin, "emptybin", "Empty Recycle Bin", "\uE74D", ["empty trash", "empty bin"],
-            "Press Enter again to empty the Recycle Bin"),
+            "Press ↵ again to empty the Recycle Bin"),
         new(SessionAction.RestartToFirmware, "firmware", "UEFI firmware settings", "\uE950",
-            ["bios", "uefi", "firmware", "restart to bios", "boot menu"], "Press Enter again to restart into the firmware settings",
+            ["bios", "uefi", "firmware", "restart to bios", "boot menu"], "Press ↵ again to restart into the firmware settings",
             EndsSession: true),
     ];
 

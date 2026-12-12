@@ -241,7 +241,7 @@ public partial class MainWindow
         if (item is { OpensActions: true } && actions.Count > 0)
         {
             item.EnterHint = "↵ Actions";
-            Footer.Text = "↵ actions" + (actions[0].Title == "Move to workspace" ? "   Ctrl+1‒9 move to workspace" : "") + "   Esc close";
+            Footer.Text = "↵ actions" + (actions[0].Id == "window.moveTo" ? "   Ctrl+1‒9 move to workspace" : "") + "   Esc close";
             return;
         }
         if (item is null || actions.Count == 0)

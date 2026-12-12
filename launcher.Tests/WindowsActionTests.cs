@@ -107,9 +107,9 @@ public sealed class WindowsActionTests : IDisposable
             bool confirm = action.Action is not (SessionAction.Lock or SessionAction.ScreenOff or SessionAction.LockAndScreenOff
                 or SessionAction.OpenRecycleBin);
             Assert.Equal(confirm, flags.HasFlag(ActionFlags.Confirm));
-            if (confirm) Assert.StartsWith("Press Enter again to ", action.ConfirmTitle);
+            if (confirm) Assert.StartsWith("Press ↵ again to ", action.ConfirmTitle);
         }
-        Assert.Equal("Press Enter again to shut down", Def(SessionAction.ShutDown).ConfirmTitle);
+        Assert.Equal("Press ↵ again to shut down", Def(SessionAction.ShutDown).ConfirmTitle);
         Assert.True(provider.ActionFor(Def(SessionAction.Lock)).Flags.HasFlag(ActionFlags.RestoreFocus));
         Assert.True(provider.ActionFor(Def(SessionAction.ShutDown)).Flags.HasFlag(ActionFlags.Destructive));
         Assert.True(provider.ActionFor(Def(SessionAction.LockAndScreenOff)).Flags.HasFlag(ActionFlags.RestoreFocus));
@@ -134,7 +134,7 @@ public sealed class WindowsActionTests : IDisposable
         var firmware = Find(provider, "bios", "UEFI firmware settings");
         Assert.Equal("Windows · bios", firmware.Item.Subtitle);
         Assert.Equal("Windows · restarts; asks for administrator rights", Find(provider, "uefi firm", "UEFI firmware settings").Item.Subtitle);
-        Assert.Equal("Press Enter again to restart into the firmware settings", Def(SessionAction.RestartToFirmware).ConfirmTitle);
+        Assert.Equal("Press ↵ again to restart into the firmware settings", Def(SessionAction.RestartToFirmware).ConfirmTitle);
         Find(provider, "lock and", "Lock and turn off screen");
 
         await provider.RunAsync(Def(SessionAction.OpenRecycleBin));

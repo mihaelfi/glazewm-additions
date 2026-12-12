@@ -425,6 +425,6 @@ internal sealed class ClipboardCommandProvider(ClipboardHistory history) : ISear
                 () => { history.Clear(command.Within); return Task.CompletedTask; },
                 Flags: ActionFlags.Confirm | ActionFlags.Destructive | ActionFlags.RestoreFocus | (recordUsage ? 0 : ActionFlags.NoUsage),
                 ConfirmTitle: command.Within is null
-                    ? "Press Enter again to clear the clipboard history (pinned entries stay)"
-                    : $"Press Enter again to clear the clipboard history {command.Range} (pinned entries stay)");
+                    ? ConfirmText.Again("clear the clipboard history (pinned entries stay)")
+                    : ConfirmText.Again($"clear the clipboard history {command.Range} (pinned entries stay)"));
 }

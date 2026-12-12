@@ -484,7 +484,7 @@ internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matc
     public Visibility ShortcutVisibility => ShortcutLabel.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public HighlightedText TitleText => IsArmed
-        ? new(action.ConfirmTitle ?? "Press ↵ again: " + action.Title, null)
+        ? new(ConfirmText.For(action), null)
         : new(title ?? action.Title, matches);
 
     /// <summary>What a screen reader reads for this row (<see cref="Spoken.Action"/>).</summary>

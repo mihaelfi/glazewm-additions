@@ -41,7 +41,7 @@ internal static class RankingActions
         }
         if (usage.HasUsage(key))
             list.Add(new ResultAction("Forget usage", "\uE74D", Do(() => usage.ForgetUsage(key, item.GroupKey)),
-                Flags: keep | ActionFlags.Confirm, ThenQuery: then, ConfirmTitle: "Enter again: forget everything learned about it"));
+                Flags: keep | ActionFlags.Confirm, ThenQuery: then, ConfirmTitle: ConfirmText.Again("forget everything learned about it")));
         return list;
     }
 
