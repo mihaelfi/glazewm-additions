@@ -334,6 +334,12 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Show the tip on top of the home screen: F1 lists every key, Ctrl+K acts on a result. It goes away by itself once you use either key, or with Ctrl+K › Hide this tip."/>
           </CheckBox>
+          <ContentControl Style="{StaticResource Section}" Content="REMOVED FROM RECENTLY OPENED"/>
+          <DockPanel>
+            <Button x:Name="HiddenRecentReset" DockPanel.Dock="Right" Content="Show them again" Margin="8,0,0,0" Click="HiddenRecentReset_Click"
+                    AutomationProperties.Name="Show the files removed from Recently opened again"/>
+            <TextBlock x:Name="HiddenRecentText" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
           <TextBlock x:Name="HomeStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
         </StackPanel>
 

@@ -624,6 +624,37 @@ public sealed class RankingTests : IDisposable
     }
 
     [Fact]
+    public async Task Remove_from_Recent_takes_a_home_row_off_until_it_is_used_again()
+    {
+        for (int i = 0; i < 3; i++) { _usage.Record("r1", "11"); _usage.Record("r2", "11"); }
+        var settings = TestData.Settings(_dir);
+        var opened = TestData.Item("old.txt", @"path:C:\docs\old.txt");
+        var engine = new SearchEngine([
+                new FakeProvider(ResultKind.App, TestData.Hit("r1", MatchQuality.None), TestData.Hit("r2", MatchQuality.None)),
+                new FakeProvider(ResultKind.File, new ProviderResult(new ResultItem { Id = opened.Id, Title = opened.Title, UsageKey = opened.UsageKey,
+                    LaunchTarget = @"C:\docs\old.txt", Actions = _ => [] }, default, HomeSection: "Recently opened", HomeRank: 1)),
+            ], _usage, TestData.Aliases(settings), settings);
+        var rows = engine.Search(Query.Parse(""), TestData.Snapshot());
+        var ctx = new ActionContext(TestData.Snapshot(), null) { Query = "" };
+
+        var remove = engine.ActionsFor(rows.Single(r => r.Title == "r1"), ctx).Single(a => a.Id == "recent.remove");
+        Assert.Equal(Chords.Remove, remove.AlsoShortcut);
+        Assert.True(remove.Flags.HasFlag(ActionFlags.KeepOpen));
+        await remove.Run!();
+        Assert.Equal(0, _usage.Global("r1"));
+        Assert.Equal(0, _usage.ForWorkspace("11", "r1"));
+        Assert.True(_usage.Global("r2") > 0);
+        Assert.DoesNotContain(engine.Search(Query.Parse(""), TestData.Snapshot()), r => r.Title == "r1");
+
+        // Windows' Recently opened: the path goes on the hidden list, Windows' own list isn't touched.
+        await engine.ActionsFor(rows.Single(r => r.Title == "old.txt"), ctx).Single(a => a.Id == "recent.remove").Run!();
+        Assert.Equal([@"C:\docs\old.txt"], settings.Current.Home.HiddenRecent);
+
+        // Not on a search result.
+        Assert.DoesNotContain(engine.ActionsFor(TestData.Item("r2"), ctx), a => a.Id == "recent.remove");
+    }
+
+    [Fact]
     public void Pinned_results_come_first()
     {
         var pinned = new ProviderResult(TestData.Item("Pinned"), default, Pinned: true);

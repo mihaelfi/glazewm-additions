@@ -446,6 +446,12 @@ internal sealed class HomeSettings
     /// turns it back on.</summary>
     public bool KeysTip { get; set; } = true;
 
+    public const int MaxHidden = 500;
+
+    /// <summary>Paths taken off the home screen with Remove from Recent: "Recently opened" (Windows' Recent items) leaves
+    /// them out. Windows' own list isn't touched. Settings › Home screen shows them again.</summary>
+    public List<string> HiddenRecent { get; set; } = [];
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 

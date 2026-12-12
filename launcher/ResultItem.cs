@@ -68,6 +68,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// <summary>Title positions the provider already knows (GlazeIndex matches words anywhere in a path, which the
     /// local matcher can't reproduce); used instead of matching the query again.</summary>
     public int[]? FixedTitleMatches { get; init; }
+    /// <summary>The home screen's list it was shown in ("Recent", "Recently opened"; set by the engine), for Remove from
+    /// Recent; null elsewhere.</summary>
+    public string? HomeList { get; set; }
     /// <summary>The path or address this result opens (a file, a folder, a favorite's browser): with "@N" in the query,
     /// <see cref="SearchEngine.ActionsFor"/> offers to open it on workspace N, and its new window is told from the others
     /// by the program that opens it (<see cref="Associations"/>). Null for results that don't open a window this way.</summary>

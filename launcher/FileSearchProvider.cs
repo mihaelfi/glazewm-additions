@@ -334,11 +334,14 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
             list.Add(new ProviderResult(Item(path, Path.GetFileName(path.TrimEnd('\\')), folder, null, null), default));
         }
 
-        // What the user opened anywhere (Windows' Recent items), under its own header; newest first.
+        // What the user opened anywhere (Windows' Recent items), under its own header; newest first. Paths taken off with
+        // Remove from Recent (home.hiddenRecent) stay off.
         var items = Opened.Items;
+        var hidden = settings?.Current.Home.HiddenRecent is { Count: > 0 } paths ? paths.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
         for (int i = 0; i < items.Count; i++)
         {
             var (path, folder, opened, isUnchecked) = items[i];
+            if (hidden is not null && hidden.Contains(path)) continue;
             if (isUnchecked)
             {
                 var state = Existence.Get(path);

@@ -772,6 +772,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Indexed file | Open (↵), or Open with *your Enter app* (↵) then Open with default app · Open file location (Ctrl+↵) · Open with › (see below) · Run as administrator (Ctrl+Shift+↵; `.exe`, `.bat`, `.cmd`, `.com`, `.msi`) · Open shell in its folder › (the same six rows) · Copy path (Ctrl+C) · Copy name |
 | Environment variable (`%`) | A folder: Open · Copy value · Copy `%NAME%` · Open shell here › · Open file location. A file: as an indexed file, then Copy `%NAME%`. Other values: Copy value (↵) · Copy `%NAME%`. All: Edit environment variables · aliases (an extended kind, with `aliasesEverywhere`) |
 | Command (`>`) | Run (↵) · for a GlazeWM command, Copy command; its subtitle names the key GlazeWM's config binds to it (`GlazeWM · focused window · Alt+F`), once the Keys scope has read the config |
+| A home screen row in Recent or Recently opened | Also: Remove from Recent (Ctrl+Delete; the launcher stays open and the home screen redraws). Recent: its score goes, so it leaves Recent until you use it again (what was learned for typed text, and pins, stay). A file or folder also goes on `home.hiddenRecent`, which keeps it out of Recently opened; Windows' own Recent items aren't touched. Settings › Home screen › Show them again clears that list |
 | Every result that can have aliases (see Aliases) | Also, last: Add alias… (text entry) · Aliases › (when it has any; Enter on one removes it). Added by `SearchEngine.ActionsFor` from the result's `AliasKey` |
 | Browser tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Copy URL (when the URL is known; "Copy URL (guessed from History)" for a background tab) |
 | Explorer tab | Switch to tab (↵) · Bring window to this workspace (when elsewhere) · Move window to workspace › · Open shell here › (the six shells, Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; folders on this PC) · Copy path |
@@ -994,6 +995,8 @@ described below.
 - `actions.consistent` (default `false`): one meaning per chord on every kind of result and one Ctrl+K order (see Result
   actions, "Consistent shortcuts"). Off: each kind keeps its own Ctrl+↵ and order, as before.
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
+- `home.hiddenRecent` (default `[]`): paths taken off the home screen with Remove from Recent; Recently opened leaves them
+  out (up to 500, oldest dropped first). Settings › Home screen › Show them again empties it.
 - `search.providers.webSearch` (default `true`) and `search.webSearchUrl` (default Bing): web search after `??`. An
   address that isn't http or https or lacks `{query}` is kept as written but searches with the default (the settings
   window refuses it). Empty means the default.
@@ -1790,6 +1793,10 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     Shift to stay. Tabs move their window with `@N` and Ctrl+1–9 (+Shift stay). `@3` alone still shows just Go to
     workspace 3. Left out: commands, keys, calculator, clipboard, web search (a URL opens in the browser's existing
     window) and plugin items.
+  - **Remove from Recent** (`Search.cs` `RemoveFromRecent`/`ResultItem.HomeList`, `UsageStore.ForgetRecent`, `Settings.cs`
+    `home.hiddenRecent`, `SettingsStore.cs`, `FileSearchProvider.Recents`, Home screen page, `SettingsIndex.cs`): Ctrl+Delete
+    (or Ctrl+K) on a home screen row of Recent or Recently opened takes it off; a mistaken or private file no longer stays
+    for weeks. Ranking › Forget usage stays as the full reset.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

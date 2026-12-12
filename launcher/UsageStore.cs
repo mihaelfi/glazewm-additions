@@ -525,6 +525,21 @@ internal sealed class UsageStore : IDisposable
         ScheduleSave();
     }
 
+    /// <summary>"Remove from Recent": the score behind the home screen's Recent rows (<paramref name="usageKey"/>, and its
+    /// per-workspace rows), so it leaves Recent until it's used again. What was learned for typed text and pins stay.</summary>
+    public void ForgetRecent(string usageKey)
+    {
+        lock (_gate)
+        {
+            RemoveScore(usageKey);
+            var suffix = "|" + usageKey;
+            foreach (var key in _entries.Keys.Where(k => k.StartsWith("ws:", StringComparison.Ordinal) && k.EndsWith(suffix, StringComparison.Ordinal)).ToList())
+                RemoveScore(key);
+            _typical = null;
+        }
+        ScheduleSave();
+    }
+
     /// <summary>"Reset learned ordering": every query pair and pin. Item scores (the home screen's Recent) and the log stay.</summary>
     public void ResetLearned()
     {

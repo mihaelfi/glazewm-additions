@@ -215,6 +215,8 @@ internal sealed class SettingsStore : IDisposable
         home.Recent = Math.Clamp(home.Recent, 0, HomeSettings.MaxRows);
         home.RecentlyOpened = Math.Clamp(home.RecentlyOpened, 0, HomeSettings.MaxRows);
         home.OpenWindows = Math.Clamp(home.OpenWindows, 0, HomeSettings.MaxOpenWindows);
+        home.HiddenRecent = (home.HiddenRecent ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).TakeLast(HomeSettings.MaxHidden).ToList();
         var search = s.Search ??= new();
         search.Providers ??= new();
         var sizes = search.SectionSizes ??= new();

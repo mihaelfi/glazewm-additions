@@ -90,10 +90,31 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     {
         var own = Chords.WithShared(WithWorkspaceTarget(item, item.Actions(context), context));
         var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
+        if (RemoveFromRecent(item) is { } remove) own = [.. own, remove];
         IReadOnlyList<ResultAction> all = item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)
             ? ranking is null ? own : [.. own, ranking]
             : [.. own, .. ActionKits.Aliases(aliases, key, item.AliasTitle ?? item.Title), .. ranking is null ? [] : new[] { ranking }];
         return Options.Actions.Consistent ? ActionContract.Apply(all) : all;
+    }
+
+    private const string RecentList = "Recent";
+
+    /// <summary>Remove from Recent (Ctrl+Delete) on a home screen row of Recent or Recently opened: its score goes (it
+    /// comes back once used again), and a path is also hidden from Recently opened (<c>home.hiddenRecent</c>).</summary>
+    private ResultAction? RemoveFromRecent(ResultItem item)
+    {
+        if (item.HomeList is not { } list) return null;
+        var path = item.LaunchTarget is { } target && Path.IsPathFullyQualified(target) ? target : null;
+        if (list != RecentList && path is null) return null;
+        return new ResultAction("Remove from Recent", Glyphs.Remove, () =>
+            {
+                if (list == RecentList) usage.ForgetRecent(item.UsageKey);
+                if (path is not null && settings is not null)
+                    settings.Update(s => { if (!s.Home.HiddenRecent.Contains(path, StringComparer.OrdinalIgnoreCase)) s.Home.HiddenRecent.Add(path); });
+                return Task.CompletedTask;
+            },
+            AlsoShortcut: Chords.Remove, Flags: ActionFlags.KeepOpen | ActionFlags.NoUsage, ThenQuery: "", Id: "recent.remove",
+            Detail: list == RecentList ? "until you use it again" : "Windows' list stays as it is");
     }
 
     /// <summary>Opens results on a workspace (<see cref="OpenOn"/>); set by the app, null in tests that don't need it.</summary>
@@ -302,7 +323,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 .ThenBy(entry => entry.Result.Item.Title, StringComparer.OrdinalIgnoreCase)
                 .Take(options.Home.OpenWindows).Select(entry => entry.Result.Item).ToList();
             var rows = pinned;
-            if (recentItems.Count > 0) rows.AddRange([ResultItem.Header("Recent"), .. recentItems]);
+            foreach (var item in recentItems) item.HomeList = RecentList;
+            foreach (var (name, items) in homeSections) foreach (var item in items) item.HomeList = name;
+            if (recentItems.Count > 0) rows.AddRange([ResultItem.Header(RecentList), .. recentItems]);
             foreach (var (name, items) in homeSections)
                 if (items.Count > 0) rows.AddRange([ResultItem.Header(name, "? for all"), .. items]);
             if (openItems.Count > 0) rows.AddRange([ResultItem.Header("Open windows"), .. openItems]);

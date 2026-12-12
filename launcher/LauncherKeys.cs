@@ -197,7 +197,7 @@ internal static class LauncherKeys
     public static readonly LauncherKey Admin = new("chord.admin", "Run as administrator", [], Shown: [Words(Chords.Admin)]);
     public static readonly LauncherKey Workspace = new("chord.workspace", "Send to workspace N (Shift: stay here)", [], Shown: ["Ctrl+0–9"]);
     public static readonly LauncherKey Close = new("chord.close", "Close the selected window", [], Shown: [Words(Chords.Close)]);
-    public static readonly LauncherKey Remove = new("chord.remove", "Forget the selected clipboard entry", [], Shown: ["Ctrl+Del"]);
+    public static readonly LauncherKey Remove = new("chord.remove", "Remove it from a list: a clipboard entry, or a home screen row from Recent", [], Shown: ["Ctrl+Del"]);
     public static readonly LauncherKey CopyMain = new("chord.copy", "Copy the result's path, address or value (no text selected in the box)", [],
         Shown: [Words(Chords.Copy)]);
     public static readonly LauncherKey LocationKey = new("chord.location", "Open its file location in Explorer", [], Shown: [Words(Chords.Location)]);

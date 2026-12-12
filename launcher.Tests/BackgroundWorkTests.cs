@@ -136,6 +136,13 @@ public class BackgroundWorkTests
         var row = Assert.Single(provider.Search(Home()));
         Assert.Equal("Recently opened", row.HomeSection);
         Assert.Equal("budget.xlsx", row.Item.Title);
+
+        // Remove from Recent put it on home.hiddenRecent: it stays off.
+        var settings = TestData.Settings(dir, $$"""{ "home": { "hiddenRecent": [{{System.Text.Json.JsonSerializer.Serialize(target.ToUpperInvariant())}}] } }""");
+        provider = new FileSearchProvider(new IndexClient(), TestData.Shell(), settings) { Opened = recent, Existence = existence };
+        provider.Search(Home());
+        Assert.True(SpinWait.SpinUntil(() => existence.Get(target) is not null, Wait));
+        Assert.Empty(provider.Search(Home()));
     }
 
     // ---- icons --------------------------------------------------------------------------------------
