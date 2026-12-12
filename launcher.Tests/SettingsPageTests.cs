@@ -323,7 +323,7 @@ public sealed class SettingsPageTests : IDisposable
         var rows = engine.Search(Query.Parse("sound"), TestData.Snapshot());
         Assert.Equal("Top hit", rows[0].Title);
         Assert.Equal("Sound", rows[1].Title);
-        Assert.Contains(rows, r => r.IsHeader && r.Title == "Settings" && r.Subtitle == "$ for all");
+        Assert.Contains(rows, r => r.IsHeader && r.Title == "Windows settings" && r.Subtitle == "$ for all");
 
         Assert.True(_settings.Update(s => s.Search.SectionSizes.Settings = 0));
         Assert.Empty(engine.Search(Query.Parse("sound"), TestData.Snapshot()));

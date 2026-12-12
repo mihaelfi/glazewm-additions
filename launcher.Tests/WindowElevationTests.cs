@@ -46,7 +46,7 @@ public sealed class WindowElevationTests : IDisposable
 
         var list = WindowActions();
 
-        Assert.Equal(["Focus window", "Move to workspace", "Open file location", "Open another as administrator",
+        Assert.Equal(["Switch to window", "Move to workspace", "Open file location", "Open another as administrator",
             "Restart as administrator", "Copy title", "Copy exe path", "Close window", "End task"], list.Select(a => a.Title));
         var restart = list.Single(a => a.Title == "Restart as administrator");
         Assert.Null(restart.Shortcut);
@@ -71,7 +71,7 @@ public sealed class WindowElevationTests : IDisposable
         var list = ActionKits.Window(_actions, TestData.Window("hosts", "notepad", "12"), Exe, Context());
         var focus = list[0];
 
-        Assert.Equal("Focus window", focus.Title);
+        Assert.Equal("Switch to window", focus.Title);
         Assert.Equal("Bring to this workspace", ResultAction.ForEnterInList(list, focus, ModifierKeys.Control).Title);
         Assert.Same(focus, ResultAction.ForEnterInList(list, focus, ModifierKeys.None));
     }
@@ -94,7 +94,7 @@ public sealed class WindowElevationTests : IDisposable
         _settings.RunAsAdmin = false;
         var window = TestData.Window("hosts", "notepad", "11");
 
-        Assert.Equal(["Focus window", "Move to workspace", "Open file location", "Copy title", "Copy exe path", "Close window", "End task"],
+        Assert.Equal(["Switch to window", "Move to workspace", "Open file location", "Copy title", "Copy exe path", "Close window", "End task"],
             WindowActions(window).Select(a => a.Title));
         Assert.False(_elevation.IsElevated(window));
     }

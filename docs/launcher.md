@@ -754,18 +754,18 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   replaces the result-list shortcuts on digits, so Ctrl+N labels aren't shown on rows; in a workspace submenu row N is still
   workspace N. On the result list Ctrl+1…9 still sends to a workspace.
 - **The other shortcuts shown on rows work inside the list too**, whichever row is highlighted: Ctrl+↵ runs the level's
-  Ctrl+↵ action (Bring to this workspace on a window, not the highlighted Focus window), Ctrl+Shift+↵ its own action or
+  Ctrl+↵ action (Bring to this workspace on a window, not the highlighted Switch to window), Ctrl+Shift+↵ its own action or
   Ctrl+↵'s Shift variant, Ctrl+W closes (`ResultAction.ForEnterInList`, `TryShortcut`). A chord no action has, plain ↵ and
   Shift+↵ run the highlighted row; a click runs the clicked row even with Ctrl held. Actions that need confirming never
   run from a chord.
 
 | Result | Actions (shortcut) |
 |---|---|
-| App | Focus open window / Focus next open window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
-| Window | Focus window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · while GlazeWM runs, as the `#` list has them: Move to monitor › (2+ monitors), Toggle floating, Toggle fullscreen, Minimize, Keep on top / Stop keeping on top · Copy title (Ctrl+C) · Copy exe path · Close window (Ctrl+W) · End task |
+| App | Switch to its window / Switch to its next window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
+| Window | Switch to window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · while GlazeWM runs, as the `#` list has them: Move to monitor › (2+ monitors), Toggle floating, Toggle fullscreen, Minimize, Keep on top / Stop keeping on top · Copy title (Ctrl+C) · Copy exe path · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay); browser or Explorer tab: Move window to workspace N (↵, selects the tab there; Shift+↵ stay); file, `.exe`, shortcut, known or indexed folder, typed path, environment variable with a path, favorite (a new browser window) and Windows Settings page: Open on workspace N (↵ switches there first; Shift+↵ opens it here and sends its new window there). Commands, keys, the calculator, the clipboard, web search and plugin items don't take `@N`; with nothing else matching, the footer says which kinds do |
 | The window in front (`#`, the home row) | Move to workspace › (↵ on the unfiltered list opens it; Ctrl+1–9 on the home row, +Shift stay) · Explorer only: its selection (Copy selected path / Copy N selected paths, one per line; one file: Open with ›, Run as administrator Ctrl+Shift+↵ for programs; Open selected in VS Code) and its folder (Open shell here › with Terminal Ctrl+↵, Copy folder path, Duplicate this folder, Open folder in VS Code) · Move to monitor › (with 2+ monitors: the workspace shown there; Shift+↵ stay) · Toggle floating · Toggle fullscreen · Minimize · Keep on top / Stop keeping on top · Copy title · Copy exe path · Open file location · Open another / Restart as administrator · Close window (Ctrl+W) · End task. A window GlazeWM doesn't manage (or GlazeWM not running) gets only Copy title, Copy exe path, Open file location, the administrator rows, Close (`WM_CLOSE`) and End task |
-| Known folder (Downloads, Documents…) | Open in File Explorer (↵; with `folders.openIn = tab` Shift+↵ Open in new window) · for a real path: Open shell here › (Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; not on a network share) · Open file location · Copy path · aliases |
+| Known folder (Downloads, Documents…) | Open (↵, in File Explorer; with `folders.openIn = tab` Shift+↵ Open in new window) · for a real path: Open shell here › (Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; not on a network share) · Open file location · Copy path · aliases |
 | Command | Run (↵) |
 | Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
 | Indexed folder | Open (↵; with `folders.openIn = tab` in an Explorer tab, and Shift+↵ Open in new window) · Open shell here › (Terminal Ctrl+↵, Terminal as administrator Ctrl+Shift+↵, PowerShell 7, Command Prompt, each also as administrator) · Open file location · Copy path · Exclude from the index (↵ twice; GlazeIndex `exclude`: search skips it, its size still counts) or, on a folder shown as excluded while browsing, Include in the index again |
@@ -1809,6 +1809,12 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     extension's tabs (a `url` item naming its window) get Bring window to this workspace and Move window to workspace ›
     (Ctrl+1–9) back, which they lost against the built-in tab rows; actions may give a `detail` and a Shift variant
     (`shifted`); a query search that keeps timing out says so in its scope. Old plugins work as before.
+  - **One set of verbs** (`ActionKits.cs`, `Sections.cs`, `PluginSearchProvider.cs`): anything already open is "Switch to"
+    (Switch to window, Switch to its window, Switch to tab; was Focus window, Focus open window), a known folder's Enter is
+    Open like every other folder (was Open in File Explorer). The Windows chip and section are now **Open windows** (its
+    "Show all" row too) and the Settings chip and section **Windows settings**, so "Windows" and "Settings" no longer mean
+    three things (Windows actions, Windows Settings, launcher settings). Copy rows already read "Copy <thing>"; Remove is
+    for lists, Delete for data. Section keys in settings.json are unchanged.
 - **Files in dependency and build folders rank lower** (`BuildFolderRule.cs` new, `FileSearchProvider.cs`, `Search.cs`
   `Ranked.CompareGroup`, `ResultItem.RankedLowerIn`/`WithRankNote`, `RankingActions.cs`, `SearchSettings.cs`,
   `SettingsStore.cs`, Search & ranking page, `SettingsIndex.cs`): on the live launcher `cot` sometimes made

@@ -131,7 +131,7 @@ public sealed class HiddenWindowTests : IDisposable
         var open = TestData.Window("Signal", "signal", "13");
         var withOpen = Assert.Single(provider.Search(Context("signal", TestData.Snapshot(open)))).Item;
         Assert.Equal("● 13", withOpen.Badge);
-        Assert.Equal("Focus open window", withOpen.Actions!(new ActionContext(TestData.Snapshot(open), null))[0].Title);
+        Assert.Equal("Switch to its window", withOpen.Actions!(new ActionContext(TestData.Snapshot(open), null))[0].Title);
         Assert.NotEqual(window.Handle, open.Handle);
     }
 

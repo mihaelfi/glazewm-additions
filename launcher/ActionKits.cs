@@ -63,7 +63,7 @@ internal static class ActionKits
         }
         else if (running.Count > 0)
         {
-            list.Add(new ResultAction(running.Count == 1 ? "Focus open window" : "Focus next open window", Glyphs.Switch,
+            list.Add(new ResultAction(running.Count == 1 ? "Switch to its window" : "Switch to its next window", Glyphs.Switch,
                 () => actions.FocusOrCycle(running, ctx.Wm), Glance: running.Count == 1 ? FocusGlance(ctx.Wm, running[0], here) : null,
                 Id: "app.focus"));
             list.Add(new ResultAction("Open new window", Glyphs.OpenNew, () => { actions.Launch(app); return Task.CompletedTask; },
@@ -133,7 +133,7 @@ internal static class ActionKits
         }
         else
         {
-            list.Add(new ResultAction("Focus window", Glyphs.Switch, () => actions.FocusWindow(window), Glance: FocusGlance(ctx.Wm, window, here),
+            list.Add(new ResultAction("Switch to window", Glyphs.Switch, () => actions.FocusWindow(window), Glance: FocusGlance(ctx.Wm, window, here),
                 Id: "window.focus"));
         }
 
@@ -400,7 +400,7 @@ internal static class ActionKits
     /// indexed folder has when it's a real path: a shell in it (not on a network share), its location and Copy path.</summary>
     public static IReadOnlyList<ResultAction> KnownFolder(string path)
     {
-        var list = new List<ResultAction>(4) { OpenFolder("Open in File Explorer", path, () => Actions.OpenShellItem(path)) };
+        var list = new List<ResultAction>(4) { OpenFolder("Open", path, () => Actions.OpenShellItem(path)) };
         if (!Path.IsPathFullyQualified(path)) return list;
         if (!path.StartsWith(@"\\", StringComparison.Ordinal)) list.Add(ShellMenu(path, "Open shell here", mainShortcuts: true));
         list.Add(ShowInFolder(path));

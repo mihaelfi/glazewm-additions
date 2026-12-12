@@ -139,7 +139,7 @@ public sealed class SearchOptionsTests : IDisposable
             new FakeProvider(ResultKind.App, [TestData.Hit("top", MatchQuality.Exact, 1000), .. new[] { "r1", "r2", "r3" }.Select(k => TestData.Hit(k, MatchQuality.None))]),
             new FakeProvider(ResultKind.File, new ProviderResult(TestData.Item("opened"), default, HomeSection: "Recently opened", HomeRank: 1)));
 
-        Assert.Equal(["Top hit", "top", "Windows", "win0", "win1", "Show all 5 windows"],
+        Assert.Equal(["Top hit", "top", "Open windows", "win0", "win1", "Show all 5 open windows"],
             Titles(engine.Search(Query.Parse("x"), TestData.Snapshot())));
         Assert.Equal(["Recent", "r1", "r2", "Open windows", "win0", "win1", "win2"],
             Titles(engine.Search(Query.Parse(""), TestData.Snapshot())));
@@ -183,7 +183,7 @@ public sealed class SearchOptionsTests : IDisposable
     [Fact]
     public void The_home_footer_lists_the_available_prefixes()
     {
-        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   % env   > commands   $ settings   = calculator   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",
+        Assert.Equal("Type to search   . apps   < windows and tabs   ^ tabs   ? files   % env   > commands   $ Windows settings   = calculator   ! keys   \" clipboard   * loose   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter(Scopes.List.Select(s => s.Scope)));
         Assert.Equal("Type to search   . apps   < windows and tabs   > commands   * loose   Ctrl+Tab scope   Esc close",
             Scopes.HomeFooter([SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Commands]));
@@ -323,7 +323,7 @@ public sealed class SearchOptionsTests : IDisposable
             new FakeProvider(ResultKind.Command, TestData.Hit("c0")),
             new FakeProvider(ResultKind.File, TestData.Hit("f0")));
 
-        Assert.Equal(["Top hit", "w0", "Commands", "c0", "Files and folders", "f0", "Apps", "a0", "a1", "Windows", "w1"],
+        Assert.Equal(["Top hit", "w0", "Commands", "c0", "Files and folders", "f0", "Apps", "a0", "a1", "Open windows", "w1"],
             Titles(engine.Search(Query.Parse("x"), TestData.Snapshot())));
     }
 

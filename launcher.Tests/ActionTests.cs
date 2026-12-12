@@ -215,7 +215,7 @@ public sealed class ActionTests : IDisposable
         Assert.Equal(["folder.open", "shell.menu", "path.location", "path.copy"], ActionKits.KnownFolder(@"C:\Users\me\Downloads").Select(a => a.Id));
         Assert.Equal(["folder.open", "path.location", "path.copy"], ActionKits.KnownFolder(@"\\server\home\me\Documents").Select(a => a.Id));
         Assert.Equal(["folder.open"], ActionKits.KnownFolder("::{645FF040-5081-101B-9F08-00AA002F954E}").Select(a => a.Id));
-        Assert.Equal("Open in File Explorer", ActionKits.KnownFolder(@"C:\Users\me\Downloads")[0].Title);
+        Assert.Equal("Open", ActionKits.KnownFolder(@"C:\Users\me\Downloads")[0].Title);
     }
 
     [Fact]
@@ -316,13 +316,13 @@ public sealed class ActionTests : IDisposable
         var one = ActionKits.App(_actions, App(), [TestData.Window("e", "editor", "12")], Context());
         var two = ActionKits.App(_actions, App(), [TestData.Window("e", "editor"), TestData.Window("f", "editor")], Context());
 
-        Assert.Equal(["Focus open window", "Open new window", "Open on workspace", "Bring to this workspace",
+        Assert.Equal(["Switch to its window", "Open new window", "Open on workspace", "Bring to this workspace",
             "Move to workspace", "Run as administrator", "Open file location"], Titles(one));
         Assert.Equal("Switch to ws 12", one[0].Glance);
         Assert.Null(one[0].Shortcut);
         Assert.Equal(KeyChord.CtrlEnter, one[1].Shortcut);
         Assert.Null(one[3].Shortcut);
-        Assert.Equal("Focus next open window", two[0].Title);
+        Assert.Equal("Switch to its next window", two[0].Title);
         Assert.DoesNotContain(two, action => action.Title == "Bring to this workspace");
     }
 
@@ -451,7 +451,7 @@ public sealed class ActionTests : IDisposable
 
         var list = ActionKits.Window(_actions, window, @"C:\Program Files\Editor\editor.exe", Context());
 
-        Assert.Equal(["Focus window", "Bring to this workspace", "Move to workspace", "Open file location", "Copy title", "Copy exe path",
+        Assert.Equal(["Switch to window", "Bring to this workspace", "Move to workspace", "Open file location", "Copy title", "Copy exe path",
             "Close window", "End task"], Titles(list));
         Assert.Equal("Switch to ws 12", list[0].Glance);
         Assert.Equal(KeyChord.CtrlEnter, list[1].Shortcut);
@@ -468,7 +468,7 @@ public sealed class ActionTests : IDisposable
     {
         var list = ActionKits.Window(_actions, TestData.Window("Doc", "editor", "11"), null, Context());
 
-        Assert.Equal(["Focus window", "Move to workspace", "Copy title", "Close window", "End task"], Titles(list));
+        Assert.Equal(["Switch to window", "Move to workspace", "Copy title", "Close window", "End task"], Titles(list));
         Assert.Equal("Focus", list[0].Glance);
     }
 

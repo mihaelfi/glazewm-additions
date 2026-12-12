@@ -438,7 +438,7 @@ public sealed class RankingTests : IDisposable
 
         Assert.Equal([
             "Top hit", "w0",
-            "Windows", "w1", "w2", "w3", "w4", "w5", "Show all 7 windows",
+            "Open windows", "w1", "w2", "w3", "w4", "w5", "Show all 7 open windows",
             "Apps", "a0", "a1", "a2", "a3",
             "Browser tabs", "t0", "t1", "t2", "Show all 5 browser tabs",
             "Commands", "c0",

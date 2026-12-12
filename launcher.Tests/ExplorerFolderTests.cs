@@ -120,12 +120,12 @@ public sealed class ExplorerFolderTests : IDisposable
 
         UseMode(null);
         var window = Assert.Single(provider.Search(Search())).Item.Actions(ctx);
-        Assert.Equal("Open in File Explorer", window[0].Title);
+        Assert.Equal("Open", window[0].Title);
         Assert.Null(window[0].Shifted);
 
         UseMode("""{ "folders": { "openIn": "tab" } }""");
         var tab = Assert.Single(provider.Search(Search())).Item.Actions(ctx);
-        Assert.Equal("Open in File Explorer", tab[0].Title);
+        Assert.Equal("Open", tab[0].Title);
         Assert.Equal("Open in new window", tab[0].Shifted?.Title);
     }
 

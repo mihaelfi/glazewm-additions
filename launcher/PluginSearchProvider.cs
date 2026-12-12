@@ -491,7 +491,8 @@ internal static class PluginActions
                         if (WindowActionId(action) is { } id) yield return (id, action);
                 }
                 else if (PluginWindows.FindUnmanaged(reference) != IntPtr.Zero)
-                    yield return ("window.focus", new ResultAction("Focus window", "\uE8A7", () => FocusAsync(reference, ctx, services)));
+                    yield return ("window.focus", new ResultAction("Switch to window", Glyphs.Switch, () => FocusAsync(reference, ctx, services),
+                        Id: "window.focus"));
                 break;
 
             case PluginBase.Text when item.Text is { } text && services.Paster is { } paster:
