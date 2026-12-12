@@ -27,9 +27,15 @@ internal sealed record FeatureMatch(FeatureDefinition Feature, int Score, int Ve
     /// <summary>Independent signals: a literal or exact title, a verb, an object, a qualifier, a phrase.</summary>
     public int Signals => (Literal ? 1 : 0) + (Verb > 0 ? 1 : 0) + (Object > 0 ? 1 : 0) + (Qualifier > 0 ? 1 : 0) + (Phrase > 0 ? 1 : 0);
 
-    /// <summary>The typed words it matched, in typed order ("move · window · other screen").</summary>
-    public string Because(string text) => string.Join(" · ", Spans.OrderBy(s => s.Start)
-        .Where(s => s.Start + s.Length <= text.Length).Select(s => text.Substring(s.Start, s.Length)).Distinct(StringComparer.OrdinalIgnoreCase));
+    /// <summary>The typed words it matched, in typed order ("send · window · other screen"); a word inside a matched
+    /// phrase is said once, with the phrase.</summary>
+    public string Because(string text)
+    {
+        var spans = Spans.Where(s => s.Start + s.Length <= text.Length).Distinct().ToList();
+        return string.Join(" · ", spans
+            .Where(s => !spans.Any(o => o != s && o.Start <= s.Start && o.Start + o.Length >= s.Start + s.Length))
+            .OrderBy(s => s.Start).Select(s => text.Substring(s.Start, s.Length)).Distinct(StringComparer.OrdinalIgnoreCase));
+    }
 }
 
 /// <summary>A question's matches, best first. <see cref="Negated"/>: it says "don't", "not"… ; <see cref="Conflicting"/>:
@@ -282,9 +288,13 @@ internal sealed class FeatureMatcher
     private static readonly Regex Digits = new(@"\d+", RegexOptions.Compiled);
     private static readonly Regex Extension = new(@"\*\.[a-z0-9]+", RegexOptions.Compiled);
 
+    /// <summary>Where a window goes: a workspace or a monitor, two different things. A question naming one costs a feature
+    /// that only knows the other as much as the opposite direction does.</summary>
+    private static readonly string[] Places = [FeatureWords.Canonical("workspace"), FeatureWords.Canonical("monitor")];
+
     private sealed class Compiled
     {
-        public required HashSet<string> Verbs, Objects, Qualifiers, Vocabulary, TitleWords;
+        public required HashSet<string> Verbs, Objects, Qualifiers, Vocabulary, TitleWords, Destinations;
         public required List<string[]> Phrases;
         public required string TitleKey;
         public required HashSet<string> Literals, LiteralParts;
@@ -353,6 +363,7 @@ internal sealed class FeatureMatcher
         return new Compiled
         {
             Verbs = verbs, Objects = objects, Qualifiers = qualifiers, Vocabulary = vocabulary, TitleWords = titleWords,
+            Destinations = [.. Places.Where(p => objects.Contains(p) || qualifiers.Contains(p))],
             Phrases = phrases, TitleKey = string.Join(' ', Meaningful(feature.Title)), Literals = literals, LiteralParts = parts,
         };
     }
@@ -379,7 +390,10 @@ internal sealed class FeatureMatcher
             }
         var keys = words.Select(w => w.Key).ToArray();
         bool negated = words.Any(w => w.Negation);
-        bool here = keys.Contains("here"), other = keys.Contains("other");
+        bool here = keys.Contains(FeatureWords.Here), other = keys.Contains("other");
+        // The one place the question names (a workspace or a monitor), or null for none or both.
+        var named = Places.Where(keys.Contains).ToList();
+        string? place = named.Count == 1 ? named[0] : null;
         var meaningful = words.Where(w => !w.Filler && !w.Negation).ToList();
         int distinct = meaningful.Select(w => w.Key).Distinct(StringComparer.Ordinal).Count();
         var literal = LiteralKey(display);
@@ -417,7 +431,8 @@ internal sealed class FeatureMatcher
                 }
             int known = meaningful.Select(w => w.Key).Distinct(StringComparer.Ordinal).Count(c.Vocabulary.Contains);
             int coverage = distinct == 0 ? 0 : (int)Math.Round(CoveragePoints * (double)known / distinct, MidpointRounding.AwayFromZero);
-            int penalty = (c.Qualifiers.Contains("here") && other && !here) || (c.Qualifiers.Contains("other") && here && !other) ? Contradiction : 0;
+            int penalty = (c.Qualifiers.Contains("here") && other && !here) || (c.Qualifiers.Contains("other") && here && !other)
+                || (place is not null && c.Destinations.Count > 0 && !c.Destinations.Contains(place)) ? Contradiction : 0;
             int total = verb + obj + qualifier + phrase + coverage - penalty;
             // The exact title (its words, any filler aside) scores full, keeping its parts for the explanation.
             bool exactTitle = title.Length > 0 && title == c.TitleKey;

@@ -1729,6 +1729,7 @@ vocabulary. Only ids are reported, never search text from a real machine.
 | `8bdd351` S2, first build (vocabulary from the dev split and the feature titles; holdout untuned) | S2 matcher | 175 / 179 | 21 / 24 | 0.982 / 0.669 | — |
 | `8bdd351` S2, after fixing dev-split misses (holdout not used for tuning) | S2 matcher (Help as shown, typos on) | 180 / 180 | 22 / 25 | 1.000 / 0.696 | — |
 | `1e3e718` / `fc350b4` S3, `search.featureSuggestions` on | "How to…" offer in All | offered 131 of 180, all right | offered 8 of 36, 7 right | — | 0 |
+| after the live check (naming a monitor or a workspace counts against the other) | Help as shown / offer in All | 180 / 180; offered 132 of 180, all right | 22 / 25; offered 8 of 36, 7 right | 1.000 / 0.696 | 0 |
 
 Timing (Release, warmed, one PC). Baseline: D4 word search 0.036 ms median per question over 46 features (0.21 ms with
 546); `SearchPerfTests` plain median 1.02 / 1.20 / 1.26 ms, p95 8.3–9.2 ms (three runs). Final: the S2 matcher with typos
@@ -1892,6 +1893,9 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
     default.
   - **S4, whole-journey checks** (new `JourneyTests.cs`): the decision and what each remaining miss needs are in Tests ›
     Feature-search benchmark. Left: the live checks in the backlog (screen reader, narrow layouts, the human trial D5).
+  - **After the live check** (`FeatureMatcher.cs`): `move window to other screen` showed "Try *…" because Move this window
+    tied with Move a window to another monitor; a question that names a monitor or a workspace now costs a feature that
+    only knows the other one 40 points, as the opposite direction does, and the matched words name a phrase once.
 - **Consistency and discovery** (the 2026-12-09 consistency audit's top 15 plus roadmap D1–D4, one commit each; decisions
   agreed with the user 2026-12-12):
   - **Stable action IDs, one glyph per verb, one confirm wording** (`ResultActions.cs` `ResultAction.Id`, new `Glyphs.cs`

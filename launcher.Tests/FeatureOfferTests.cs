@@ -18,6 +18,7 @@ public sealed class FeatureOfferTests : IDisposable
 
     [Theory]
     [InlineData("send this window to the other screen", "window.monitor")]
+    [InlineData("move window to other screen", "window.monitor")]          // "move window" alone would be Move this window
     [InlineData("how do I keep a window above the others", "window.top")]
     [InlineData("\u201Ckeep this window on top\u201D please", "window.top")] // smart punctuation
     [InlineData("I\u2019d like to paste without formatting", "clipboard.plain")]

@@ -40,6 +40,9 @@ public sealed class FeatureMatcherTests
     {
         Assert.Equal("window.monitor", Top("move to monitor two"));
         Assert.Equal("window.move", Top("move to workspace two"));
+        // Naming the other place costs a feature as much as the opposite direction.
+        Assert.Equal(FeatureMatcher.Contradiction,
+            Matcher.Match("move window to other screen").Ranked.Single(m => m.Feature.Id == "window.move").Penalty);
         // "desktop" is a workspace only with a move or go: alone it's something to search for.
         Assert.Equal("workspace.go", Top("switch desktop"));
         Assert.NotEqual("workspace.go", Top("desktop"));
@@ -118,6 +121,8 @@ public sealed class FeatureMatcherTests
         Assert.Contains("send", because);
         Assert.Contains("window", because);
         Assert.Contains("screen", because);
+        Assert.Equal(because.Split(" · ").Length, because.Split(" · ").Distinct().Count());
+        Assert.DoesNotContain("other · other", because);
     }
 
     [Fact]
