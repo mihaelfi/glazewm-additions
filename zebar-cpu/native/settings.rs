@@ -55,6 +55,10 @@ pub struct Settings {
     pub show_internet_status: bool,
     /// The bar keeps each monitor's displayed workspace in view when its workspace strip overflows.
     pub keep_workspace_in_view: bool,
+    /// Right-click (or the Menu key) on a workspace button opens the window picker for that workspace.
+    pub workspace_window_list: bool,
+    /// A small window count beside a repeated app's icon on the workspace buttons.
+    pub workspace_app_counts: bool,
 }
 
 /// What a screen profile keeps for its screen setup; everything else in `Settings` is shared.
@@ -148,6 +152,8 @@ impl Default for Settings {
             repeat_timer_chime: true,
             show_internet_status: true,
             keep_workspace_in_view: true,
+            workspace_window_list: true,
+            workspace_app_counts: false,
         }
     }
 }

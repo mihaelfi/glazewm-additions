@@ -1,10 +1,16 @@
-import { ContainerType, WmClient, WmEventType, type SplitContainer, type Window, type Workspace } from 'glazewm';
+import { WmClient, WmEventType, type SplitContainer, type Window, type Workspace } from 'glazewm';
+
+/** GlazeWM's container type of a window (ContainerType.WINDOW), compared as text so the pure helpers run in tests. */
+export const isWindow = (container: Workspace | SplitContainer | Window): container is Window =>
+  (container.type as string) === 'window';
 
 export interface WorkspaceApp {
   key: string;
   label: string;
   glyph?: string;
   initials?: string;
+  /** Windows of this app in the workspace; set by `appsInWorkspace`. */
+  count?: number;
 }
 
 const knownApps: [label: string, glyph: string, processes: string[]][] = [
@@ -105,23 +111,39 @@ export function appForProcess(processName: string): WorkspaceApp | null {
 }
 
 export function appsInWorkspace(workspace: Workspace): WorkspaceApp[] {
+  const counts = new Map<string, number>();
   const apps = new Map<string, WorkspaceApp>();
 
   function visit(container: Workspace | SplitContainer | Window) {
-    if (container.type === ContainerType.WINDOW) {
+    if (isWindow(container)) {
       const app = appForProcess(container.processName);
-      if (app && !apps.has(app.key)) apps.set(app.key, app);
+      if (!app) return;
+      counts.set(app.key, (counts.get(app.key) ?? 0) + 1);
+      if (!apps.has(app.key)) apps.set(app.key, app);
       return;
     }
     for (const child of container.children) visit(child);
   }
 
   visit(workspace);
-  return [...apps.values()].sort((left, right) => left.label.localeCompare(right.label));
+  return [...apps.values()]
+    .map(app => ({ ...app, count: counts.get(app.key) ?? 1 }))
+    .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-export function watchWorkspaceApps(onApps: (apps: Map<string, WorkspaceApp[]> | null) => void) {
-  const client = new WmClient();
+/** `Google Chrome (3 windows)`, or just the name for one window. */
+export const appWithCount = (app: WorkspaceApp) =>
+  (app.count ?? 1) > 1 ? `${app.label} (${app.count} windows)` : app.label;
+
+/** A workspace button's accessible name and tooltip: `Workspace 12: Google Chrome (3 windows), Notepad`. */
+export const describeWorkspace = (label: string, apps: readonly WorkspaceApp[]) =>
+  `Workspace ${label}: ${apps.map(appWithCount).join(', ') || 'empty'}`;
+
+/**
+ * Every workspace on every monitor from GlazeWM, again after each window, workspace, monitor or pause change
+ * (event bursts batched for 50 ms; no polling), or `null` while GlazeWM can't be reached. Returns a stop function.
+ */
+export function watchWorkspaces(onWorkspaces: (workspaces: Workspace[] | null) => void, client = new WmClient()) {
   const events = [
     WmEventType.WINDOW_MANAGED,
     WmEventType.WINDOW_UNMANAGED,
@@ -137,18 +159,15 @@ export function watchWorkspaceApps(onApps: (apps: Map<string, WorkspaceApp[]> | 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let subscription: Promise<unknown> | undefined;
 
-  // Batch event bursts. Zebar's built-in provider still handles the workspace controls.
   function refresh() {
     clearTimeout(timer);
     const request = ++revision;
     timer = setTimeout(async () => {
       try {
         const { workspaces } = await client.queryWorkspaces();
-        if (request === revision) {
-          onApps(new Map(workspaces.map(workspace => [workspace.id, appsInWorkspace(workspace)])));
-        }
+        if (request === revision) onWorkspaces(workspaces);
       } catch {
-        if (request === revision) onApps(null);
+        if (request === revision) onWorkspaces(null);
       }
     }, 50);
   }
@@ -162,7 +181,7 @@ export function watchWorkspaceApps(onApps: (apps: Map<string, WorkspaceApp[]> | 
   const stopDisconnect = client.onDisconnect(() => {
     clearTimeout(timer);
     revision++;
-    onApps(null);
+    onWorkspaces(null);
   });
 
   return () => {
@@ -173,3 +192,8 @@ export function watchWorkspaceApps(onApps: (apps: Map<string, WorkspaceApp[]> | 
     void client.closeConnection().catch(() => {});
   };
 }
+
+// Zebar's built-in provider still handles the workspace controls; this adds the apps in each workspace.
+export const watchWorkspaceApps = (onApps: (apps: Map<string, WorkspaceApp[]> | null) => void) =>
+  watchWorkspaces(workspaces =>
+    onApps(workspaces && new Map(workspaces.map(workspace => [workspace.id, appsInWorkspace(workspace)]))));

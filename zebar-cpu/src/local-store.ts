@@ -11,6 +11,8 @@ export const storageKeys = {
   tab: (scope: string) => `${scope}-popup:tab`,
   /** Total, Read or Write in a Top I/O Processes list. */
   ioMetric: (scope: string) => `${scope}-popup:io-metric`,
+  /** What the window picker lists, written by the bar or a process row just before it opens the picker. */
+  windowPicker: 'windows-popup:target',
 };
 
 /** The stored value, or undefined when there is none or storage is unavailable. */

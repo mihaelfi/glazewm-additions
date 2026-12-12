@@ -274,6 +274,16 @@ function SettingsPanel() {
               onChange={event => void update({ keepWorkspaceInView: event.currentTarget.checked })} />
             Keep the shown workspace in view when they don’t all fit
           </label>
+          <label class="check-row">
+            <input type="checkbox" checked={settings().workspaceWindowList}
+              onChange={event => void update({ workspaceWindowList: event.currentTarget.checked })} />
+            Right-click a workspace (or press the Menu key on it) to list its windows
+          </label>
+          <label class="check-row">
+            <input type="checkbox" checked={settings().workspaceAppCounts}
+              onChange={event => void update({ workspaceAppCounts: event.currentTarget.checked })} />
+            Show how many windows an app has beside its icon
+          </label>
         </section>
 
         <section class="settings-section popup-frame" aria-labelledby="network-setting">

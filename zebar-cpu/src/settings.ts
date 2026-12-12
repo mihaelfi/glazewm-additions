@@ -46,6 +46,10 @@ export interface Settings {
   showInternetStatus: boolean;
   /** Scroll the workspace strip to keep this monitor's displayed workspace in view (and wheel it sideways). */
   keepWorkspaceInView: boolean;
+  /** Right-click (or the Menu key) on a workspace lists its windows. */
+  workspaceWindowList: boolean;
+  /** A small count beside an app icon on a workspace button when the app has several windows there. */
+  workspaceAppCounts: boolean;
 }
 
 // The defaults and limits come from `settings-schema.json`, which a collector test checks against
@@ -149,7 +153,7 @@ export function gpuIndex(settings: Settings, adapters: { name: string }[]) {
 }
 
 /** On/off settings: a value that isn't a boolean (an older collector, a damaged cache) is the default. */
-const SWITCHES = ['showInternetStatus', 'keepWorkspaceInView'] as const;
+const SWITCHES = ['showInternetStatus', 'keepWorkspaceInView', 'workspaceWindowList', 'workspaceAppCounts'] as const;
 
 /** Settings as the collector sent them (or an older collector, or the cache), with every value usable. */
 export function normalizeSettings(saved: Partial<Settings>): Settings {

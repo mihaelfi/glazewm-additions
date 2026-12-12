@@ -12,9 +12,12 @@ export const panelHeights = {
   'network-activity': 470,
   clock: 492,
   settings: 660,
+  windows: 460,
 };
 export type PanelName = keyof typeof panelHeights;
 export type PanelHeight = number | ((width: number) => number);
+/** The window picker's width; the other popups are 576 wide (Clock 384). */
+export const WINDOWS_PANEL_WIDTH = 440;
 
 // Storage and Network list one tile per drive or adapter below a fixed header and summary row.
 const TILE_LIST_CHROME = 197;
@@ -75,8 +78,11 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Opens a popup at the top right of the monitor this widget is on. */
-export async function openActivityPanel(name: PanelName, barOffset?: number, preferredHeight: PanelHeight = panelHeights[name]) {
+/**
+ * Opens a popup at the top right of the monitor this widget is on, or with `left` (CSS pixels from the monitor's
+ * left edge) under that point, kept on the monitor.
+ */
+export async function openActivityPanel(name: PanelName, barOffset?: number, preferredHeight: PanelHeight = panelHeights[name], left?: number) {
   const [monitor, monitors, position] = await Promise.all([
     currentMonitor(),
     availableMonitors(),
@@ -88,16 +94,19 @@ export async function openActivityPanel(name: PanelName, barOffset?: number, pre
   const index = monitors.findIndex(candidate =>
     candidate.position.x === monitor?.position.x && candidate.position.y === monitor.position.y,
   );
-  const preferredWidth = name === 'clock' ? 384 : 576;
-  const width = monitor ? Math.min(preferredWidth, Math.floor(monitor.size.width / monitor.scaleFactor) - 24) : preferredWidth;
+  const preferredWidth = name === 'clock' ? 384 : name === 'windows' ? WINDOWS_PANEL_WIDTH : 576;
+  const monitorWidth = monitor ? Math.floor(monitor.size.width / monitor.scaleFactor) : undefined;
+  const width = monitorWidth ? Math.min(preferredWidth, monitorWidth - 24) : preferredWidth;
   const requestedHeight = typeof preferredHeight === 'function' ? preferredHeight(width) : preferredHeight;
   const height = monitor
     ? Math.min(requestedHeight, Math.floor(monitor.size.height / monitor.scaleFactor) - offset - 18)
     : requestedHeight;
+  const anchored = left === undefined
+    ? { anchor: 'top_right' as const, offsetX: '-12px' }
+    : { anchor: 'top_left' as const, offsetX: `${Math.round(Math.max(12, Math.min(left, (monitorWidth ?? Infinity) - width - 12)))}px` };
 
   return startWidget(name, {
-    anchor: 'top_right',
-    offsetX: '-12px',
+    ...anchored,
     offsetY: `${offset}px`,
     width: `${width}px`,
     height: `${height}px`,
@@ -115,15 +124,22 @@ export async function openActivityPanel(name: PanelName, barOffset?: number, pre
  */
 export function usePanelToggle() {
   const channel = new BroadcastChannel(CHANNEL);
+  const placements = new Map<PanelName, number>();
   const toggle = createPanelToggle({
     post: message => channel.postMessage(message),
     now: () => performance.now(),
     open: (name, height) =>
-      withTimeout(openActivityPanel(name, window.innerHeight + 6, height), OPEN_TIMEOUT_MS, `Opening ${name}`),
+      withTimeout(openActivityPanel(name, window.innerHeight + 6, height, placements.get(name)), OPEN_TIMEOUT_MS, `Opening ${name}`),
   });
   channel.onmessage = ({ data }: MessageEvent<PanelMessage>) => toggle.receive(data);
   onCleanup(() => channel.close());
-  return { press: toggle.press, toggle: toggle.toggle };
+  return {
+    press: toggle.press,
+    toggle: toggle.toggle,
+    show: toggle.show,
+    /** Opens `name` under this x position (CSS pixels from the bar's left edge) from now on. */
+    place: (name: PanelName, left: number) => placements.set(name, left),
+  };
 }
 
 /**
@@ -191,7 +207,28 @@ export function createPanelToggle(io: {
     }
   }
 
-  return { press, toggle, receive };
+  /**
+   * Opens `name` whatever its state, for content that changed (the window picker's target): an open panel is
+   * closed first, and one that the click itself just closed opens again.
+   */
+  async function show(name: PanelName, height?: PanelHeight) {
+    pressed = undefined;
+    closedAt.delete(name);
+    if (open.has(name)) {
+      await askToClose(name);
+      open.delete(name);
+    }
+    if (opening) return;
+    opening = true;
+    try {
+      await io.open(name, height);
+      open.add(name);
+    } finally {
+      opening = false;
+    }
+  }
+
+  return { press, toggle, show, receive };
 }
 
 /** Panel side: close on Esc, on blur, or when the bar asks, and tell the bar. */

@@ -1,0 +1,67 @@
+/* The window picker (windows-panel.tsx): a filter row, a keyboard list of windows and a status line. */
+.windows-panel { --hue: var(--accent); }
+.windows-filter { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
+.windows-scope {
+  --cut: 4px;
+  --frame-line: var(--accent);
+  --frame-fill: var(--selected-face);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 45%;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 0;
+  background: none;
+  color: var(--selected-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.windows-scope span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.windows-search {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 3px;
+  background: var(--input-face);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.windows-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.windows-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-inline-start: 2px solid transparent;
+  cursor: pointer;
+}
+.windows-row[aria-selected='true'] { border-inline-start-color: var(--accent); background: var(--selected-face); }
+.windows-row .workspace-app-icon { justify-self: center; color: #c6d5e4; font-size: 15px; }
+.windows-row .workspace-app-initials { justify-self: center; }
+.windows-row-text { display: grid; min-width: 0; gap: 1px; }
+.windows-row-title { overflow: hidden; color: var(--text); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.windows-row[aria-selected='true'] .windows-row-title { color: var(--selected-text); }
+.windows-row-detail {
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.windows-badge, .windows-state { padding-inline: 4px; border: 1px solid var(--control-line); border-radius: 2px; }
+.windows-footer { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; }
+.windows-status { color: var(--text-dim); font-size: 12px; }

@@ -16,7 +16,8 @@ import { useBarFeed } from './metrics-feed';
 import { useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
 import { clearTimer, elapsedPercent, isOverdue, timerChanged, timerLabel } from './timer';
-import { appsInWorkspace, watchWorkspaceApps, type WorkspaceApp } from './workspace-apps';
+import { appsInWorkspace, describeWorkspace, watchWorkspaceApps, type WorkspaceApp } from './workspace-apps';
+import { storeTarget } from './window-list';
 import { clippedEdges, revealOffset, wheelScroll, type StripMetrics } from './workspace-strip';
 import './widget.css';
 import './bar.css';
@@ -166,6 +167,25 @@ function Bar() {
     }
   }
 
+  /** The window picker for a workspace, under its button; the same workspace again closes it. */
+  let pickerWorkspace: string | undefined;
+  async function showWorkspaceWindows(name: string, button: HTMLElement) {
+    storeTarget({ kind: 'workspace', workspace: name });
+    panels.place('windows', button.getBoundingClientRect().left);
+    if (pickerWorkspace === name) {
+      await togglePanel('windows');
+      return;
+    }
+    pickerWorkspace = name;
+    setPanelError(undefined);
+    try {
+      await panels.show('windows');
+    } catch (error) {
+      console.error('Could not open the window list', error);
+      setPanelError('windows');
+    }
+  }
+
   const clockLabel = createMemo(() => formatClock(now(), settings().clockFormat));
   const clockParts = createMemo(() => {
     const text = clockLabel();
@@ -291,7 +311,7 @@ function Bar() {
           {workspace => {
             const apps = createMemo(() => workspaceApps()?.get(workspace.id) ?? appsInWorkspace(workspace));
             const label = workspace.displayName ?? workspace.name;
-            const description = () => `Workspace ${label}: ${apps().map(app => app.label).join(', ') || 'empty'}`;
+            const description = () => describeWorkspace(label, apps());
 
             return (
               <button
@@ -300,18 +320,34 @@ function Bar() {
                 classList={{ displayed: workspace.isDisplayed, focused: workspace.hasFocus }}
                 aria-current={workspace.isDisplayed ? 'true' : undefined}
                 aria-label={description()}
-                title={description()}
+                aria-description={settings().workspaceWindowList ? 'Menu key: list its windows' : undefined}
+                title={`${description()}${settings().workspaceWindowList ? ' · Right-click: list its windows' : ''}${
+                  panelError() === 'windows' ? ' · The window list could not open. Try again' : ''}`}
                 // GlazeWM keeps quotes as part of the name, so pass it bare.
                 onClick={() => void wm()?.runCommand(`focus --workspace ${workspace.name}`)}
+                onPointerDown={event => {
+                  if (event.button === 2 && settings().workspaceWindowList) panels.press('windows');
+                }}
+                // A right-click, the Menu key or Shift+F10; left-click stays "focus this workspace".
+                onContextMenu={event => {
+                  if (!settings().workspaceWindowList) return;
+                  event.preventDefault();
+                  showWorkspaceWindows(workspace.name, event.currentTarget);
+                }}
               >
                 {label}
                 <Show when={apps().length}>
                   <span class="workspace-apps" aria-hidden="true">
                     <For each={apps()}>
                       {app => (
-                        <Show when={app.glyph} fallback={<span class="workspace-app-initials">{app.initials}</span>}>
-                          {glyph => <span class={`workspace-app-icon ${glyph()}`} />}
-                        </Show>
+                        <>
+                          <Show when={app.glyph} fallback={<span class="workspace-app-initials">{app.initials}</span>}>
+                            {glyph => <span class={`workspace-app-icon ${glyph()}`} />}
+                          </Show>
+                          <Show when={settings().workspaceAppCounts && (app.count ?? 1) > 1}>
+                            <span class="workspace-app-count">{app.count}</span>
+                          </Show>
+                        </>
                       )}
                     </For>
                   </span>

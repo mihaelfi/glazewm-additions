@@ -40,6 +40,16 @@
   text-align: center;
 }
 
+/* Windows of the app before it, beside its icon (Settings › Workspaces; off by default). */
+.workspace-app-count {
+  align-self: flex-end;
+  margin-inline-start: -4px;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+  opacity: .8;
+}
+
 .workspace-app-icon.nf-cod-claude::before { content: "\ec82"; }
 .workspace-app-icon.nf-cod-copilot::before { content: "\ec1e"; }
 .workspace-app-icon.nf-cod-openai::before { content: "\ec81"; }
