@@ -154,6 +154,8 @@ weather (°C) → input language → **network** (connection icon and live rates
 
 ## Workspace app icons
 
+- The whole button focuses a workspace. A [window picker and counts for repeated apps](roadmap/w10-workspace-picker.md)
+  are proposals. The workspace strip can scroll horizontally, with the vertical-wheel shortcut currently on metrics only.
 - Each workspace button shows its number and then one icon per distinct app in that workspace, sorted by name.
 - `src/workspace-apps.ts` maps process names to Nerd Font glyph classes (`knownApps`, grouped by kind): browsers,
   Microsoft 365 (Teams, Outlook, Word, Excel, PowerPoint, OneNote, OneDrive), AI and chat apps (ChatGPT, Claude, the
@@ -421,6 +423,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- Check the visibility of the displayed workspace after a keyboard switch on an overflowing bar. See
+  [the 2026-12-12 audit](launcher-audit-2026-12-12.md#other-ideas-worth-building).
 - The internet badge still needs a hands-on check in Zebar with a Wi-Fi or Ethernet link whose internet access
   has dropped. Windows decides when its status changes.
 - The 2026-12-11 build is deployed. The restarted bar and collector reported an active adapter and internet access.
@@ -492,6 +496,7 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- The 2026-12-12 audit changed documentation only. No live backup was needed.
 - `dist.before-internet-status-20261211-201813` holds the previous widget output. The collector and settings
   were backed up next to their originals with the same suffix.
 - At home, `dist.before-settings-search-20261209-212547` holds the previous widget output. The collector, timer,
@@ -523,6 +528,12 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
   checked; the change log below says what each change was.
 
 ## Change log
+
+### 2026-12-12
+- Split the proposed [strip check](roadmap/w9-workspace-visibility.md), [workspace picker](roadmap/w10-workspace-picker.md)
+  and [process picker](roadmap/w11-process-picker.md) into W9–W11. All pending. No live changes or backups.
+- Recorded a narrow-bar check and launcher navigation ideas in [the audit](launcher-audit-2026-12-12.md),
+  this guide and [the backlog](backlog.md#zebar-theme-and-layout). The 26 widget tests passed. No deployment or live UI check.
 
 ### 2026-12-11
 - Added the internet status badge to the Network card (`bar.tsx`, `bar-cards.tsx`, `bar.css`, `metrics-feed.ts`)

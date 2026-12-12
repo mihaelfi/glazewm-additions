@@ -288,6 +288,12 @@ and the calculator's pinned row on ordinary names.
 
 ## Launcher
 
+**[Launcher and Zebar roadmap](roadmap/README.md)** · 2026-12-12 · Design handoff only. Start with
+[R1, Enter on delayed results](roadmap/r1-selection.md). Each brief lists its dependencies and checks.
+R covers six audit bugs and result continuity, D discovery, S everyday language, P opt-in learning and W desktop workflows.
+X contains optional experiments on local semantic matching, voice, next-app suggestions and saved workflows.
+No implementation or trial is complete as part of this handoff.
+
 Architecture note: many of the ideas below are "do something else with this result". Build those on the **result
 actions** mechanism (Ctrl+K, `ResultActions.cs`) instead of adding a new key combination per feature, and keep each
 source of results as its own provider. The launcher should stay a thin core (query, ranking, UI, actions) with providers
@@ -302,6 +308,14 @@ and actions around it.
   Useful for people who don't run GlazeWM.
 
 ### Navigation, scopes and settings
+
+- **Feature discovery** · 2026-12-12 · [audit, examples and user checks](launcher-audit-2026-12-12.md#feature-discovery).
+  - `bug` · S. The default footer cannot fit `# this window` and usually shows result actions instead. This window
+    has no corresponding chip. Expose a fixed entry beside the scopes without taking over empty-box Enter.
+  - `idea` · S. Make Actions (Ctrl+K) and Help (F1) clickable and reachable after the initial tip is gone.
+  - `idea` · M. Search help by task, restore context on Back, cover special syntax and connected plugins,
+    and teach one relevant shortcut at a time. Include launcher, Windows and Zebar settings destinations.
+  - `verify`. Run the unaided tasks with new and returning users. Check narrow layouts, keyboard, mouse and screen reader.
 
 - **Settings from the launcher** · `idea` · S. Typing a setting's name in the launcher (`>` commands or All) offers
   "Open setting: Focus border colour", which opens the settings window on it (`settings:<text>` already searches;
@@ -318,6 +332,12 @@ and actions around it.
 
 ### Actions on results
 
+- **Learn the usual action** · `idea` · M · 2026-12-12. Suggest one frequently successful Ctrl+K action for the
+  foreground app and result kind. Keep Enter stable, allow forgetting and exclude sensitive actions. Next, offer
+  scoped aliases after repeated corrections. See the [audit and trial criteria](launcher-audit-2026-12-12.md#how-to-learn-what-the-user-wants).
+- **Resume work across apps** · `idea` · 2026-12-12. Start with a short in-memory return list of exact windows and
+  tabs. Later combine verified duplicates across providers and save named groups with Open missing.
+  See [examples and priorities](launcher-audit-2026-12-12.md#other-ideas-worth-building).
 - **Restart as administrator: the working folder and other instances** · `idea` · S. The relaunch starts in the exe's
   folder (another process's current folder needs `PROCESS_VM_READ`), so relative paths in its arguments may break; and a
   single-instance app with an unrelated process of the same exe still running may take the elevated start itself.
@@ -334,6 +354,8 @@ Check by hand. Follow-up ideas:
 - **Re-read Explorer's selection while the launcher is open** · `idea` · S. It's read once when the launcher opens.
 - **More context kinds** · `idea` · M. A browser in front (copy the page's URL, open it in the other browser), VS Code in
   front (its folder), a terminal (its folder).
+- **Keep the current project in context** · `idea` · 2026-12-12. Start with Search inside this folder from Explorer's
+  `#` actions. A later [plugin experiment](launcher-audit-2026-12-12.md) could link a browser review to the right open checkout and back.
 
 ### Window preview
 
@@ -425,6 +447,23 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   needed for that often; a settings switch for the extra rows `*` shows.
 
 ### Launcher bugs and review follow-ups
+
+- **A strong tab disappears as typing continues** · `bug` · M · 2026-12-12 · [R7](roadmap/r7-result-continuity.md).
+  A desktop app and tab can both be good choices. Reproduced section displacement and truncation at the full word.
+  Check the reported earlier transition separately. Keep one strong alternative reachable without changing the winner.
+
+The [2026-12-12 usability audit](launcher-audit-2026-12-12.md#reproduced-problems) has reproduction steps for these
+six findings. All were reproduced with synthetic inputs. Fixes and live checks are pending.
+
+- **Enter stays on the loose-search hint** · `bug` · S. After a quick file reply, one or two real matches can appear
+  above the still-selected hint. Avoid a redundant hint in Files and distinguish explicit from automatic selection.
+- **Stale file hits and cached misses** · `bug` · M. Notify on empty replies that invalidate interim hits. Revalidate
+  repeated searches after reopening, an index outage or an incomplete response.
+- **Three-window cycling** · `bug` · S. With one window each on 11, 12 and 13 the app action can loop between 11 and 12.
+- **Page alias lost to extension** · `bug` · M. Resolve a saved URL against extension tabs before suppressing the fallback.
+- **File sort ignored** · `bug` · S. Preserve GlazeIndex ordering for explicit sorts and size-ordered filter searches.
+- **Failed actions gain usage** · `bug` · M. Distinguish failed and cancelled actions from successful uses before adding
+  action preferences. Keep the session-end save. Review logging of paths and favorite URLs alongside this work.
 
 - **Ctrl+↵ in the Ctrl+K list ran the highlighted row** · `done` 2026-12-09 · S. On a window's list, Ctrl+↵ (shown on
   Bring to this workspace) focused the window instead. Enter chords in the list now run their action (`launcher.md`,
@@ -543,6 +582,10 @@ Follow-ups from the 2026-12-07 review (each `idea`):
   the tray icon over UI Automation of the notification area.
 
 ## Zebar: theme and layout
+- **Workspace visibility on narrow bars** · `verify` · 2026-12-12. Fill the strip and switch to the far end with the
+  keyboard. Check visibility and mouse-wheel access. See the [audit](launcher-audit-2026-12-12.md#other-ideas-worth-building).
+- **Jump to windows from the bar** · `idea` · M · 2026-12-12. Offer a workspace's window list and counts for repeated
+  apps. A process row could offer matching windows after rechecking identity. Keep ordinary workspace clicks unchanged.
 - **Rename a screen profile** · `idea` · S. Profiles are named from their screens ("3 screens: 1920×1080 ×3"); a
   custom name such as "Office dock" was left out to keep it minimal.
 - **Tell docks with identical monitors apart** · `idea` · S. The key ignores monitor hardware, so two docks with the

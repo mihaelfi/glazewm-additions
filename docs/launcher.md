@@ -11,6 +11,10 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 ## Using it
 
+The [2026-12-12 audit](launcher-audit-2026-12-12.md#how-to-learn-what-the-user-wants) explains what ranking learns
+today. It tracks results globally and by workspace. The Ctrl+K list does not learn individual action preferences.
+The [implementation plan](roadmap/README.md) separates proposed changes from current behavior.
+
 The home PC runs the office release under the updated GlazeSupervisor. Its Alt+Space binding signals GlazeLauncher from
 GlazeWM, and the VS Code extension is installed at version 0.1.1.
 
@@ -126,7 +130,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   like ↓ ↑, in the results, folder browsing and the Ctrl+K list (its submenus and text-entry levels too). Ctrl alone:
   Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
 - **F1** shows the Keys cheat sheet (`!`) from anywhere in the launcher (the action list and folder browsing close
-  first); F1 again goes back to All.
+  first). F1 again goes back to All with the query cleared. The list covers keyboard shortcuts and does not catalog every
+  feature. See the [discovery audit](launcher-audit-2026-12-12.md#feature-discovery).
 - **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 lists every
   key, Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
   it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › Home
@@ -154,6 +159,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   provider with many loose matches never pushes another's strong match off the list; the top hit is the single best.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
+  The second selectable row can belong to an earlier section even if a later section has a stronger match.
+  [R7](roadmap/r7-result-continuity.md) proposes keeping one competing destination near the winner.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Env `%` ·
   Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
   lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them). Typing a prefix first in the All scope
@@ -1499,6 +1506,16 @@ Write new tests against the launcher's types, with `TestData` (snapshots, window
 
 ## Known issues
 
+- **Result continuity.** A former top tab that still matches can fall below other sections or outside the tab cap.
+  See [R7 and its synthetic cases](roadmap/r7-result-continuity.md). The work PC's exact cause is unconfirmed.
+
+- **Feature discovery.** `#` opens actions directly, so it has no scope chip. With the default scopes the home prefix
+  legend runs out of room before `# this window`. A selected recent normally replaces that legend with its action hints.
+  The optional This window home row changes Enter's default. See the [audit](launcher-audit-2026-12-12.md#feature-discovery).
+- [Six findings from the usability audit](launcher-audit-2026-12-12.md#reproduced-problems) remain open. A hint can
+  keep selection after file results arrive, cached results can go stale, and file sorting can change. Cycling may
+  skip a third window, an extension can hide a URL alias, and failed actions can gain usage credit.
+
 The 2026-12-11 launcher build runs at home under the corrected supervisor. Both Chrome profiles run the unpacked
 browser extension and connect through the per-user relay. Remaining keyboard, mouse and screen reader checks are in the backlog.
 
@@ -1576,6 +1593,8 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
+The 2026-12-12 audit and R7 design changed documentation only. No live backup was needed.
+
 Live files are backed up before each change (the rule in `PROJECT_STATE.md`). On the work PC the installed folder is
 copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy since 2026-11-30); at home, up to
 2026-12-05, as `.glzr\launcher\before-<change>-<timestamp>\`. Launcher settings copied for a live check are
@@ -1598,6 +1617,18 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-12
+- Added [R7](roadmap/r7-result-continuity.md) to the roadmap, this guide and backlog. Three temporary Release cases
+  put the same tab second, eleventh or outside All after a winner change. Implementation and live verification pending.
+- Added the [task index and briefs](roadmap/README.md), [search topics](roadmap/topics.md) and
+  [synthetic fixture](roadmap/queries.tsv). Implementation and benchmark runs are pending. No live changes or backups.
+- Extended the [audit](launcher-audit-2026-12-12.md#feature-discovery), this guide and the backlog with a discovery
+  review. Measured the footer with WPF text metrics and reran 206 relevant tests. The proposed controls and task guide
+  are design work only. Live and newcomer checks are outstanding.
+- Documented six reproduced issues and proposed ranking and workflow experiments in
+  [the usability audit](launcher-audit-2026-12-12.md), this guide and [the backlog](backlog.md#launcher-bugs-and-review-follow-ups).
+  The 1,461 launcher tests passed. No fixes or deployments were made.
 
 ### 2026-12-11
 - **Matched path fragments with a leading slash.** Verified the exact reported query in live All and Files with the
