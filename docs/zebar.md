@@ -161,6 +161,11 @@ weather (°C) → input language → **network** (connection icon and live rates
 - **Files:** `bar.tsx` holds the providers, the layout and the workspaces; `bar-cards.tsx` has every card:
   the shared `MetricCard` (RAM, CPU, GPU) with `metricTitle`, `StorageCard`, `NetworkCard`, and the Battery, Weather and
   Input language cards.
+- **Battery** (`battery.ts`, `BatteryCard`): the collector's `battery` while its feed is live (`null` there hides the
+  card), else Zebar's battery provider (a collector from before 2026-12-15, or the feed stale or down). Zebar's
+    provider keeps the battery's Windows tag from when it started and never finds the battery again once a read fails
+    (seen after sleep); its error clears the card instead of leaving the last value up. The tooltip says the state (charging, discharging,
+  full, plugged in, not charging) and Windows' time left or the time to full when known.
 - **Height:** Settings → Bar height sizes the native window to 34–52 logical pixels
   (38 by default). Each bar keeps its monitor's width and sizes its controls and canvases to fit.
   GlazeWM's top gap controls space reserved for tiling and is set to 54px in this install.
@@ -474,6 +479,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **Battery (2026-12-15):** the card's new source is checked by tests and the live collector against Windows; the card
+  itself after a Zebar restart, a sleep and resume, plugging in and unplugging still need a look (backlog, Check by hand).
 - **W9–W11 (2026-12-12)** were checked with unit tests and headless Edge (the real bar and popup pages with stubbed
   Zebar, GlazeWM and Tauri and a fake collector; screenshots and measurements of the strip, the picker's states and a
   process row). **Deployed on 2026-12-12** (`dist\`, the collector and the `windows` entry in the installed
@@ -589,6 +596,20 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
   checked; the change log below says what each change was.
 
 ## Change log
+
+### 2026-12-15 (battery card out of sync)
+- **Bug:** the battery card said 80%, discharging, for hours while Windows said 38%. Zebar 3.3.1's battery provider
+  (`providers/battery/battery_provider.rs`) finds the battery once and refreshes it through the `starship-battery`
+  crate, which keeps the battery's Windows tag from that first read (`platform/windows/device.rs`). Most likely Windows
+  gave the battery a new tag when it came back after sleep (Zebar ran from 11:12, the PC resumed at 15:11); every
+  refresh then fails, and the provider never looks for the battery again. Failures arrive as `onError`, which the bar
+  didn't handle, so the last good value stayed.
+- **Fix:** the collector reports the battery from Windows every second ([collector](zebar-collector.md#change-log));
+  the bar shows that (new `battery.ts`: `liveBattery`, `pickBattery`, `batteryTitle`; `metrics-feed.ts`, `bar.tsx`,
+  `BatteryCard` in `bar-cards.tsx`) and falls back to Zebar's provider only without it; a Zebar error now hides the card.
+  The card looks the same; the tooltip has the right state words and the time left or to full.
+- Tests: `tests/battery.test.ts` (collector first while live, fallback when stale or old, no battery, tooltips, times).
+  45 widget tests and `npm run build` passed.
 
 ### 2026-12-12 (bar workflows W9–W11)
 - **W9, keep the shown workspace in view:** reproduced first in headless Edge (ten workspaces; after a switch to the last

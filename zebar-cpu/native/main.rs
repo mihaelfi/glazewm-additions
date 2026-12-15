@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod battery;
 mod drive_io;
 mod gpu;
 mod log;
@@ -64,6 +65,7 @@ struct State {
     network_sampler: network::Sampler,
     network: Option<network::Snapshot>,
     internet_connected: Option<bool>,
+    battery: Option<battery::Battery>,
     /// Network reads that failed in a row; the last adapters are kept for a few.
     network_failures: u32,
     /// When to try again to build a GPU or disk sampler that failed to start.
@@ -110,6 +112,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         network_sampler: network::Sampler::default(),
         network: None,
         internet_connected: None,
+        battery: battery::read(),
         network_failures: 0,
         retry_samplers_at: Instant::now() + SAMPLER_RETRY,
         settings: settings::SettingsStore::load(),
@@ -154,13 +157,14 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     Ok(())
 }
 
-/// The one-second tick: the timer chime, screen profiles, samplers that need restarting, then one sample of
-/// everything into the history.
+/// The one-second tick: the timer chime, screen profiles, samplers that need restarting, the network and battery,
+/// then one sample of everything into the history.
 fn tick(state: &mut State, now: Instant) {
     state.timer.tick(state.settings.settings.repeat_timer_chime);
     watch_screens(state);
     restart_samplers(state, now);
     sample_network(state);
+    state.battery = battery::read();
     let State { system, history, gpu, disk, processes, network, .. } = state;
     system.refresh_cpu_usage();
     system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());

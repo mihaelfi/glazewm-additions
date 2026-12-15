@@ -3,6 +3,7 @@ import { render } from 'solid-js/web';
 import { createProvider } from 'zebar';
 import { networkPanelHeight, storagePanelHeight, usePanelToggle, type PanelHeight, type PanelName } from './activity-panel';
 import { BatteryCard, LanguageCard, MetricCard, metricTitle, NetworkCard, StorageCard, WeatherCard } from './bar-cards';
+import { pickBattery } from './battery';
 import { savedPanelTab } from './panel-tabs';
 import { BarIcon } from './bar-icon';
 import { useBarWindowHeight } from './bar-window';
@@ -113,7 +114,9 @@ function Bar() {
   const [acknowledging, setAcknowledging] = createSignal(false);
   const { settings, historySeconds, ready: settingsReady, loaded: settingsLoaded, sync } = useSettings();
   useBarWindowHeight(() => settings().barHeight);
-  const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network, internetConnected } = useBarFeed(historySeconds);
+  const { samples, status, gpus, settingsVersion, activeTimer, driveRates, network, internetConnected, battery: collectorBattery } =
+    useBarFeed(historySeconds);
+  const shownBattery = createMemo(() => pickBattery(collectorBattery(), charge()));
   const liveSamples = createMemo(() => status() === 'live' ? samples() : []);
   createEffect(() => sync(settingsVersion()));
   const panels = usePanelToggle();
@@ -133,6 +136,9 @@ function Bar() {
   onCleanup(watchWorkspaceApps(setWorkspaceApps));
   keyboard.onOutput(setInputLanguage);
   battery.onOutput(setCharge);
+  // Zebar's provider never finds the battery again once a read fails (it keeps the battery's tag; seen after sleep).
+  // A stale value is worse than none, so the card hides until the collector says.
+  battery.onError(() => setCharge(null));
 
   const latest = () => samples().at(-1);
   const cpuLabel = () => formatPercent(status() === 'live' ? latest()?.total : undefined);
@@ -225,8 +231,8 @@ function Bar() {
 
   const renderBarItem: Record<BarLayoutItem, () => JSX.Element> = {
     battery: () => (
-      <Show when={shows('battery') && charge()}>
-        {value => <BatteryCard charge={value()} display={settings().batteryDisplay} />}
+      <Show when={shows('battery') && shownBattery()}>
+        {value => <BatteryCard battery={value()} display={settings().batteryDisplay} />}
       </Show>
     ),
     storage: () => (

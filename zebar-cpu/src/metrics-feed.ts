@@ -4,6 +4,7 @@ import {
   FULL_FETCH_TIMEOUT_MS, requestMetrics, type DriveRates, type GpuAdapter, type MetricsSample, type BarSample,
   type DriveHistorySample, type NetworkHistorySample, type NetworkSnapshot,
 } from './collector';
+import { liveBattery, type CollectorBattery } from './battery';
 import type { Timer } from './timer';
 
 interface MetricsHistory<Sample> {
@@ -14,6 +15,8 @@ interface MetricsHistory<Sample> {
   driveRates?: DriveRates;
   network?: NetworkSnapshot | null;
   internetConnected?: boolean | null;
+  /** `null` when there's no battery; missing from collectors older than the field. */
+  battery?: CollectorBattery | null;
   samples: Sample[];
 }
 
@@ -71,6 +74,12 @@ function useHistoryFeed<Sample extends { sequence: number }>(
   const [driveRates, setDriveRates] = createSignal<DriveRates>();
   const [network, setNetwork] = createSignal<NetworkSnapshot>();
   const [internetConnected, setInternetConnected] = createSignal<boolean>();
+  const [battery, setBattery] = createSignal<CollectorBattery | null | undefined>(undefined, {
+    // It comes with every poll; the card updates only when something it shows changes.
+    equals: (previous, next) => previous === next || (!!previous && !!next && previous.percent === next.percent
+      && previous.state === next.state && previous.secondsLeft === next.secondsLeft
+      && previous.secondsToFull === next.secondsToFull),
+  });
   const [settingsVersion, setSettingsVersion] = createSignal<number>();
   const [activeTimer, setActiveTimer] = createSignal<Timer | null>(null, {
     equals: (previous, next) => previous?.deadlineMs === next?.deadlineMs
@@ -116,6 +125,7 @@ function useHistoryFeed<Sample extends { sequence: number }>(
         setDriveRates(history.driveRates);
         setNetwork(history.network ?? undefined);
         setInternetConnected(history.internetConnected ?? undefined);
+        setBattery(history.battery);
         setStatus('live');
       } else if (lastSampleAt === 0 || performance.now() - lastSampleAt > STALE_AFTER_MS) {
         setStatus(lastSampleAt === 0 ? 'starting' : 'unavailable');
@@ -160,5 +170,6 @@ function useHistoryFeed<Sample extends { sequence: number }>(
     driveRates: () => status() === 'live' ? driveRates() : undefined,
     network: () => status() === 'live' ? network() : undefined,
     internetConnected: () => status() === 'live' ? internetConnected() : undefined,
+    battery: () => liveBattery(status() === 'live', battery()),
   };
 }

@@ -8,7 +8,8 @@ use serde_json::Value;
 use tiny_http::{Header, Request, Response};
 
 use crate::{
-    ADDRESS, HISTORY_LENGTH, Sample, State, drive_io, gpu, network, now_millis, process_windows, processes, settings, timer,
+    ADDRESS, HISTORY_LENGTH, Sample, State, battery, drive_io, gpu, network, now_millis, process_windows, processes,
+    settings, timer,
 };
 
 /// Zebar serves its widgets from this origin; nothing else may use the collector.
@@ -29,6 +30,8 @@ struct History<'a> {
     network: &'a Option<network::Snapshot>,
     #[serde(rename = "internetConnected")]
     internet_connected: Option<bool>,
+    /// `null` when there's no battery; collectors from before this field leave it out.
+    battery: Option<&'a battery::Battery>,
     samples: HistorySamples<'a>,
 }
 
@@ -320,6 +323,7 @@ fn history(
         drive_rates: state.history.back().map_or(&empty, |sample| &sample.drive_rates),
         network: &state.network,
         internet_connected: state.internet_connected,
+        battery: state.battery.as_ref(),
         samples,
     })
 }
@@ -381,6 +385,7 @@ mod tests {
             network_sampler: network::Sampler::default(),
             network: None,
             internet_connected: None,
+            battery: None,
             network_failures: 0,
             retry_samplers_at: Instant::now(),
             settings: settings::SettingsStore::at(settings_file.clone()),
@@ -453,6 +458,15 @@ mod tests {
         let bar = json(&post(&mut fixture, "/history?limit=60&view=bar", ""));
         assert_eq!(all.get("internetConnected"), Some(&Value::Null));
         assert_eq!(bar["internetConnected"], false);
+        assert_eq!(bar.get("battery"), Some(&Value::Null), "no battery is null, not missing");
+        fixture.state.battery = battery::battery_from(
+            Some(battery::PowerStatus { ac_line: 0, flag: 2, percent: 38, life_time: 8100 }),
+            None,
+        );
+        let bar = json(&post(&mut fixture, "/history?limit=60&view=bar", ""));
+        assert_eq!(bar["battery"]["percent"], 38);
+        assert_eq!(bar["battery"]["state"], "discharging");
+        assert_eq!(bar["battery"]["secondsLeft"], 8100);
         let sample = &bar["samples"][0];
         assert!(sample["usage"].is_array() && sample["driveRates"].is_object() && sample["networkRates"].is_object());
         let drives = json(&post(&mut fixture, "/history?limit=60&view=drives", ""));

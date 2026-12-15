@@ -366,6 +366,9 @@ and the calculator's pinned row on ordinary names.
 - **Refined Steel on the live bar** with more drives and real busy time; the storage popup with many drives; Wi-Fi link
   speeds in the network popup.
 - **Battery card** on the laptop; the **tiling direction** checkbox hiding and showing it.
+- **Battery from the collector (2026-12-15)** · `verify`. After restarting Zebar: the card matches Windows' battery
+  flyout, also after a sleep and resume; plugging in and unplugging switch it to charging (bolt, time to full) and back
+  (time left) within a second or two; a charge limit shows "plugged in, not charging".
 - **Monitors:** a new monitor gets a bar within about 4 s; popups and their toggle on the second monitor's bar; the
   clock popup's placement and its chime.
 - **Review fixes (2026-12-02):** a popup that crashed reopens with one click, a GPU driver reset, hiding a drive while

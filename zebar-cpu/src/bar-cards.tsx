@@ -1,5 +1,6 @@
 import { createMemo, Show, type JSX, type ParentProps } from 'solid-js';
-import type { BatteryOutput, NetworkOutput, WeatherOutput } from 'zebar';
+import type { NetworkOutput, WeatherOutput } from 'zebar';
+import { batteryTitle, type BatteryInfo } from './battery';
 import { BarIcon } from './bar-icon';
 import type { BarSample, DriveRates, NetworkSnapshot } from './collector';
 import { describeDrive, describeDriveActivity, DriveBars, DriveUsage, type Drive } from './drives';
@@ -57,13 +58,13 @@ export function metricTitle(name: string, failed: boolean, unavailable: boolean,
   return `${text} Click for details.`;
 }
 
-export function BatteryCard(props: { charge: BatteryOutput; display: BatteryDisplay }) {
-  const percent = () => Math.round(props.charge.chargePercent);
-  const charging = () => props.charge.state === 'charging';
+export function BatteryCard(props: { battery: BatteryInfo; display: BatteryDisplay }) {
+  const percent = () => Math.round(props.battery.percent);
+  const charging = () => props.battery.state === 'charging';
   const level = () => charging() ? 'charging' : percent() <= 15 ? 'critical' : percent() <= 30 ? 'low' : 'ok';
   return (
     <span class="bar-status-card battery" data-level={level()} data-display={props.display}
-      title={`Battery ${percent()}%, ${props.charge.state}`}>
+      title={batteryTitle(props.battery)}>
       <Show when={props.display !== 'number'}>
         <svg class="bar-icon battery-icon" viewBox="0 0 24 24" aria-hidden="true">
           <rect class="battery-fill" x="4" y="9" height="6" width={Math.max(1, 14 * percent() / 100)} />

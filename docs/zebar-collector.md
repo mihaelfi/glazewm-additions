@@ -41,7 +41,7 @@ warnings; keep it that way. Live, `installer\diagnostics\Smoke-Check.ps1` asks e
 
 ## Endpoints (all POST, because Zebar's service worker caches cross-origin GETs)
 
-- `/history?session=&after=&limit=<seconds>` → `{ session, settingsVersion, timer, gpus, driveRates, network, internetConnected, samples }`:
+- `/history?session=&after=&limit=<seconds>` → `{ session, settingsVersion, timer, gpus, driveRates, network, internetConnected, battery, samples }`:
   new historical samples since `after` and the latest rate snapshot by drive letter.
   With `view=drives`, each sample contains only `{ sequence, driveRates }`. Other callers receive
   the regular CPU, memory, and GPU sample shape, or `{ sequence, rates }` for `view=network`.
@@ -156,6 +156,15 @@ Uses the same sources as Task Manager, so it works for any vendor:
   on the existing tick while the Network card and its badge are enabled. It reports `null` when disabled or when
   Windows cannot supply a status. This read is independent of interface counters and makes no external request.
   [Windows connectivity status](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)
+- `battery` (`battery.rs`) is the battery as Windows reports it, read on every tick from `GetSystemPowerStatus` (the
+  percent Windows shows, AC, its time-left estimate) and `CallNtPowerInformation(SystemBatteryState)` (charging and
+  discharging flags, capacity, rate): `{ percent, state, acOnline, secondsLeft, secondsToFull, rateMilliwatts }`.
+  `state` is `charging`, `discharging`, `full` or `notCharging` (on AC, not charging: a charge limit); `secondsLeft`
+  only while discharging, `secondsToFull` (from capacity and rate) only while charging; unknown values and estimates
+  over 48 h are `null`. `battery` is `null` with no battery, so an absent field means a collector from before
+  2026-12-15. Both calls are cheap and always current, so sleep and resume need no handling. All batteries count as one.
+  [GetSystemPowerStatus](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus),
+  [SYSTEM_BATTERY_STATE](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-system_battery_state)
 
 ## Settings storage (`settings.rs`)
 
@@ -236,6 +245,8 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
+- The battery reading is checked against Windows on a one-battery laptop only; two batteries, a charge limit
+  (`notCharging`) and the time to full while charging still need a look (backlog, Check by hand).
 - The internet status follows Windows' connectivity assessment. A live link with internet access removed still
   needs a hands-on check.
 - The 2026-12-12 collector (W11: `started`, `/process/windows`) runs since the deploy that day; its executable and
@@ -252,6 +263,14 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-15 (battery)
+- **The bar's battery came from Zebar's provider, which froze after sleep** (it showed 80% for hours while Windows said
+  38%; see [Zebar](zebar.md#change-log)). The collector now reads the battery from Windows on every tick (new
+  `battery.rs`; `battery` in `main.rs` and the history in `server.rs`; `Win32_System_Power` in `Cargo.toml`,
+  `Cargo.lock` unchanged). Tests: no battery, unknown values from the other call, discharging with and without an
+  estimate, charging with time to full, full, plugged in not charging, a load bigger than the adapter, the JSON shape,
+  and `battery` in the bar history (null and a value). All 56 tests and Clippy passed.
 
 ### 2026-12-12 (bar workflows W11)
 - `started` (Unix ms) on the CPU, RAM and I/O process rows (`processes.rs`, `unix_millis`, `ProcessSampler::started`), and
