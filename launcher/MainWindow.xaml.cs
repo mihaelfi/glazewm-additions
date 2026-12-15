@@ -343,6 +343,35 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Lays out and draws the home screen once while hidden, so the next open doesn't pay for it: the first open after
+    /// a start spent about 270 ms building and drawing the window (2026-12-15), and Windows trims the pages of a launcher left
+    /// idle. Run at start and when the session is unlocked, at idle priority; skipped while the launcher is open.</summary>
+    internal void WarmUp(string why)
+    {
+        if (IsVisible || _hwnd == IntPtr.Zero) return;
+        var timing = new ShowTiming();
+        try
+        {
+            _wm = _glaze.Snapshot;
+            _scope = SearchScope.All;
+            if (QueryBox.Text.Length > 0) QueryBox.Text = "";
+            Refresh(keepSelection: false);
+            timing.Step("refresh");
+            var root = (FrameworkElement)Content;
+            double width = double.IsNaN(Width) || Width <= 0 ? _widthDip : Width;
+            double height = double.IsInfinity(MaxHeight) || MaxHeight <= 0 ? 600 : MaxHeight;
+            root.Measure(new Size(width, height));
+            root.Arrange(new Rect(root.DesiredSize));
+            timing.Step("layout");
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                Math.Max(1, (int)root.DesiredSize.Width), Math.Max(1, (int)root.DesiredSize.Height), 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            timing.Step("draw");
+        }
+        catch (Exception e) { Log.Info($"warm-up ({why}) failed: {e.Message}"); return; }
+        Log.Info($"warmed up ({why}): {timing.Finish("warm-up")}");
+    }
+
     /// <summary>Fits the window to the given monitor's work area (<see cref="LauncherFit"/>: the width setting at most,
     /// smaller on a small screen) and centres it horizontally, a fifth of the way down.</summary>
     private void PlaceOn(WmMonitor? monitor)

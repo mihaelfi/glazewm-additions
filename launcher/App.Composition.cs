@@ -251,6 +251,16 @@ public partial class App
             foreach (var app in shellIndex.Apps) icons.Request(app.IconPath);
         });
         Background.Run("launcher pipe", () => PipeServer(_cts.Token));
+        // The first open after a start, and after the session was locked (Windows trims an idle launcher's pages), would
+        // build and draw the window then; do it beforehand, once things have settled.
+        var window = _window;
+        void WarmUpSoon(string why) => _ = Task.Delay(TimeSpan.FromSeconds(3)).ContinueWith(_ =>
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => window.WarmUp(why)), TaskScheduler.Default);
+        WarmUpSoon("start");
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
+        {
+            if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock) WarmUpSoon("unlock");
+        };
         // The browser extension's host runs from a copy of its own, so a browser never locks this folder (BrowserHost.cs).
         Background.Run("browser host", () => Log.Info($"browser host: {BrowserHostSetup.Refresh(AppContext.BaseDirectory, Paths.DataDir, DateTime.Now)}"));
     }
