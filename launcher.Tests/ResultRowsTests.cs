@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Media;
 
 namespace GlazeLauncher.Tests;
 
@@ -149,6 +150,56 @@ public sealed class ResultRowsTests
             Assert.Same(rows[2], list.SelectedItem);
             Assert.True(((ListBoxItem)containers[2]).IsSelected);
             Assert.False(((ListBoxItem)containers[1]).IsSelected);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void A_rows_tooltip_is_worked_out_when_it_opens_for_the_rows_current_result() => OnSta(() =>
+    {
+        int asked = 0;
+        var learned = Row("a");
+        learned.Explain = () => { asked++; return "Picked 3× for 'co'"; };
+        var row = new System.Windows.Controls.Grid { DataContext = learned };
+        Assert.Equal(0, asked);
+
+        Assert.True(MainWindow.PrepareWhyTooltip(row));
+        Assert.Equal("Picked 3× for 'co'", row.ToolTip);
+        Assert.Equal(1, asked);
+
+        // The row now shows another result (a reused container): its own explanation, or none.
+        row.DataContext = Row("b");
+        Assert.False(MainWindow.PrepareWhyTooltip(row));
+        var other = Row("c");
+        other.Explain = () => "Pinned";
+        row.DataContext = other;
+        Assert.True(MainWindow.PrepareWhyTooltip(row));
+        Assert.Equal("Pinned", row.ToolTip);
+    });
+
+    [Fact]
+    public void A_row_part_is_built_only_while_the_row_has_it() => OnSta(() =>
+    {
+        var badge = new System.Windows.DataTemplate { VisualTree = new FrameworkElementFactory(typeof(Border)) };
+        var part = new ContentPresenter { ContentTemplateSelector = new WhenPresentTemplateSelector { Template = badge } };
+        var window = new Window
+        {
+            Content = part, Width = 100, Height = 100, Left = -20000, Top = -20000, ShowActivated = false,
+            ShowInTaskbar = false, WindowStyle = WindowStyle.None,
+        };
+        bool Built()
+        {
+            part.UpdateLayout();
+            return VisualTreeHelper.GetChildrenCount(part) > 0 && VisualTreeHelper.GetChild(part, 0) is Border;
+        }
+        window.Show();
+        try
+        {
+            Assert.False(Built());
+            part.Content = new BrowserProfileBadge("Work", null);
+            Assert.True(Built());
+            part.Content = null; // the row was reused for a result without one
+            Assert.False(Built());
         }
         finally { window.Close(); }
     });

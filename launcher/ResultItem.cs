@@ -47,7 +47,6 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// corner. Any result kind can set it; null for no badge.</summary>
     public string? SourceIconPath { get; init; }
     public BrowserProfileBadge? ProfileBadge { get; init; }
-    public Visibility ProfileBadgeVisibility => ProfileBadge is null ? Visibility.Collapsed : Visibility.Visible;
     /// <summary>An icon the provider looks up itself (a browser tab's site icon). It replaces the glyph (or
     /// <see cref="IconPath"/>'s icon) once found; until then the row shows those as before.</summary>
     public ResultIcon? PreferredIcon { get; init; }

@@ -196,6 +196,24 @@ public partial class MainWindow
         });
     }
 
+    /// <summary>A result row's tooltip is about to open: it says why the result is where it is (<see cref="ResultItem.Why"/>),
+    /// worked out now for the row's current result (rows are reused); no tooltip when there's nothing to say.</summary>
+    private void ResultRow_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is FrameworkElement row && !PrepareWhyTooltip(row)) e.Handled = true;
+    }
+
+    /// <summary>Sets <paramref name="row"/>'s tooltip to its result's <see cref="ResultItem.Why"/>; false when there is none.</summary>
+    internal static bool PrepareWhyTooltip(FrameworkElement row)
+    {
+        string? why = null;
+        try { why = (row.DataContext as ResultItem)?.Why; }
+        catch (Exception ex) { Log.Error("ranking explanation", ex); }
+        if (why is null) return false;
+        row.ToolTip = why;
+        return true;
+    }
+
     private void LoadIcon(ResultItem item)
     {
         if (item.SourceIconPath is { } source && item.SourceIcon is null)

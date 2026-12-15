@@ -62,3 +62,13 @@ internal sealed class ResultRows : ObservableCollection<ResultItem>
         return -1;
     }
 }
+
+/// <summary>A row part that most rows don't have (a tab's browser profile badge): its template is built only when the row
+/// has one, instead of a collapsed copy in every row.</summary>
+internal sealed class WhenPresentTemplateSelector : System.Windows.Controls.DataTemplateSelector
+{
+    public System.Windows.DataTemplate? Template { get; set; }
+
+    public override System.Windows.DataTemplate? SelectTemplate(object? item, System.Windows.DependencyObject container) =>
+        item is null ? null : Template;
+}

@@ -49,6 +49,23 @@
       </Style.Triggers>
     </Style>
 
+    <!-- A tab's browser profile badge on a result row (ResultTemplate): built only on rows that have one. -->
+    <local:WhenPresentTemplateSelector x:Key="ProfileBadgeSelector">
+      <local:WhenPresentTemplateSelector.Template>
+        <DataTemplate DataType="{x:Type local:BrowserProfileBadge}">
+          <local:ChamferBorder Cut="3" Width="16" Height="16" Padding="2"
+                               Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource ChipEdgeBrush}"
+                               ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+            <Grid>
+              <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+              <TextBlock Text="{Binding Text}" Foreground="{StaticResource AccentBrush}" FontSize="7"
+                         FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+          </local:ChamferBorder>
+        </DataTemplate>
+      </local:WhenPresentTemplateSelector.Template>
+    </local:WhenPresentTemplateSelector>
+
     <DataTemplate x:Key="ResultTemplate" DataType="{x:Type local:ResultItem}">
       <Grid>
       <!-- Section header in the mixed results: a small uppercase label, a rule, and at the right how to see the whole
@@ -65,8 +82,9 @@
         <Rectangle Grid.Column="2" Height="1" Fill="{StaticResource EdgeBrush}" Margin="10,1,10,0" VerticalAlignment="Center"/>
         <local:KeyHints Grid.Column="3" Text="{Binding Subtitle}" VerticalAlignment="Center"/>
       </Grid>
-      <!-- The tooltip says why the result is where it is (learned order); none when usage plays no part. -->
-      <Grid Visibility="{Binding RowVisibility}" ToolTip="{Binding Why, Mode=OneTime}">
+      <!-- The tooltip says why the result is where it is (learned order); none when usage plays no part. Worked out
+           when it opens (ResultRow_ToolTipOpening), not for every row on every keystroke. -->
+      <Grid Visibility="{Binding RowVisibility}" ToolTip=" " ToolTipOpening="ResultRow_ToolTipOpening">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="38"/>
           <ColumnDefinition Width="*"/>
@@ -84,16 +102,9 @@
                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-5">
             <Image Source="{Binding SourceIcon}" RenderOptions.BitmapScalingMode="HighQuality"/>
           </local:ChamferBorder>
-          <local:ChamferBorder Visibility="{Binding ProfileBadgeVisibility}" Cut="3" Width="16" Height="16" Padding="2"
-                               Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource ChipEdgeBrush}"
-                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-6,0"
-                               ToolTip="{Binding ProfileBadge.Name}" AutomationProperties.Name="{Binding ProfileBadge.Name}">
-            <Grid>
-              <Image Source="{Binding ProfileBadge.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-              <TextBlock Text="{Binding ProfileBadge.Text}" Foreground="{StaticResource AccentBrush}" FontSize="7"
-                         FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Grid>
-          </local:ChamferBorder>
+          <!-- A tab's browser profile: built only on rows that have one (WhenPresentTemplateSelector). -->
+          <ContentPresenter Content="{Binding ProfileBadge}" ContentTemplateSelector="{StaticResource ProfileBadgeSelector}"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-6,0"/>
         </Grid>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <!-- Left-aligned, so the alias tag sits right after the title and the title still trims when long. -->
