@@ -1573,6 +1573,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `RankingActions.cs` | Ctrl+K › Ranking ›: the why line, Pin first for / Unpin for the text, Forget for the text, Forget usage (KeepOpen, NoUsage, the same text searched again) |
 | `RankingReport.cs` | `TypingTrace` (when the pick became first and stayed first, how often the top changed) and `RankingReport` (`debug:ranking-report`: top-1 rate, mean rank, MRR, keystrokes to first, never first, top changes; overall, typed, home, last 7 days, learning on/off, by kind) |
 | `MainWindow.xaml(.cs)`, `MainWindow.*.cs` | UI, in partial files: showing, hiding and placement (`MainWindow.xaml.cs`), `.Search` (results, footer, icons), `.Browse`, `.Actions` (and `ActionRow`), `.Input` (keys, moving the selection, `NavigationKeys`), `.Motion` (the selection motion), `.Scopes`, `.Preview`, `.Debug` (the pipe's helpers). The window is chamfered: clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`; the "Refined Steel" palette is in `App.xaml` (`#0a111b` surfaces, `#69bbe9` accent). `ActionRow` is one row of the action list (levels, filter, confirm, shortcut lookup) |
+| `ResultRows.cs` | `ResultRows`: the result list's rows, bound once to `Results` and updated in place by `MainWindow.ShowRows` (search, folder browsing, Help): a slot with a new row object is a Replace, which keeps that slot's container and template tree; more or fewer rows are added or removed at the end; past 300 rows (a big folder) or when a row object moves to another slot, one Reset. Rows are matched by position, not id: the search builds new `ResultItem`s each keystroke (they carry the query's highlights). `WhenPresentTemplateSelector`: a row part built only when the row has it (the profile badge) |
 | `SteelControls.cs` | Drawn elements for the look: `ChamferBorder` (cut-corner frame, 1 device-pixel edge), `KeyHints` (`"↵ Open   Ctrl+K actions"` as keycaps; layouts and drawings cached, so a repeated footer costs a lookup), `TrackedText` (letter-spaced uppercase labels) |
 | `HighlightedTextBlock.cs` | Renders matching characters as WPF runs and keeps Unicode text elements intact |
 | `WindowRescue.cs` | Uncloaks windows a dead GlazeWM left hidden (see below) |
@@ -1662,6 +1663,18 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   over UI Automation (the names screen readers hear); see [installer/README.md](../installer/README.md#smoke-check).
   A prefix leaves its scope chip on, so send `query:` then `key:back` before the next query (and `back` to leave an action list).
 - **Rendering is software-only** (`RenderMode.SoftwareOnly`), and concurrent GC is off. GPU rendering loaded the NVIDIA driver into the process: about 113 → 77 MB private memory after a search. Working set is about 170 MB, mostly shared WPF DLL pages.
+  Measured again on 2026-12-15 on the work PC (a fuller profile: learned order, more windows and tabs): about 140–150 MB
+  private just after start and about 170 MB after 50 more searches (about 300 MB before the rows were reused, measured on
+  a launcher that had run for hours).
+- **Result rows are reused** (2026-12-15, `ResultRows.cs`): the list is bound once and updated in place, so a keystroke
+  rebinds the row containers it has instead of building every row's template again. The row tooltip (`Why`, the
+  ranking explanation) is worked out when it opens, and the profile badge is built only on rows that have one. Near the
+  top the list scrolls to offset 0 directly (`ScrollResultsToTop`) instead of `ScrollIntoView`, which forced a layout
+  pass. On the work PC (pipe `query:` until the rows change over UI Automation, median of 5, about 13 ms per poll):
+  `co` 109 → 39 ms, `outlook` 150 → 41, `cot` 143 → 40, `a` 128 → 45, `*base` 140 → 48, `?report` 145 → 61, `"` 133 → 84;
+  typed `c`/`co`/`cop`/`copi` 107/86/174/122 → 44/20/31/23 ms. Launcher CPU per search (pipe only): about 124 → 52 ms.
+  The search itself stays under a millisecond or two (`SearchPerfTests`); the rest is WPF layout and software rendering.
+  The pipe's `query:` and `key:` commands aren't logged (scripts send hundreds).
 - **Without GlazeWM** the launcher still starts and searches apps (noticed 2026-11-27, not designed for). What works and what should happen in that mode is in the backlog.
 - **Search speed** (`SearchPerfTests`, Release build, 2026-12-07, on a busy work PC): over 5,000 favorites, 500 tabs, 300
   apps and 100 clipboard entries, a keystroke in All takes about **0.7 ms** (median; p95 about 7 ms, the one-letter
@@ -1755,6 +1768,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `LauncherFitTests.cs` | Fitting the window to a monitor: 1080p at 100 % unchanged, a 150 % laptop gets 640×520 DIP, `windowWidth` as the maximum, a taskbar at the top or bottom, staying inside the work area on several screens (also left of the primary), a missing work area |
 | `WindowPreviewTests.cs` | The window preview: which window each result previews (a window; a browser tab in front or in the background with its note; a running app's window Enter focuses with "1 of 2", a single-window app, an app not running; plugin items resolved or by `hwnd`, a plugin item with a picture (its window meanwhile, the live window alone when in front, only the picture without a window), pictures equal until a new `capturedAt`, the caption's age; folders and commands none); placement (right at the set width, top-aligned; narrower on a 150 % screen; left; below, centred; nothing fits; a forced side never moves; a tall window keeping its shape on a short screen; unknown size; a second monitor); the follow delays (first, swap, hide, same window); `preview` settings defaults and cleaning; an app's windows in a fixed ring (three workspaces, shuffled order, two on one workspace, names that aren't numbers, nothing focused) with the preview naming the same window (R4) |
 | `SelectionTests.cs` | Enter runs the row shown: a title starting with the query beats an open window elsewhere on a tie (the `app-notes` / `my-app-notes` case, also as top hit), without a prefix match the old order, a better tier still wins; the selection hold (new query, moved row, first row within and after 300 ms); a deactivation while still in front doesn't hide; `SelectionTracker` with rows built by the engine: an automatic "Try *…" row gives way to late results at any time, a moved-to row stays, no hint in Files or for file filters (R1) |
+| `ResultRowsTests.cs` | The result rows updated in place: the same row objects raise nothing, new ones replace their slots, more or fewer rows are added or removed at the end, a moved row object or a long list is one Reset, rows found by id and by object; a real `ListBox` (off-screen window, recycling) keeps the same containers through a new search, with the new rows' screen-reader names and the selection set afterwards; the row tooltip worked out on opening for the row's current result; a part built only while the row has it |
 | `AccessibilityTests.cs` | What screen readers get: key hints, badges, rows and action rows in words; announcements (a new list's count, then moves only, silent on a refresh); settings fields and check boxes named from their text (beside, tooltip, above but not an empty note; panel rows by their first line), status lines live; `KeyHints` and `TrackedText` as text |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
 | `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys; the Ctrl+K filter (`ActionFilter`): word starts and initials only by default, best first then list order, a submenu row by a later word, looser matches only when nothing else matches, the switch off as before; only an action that worked counts: a throw, a cancel, a declined prompt or a gone target adds no score, pair or pick-log row; a waited-for action only through `Commit` (R6) |
@@ -1857,6 +1871,9 @@ Profiles using a built-in Chrome avatar show initials when there is no selected 
 What is built but not yet checked by hand is listed in [`backlog.md`](backlog.md#check-by-hand) (Check by hand); what each
 change was checked with is in the git history of this file. The limits and behaviour to know about:
 
+- **Result rows** (2026-12-15): the result list reuses its row containers by position; the action list (Ctrl+K) still
+  gets a new list each time. A keystroke still costs about 20–85 ms to new rows and about 50 ms of CPU on the work PC,
+  mostly WPF layout and software rendering of the visible rows.
 - **Everyday questions** (roadmap S1–S4, 2026-12-12): Help's vocabulary is hand-written from the benchmark's dev
   phrasings, so it knows those exactly and 25 of 36 unseen ones (Tests › Feature-search benchmark lists what the rest
   need). "How to…" in All is off by default for that reason. It reads English only; other scripts are ignored, not
@@ -1961,6 +1978,9 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-15), `<install>.before-row-reuse-20261215-190744` and
+  `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-row-reuse-20261215-190744` before the result rows were reused (see the
+  change log). Settings weren't changed.
 - On the work PC (2026-12-12), `<install>.before-everyday-language-20261212-143541` before everyday language (roadmap
   S1–S4), with `%LOCALAPPDATA%\GlazeLauncher\ranking.db` (and `-wal`, `-shm`) and `settings.json`
   `.before-everyday-language-20261212-143541`. The live `settings.json` has `search.featureSuggestions` turned on for the
@@ -1987,6 +2007,24 @@ change has run for a while; the git history of this file lists each one.
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
+### 2026-12-15
+- **Faster result rows** (the 2026-12-14 performance check: a keystroke cost 85–165 ms and about 90–120 ms of launcher
+  CPU, almost all WPF rebuilding the rows; the search is under a millisecond):
+  - The result list is bound once to `ResultRows` (new `ResultRows.cs`) and updated in place by `MainWindow.ShowRows`
+    (search, folder browsing, Help) instead of a new `ItemsSource` per keystroke, which threw every row container away.
+    The readers of the list (`PickFor`, back from Ctrl+K, folder and Help returns, row errors) use `_rows`. Near the
+    top, `ScrollResultsToTop` sets the offset instead of two `ScrollIntoView` calls; lower rows still use
+    `ScrollIntoView` (the list keeps its offset across updates, as it did across a new `ItemsSource`).
+  - The row tooltip runs `ResultItem.Why` when it opens (`ResultRow_ToolTipOpening`, `PrepareWhyTooltip`), not for
+    every row on every refresh; the profile badge is a `ContentPresenter` with `WhenPresentTemplateSelector`, built
+    only on rows with a badge (`ResultItem.ProfileBadgeVisibility` removed). `MainWindow.xaml`.
+  - The pipe's `query:` and `key:` commands are no longer logged (`App.xaml.cs`).
+  - Checked: `ResultRowsTests.cs` (new), all launcher tests, Release build without warnings; deployed on the work PC
+    and measured before and after with the performance check's scripts (How it works › Result rows are reused):
+    latency to new rows about 2.5–4× lower, CPU per search 124 → 52 ms, private memory after 50 searches 302 → 172 MB
+    (the before figure was from a launcher up for hours, the after one from a fresh start). Snapshots of the home
+    screen, `co` and `cot` look as before; Smoke-Check passed. Not checked by hand: a row's tooltip on a learned
+    result, the profile badge on a tab with several browser profiles, Narrator on a changing list (backlog, Check by hand).
 ### 2026-12-12
 - **Desktop workflows, third batch** (roadmap W7, W8):
   - **W7, projects** (new `Projects.cs`, `ProjectService.cs`, `ProjectTests.cs`; `ActionFlags.Toggle` and

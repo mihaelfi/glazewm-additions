@@ -32,6 +32,13 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Result rows reused (2026-12-15)** · `verify`. With the real mouse and Narrator: hover a learned result (picked before
+  for what you typed): its tooltip says why ("Picked 3× for 'co' …"), and after typing more the tooltip on the same row
+  position follows the new result; a plain row shows none. A tab row in a browser with several profiles shows its profile
+  badge (and its tooltip); other rows don't. Type fast through `c`, `co`, `cop`: no row keeps an old highlight, badge or
+  icon; arrow down past the visible rows and type again: the list is back at the top with its header. Narrator reads the
+  new rows and the count once per new search, as before.
+
 - **Consistency and discovery (2026-12-12)** · `verify`. With the real keyboard, mouse and apps:
   - Ctrl+C on a file, a folder, a tab and a calculator result copies its path, URL or result (paste it somewhere); with
     text selected in the search box Ctrl+C copies that text instead. Ctrl+Shift+E on a file, app or window opens its
@@ -612,6 +619,16 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   needed for that often; a settings switch for the extra rows `*` shows.
 
 ### Launcher bugs and review follow-ups
+
+- **Slow result rows (performance check 2026-12-14, fix 1)** · `done` 2026-12-15 · M. A keystroke took 85–165 ms and
+  about 90–120 ms of launcher CPU, almost all WPF rebuilding the rows. Rows are now updated in place and keep their
+  containers, the tooltip and the profile badge are built on demand (`launcher.md`, change log 2026-12-15): about
+  20–85 ms and 52 ms of CPU. Check under Check by hand. Left from the same check (each `idea`, S unless noted):
+  fewer allocations on one-letter searches (5.6–8.9 MB each, GC pauses make the p95); `Search.CombineDuplicates` in one
+  `RemoveAll` pass, `Destinations.Page` only with combineDuplicates on; `UsageStore.ForQuery` indexed by text and skipped
+  when learning is off without pins, a cap on the pairs; GlazeIndex A/B of the 12-07 and 12-12 builds for the
+  partial-path search cost (M); a `dotnet-gcdump` at steady state for the memory figure; `ranking.db` checkpointed on
+  dispose. The action list (Ctrl+K) still gets a new `ItemsSource` each time; it's short and rarely rebuilt.
 
 - **Roadmap bug fixes R1–R7** · `done` 2026-12-12 · M. The reproduced bugs from the launcher audit (specs on the
   `codex/launcher-design` branch, `docs/roadmap/r1`…`r7`): hint row kept Enter, stale file rows, file sort ignored, the
