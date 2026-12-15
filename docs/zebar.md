@@ -479,8 +479,10 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
-- **Battery (2026-12-15):** the card's new source is checked by tests and the live collector against Windows; the card
-  itself after a Zebar restart, a sleep and resume, plugging in and unplugging still need a look (backlog, Check by hand).
+- **Battery (2026-12-15):** deployed on 2026-12-15 (`dist\` and the collector); the live collector's `battery.percent`
+  matched `GetSystemPowerStatus` and the root\wmi capacity (32%, discharging). Windows gave no time-left estimate on this
+  laptop then, so the tooltip shows none. The card itself after a Zebar restart, a sleep and resume, plugging in and
+  unplugging still need a look (backlog, Check by hand).
 - **W9–W11 (2026-12-12)** were checked with unit tests and headless Edge (the real bar and popup pages with stubbed
   Zebar, GlazeWM and Tauri and a fake collector; screenshots and measurements of the strip, the picker's states and a
   process row). **Deployed on 2026-12-12** (`dist\`, the collector and the `windows` entry in the installed
@@ -562,6 +564,8 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- `dist.before-battery-20261215-181620` holds the widget output before the battery fix. The collector and settings were
+  backed up next to their originals with the same suffix (`settings.before-battery-20261215-181620.json`).
 - `dist.before-bar-workflows-20261212-182504` holds the widget output before W9–W11. The collector, settings and the
   installed `zpack.json` were backed up next to their originals with the same suffix
   (`settings.before-bar-workflows-20261212-182504.json`).
@@ -609,7 +613,7 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
   `BatteryCard` in `bar-cards.tsx`) and falls back to Zebar's provider only without it; a Zebar error now hides the card.
   The card looks the same; the tooltip has the right state words and the time left or to full.
 - Tests: `tests/battery.test.ts` (collector first while live, fallback when stale or old, no battery, tooltips, times).
-  45 widget tests and `npm run build` passed.
+  45 widget tests and `npm run build` passed. Deployed the same day; the bar uses it after a Zebar restart.
 
 ### 2026-12-12 (bar workflows W9–W11)
 - **W9, keep the shown workspace in view:** reproduced first in headless Edge (ten workspaces; after a switch to the last
