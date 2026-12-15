@@ -50,7 +50,7 @@ public partial class MainWindow
         EnterHelp();
         SetQueryText(text);
         RenderHelp();
-        if (Results.ItemsSource is List<ResultItem> rows && rows.FindIndex(r => r.Id == HelpSearch.RowPrefix + featureId) is >= 0 and var index)
+        if (_rows.IndexOf(HelpSearch.RowPrefix + featureId) is >= 0 and var index)
         {
             Results.SelectedIndex = index;
             Results.ScrollIntoView(Results.SelectedItem);
@@ -91,9 +91,7 @@ public partial class MainWindow
     {
         if (_help is not { } frame) return;
         var rows = HelpSearch.Rows(_helpFeatures, HelpContext(), QueryBox.Text, frame.Selected?.Kind);
-        StopSelectionMotion();
-        Results.ItemsSource = rows;
-        Results.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShowRows(rows);
         int first = ResultItem.FirstSelectable(rows);
         if (first >= 0)
         {
@@ -170,7 +168,7 @@ public partial class MainWindow
         SetQueryText(frame.Text);
         QueryBox.CaretIndex = Math.Min(frame.Caret, QueryBox.Text.Length);
         Refresh(keepSelection: false);
-        if (frame.Selected?.Id is { } id && Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == id) is >= 0 and var index)
+        if (frame.Selected?.Id is { } id && _rows.IndexOf(id) is >= 0 and var index)
         {
             Results.SelectedIndex = index;
             Results.ScrollIntoView(Results.SelectedItem);

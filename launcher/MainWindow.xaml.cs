@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         _icons = icons;
         _browser = browser;
         InitializeComponent();
+        Results.ItemsSource = _rows;
         _browser.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible && Browsing) Refresh(keepSelection: true); });
         if (_front is not null) _front.Changed += () => Dispatcher.BeginInvoke(OnFrontWindowRead);
         BuildScopeChips();

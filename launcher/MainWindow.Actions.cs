@@ -163,7 +163,7 @@ public partial class MainWindow
         CloseActions();
         SetQueryText(_savedQuery);
         Refresh(keepSelection: false);
-        if (selectedId is not null && Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == selectedId) is >= 0 and var index)
+        if (selectedId is not null && _rows.IndexOf(selectedId) is >= 0 and var index)
         {
             Results.SelectedIndex = index;
             _selection.UserMoved();
@@ -395,7 +395,7 @@ public partial class MainWindow
             SetQueryText(_savedQuery);
         }
         Refresh(keepSelection: true);
-        if (Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == id) is >= 0 and var index)
+        if (_rows.IndexOf(id) is >= 0 and var index)
         {
             Results.SelectedIndex = index;
             _selection.UserMoved();
@@ -412,8 +412,7 @@ public partial class MainWindow
         _rowErrorTimer?.Stop();
         if (_rowError is not { } shown) return;
         _rowError = null;
-        if (Results.ItemsSource is List<ResultItem> items)
-            foreach (var item in items.Where(i => i.Id == shown.Id && i.ArmedTitle == shown.Text)) item.ArmedTitle = null;
+        foreach (var item in _rows.Where(i => i.Id == shown.Id && i.ArmedTitle == shown.Text)) item.ArmedTitle = null;
         UpdateFooter();
     }
 

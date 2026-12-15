@@ -82,8 +82,9 @@ public partial class MainWindow
     /// window in front).</summary>
     private PickContext? PickFor(ResultItem item)
     {
-        if (Browsing || Results.ItemsSource is not List<ResultItem> rows) return null;
-        int index = rows.FindIndex(row => ReferenceEquals(row, item));
+        if (Browsing) return null;
+        var rows = _rows;
+        int index = rows.IndexOf(item);
         if (index < 0) return null;
         int rank = 1;
         for (int i = 0; i < index; i++)
@@ -119,15 +120,15 @@ public partial class MainWindow
         foreach (var item in items) LoadIcon(item);
         ApplyRowError(items);
 
-        StopSelectionMotion();
-        Results.ItemsSource = items;
-        Results.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShowRows(items);
         int chosen = _selection.Choose(items, previous, keepSelection);
         if (chosen >= 0)
         {
             Results.SelectedIndex = chosen;
-            if (Results.SelectedIndex <= 2) Results.ScrollIntoView(items[0]); // the "Top hit" header (or the tip) too
-            Results.ScrollIntoView(Results.SelectedItem);
+            // Near the top, the "Top hit" header (or the tip) shows too: the list goes to the top, without the layout
+            // pass ScrollIntoView forces.
+            if (Results.SelectedIndex <= 2) ScrollResultsToTop(items[0]);
+            else Results.ScrollIntoView(Results.SelectedItem);
         }
         // A pending second Enter stays on the same result through late results; a new query or scope cancels it.
         if (keepSelection) _confirm.Carry(Results.SelectedItem as ResultItem);
@@ -143,6 +144,41 @@ public partial class MainWindow
     }
 
     private enum TargetStyle { Plain, Current, Target }
+
+    /// <summary>The result list's rows, bound once (<see cref="ResultRows"/>): updated in place, so the list keeps its row
+    /// containers between keystrokes.</summary>
+    private readonly ResultRows _rows = new();
+
+    /// <summary>Puts <paramref name="rows"/> in the result list. Running selection motion stops first, so a reused row
+    /// never shows a fading fill that belonged to another result.</summary>
+    private void ShowRows(IReadOnlyList<ResultItem> rows)
+    {
+        StopSelectionMotion();
+        _rows.Show(rows);
+        Results.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private ScrollViewer? _resultsScroller;
+
+    /// <summary>Scrolls the result list to its first row. The offset is set directly (applied in the next layout pass);
+    /// <paramref name="first"/> is brought into view the old way only before the list has its scroll viewer.</summary>
+    private void ScrollResultsToTop(ResultItem first)
+    {
+        _resultsScroller ??= FindScrollViewer(Results);
+        if (_resultsScroller is null) Results.ScrollIntoView(first);
+        else _resultsScroller.ScrollToVerticalOffset(0);
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer viewer) return viewer;
+            if (FindScrollViewer(child) is { } found) return found;
+        }
+        return null;
+    }
 
     /// <summary>The chip at the right of the search box: the current workspace, the "@N" target, or plain info
     /// (GlazeWM offline, the folder sort).</summary>

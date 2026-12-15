@@ -129,7 +129,7 @@ public partial class MainWindow
         }
         SetQueryText(_browseSavedQuery);
         Refresh(keepSelection: false);
-        if (_browseSavedId is { } id && Results.ItemsSource is List<ResultItem> items && items.FindIndex(i => i.Id == id) is >= 0 and var index)
+        if (_browseSavedId is { } id && _rows.IndexOf(id) is >= 0 and var index)
         {
             Results.SelectedIndex = index;
             Results.ScrollIntoView(Results.SelectedItem);
@@ -171,9 +171,7 @@ public partial class MainWindow
             LoadIcon(item);
         }
 
-        StopSelectionMotion();
-        Results.ItemsSource = items;
-        Results.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ShowRows(items);
         if (items.Count > 0)
         {
             var wanted = _browseSelectId ?? previousId;
