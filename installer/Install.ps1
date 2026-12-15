@@ -696,14 +696,17 @@ if ($removeVsCode) { Write-Host 'VS Code: would remove the GlazeLauncher extensi
 # commands when -Reconfigure turns the bar on or off.
 $patchGlaze = !$first -and !$ReplaceGlazeConfig -and (Test-Path -LiteralPath $glazeConfig -PathType Leaf)
 $zebarEdit = if ($barOn) { $true } elseif ($barOff) { $false } else { $null }
+# The supervisor that understands --ensure arrives with the launcher component, so the binding moves only then.
+$ensureViaSupervisor = 'launcher' -in $activeIds
 if ($patchGlaze) {
-    $glazePatch = Update-GlazeConfig $glazeConfig '' $zebarEdit $zebarExe
+    $glazePatch = Update-GlazeConfig $glazeConfig '' $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor
     if ($glazePatch.Warning) {
         Write-Warning "$($glazePatch.Warning) Add the ignore rules from glazewm.yaml by hand (see README.md)."
     } elseif ($glazePatch.Added.Count) {
         Write-Host ('GlazeWM config: will add ignore rules for ' + ($glazePatch.Added -join ', ') + '.')
     }
     if ($glazePatch.ZebarChanged) { Write-Host ('GlazeWM config: will ' + $(if ($barOn) { 'add' } else { 'remove' }) + " Zebar's start and stop commands.") }
+    if ($glazePatch.EnsureChanged) { Write-Host 'GlazeWM config: Alt+Space will run GlazeSupervisor.exe --ensure instead of GlazeLauncher.exe --ensure (no launcher start per press).' }
     foreach ($warning in $glazePatch.ZebarWarnings) { Write-Warning "GlazeWM config: $warning" }
 }
 if ($Reconfigure) {
@@ -747,7 +750,7 @@ try {
     $reloadGlaze = $false
     if ($patchGlaze) {
         $change = New-ChangeStage $glazeConfig $runId
-        if ((Update-GlazeConfig $glazeConfig $change.Stage $zebarEdit $zebarExe).Changed) {
+        if ((Update-GlazeConfig $glazeConfig $change.Stage $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor).Changed) {
             $changes += $change
             $reloadGlaze = $true
         }

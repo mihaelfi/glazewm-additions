@@ -34,9 +34,10 @@ use windows::{
             Pipes::GetNamedPipeServerProcessId,
             SystemInformation::GetLocalTime,
             Threading::{
-                CREATE_NO_WINDOW, CreateMutexW, CreateProcessW, DETACHED_PROCESS, GetExitCodeProcess, INFINITE, OpenProcess,
-                PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-                PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+                CREATE_NO_WINDOW, CreateMutexW, CreateProcessW, DETACHED_PROCESS, GetExitCodeProcess, INFINITE, OpenMutexW,
+                OpenProcess, PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTUPINFOW, SYNCHRONIZATION_SYNCHRONIZE, TerminateProcess,
+                WaitForSingleObject,
             },
         },
         UI::WindowsAndMessaging::{
@@ -48,6 +49,9 @@ use windows::{
 };
 
 const DETACHED_FLAG: &str = "--detached";
+/// GlazeWM's Alt+Space binding runs `GlazeSupervisor.exe --ensure` on every press: it costs a few milliseconds while the
+/// launcher runs (the launcher opens on GlazeWM's binding-mode signal) and starts it when it doesn't.
+const ENSURE_FLAG: &str = "--ensure";
 const LAUNCHER_EXE: &str = "GlazeLauncher.exe";
 const LAUNCHER_PIPE: &str = r"\\.\pipe\GlazeLauncher";
 const CHECK_INTERVAL_MS: u32 = 2000;
@@ -58,6 +62,11 @@ const KILLED_HUNG_EXIT_CODE: u32 = 0xDEAD;
 const ANOTHER_INSTANCE_EXIT_CODE: u32 = 3;
 
 fn main() {
+    if is_ensure(std::env::args().skip(1)) {
+        ensure();
+        return;
+    }
+
     // GlazeWM's shell-exec starts children with handle inheritance on. Like the launcher and the Zebar
     // collector, relaunch once without inherited handles so we never keep GlazeWM's sockets alive.
     if !std::env::args().any(|arg| arg == DETACHED_FLAG) {
@@ -73,10 +82,7 @@ fn main() {
         return;
     }
 
-    let launcher = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join(LAUNCHER_EXE)))
-        .unwrap_or_else(|| PathBuf::from(LAUNCHER_EXE));
+    let launcher = launcher_path();
     trim_log();
     log(&format!("starting (pid {}), watching {}", std::process::id(), launcher.display()));
 
@@ -139,6 +145,35 @@ fn main() {
                 return;
             }
         }
+    }
+}
+
+fn launcher_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(LAUNCHER_EXE)))
+        .unwrap_or_else(|| PathBuf::from(LAUNCHER_EXE))
+}
+
+/// `--ensure` as the first argument (GlazeWM's Alt+Space binding).
+fn is_ensure(mut args: impl Iterator<Item = String>) -> bool {
+    args.next().is_some_and(|arg| arg == ENSURE_FLAG)
+}
+
+/// Alt+Space: nothing to do while the launcher runs (it holds `Local\GlazeLauncher.Instance` and opens on GlazeWM's
+/// signal); otherwise start it opening (`--detached --ensure`, as the launcher's own `--ensure` start did) and leave.
+/// No relaunch, mutex or log on the fast path: this runs on every press.
+fn ensure() {
+    if let Ok(mutex) = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("Local\\GlazeLauncher.Instance")) } {
+        unsafe {
+            let _ = CloseHandle(mutex);
+        }
+        return;
+    }
+    let launcher = launcher_path();
+    match start_detached(&launcher, "--detached --ensure", true) {
+        Ok(_) => log(&format!("--ensure: the launcher wasn't running; started {}", launcher.display())),
+        Err(e) => log(&format!("--ensure: could not start the launcher: {e}")),
     }
 }
 
@@ -473,5 +508,15 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let upper = PathBuf::from(exe.to_string_lossy().to_uppercase());
         assert!(same_file(&exe, &upper));
+    }
+
+    #[test]
+    fn only_a_first_argument_of_ensure_takes_the_fast_path() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter();
+        assert!(is_ensure(args(&["--ensure"])));
+        assert!(!is_ensure(args(&[])));
+        assert!(!is_ensure(args(&["--detached"])), "the supervisor's own relaunch");
+        assert!(!is_ensure(args(&["--detached", "--ensure"])));
+        assert!(!is_ensure(args(&["--Ensure"])));
     }
 }

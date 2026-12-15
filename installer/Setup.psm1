@@ -472,16 +472,18 @@ function Add-GlazeIgnoreRules([string] $Yaml) {
 }
 
 # Plans (or, with $Destination, writes) the changes setup makes to an existing GlazeWM config: the missing standard ignore
-# rules, and with $Zebar set ($true or $false) adding or removing the Zebar bar's start and stop commands. The file's
-# encoding (UTF-8, with or without a BOM) and line endings stay as they are.
-function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $null, [string] $ZebarPath = '', [switch] $SkipIgnoreRules) {
+# rules, with $Zebar set ($true or $false) adding or removing the Zebar bar's start and stop commands, and with
+# -EnsureViaSupervisor (the launcher component is installed in the same run) Alt+Space's --ensure moved to GlazeSupervisor.
+# The file's encoding (UTF-8, with or without a BOM) and line endings stay as they are.
+function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $null, [string] $ZebarPath = '', [switch] $SkipIgnoreRules,
+    [switch] $EnsureViaSupervisor) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
     $offset = if ($bom) { 3 } else { 0 }
     try {
         $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes, $offset, $bytes.Length - $offset)
     } catch {
-        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.'; ZebarChanged = $false; ZebarWarnings = @(); Changed = $false }
+        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.'; ZebarChanged = $false; ZebarWarnings = @(); EnsureChanged = $false; Changed = $false }
     }
     $result = if ($SkipIgnoreRules) { [pscustomobject] @{ Text = $text; Added = @(); Warning = $null } } else { Add-GlazeIgnoreRules $text }
     $zebarChanged = $false
@@ -492,12 +494,28 @@ function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $nul
         $zebarWarnings = $edit.Warnings
         $result = [pscustomobject] @{ Text = $edit.Text; Added = $result.Added; Warning = $result.Warning }
     }
-    $changed = $result.Added.Count -gt 0 -or $zebarChanged
+    $ensureChanged = $false
+    if ($EnsureViaSupervisor) {
+        $edit = Set-GlazeEnsureCommand $result.Text
+        $ensureChanged = $edit.Changed
+        $result = [pscustomobject] @{ Text = $edit.Text; Added = $result.Added; Warning = $result.Warning }
+    }
+    $changed = $result.Added.Count -gt 0 -or $zebarChanged -or $ensureChanged
     if ($Destination -and $changed) {
         [IO.File]::WriteAllText($Destination, $result.Text, [Text.UTF8Encoding]::new($bom))
     }
     return [pscustomobject] @{ Text = $result.Text; Added = $result.Added; Warning = $result.Warning
-        ZebarChanged = $zebarChanged; ZebarWarnings = @($zebarWarnings); Changed = $changed }
+        ZebarChanged = $zebarChanged; ZebarWarnings = @($zebarWarnings); EnsureChanged = $ensureChanged; Changed = $changed }
+}
+
+# Alt+Space's "shell-exec .../.glzr/launcher/GlazeLauncher.exe --ensure" started a whole .NET launcher on every press only to
+# find the running one; GlazeSupervisor.exe --ensure (same folder) checks in a few milliseconds and starts the launcher only
+# when it isn't running. Rewrites just that exe name on such lines, for the installed launcher folder only (a launcher
+# elsewhere, such as a development build, has no supervisor next to it), and keeps every other byte.
+function Set-GlazeEnsureCommand([string] $Yaml) {
+    $pattern = '(?im)(shell-exec\s+["'']?(?:%USERPROFILE%|[a-z]:[/\\]Users[/\\][^/\\''"\r\n]+)[/\\]\.glzr[/\\]launcher[/\\])GlazeLauncher\.exe(["'']?\s+--ensure\b)'
+    $text = [regex]::Replace($Yaml, $pattern, '${1}GlazeSupervisor.exe${2}')
+    return [pscustomobject] @{ Text = $text; Changed = $text -ne $Yaml }
 }
 
 # Adds or removes the Zebar bar's start and stop commands in an existing GlazeWM config (general.startup_commands and

@@ -198,6 +198,9 @@ elseif ($glazeProcess) {
         Check ($text -match "window_process:\s*\{\s*equals:\s*'zebar'") 'The GlazeWM config ignores Zebar''s windows'
         Check ($text -match "(?m)^\s*-\s*name:\s*'glazelauncher-open'") 'The GlazeWM config has the glazelauncher-open binding mode'
         Check ($text -match "(?s)wm-enable-binding-mode --name glazelauncher-open.{0,400}--ensure.{0,200}bindings:\s*\[\s*'alt\+space'") 'Alt+Space signals the launcher and runs --ensure'
+        if ($text -match '(?i)GlazeLauncher\.exe["'']?\s+--ensure') {
+            Report 'INFO' 'Alt+Space starts GlazeLauncher.exe --ensure on every press (about 0.4 s of CPU); GlazeSupervisor.exe --ensure from the same folder checks in a few milliseconds (installer/README.md).'
+        }
         $clash = @([regex]::Matches($text, "(?m)^\s*bindings:\s*\[[^\]]*'alt\+(shift\+)?[0-9]'") | ForEach-Object { $_.Value.Trim() })
         Check (!$clash.Count) 'No GlazeWM keybinding takes Alt+0...9 or Alt+Shift+0...9 (the launcher owns them)' ($clash -join '; ')
     } else { Report 'FAIL' "No GlazeWM config at $config." }

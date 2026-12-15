@@ -459,6 +459,23 @@ $glazeFile2 = Join-Path $root 'config-bar.yaml'
 $plan = Update-GlazeConfig $glazeFile2 '' $false $zebarPath -SkipIgnoreRules
 Assert ($plan.ZebarChanged -and !$plan.Added.Count -and [IO.File]::ReadAllText($glazeFile2) -eq $withBar) 'Planning the bar''s removal writes nothing.'
 
+# Alt+Space's --ensure moves from the launcher to GlazeSupervisor (no .NET start per press).
+Assert ($withBar -match "'shell-exec %USERPROFILE%/\.glzr/launcher/GlazeSupervisor\.exe --ensure'" -and $withBar -notmatch 'GlazeLauncher\.exe --ensure') 'The generated config runs GlazeSupervisor.exe --ensure on Alt+Space.'
+$oldEnsure = $withBar.Replace('GlazeSupervisor.exe --ensure', 'GlazeLauncher.exe --ensure')
+$moved = Set-GlazeEnsureCommand $oldEnsure
+Assert ($moved.Changed -and $moved.Text -eq $withBar) 'An installed config''s --ensure line moves to the supervisor and nothing else changes.'
+Assert (!(Set-GlazeEnsureCommand $withBar).Changed) 'Moving it twice changes nothing.'
+$elsewhere = "keybindings:`n  - commands:`n      - 'shell-exec C:\tools\GlazeLauncher\dist\GlazeLauncher.exe --ensure'`n      - shell-exec C:/Users/someone/.glzr/launcher/GlazeLauncher.exe --toggle`n"
+Assert (!(Set-GlazeEnsureCommand $elsewhere).Changed) 'A launcher outside the installed folder, and other commands, stay as they are.'
+$expanded = "      - ""shell-exec C:\Users\someone\.glzr\launcher\GlazeLauncher.exe --ensure""`r`n"
+Assert ((Set-GlazeEnsureCommand $expanded).Text -eq "      - ""shell-exec C:\Users\someone\.glzr\launcher\GlazeSupervisor.exe --ensure""`r`n") 'An expanded profile path in double quotes moves too, keeping CRLF.'
+$glazeFile3 = Join-Path $root 'config-ensure.yaml'
+[IO.File]::WriteAllText($glazeFile3, $oldEnsure, [Text.UTF8Encoding]::new($true))
+Assert (!(Update-GlazeConfig $glazeFile3 '' -SkipIgnoreRules).Changed) 'Without the launcher component the binding stays (the old supervisor has no --ensure).'
+$ensurePlan = Update-GlazeConfig $glazeFile3 "$glazeFile3.out" -SkipIgnoreRules -EnsureViaSupervisor
+$written = [IO.File]::ReadAllBytes("$glazeFile3.out")
+Assert ($ensurePlan.EnsureChanged -and $ensurePlan.Changed -and $written[0] -eq 0xEF -and [Text.Encoding]::UTF8.GetString($written, 3, $written.Length - 3) -eq $withBar) 'With the launcher component the update moves it and keeps the BOM.'
+
 $zebarJson = [pscustomobject] @{ startupConfigs = @(
     [pscustomobject] @{ pack = 'glzr-io.starter'; widget = 'vanilla'; preset = 'default' }
     [pscustomobject] @{ pack = 'other'; widget = 'w'; preset = 'p' }) }

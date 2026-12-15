@@ -142,8 +142,10 @@ public sealed class KeyCatalogTests : IDisposable
               - commands:
                   - 'wm-enable-binding-mode --name glazelauncher-open'
                   - 'wm-disable-binding-mode --name glazelauncher-open'
-                  - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeLauncher.exe --ensure'
+                  - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeSupervisor.exe --ensure'
                 bindings: ['alt+space']
+              - commands: ['shell-exec %USERPROFILE%/.glzr/launcher/GlazeSupervisor.exe --ensure']
+                bindings: ['alt+shift+space']
               - commands: ['wm-enable-binding-mode --name my-open', 'wm-disable-binding-mode --name my-open']
                 bindings: ['alt+o']
               - commands: ['wm-redraw']

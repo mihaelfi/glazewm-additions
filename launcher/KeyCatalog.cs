@@ -97,11 +97,13 @@ internal static class KeyCatalog
         }
     }
 
-    /// <summary>A GlazeWM command, mode name or binding that drives the launcher: it names the launcher (its exe), or
-    /// turns its signal binding mode (<c>glazeSignalMode</c>) on or off.</summary>
+    /// <summary>A GlazeWM command, mode name or binding that drives the launcher: it names the launcher or its supervisor
+    /// (their exes; Alt+Space runs <c>GlazeSupervisor.exe --ensure</c>), or turns its signal binding mode
+    /// (<c>glazeSignalMode</c>) on or off.</summary>
     internal static bool DrivesLauncher(string text, string? signalMode)
     {
-        if (text.Contains("glazelauncher", StringComparison.OrdinalIgnoreCase)) return true;
+        if (text.Contains("glazelauncher", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("glazesupervisor", StringComparison.OrdinalIgnoreCase)) return true;
         if (string.IsNullOrWhiteSpace(signalMode)) return false;
         var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length >= 3 && parts[0] is "wm-enable-binding-mode" or "wm-disable-binding-mode"
