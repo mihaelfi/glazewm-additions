@@ -48,7 +48,7 @@ same `window_effects` section.
 | `alt+shift+1`…`9`, `alt+shift+0` | **Not bound in GlazeWM.** GlazeLauncher: move the foreground window to workspace N of its monitor's group and follow it |
 | `ctrl+alt+r` | **Not bound in GlazeWM.** GlazeLauncher: re-sync workspaces to monitors (normally automatic) |
 | `alt+s` / `alt+a` | Changed to `focus --next/prev-active-workspace-on-monitor` (cycles only on the current display) |
-| `alt+space` | **Either** not bound in GlazeWM (GlazeLauncher registers it itself, its `hotkey` setting; a GlazeWM binding would swallow it) **or**, optionally since 2026-11-30, bound to open the launcher through GlazeWM: turn the `glazelauncher-open` binding mode on and straight off, then `shell-exec <launcher folder>\GlazeLauncher.exe --ensure`. The running launcher opens on the mode signal; `--ensure` starts it when it isn't running and does nothing otherwise |
+| `alt+space` | **Either** not bound in GlazeWM (GlazeLauncher registers it itself, its `hotkey` setting; a GlazeWM binding would swallow it) **or**, optionally since 2026-11-30, bound to open the launcher through GlazeWM: turn the `glazelauncher-open` binding mode on and straight off, then `shell-exec <launcher folder>\GlazeSupervisor.exe --ensure`. The running launcher opens on the mode signal; the supervisor's `--ensure` starts the launcher when it isn't running and otherwise exits in a few milliseconds (until 2026-12-15 `GlazeLauncher.exe --ensure`, a whole launcher start on every press; it still works) |
 | `alt+c` | `wm-cycle-focus` (tiling → floating → fullscreen), moved here from `alt+space` |
 
 The default `focus --workspace N` and `move --workspace N` bindings were removed. `ctrl+alt+1`…`9` (direct `2N`) were removed
@@ -111,8 +111,8 @@ The launcher reads and rewrites parts of the live config; without these pieces t
         - commands: ['wm-disable-binding-mode --name glazelauncher-open']
           bindings: ['escape']
   ```
-  (`wm-enable-binding-mode`, `wm-disable-binding-mode`, `shell-exec … --ensure` on `alt+space`; the full snippet is in
-  `docs/launcher.md`, "Opening it through GlazeWM").
+  (`wm-enable-binding-mode`, `wm-disable-binding-mode`, `shell-exec …/GlazeSupervisor.exe --ensure` on `alt+space`; the
+  full snippet is in `docs/launcher.md`, "Opening it through GlazeWM").
 - An `ignore` window rule for the `GlazeLauncher` process (and one for `zebar`, see "Startup and window rules"), and a
   startup command for GlazeSupervisor (or the launcher).
 - No GlazeWM bindings on Alt+0…9, Alt+Shift+0…9 or Ctrl+Alt+R (the launcher registers those).
@@ -164,6 +164,8 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Backups
 
+- `.glzr\glazewm\config.yaml.before-alt-space-20261215-202819` (work PC): before Alt+Space's `--ensure` moved from
+  `GlazeLauncher.exe` to `GlazeSupervisor.exe` (only that line changed).
 - `.glzr\glazewm\config.yaml.before-launcher-border-20261205-144956`: before GlazeWM's own borders were turned off.
 - `.glzr\glazewm\config.yaml.before-office-release-20261204-232804` captures the home configuration before adding the
   `N0` workspaces and `glazelauncher-open` binding.
@@ -179,6 +181,13 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-15
+- **Alt+Space no longer starts a launcher process per press:** the binding's last command is
+  `shell-exec <launcher folder>/GlazeSupervisor.exe --ensure` (about 50 ms, under 30 ms of CPU) instead of
+  `GlazeLauncher.exe --ensure` (about 420 ms, 350 ms of CPU) (`installer/glazewm.yaml`; installer updates move an existing
+  line, installer/README.md). On the work PC the live line was changed (backup above), `GlazeSupervisor.exe` copied next to
+  the launcher (it starts the launcher directly there, not under the supervisor), and `wm-reload-config` checked.
 
 ### 2026-12-08
 - **A config without the `&groupN_monitor` anchors is kept in step too**: GlazeLauncher sets each group workspace's own

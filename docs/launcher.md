@@ -85,24 +85,39 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     - commands:
         - 'wm-enable-binding-mode --name glazelauncher-open'
         - 'wm-disable-binding-mode --name glazelauncher-open'
-        - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeLauncher.exe --ensure'
+        - 'shell-exec %USERPROFILE%/.glzr/launcher/GlazeSupervisor.exe --ensure'
       bindings: ['alt+space']
   ```
 
-  - **Launcher running:** the signal toggles it within milliseconds. The `--ensure` process started alongside sees the
-    running launcher and exits without sending anything (a "toggle" would close it again).
+  - **Launcher running:** the signal toggles it within milliseconds. `GlazeSupervisor.exe --ensure`, started alongside,
+    only checks the launcher's mutex (`Local\GlazeLauncher.Instance`) and exits: about 50 ms and under 30 ms of CPU, no
+    log. Until 2026-12-15 the binding ran `GlazeLauncher.exe --ensure`, a whole .NET/WPF start on every press (about
+    0.4 s and 0.35 s of CPU, plus the security software's look) that found the launcher running and exited; that still
+    works, and the installer moves it (installer/README.md).
   - **One press, one toggle** (`SignalGate.cs`): GlazeWM runs the binding on every key-down its hook sees, keyboard
     auto-repeat included, and delivers them in bunches while it's busy, so one press can signal several times (3–40 ms
-    apart, or once more after the keyboard's repeat delay when held). No signal changes anything within 250 ms of one that
-    opened or closed the launcher. A signal within the repeat delay (Windows `KeyboardDelay`, 250–1000 ms) plus 150 ms of
-    the previous one is the same key still held, while the launcher is open or after a signal closed it, unless a key went
-    up in the launcher in between (GlazeWM swallows the key-downs, not the key-ups). The log says `signalled: show`,
-    `hide` or `ignored (same key press)`.
-  - **Launcher not running:** `--ensure` starts it and opens it (about a second), like `--show`.
+    apart, or once more after the keyboard's repeat delay when held). Signals are stamped when they arrive, before they
+    wait for the UI thread. A signal that arrived while the open or close it caused was still running is ignored, and none
+    changes anything within 250 ms of the launcher actually appearing or disappearing (not of the signal: a slow open,
+    2.2 s once, must not use that time up). A signal within the repeat delay (Windows `KeyboardDelay`, 250–1000 ms) plus
+    150 ms of the previous one, or of the launcher appearing or disappearing when that came later, is the same key still
+    held, while the launcher is open or after a signal closed it, unless a key went up in the launcher in between
+    (GlazeWM swallows the key-downs, not the key-ups). The log says `signalled: show`, `hide` or `ignored (same key
+    press)`, with `(arrived N ms ago)` when it waited in the UI queue for more than 50 ms.
+  - **Launcher not running:** `GlazeSupervisor.exe --ensure` starts `GlazeLauncher.exe --detached --ensure` from its folder,
+    which opens it (about a second), like `--show`; `supervisor.log` says so.
   - **GlazeWM paused or not running:** GlazeWM doesn't take the key, so the launcher's own hotkey handles it.
 
   The mode is turned off by the same key press, so GlazeWM's other keys keep working (while a mode is active, GlazeWM
   only honours that mode's keys; the `escape` binding is a way out if it ever stays on).
+- **Opening speed** (2026-12-15): about 30–80 ms from the signal to the first frame when warm. The window in front is read on
+  a worker thread without sending it a message (`InternalGetWindowText`, the exe path from the process), waited for at
+  most 30 ms; a late read adds its rows when it arrives. An open or close of 100 ms or more logs `slow show:` / `slow
+  hide:` with each step's milliseconds (front, monitor, settings, refresh, place, show, foreground, log, render), the UI
+  thread's CPU time (much less than the total means it waited: disk, paging, another process) and the page faults;
+  `debug:showtiming` logs the latest either way. 3 s after start and after the session is unlocked, at idle priority,
+  the launcher lays out and draws its home screen while hidden (`warmed up (start|unlock)` in the log), so the first open
+  doesn't build the window: 290–330 ms before, 100–140 ms after.
 - **The keyboard switches to English while it's open** (`switchToEnglish`, on by default; from the older launcher), so a
   search typed in Hebrew or another layout still comes out in English letters. The previous language comes back when it
   closes, also when you click elsewhere. If you change the language yourself while it's open, it's left as you set it.
@@ -1500,7 +1515,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `PresentMode.cs` | The controller (`App.StartPresentMode`): `SetOn` / `Toggle` (never saved), starts and stops the hooks, matches on the hook thread (only hits go to the UI thread), places the overlay and the badge on the chosen display (`Displays.Resolve`; listed again 1.2 s after `monitor_*` events or Windows' `DisplaySettingsChanged`) or the monitor you're on (`WorkspaceGroups.TargetMonitor`, or the foreground window's monitor without GlazeWM), the idle timer, GlazeWM's binding modes (`ActiveMode`, not `glazeSignalMode`), connection and config changes (catalog rebuilt off the UI thread), `SnapshotRefreshed` for outcomes, and `MainWindow.ResultRun` for Enter (`SafeName`). The launcher counts as open for 400 ms after it hides, so the Enter or Esc that closed it still matches |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager). Writes the config GlazeWM reads (`KeyCatalog.ConfigPath`: `GLAZEWM_CONFIG_PATH` when set); only a reload GlazeWM refuses reverts it, one it doesn't answer keeps the file and the sync retries in 2 s; Ctrl+Alt+R goes ahead when Windows and GlazeWM never agree on the monitor count |
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `focus_changed` also raises `FocusChanged` with the focused window's handle straight from the event (0 for a workspace), for the focus border. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
-| `SignalGate.cs` | One toggle per key press from GlazeWM's binding-mode signal: ignores signals within 250 ms of a show or hide, and auto-repeat while open or after a signal closed it (no key-up in the launcher and no gap longer than the `KeyboardDelay` repeat delay plus 150 ms) |
+| `SignalGate.cs` | One toggle per key press from GlazeWM's binding-mode signal: ignores a signal that arrived while the open or close it caused was running (`Changed` says when it finished), signals within 250 ms of the launcher actually showing or hiding, and auto-repeat while open or after a signal closed it (no key-up in the launcher and no gap longer than the `KeyboardDelay` repeat delay plus 150 ms since the previous signal, or since the show or hide when later) |
+| `ShowTiming.cs` | Step times of an open or close (`Step`, `Finish`, `Describe`), with the UI thread's CPU time (`ThreadCpu`), page faults and full GCs; logged when 100 ms or more, the latest kept for `debug:showtiming`. `MainWindow.WarmUp` (start, unlock) logs one too |
 | `ShellIndex.cs` | Refreshes the app catalog and known folders on the background STA thread. Checks Store package status while indexing apps and re-indexes on open if the index is older than 2 min. Marks each `AppEntry` as packaged, whether it can run as administrator (`CanElevate`) and whether its shortcut passes arguments (`HasArguments`). |
 | `AppMatcher.cs` | `AppMatcher`: the best app for a window's IDs when several share them (see "Matching a window to an app"); `TerminalShells`: the shell in a Windows Terminal window's active tab, from its title |
 | `KnownFolder.cs` | Resolves the standard per-user folder IDs with `SHGetKnownFolderPath` and publishes the folders Windows can resolve |
@@ -1559,7 +1575,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SiteIcons.cs` | Favicons for tab rows (the older launcher's `ChromiumIcons`): `Lookup` on the copied `Favicons` with `History` attached (exact URL from `UrlCandidates`, which adds the scheme, `www.` and the root slash Chrome's address bar leaves out; then the title's most recent page; then any page of the same site; the bitmap nearest 32 px), `Decode` to a frozen image. `Cached` / `Request` serve the UI: one background thread of its own (below normal priority), hits kept, misses retried after a minute. Copies in `cache\icons\` (a sibling of the favorites' `cache\favorites\`). `Clear` when the setting turns off. `App.xaml.cs` deletes `cache\` on start, exit and crash replacement (only the resident instance) |
 | `MainWindow.xaml.cs` (`LoadIcon`) | `ResultItem.PreferredIcon` (`ResultIcon`: `Cached`, `Request`): a known icon is shown at once (no flicker while typing); otherwise the glyph or `IconPath` icon shows and the preferred one replaces it when found. Browser tab rows use it for site icons |
 | `ExplorerTabs.cs` | File Explorer's tabs, ported from the older launcher, all on the shared shell STA worker: `ReadAsync` (Shell.Application lists each tab's folder; `IServiceProvider` → `IShellBrowser` → `IOleWindow` gives the tab's own `ShellTabWindowClass` window, and the window's topmost such child, `Native.FindWindowEx`, is the active tab), `SelectAsync` (the UI Automation tab item with the folder's name or full path, confirmed by the tab's window, so tabs with the same name are told apart), `OpenInNewTabAsync` (the tab strip's `AddButton`, then `Navigate2`; no keystrokes), `ReadFrontAsync` (the window in front: its active tab's folder and `Document.SelectedItems()`, at most 500, each item's path and whether it's a real folder; disk checks only for local paths). `Managed` keeps the tabs of GlazeWM-managed Explorer windows. `PathMatch` compares paths as Explorer reports them |
-| `FrontWindow.cs` | The window in front when the launcher opened: `FrontWindowSource.Capture` (from `MainWindow.ShowLauncher`; `Resolve` skips the desktop, taskbars, Start and the launcher's own process behind `IWindowFacts`; reads Explorer's folder and selection in the background and raises `Changed`, a later capture winning), `Item` (the row, `ResultItem.OpensActions`), `FrontWindowSearchProvider` (the `@N` move row and the home row, pinned, All only). `ActionKits.FrontWindow` builds its actions (GlazeWM commands by `--id`, so the window needn't have focus; `Actions.ToggleFloating`, `ToggleFullscreen`, `Minimize`, `SetShownOnTop`, `OpenInVsCode`). `MainWindow.OpenFrontActions` (`#`), `App.MoveSlot` (Alt+Shift+N while open) |
+| `FrontWindow.cs` | The window in front when the launcher opened: `FrontWindowSource.Capture` (from `MainWindow.ShowLauncher`; `Resolve` runs on a worker thread, waited for at most `CaptureWait` (30 ms), else `Resolved` fires when it's done and a newer capture wins; it skips the desktop, taskbars, Start and the launcher's own process behind `IWindowFacts`, and `Win32WindowFacts` never sends the window a message: `Native.StoredWindowText` (`InternalGetWindowText`), `Native.ProcessExePath`; reads Explorer's folder and selection in the background and raises `Changed`, a later capture winning), `Item` (the row, `ResultItem.OpensActions`), `FrontWindowSearchProvider` (the `@N` move row and the home row, pinned, All only). `ActionKits.FrontWindow` builds its actions (GlazeWM commands by `--id`, so the window needn't have focus; `Actions.ToggleFloating`, `ToggleFullscreen`, `Minimize`, `SetShownOnTop`, `OpenInVsCode`). `MainWindow.OpenFrontActions` (`#`), `App.MoveSlot` (Alt+Shift+N while open) |
 | `ExplorerTabSearchProvider.cs` | Explorer tabs as results: refreshed on open like browser tabs (no COM call without an Explorer window), matched by name then path, actions from `ActionKits.ExplorerTab`; Enter runs `Actions.FocusWindow` (switching workspace) and then selects the tab |
 | `ShellLink.cs` | `IShellLinkW` (from the older launcher): `ReadTarget` (the stored path, the saved attributes' directory flag and the icon file, without `Resolve`), `Create` (tests) |
 | `ShortcutFolders.cs` | `Shortcut` (name, file, `ShortcutKind`, target, `IsNetwork`, icon path, group, badge; `Key` = `shortcut:<file>`), `IPathProbe` (the only file-system questions about a target; tests record them), `ShortcutFolders` (the older launcher's reader: `Scan`, `Read`, `IsFolderTarget`, `ReadUrl`, `IsNetwork`: UNC or a `GetDriveType` network drive; per-file cache by write time) and `ShortcutFolderIndex` (scans on the shell STA worker, at start, when `indexedFolders` changes and 500 ms after a `FileSystemWatcher` event; `CheckRootsAsync` on each open for folders that appeared; `Changed` → `MainWindow.RefreshResults`) |
@@ -1611,6 +1627,10 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   it instead of the launcher. It relaunches itself without inherited handles, keeps one instance (mutex
   `Local\GlazeLauncher.Supervisor`), and starts `GlazeLauncher.exe --detached --supervised` from its own folder, then waits
   on the process handle:
+  - `GlazeSupervisor.exe --ensure` (first argument; GlazeWM's Alt+Space binding, on every press) is a different, short
+    job: it opens the launcher's mutex `Local\GlazeLauncher.Instance` and exits when that exists (no relaunch, mutex or
+    log), else starts `GlazeLauncher.exe --detached --ensure` from its folder without inherited handles (which opens it)
+    and logs `--ensure: the launcher wasn't running; started …`. It never becomes a supervisor;
   - exit code 0 (Quit, or `--quit` before a deploy): the supervisor exits too;
   - exit code 3 (`App.ExitAnotherInstance`): its start found a launcher it didn't start running (GlazeWM's `--ensure`
     during a restart wait). The supervised start forwards nothing (no toggle); the supervisor asks that launcher to quit
@@ -1644,7 +1664,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
     nothing here; it helps on PCs where it's on. The `--restart` rule keeps the two from ending up with two copies.
   - Doesn't cover native crashes, hangs or being killed on this PC; the supervisor does.
 - **Command line:** `GlazeLauncher.exe --toggle|--show|--hide|--keys|--present|--reindex|--sync|--settings|--quit` forwards the command to the running instance over the pipe (`--present` turns present mode on or off). With no argument a second start toggles.
-  `--ensure` (for the GlazeWM keybinding) starts and opens the launcher when it isn't running, and does nothing when it is.
+  `--ensure` (for the GlazeWM keybinding, now through `GlazeSupervisor.exe --ensure`) starts and opens the launcher when it
+  isn't running, and does nothing when it is.
 - **Debug pipe commands** (send them with a `NamedPipeClientStream` to `GlazeLauncher` opened with `PipeDirection.Out`,
   since the server is in-only and `InOut` gets "access denied"; not available as exe flags): `query:<text>` types a query,
   `enter`, `enter:ctrl` or `enter:shift` runs what Enter would (nothing while hidden), `actions` opens the
@@ -1656,7 +1677,10 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   `ws:focus:N` and `ws:move:N` run the Alt+N and Alt+Shift+N actions (they use the current foreground window, so make
   sure the right window is in front). For crash-recovery tests: `debug:throw` raises an error on the UI thread, and `debug:crash` crashes a background thread
   (the launcher really ends; a replacement starts only after the first 60 s). `debug:hang` blocks the UI thread for 30 s,
-  to test the supervisor's hang detection. `debug:rescue:<hex handle>[,…]` runs the window rescue on those handles.
+  to test the supervisor's hang detection. `debug:busy:<ms>` holds the UI thread for that long (up to 10 s), and
+  `debug:signal` is a GlazeWM binding-mode signal stamped as it arrives on the pipe thread (it isn't logged as a
+  command): together they replay presses during a slow open through `SignalGate`. `debug:showtiming` logs the latest
+  open's and close's step times. `debug:rescue:<hex handle>[,…]` runs the window rescue on those handles.
   Present mode: `present:on`, `present:off`, `present:key:<chord>` (`present:key:alt+h`: the chord through the same
   matching as a real key, because synthetic keys are dropped) and `present:click:<x>,<y>` (a click ripple at a screen pixel).
   `installer\diagnostics\Smoke-Check.ps1` drives these commands against the running launcher and reads the rows back
@@ -1779,7 +1803,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `ReviewLinkTests.cs` | Review links (W6): the settings box's lines (valid, no `=>`, no scheme, a relative folder, credentials, once each), address matching (whole segments, any case, scheme, port, host, a prefix without a slash) and folder relations (equal, inside either way, `repo` vs `repo2`, another drive) |
 | `ProjectTests.cs` | Projects (W7) with a fake desktop and opener: the store's round trip, a rename keeping the id, limits, duplicates and bad members dropped, a corrupt file moved aside, a newer file never written; refused pages (not http(s), credentials, token keys in query or fragment); the checklist unchecked, Enter toggling, refused rows with reasons, Save checked storing only the checked rows, names empty or taken; Ctrl+Enter kept with consistent shortcuts and not reached from the `#` list; the dry run's states (open, missing, unavailable, unknown, several); Open missing opening only the missing ones and a second run none; a failure named and not counted as a use, a success counted; off: nothing listed; the stable usage key, Pin to Home and aliases |
 | `DestinationTests.cs` | Combine duplicates (W5): page keys (scheme and host case aside; query order, fragment, port, path case, profile and browser kept apart; other schemes, credentials, an unknown profile refused) and file keys; off both rows; on one row in either order, its Enter, the other's actions said whose and counted for it; two tabs, two favorites, another profile, an alias and a scope leave the rows alone; a selection and a held top on the favorite stay when its tab arrives; 10,000 rows paired in one pass |
-| `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
+| `FrontWindowTests.cs` | The window in front: which windows count (desktop, taskbar, the launcher itself, gone), the Explorer read arriving later and a later capture winning, a slow read not holding the capture (its row follows through `Resolved`) and a late read of an earlier capture dropped; its actions with a fake GlazeWM (the commands by `--id`: move, `toggle-floating --centered`, `toggle-fullscreen`, `set-minimized`, `set-floating --shown-on-top=true/false` and `shownOnTop` parsed from the tree), an unmanaged window and GlazeWM offline, Move to monitor ›, Explorer selection and folder rows (one program, VS Code found or not, This PC, a share, a selection over the cap); the `@N` row (already there, with text, switched off), the home row (off by default, pinned, `OpensActions`, All only), `#` refused to plugins and in the home footer; Alt+Shift+N with a given window |
 | `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
 | `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
@@ -1790,7 +1814,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `PathAndEnvTests.cs` | Typed paths (`TypedPath.Resolve` for drives, `/`, `~`, `%VAR%`, `.\` from a base or the profile, `..\`, UNC, a lone `%`; servers and shares never listed; non-paths, unknown and secret variables; `SplitScoped`); the secret rule (secrets and ordinary names); the table (`Merge`: registry over process, `Path` joined, sources; `ValueForPath` refuses secrets; the well-known folders on this PC); the `%` scope (`%user`, `%appd`, `%temp`, `%prog`, a closing `%` on top with its highlight, a secret masked, never matched by value or expanded, its copy confirmed and its value in no action; folder and text values' actions; listing, value and folder matches; kept out of All at size 0); typed paths in the engine (completion order and highlights, a trailing `\` and hidden items, an existing path as the top hit in All, "Not found", the switch and scopes, a network folder listed off the caller's thread with → completing, a server row read from nothing, relative paths from Explorer and from the browsed folder, `appdata%\Co` in `%`) |
 | `CalculatorTests.cs` | The calculator: a table of about 100 expressions (precedence, `^` right to left, unary minus, `%` as remainder and percent, `of`, implicit multiplication, separators inside and outside function arguments, `_`, scientific notation, hex and binary, functions, degrees, exact decimals, the double fallback for big and tiny numbers); about 40 errors as messages (division by zero, incomplete, missing operator, unknown name, bad separators, too big, not real, `ans` unset, bad targets, argument counts) and the length and nesting limits; conversions (hex, bin, dec, byte units, auto unit) with title and copy text; grouping, hex and binary forms; the normalized subtitle; `ans`; what counts as math and the All pre-check (dates, paths, words); no allocations while typing; the provider (the row and subtitle, the inert error row, pinned in All only for math, no pinned row for about 30 ordinary names with digits and operators such as `7-zip`, `notepad++`, `win-x64`, `ffmpeg-6.1`, `report_2024-q3`, Enter / Ctrl+Enter / copy expression, hex and binary, `ans` and the empty `=`); the engine (no "Try *…" row, size 0, switch off hides the chip) |
 | `SettingsPageTests.cs` | Windows Settings pages with a fake system and opener (nothing real opens): the table's shape (ids, page names, lower-case keywords, rename order, every category named and with a glyph); on the real PC, every page the table offers for its build is one the Settings app knows (skipped when the names can't be read); builds 17763, 22631 and 26100 (pages added, removed, renamed; categories that moved); old names find renamed pages; battery pages; unknown pages, missing tool files and no `ms-settings` handler; the binary scan and its sanity check; `showonly:` / `hide:`, DisallowCpl, RestrictCpl, NoControlPanel (no chip); policies re-read on open, the environment once; keywords (wifi, resolution, dark, path, bluetooth, mic, hidden files, time zone) with the subtitle highlight; main page before the privacy one; All without loose matches and Start-menu tools, `@N`, home recents, an empty `$`; the engine (switch default on, 3 rows, `$`, size 0, switch off hides the chip; an app of the same name first); Enter, elevation, Ctrl+Shift+Enter, Copy link / command, `mmc.exe` for an elevated console; alias names |
-| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3; `SignalGate` with the logged signal sequences (a double signal, a held key, a burst stay open; a deliberate second press closes; a doubled close doesn't reopen, nor does a key held while closing; the repeat delay per `KeyboardDelay`) |
+| `GlazeSignalTests.cs` | Opening through GlazeWM: recorded `binding_modes_changed` messages through `GlazeClient.Dispatch` (mode on, off, another mode, other events, not JSON), `glazeSignalMode` (default, trim, empty = off, case), `--ensure` and `--keys` parsing and what a second start forwards; a supervised start that finds another launcher forwards nothing and exits with 3; `SignalGate` with the logged signal sequences (a double signal, a held key, a burst stay open; a deliberate second press closes; a doubled close doesn't reopen, nor does a key held while closing; the repeat delay per `KeyboardDelay`; the 2026-12-14 slow opens: presses during or just after a 2.2 s open and six queued during a 907 ms one leave it open, a deliberate press after it was visible closes it, a press during a close doesn't reopen); the `slow show:` line (`ShowTiming.Describe`) |
 | `FeatureCatalogTests.cs` | The feature catalog: unique dotted ids, complete entries, every key, setting control, scope and action id it names exists, every scope prefix and typed syntax has a feature, unavailable features say why, plugin scopes join from their chip only |
 | `FeatureBenchmarkTests.cs`, `FeatureBenchmark.cs` | The feature-search benchmark (roadmap S1, below): the fixture's shape and strict parser, Help's ranking per split and topic, no help offer on ordinary searches in All, matching time |
 | `FeatureMatcherTests.cs` | The everyday-words matcher (roadmap S2): phrases, reordered words, inflections, punctuation, case, duplicates, numerals, mixed scripts, unknown words, smart quotes; monitor vs workspace, desktop only with a move or go; the opposite direction's penalty; ambiguous single words; negation flagged; literal shortcuts and the exact title at 100; the score's parts and the words it matched; what's selected (+5); the caps; typos only in long words and only when asked; stems; Help's order; a plugin connecting; no holdout question written into the catalog |
@@ -1903,9 +1927,13 @@ change was checked with is in the git history of this file. The limits and behav
   window is unchecked. Run as administrator on an app shortcut runs its target exe without the shortcut's arguments.
 - **Opening through GlazeWM:** `--ensure` while the launcher is down starts an unsupervised copy (as `--show` does); a
   supervisor restarting the launcher at that moment replaces it (exit code 3). A deliberate second Alt+Space within the
-  repeat delay plus 150 ms (650 ms by default) of the first is ignored when the first press's key-up came before the
-  launcher showed (a quick tap), since it can't be told from auto-repeat; so is reopening that soon after Alt+Space closed
-  it. Press again after a moment.
+  repeat delay plus 150 ms (650 ms by default) of the first, or of the launcher appearing, is ignored when the first
+  press's key-up came before the launcher showed (a quick tap, or keys let go during a slow open), since it can't be told
+  from auto-repeat; so is reopening that soon after Alt+Space closed it. Presses made while an open is still running are
+  dropped on purpose. Press again after a moment. Why an open was slow (2.2 s and 907 ms on 2026-12-14, 300–900 ms a
+  dozen times in a week) isn't known yet: a busy or hung front app didn't slow an open in a test (31–100 ms), and the
+  `slow show:` line now says which step and whether the UI thread was computing or waiting.
+  GlazeWM itself delivers presses late in bunches while it's busy (six within 44 ms once).
 - **Clipboard history:** the size cap is approximate (the full-text index gives space back as it merges); queries of 1–2
   letters search only the newest 2,000 entries; several-word hits can take about 0.1 s with 100,000 entries (in the
   background); formats other than text, HTML, RTF, images and file lists aren't kept; a row deleted or pinned after it was
@@ -1978,6 +2006,10 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-15), `<install>.before-alt-space-20261215-202819` and
+  `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-alt-space-20261215-202819` before the Alt+Space fixes (see the change
+  log; settings weren't changed), and `%USERPROFILE%\.glzr\glazewm\config.yaml.before-alt-space-20261215-202819` before
+  its Alt+Space line moved to `GlazeSupervisor.exe --ensure` (copied into the install folder, which had no supervisor).
 - On the work PC (2026-12-15), `<install>.before-row-reuse-20261215-190744` and
   `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-row-reuse-20261215-190744` before the result rows were reused (see the
   change log). Settings weren't changed.
@@ -2008,6 +2040,34 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-15
+- **Alt+Space opening late or several times** (the user: pressed, nothing, pressed again, then it opened several times one
+  after another). From the log (200 opens 12-09 to 12-15): signal to first frame median 87 ms, p90 244 ms; warm (used in
+  the last 10 min) median 81 ms, after more than an hour idle median 259 ms; slowest 2195 ms (2026-12-14 11:56, the next
+  press handled 49 ms after the window appeared closed it, a third reopened it) and 907 ms (17:03, six signals queued
+  meanwhile).
+  - **Signal gate** (`SignalGate.cs`, `MainWindow.OnGlazeSignal`): a signal that arrived while its open or close was
+    running is ignored; the 250 ms settle and the held-key window count from the window appearing or disappearing
+    (`SignalGate.Changed`), not from the signal; `(arrived N ms ago)` in the log. Tests replay 11:56 and 17:03; live, with
+    the new `debug:busy:<ms>` and `debug:signal`, a press during a 2 s busy open and two after it left it open and a press
+    1.4 s later closed it.
+  - **Show first** (`FrontWindow.cs`, `Native.StoredWindowText`, `Native.ProcessExePath`): the window in front is read on a
+    worker thread (at most 30 ms wait; late rows follow through `FrontWindowSource.Resolved`), without sending it a
+    message. Tested first: an open over a busy front app (UI thread asleep 2.5 s) took 31–100 ms and over a hung one
+    (7 s) 44 ms with the old build, so the planned move of the foreground hand-off off the UI thread wasn't made.
+  - **Timing** (new `ShowTiming.cs`): `slow show:` / `slow hide:` lines at 100 ms or more with step times, UI-thread
+    CPU, page faults and full GCs; `debug:showtiming`. Warm opens measured 26–70 ms.
+  - **Warm-up** (`MainWindow.WarmUp`, `App.Composition`): lays out and draws the hidden home screen 3 s after start and
+    after unlock. The first open after a start was 292–333 ms (214 ms in the first `Show`, CPU-bound), now 99–139 ms
+    (293 ms once right after a publish); the warm-up costs 150–350 ms of idle CPU. Whether it helps after a long idle
+    without a lock isn't known; the timing lines will show it.
+  - **No launcher start per press** (`supervisor/main.rs`): Alt+Space runs `GlazeSupervisor.exe --ensure` (about 50 ms,
+    under 30 ms of CPU; 2 s on its very first run, the security software's first look) instead of `GlazeLauncher.exe
+    --ensure` (about 420 ms, 350 ms of CPU, every press). `installer/glazewm.yaml`, the installer's config update
+    (installer/README.md), Smoke-Check and `KeyCatalog.DrivesLauncher` follow.
+  - Checked: all launcher tests, Release build without warnings, `cargo test` and `clippy` for the supervisor,
+    `Test-Setup.ps1`; deployed on the work PC (with `GlazeSupervisor.exe` next to the launcher, config line moved, GlazeWM
+    reloaded): the binding's commands through GlazeWM opened and closed it with no process start, `--ensure` with the
+    launcher stopped started and opened it, Smoke-Check passed. Left: the physical key over a while (backlog, Check by hand).
 - **Faster result rows** (the 2026-12-14 performance check: a keystroke cost 85–165 ms and about 90–120 ms of launcher
   CPU, almost all WPF rebuilding the rows; the search is under a millisecond):
   - The result list is bound once to `ResultRows` (new `ResultRows.cs`) and updated in place by `MainWindow.ShowRows`

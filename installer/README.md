@@ -82,11 +82,16 @@ and their commits.
 Run the update's `Install.cmd`, or pass the update's `Bundle` folder to the installed setup with `-BundleDirectory`. A
 component update needs a full installation first.
 
-- Updates keep an existing GlazeWM config except for one addition: GlazeWM's standard `ignore` window rules that the
+- Updates keep an existing GlazeWM config except for two changes. GlazeWM's standard `ignore` window rules that the
   config lacks (Zebar, browser picture-in-picture, and PowerToys, Command Palette, Lively and Office popups) are added as
   one new rule at the top of `window_rules`. The rest of the file, comments included, stays as it is. An entry the config
-  already has, in any quoting or style, isn't added again, nor is one covered by a broader entry. `-PlanOnly` lists the
-  rules it would add. Setup saves the previous YAML as `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM
+  already has, in any quoting or style, isn't added again, nor is one covered by a broader entry. And when the update
+  installs the launcher component, Alt+Space's `shell-exec …/.glzr/launcher/GlazeLauncher.exe --ensure` (a whole
+  launcher start on every press) becomes `GlazeSupervisor.exe --ensure` from the same folder, which only checks that the
+  launcher runs (since 2026-12-15; `Set-GlazeEnsureCommand`: only that exe name, only for the installed launcher folder,
+  not without the launcher component, because an older supervisor doesn't know `--ensure`). `-PlanOnly` lists the
+  rules it would add and says when it would move that line. Setup saves the previous YAML as
+  `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM
   and restarts Zebar. Its `workspaces` stay as they are too: setup only ever writes the `&groupN_monitor` anchors in a
   config it generates, and the launcher also keeps a hand-made config with a `bind_to_monitor` number on each workspace
   in step with the monitors (`docs/launcher.md`, Workspace manager).
@@ -341,7 +346,8 @@ the apps where they run (so a dev setup works too), else in setup's folders; `-L
 `-IndexDirectory` and `-GlazeWmCli` override that. What it checks:
 - **Processes and GlazeWM** (`glazewm query`, read-only): the apps run; GlazeWM manages no Zebar or launcher window; each
   monitor holds only its own group's workspaces (`workspaceOrder`); the config ignores Zebar, has Alt+Space's
-  `glazelauncher-open` signal and `--ensure`, and no binding on Alt+0–9 or Alt+Shift+0–9.
+  `glazelauncher-open` signal and `--ensure` (INFO when that is still `GlazeLauncher.exe --ensure`, a launcher start per
+  press), and no binding on Alt+0–9 or Alt+Shift+0–9.
 - **The launcher's log and files:** power throttling off, the hotkeys and workspace keys registered since this start
   (ERROR lines are a WARN); the browser host copy matching the launcher's and the browsers' registrations naming it.
 - **The launcher**, over its pipe and read back with UI Automation (the names screen readers hear): it opens, the search
@@ -521,6 +527,16 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-15 (Alt+Space without a launcher start per press)
+- **`glazewm.yaml`'s Alt+Space runs `GlazeSupervisor.exe --ensure`** instead of `GlazeLauncher.exe --ensure`, which
+  started the whole launcher on every press (about 0.4 s and 0.35 s of CPU) only to find it running; the supervisor's
+  `--ensure` checks in about 50 ms and starts the launcher only when it isn't running (`docs/launcher.md`). Updates that
+  install the launcher component move an existing config's line (`Update-GlazeConfig -EnsureViaSupervisor`,
+  `Set-GlazeEnsureCommand`; Updates above), with the usual backup and reload. Smoke-Check says when a config still uses
+  the old line. Checked: `Test-Setup.ps1` (new cases: the move, twice, other folders and commands untouched, CRLF and BOM
+  kept, nothing without the launcher component) and `Install.cmd -PlanOnly` against the 1.0.8 bundle; an update of an
+  installed PC wasn't run (no installation on the work PC).
 
 ### 2026-12-12 (component bundles)
 - **Component update bundles were written as full bundles** and failed their own check ("The full bundle is missing

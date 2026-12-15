@@ -252,6 +252,11 @@ and the calculator's pinned row on ordinary names.
   foreground (the smoke check checks the config's signal and `--ensure`). Check the physical Alt+Space key, cold start,
   and Esc out of a mode left on. Since 2026-12-08 one press toggles once (`SignalGate`): check a quick tap opens, holding
   Alt+Space for a second leaves it open, and a second press closes it.
+- **Alt+Space opening late (2026-12-15)** · `verify`. Use the physical key for a day: a press while the PC is busy opens
+  once and stays open (presses during a slow open are dropped), a deliberate second press closes it, and Alt+Space after
+  Quit (tray) starts it through `GlazeSupervisor.exe --ensure` (`supervisor.log`). Then read `launcher.log` for
+  `slow show:` lines (step times, UI-thread CPU, page faults), `(arrived N ms ago)` and `warmed up (unlock)`, and decide
+  from them whether the slow opens need more (see Launcher bugs, "Slow opens").
 - **English keyboard while open** (`switchToEnglish`): Hebrew → open → close with Esc and by clicking elsewhere; changing
   the language while open; the setting off.
 - **Look and size:** the Refined Steel cut corners and the tab badge at 125/150 % scaling and on monitors with different
@@ -633,6 +638,18 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   partial-path search cost (M); a `dotnet-gcdump` at steady state for the memory figure; `ranking.db` checkpointed on
   dispose. The action list (Ctrl+K) still gets a new `ItemsSource` each time; it's short and rarely rebuilt.
 
+- **Slow opens** · `investigating` (2026-12-15) · M. Alt+Space took 300–900 ms a dozen times in a week and 2.2 s once;
+  the signal gate, the front-window read and the warm-up are done (`launcher.md`, change log 2026-12-15), but the cause
+  of those slow opens isn't known: a busy or hung front app didn't reproduce it. Read the `slow show:` lines: a step with
+  low UI-thread CPU waited (disk, paging, the security software), high CPU means work to cut. Ideas (each `idea`):
+  `ConcurrentGarbageCollection` back on if `full GC` shows on slow opens; warm-up also when GlazeWM reports the user
+  back after a long idle without a lock; the foreground hand-off on a background thread if `foreground` is ever the slow
+  step (an AttachThreadInput to a hung app measured 44 ms, so not done); GlazeWM's own late, bunched delivery of key
+  presses (six within 44 ms) is upstream.
+- **The PC's time zone in the logs** · `idea` · S. On 2026-12-15 the work PC's local time moved from UTC+2 to UTC while
+  the launcher ran; `launcher.log` times jumped back two hours at the restart, which breaks log analysis by time. Log
+  UTC with an offset, or note it in the log on start.
+
 - **Roadmap bug fixes R1–R7** · `done` 2026-12-12 · M. The reproduced bugs from the launcher audit (specs on the
   `codex/launcher-design` branch, `docs/roadmap/r1`…`r7`): hint row kept Enter, stale file rows, file sort ignored, the
   app window cycle skipped the third window, a page alias lost with the extension connected, failed actions counted, the
@@ -678,8 +695,8 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   windows were SystemSettings and TextInputHost `CoreWindow`s and an `ApplicationFrameWindow`, which is also what a
   Store app GlazeWM left cloaked looks like, so the filter is the hard part. Separate from tray apps (hidden, not cloaked).
 - **Left from the 2026-12-02 code review** (each `idea`):
-  - **`--ensure` fast path** · M. The GlazeWM keybinding starts a full WPF process on every Alt+Space just to see that
-    the launcher runs; a custom `Main` that forwards before WPF loads (or the supervisor owning it) would avoid that.
+  - **`--ensure` fast path** · `done 2026-12-15`. Alt+Space runs `GlazeSupervisor.exe --ensure` (about 50 ms) instead of
+    a whole launcher start per press (`launcher.md`, Opening it through GlazeWM).
   - **Pipe debug commands only on request** · S. `debug:crash`, `debug:hang`, `debug:throw`, `debug:rescue:` work in
     every build; gate them behind an environment variable or a setting (the agents' tests would set it).
   - **Per-session pipe name** · S. `GlazeLauncher` is machine-wide; a second signed-in user's launcher can't serve it
