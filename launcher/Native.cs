@@ -83,6 +83,17 @@ internal static partial class Native
         return GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int InternalGetWindowText(IntPtr hwnd, StringBuilder text, int max);
+
+    /// <summary>The title Windows keeps for the window, read without sending it a message (unlike
+    /// <see cref="WindowText"/>, which can wait on a busy window of this process or a custom-drawn one).</summary>
+    public static string StoredWindowText(IntPtr hwnd)
+    {
+        var sb = new StringBuilder(1024);
+        return InternalGetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
 

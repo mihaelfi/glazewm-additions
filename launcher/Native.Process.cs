@@ -25,6 +25,22 @@ internal static partial class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetApplicationUserModelId(IntPtr hProcess, ref int length, StringBuilder? aumid);
 
+    /// <summary>The exe path of the process owning a window (no AUMID lookup), or null.</summary>
+    public static string? ProcessExePath(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == 0) return null;
+        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new StringBuilder(1024);
+            int size = sb.Capacity;
+            return QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString() : null;
+        }
+        finally { CloseHandle(h); }
+    }
+
     /// <summary>Returns (exe path, packaged AUMID) for the process owning a window; either may be null.</summary>
     public static (string? ExePath, string? PackagedAumid) GetProcessIdentity(IntPtr hwnd)
     {

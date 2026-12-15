@@ -175,6 +175,70 @@ public sealed class GlazeSignalTests : IDisposable
         Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0.AddSeconds(3), visible: false));
     }
 
+    // 2026-12-14 11:56:29.743: the show took 2195 ms on the UI thread; the next signal was handled 49 ms after the window
+    // appeared and closed it, and a third reopened it.
+    private static readonly DateTime SlowShow = new(2026, 12, 14, 11, 56, 29, 743, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(1000)] // arrived while the show was still in progress
+    [InlineData(2244)] // arrived 49 ms after the window appeared
+    public void A_press_during_or_just_after_a_slow_show_leaves_the_launcher_open(int secondMs)
+    {
+        var gate = new SignalGate(() => HalfSecondDelay);
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(SlowShow, visible: false));
+        gate.Changed(SlowShow.AddMilliseconds(2195));
+
+        Assert.Equal(SignalGate.Decision.Ignore, gate.OnSignal(SlowShow.AddMilliseconds(secondMs), visible: true));
+        Assert.Equal(SignalGate.Decision.Ignore, gate.OnSignal(SlowShow.AddMilliseconds(2650), visible: true));
+    }
+
+    [Fact]
+    public void A_deliberate_press_after_a_slow_show_was_visible_closes_it()
+    {
+        var gate = new SignalGate(() => HalfSecondDelay);
+        gate.OnSignal(SlowShow, visible: false);
+        gate.Changed(SlowShow.AddMilliseconds(2195));
+
+        gate.KeyReleased(SlowShow.AddMilliseconds(2300));
+        Assert.Equal(SignalGate.Decision.Hide, gate.OnSignal(SlowShow.AddMilliseconds(2195 + 300), visible: true));
+    }
+
+    [Fact]
+    public void Signals_bunched_during_a_slow_show_leave_the_launcher_open()
+    {
+        // 2026-12-14 17:03:04.593: a 907 ms show; six signals 44 ms apart that GlazeWM delivered while it was in progress
+        // (they were handled 466 ms after the window appeared, so they had waited in the queue).
+        var gate = new SignalGate(() => HalfSecondDelay);
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0, visible: false));
+        gate.Changed(T0.AddMilliseconds(907));
+
+        foreach (int ms in new[] { 800, 811, 824, 830, 837, 844 })
+            Assert.Equal(SignalGate.Decision.Ignore, gate.OnSignal(T0.AddMilliseconds(ms), visible: true));
+    }
+
+    [Fact]
+    public void A_signal_arriving_while_a_hide_was_in_progress_does_not_reopen()
+    {
+        var gate = new SignalGate(() => HalfSecondDelay);
+        gate.OnSignal(T0, visible: false);
+        gate.KeyReleased(T0.AddMilliseconds(200));
+        Assert.Equal(SignalGate.Decision.Hide, gate.OnSignal(T0.AddSeconds(1), visible: true));
+        gate.Changed(T0.AddMilliseconds(1900));
+
+        Assert.Equal(SignalGate.Decision.Ignore, gate.OnSignal(T0.AddMilliseconds(1700), visible: false));
+        Assert.Equal(SignalGate.Decision.Show, gate.OnSignal(T0.AddSeconds(4), visible: false));
+    }
+
+    [Fact]
+    public void A_slow_open_says_which_step_took_the_time()
+    {
+        var steps = new[] { ("front", 0L), ("refresh", 41L), ("show", 2140L), ("render", 12L) };
+
+        Assert.Equal("show: 2195 ms (refresh 41, show 2140, render 12; UI thread CPU 40 ms, 1234 page faults)",
+            ShowTiming.Describe("show", 2195, steps, 40, 1234, 0));
+        Assert.Equal("hide: 120 ms (UI thread CPU 3 ms, 0 page faults, 1 full GC)", ShowTiming.Describe("hide", 120, [], 3, 0, 1));
+    }
+
     [Theory]
     [InlineData(0, 250)]
     [InlineData(1, 500)]

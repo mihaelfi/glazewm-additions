@@ -47,7 +47,12 @@ public sealed class FrontWindowTests : IDisposable
         public bool Exists(IntPtr hwnd) => Windows.ContainsKey(hwnd);
         public string ClassName(IntPtr hwnd) => Windows[hwnd].Class;
         public int ProcessId(IntPtr hwnd) => Windows[hwnd].Pid;
-        public string Title(IntPtr hwnd) => Windows[hwnd].Title;
+        public string Title(IntPtr hwnd)
+        {
+            if (TitleDelayMs > 0) Thread.Sleep(TitleDelayMs);
+            return Windows[hwnd].Title;
+        }
+        public int TitleDelayMs { get; set; }
         public string? ExePath(IntPtr hwnd) => Windows[hwnd].Exe;
         public bool IsTopmost(IntPtr hwnd) => false;
         public int OwnProcessId => 1;
@@ -99,6 +104,43 @@ public sealed class FrontWindowTests : IDisposable
         Assert.Equal(1, changed);
         Assert.Equal(@"C:\Users\me\Documents", source.Current!.Explorer!.Folder);
         Assert.Equal("This window · explorer · 1 selected", source.Item(WmSnapshot.Empty)!.Subtitle);
+    }
+
+    [Fact]
+    public async Task A_slow_read_never_holds_the_capture_and_its_row_follows()
+    {
+        var facts = new FakeFacts { TitleDelayMs = 300 };
+        facts.Windows[4] = ("Notepad", 20, "notes.txt - Notepad", @"C:\Windows\notepad.exe");
+        var source = new FrontWindowSource(NewActions(), () => new FrontWindowSettings(), facts);
+        var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.Resolved += () => resolved.TrySetResult();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(source.Capture(4));
+        Assert.True(clock.ElapsedMilliseconds < 200, $"the capture waited {clock.ElapsedMilliseconds} ms");
+        Assert.Null(source.Current);
+
+        await resolved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("notes.txt - Notepad", source.Current!.Title);
+    }
+
+    [Fact]
+    public async Task A_late_read_of_an_earlier_capture_is_dropped()
+    {
+        var facts = new FakeFacts { TitleDelayMs = 300 };
+        facts.Windows[4] = ("Notepad", 20, "notes.txt - Notepad", @"C:\Windows\notepad.exe");
+        facts.Windows[5] = ("Notepad", 21, "other.txt - Notepad", @"C:\Windows\notepad.exe");
+        var source = new FrontWindowSource(NewActions(), () => new FrontWindowSettings(), facts);
+        int resolved = 0;
+        source.Resolved += () => Interlocked.Increment(ref resolved);
+
+        source.Capture(4);
+        facts.TitleDelayMs = 0;
+        Assert.Equal("other.txt - Notepad", source.Capture(5)!.Title);
+        await Task.Delay(600);
+
+        Assert.Equal(0, resolved);
+        Assert.Equal("other.txt - Notepad", source.Current!.Title);
     }
 
     // ---- actions ----

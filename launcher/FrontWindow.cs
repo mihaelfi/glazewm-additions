@@ -58,6 +58,8 @@ internal interface IWindowFacts
     int OwnProcessId { get; }
 }
 
+/// <summary>Reads only what Windows itself keeps about a window, never asking the window (no WM_GETTEXT and no
+/// AttachThreadInput), so a busy or hung app can't hold the caller.</summary>
 internal sealed class Win32WindowFacts : IWindowFacts
 {
     public bool Exists(IntPtr hwnd) => Native.IsWindow(hwnd);
@@ -69,8 +71,8 @@ internal sealed class Win32WindowFacts : IWindowFacts
         return (int)pid;
     }
 
-    public string Title(IntPtr hwnd) => Native.WindowText(hwnd);
-    public string? ExePath(IntPtr hwnd) => Native.GetProcessIdentity(hwnd).ExePath;
+    public string Title(IntPtr hwnd) => Native.StoredWindowText(hwnd);
+    public string? ExePath(IntPtr hwnd) => Native.ProcessExePath(hwnd);
     public bool IsTopmost(IntPtr hwnd) => Native.IsTopmost(hwnd);
     public int OwnProcessId => Environment.ProcessId;
 }
@@ -94,6 +96,7 @@ internal sealed class FrontWindowSource(Actions actions, Func<FrontWindowSetting
 
     private FrontWindow? _current;
     private long _version;
+    private readonly Lock _gate = new();
 
     /// <summary>The <c>#</c> prefix, Alt+Shift+N inside the launcher and the <c>@N</c> row.</summary>
     public bool Enabled => settings().Enabled;
@@ -106,18 +109,49 @@ internal sealed class FrontWindowSource(Actions actions, Func<FrontWindowSetting
     /// <summary>The Explorer folder and selection arrived (any thread).</summary>
     public event Action? Changed;
 
-    /// <summary>Takes the window in front as the launcher opens; null when there's none to act on.</summary>
+    /// <summary>A capture that took longer than <see cref="CaptureWait"/> finished after the launcher opened (any thread).</summary>
+    public event Action? Resolved;
+
+    /// <summary>How long opening the launcher waits for the window's facts. They are read without asking the window
+    /// (<see cref="Win32WindowFacts"/>), normally in well under a millisecond; when the PC is busy the row follows.</summary>
+    public static readonly TimeSpan CaptureWait = TimeSpan.FromMilliseconds(30);
+
+    /// <summary>Takes the window in front as the launcher opens; null when there's none to act on, or while its facts are
+    /// still being read (on a worker thread, so a slow read never holds the opening launcher; <see cref="Resolved"/>).</summary>
     public FrontWindow? Capture(IntPtr hwnd)
     {
-        long version = Interlocked.Increment(ref _version);
-        FrontWindow? front;
-        try { front = Resolve(hwnd, facts); }
-        catch (Exception e)
+        long version;
+        lock (_gate)
         {
-            Log.Info($"front window: {e.Message}");
-            front = null;
+            version = ++_version;
+            Volatile.Write(ref _current, null);
         }
-        Volatile.Write(ref _current, front);
+        var read = Task.Run(() =>
+        {
+            try { return Resolve(hwnd, facts); }
+            catch (Exception e)
+            {
+                Log.Info($"front window: {e.Message}");
+                return null;
+            }
+        });
+        if (read.Wait(CaptureWait)) return Take(read.Result, version);
+
+        Log.Info($"front window: not read within {CaptureWait.TotalMilliseconds:0} ms; its row follows");
+        _ = read.ContinueWith(done =>
+        {
+            if (Take(done.Result, version) is not null) Resolved?.Invoke();
+        }, TaskScheduler.Default);
+        return null;
+    }
+
+    private FrontWindow? Take(FrontWindow? front, long version)
+    {
+        lock (_gate)
+        {
+            if (_version != version) return null;
+            Volatile.Write(ref _current, front);
+        }
         if (front is { IsExplorerFolder: true } && readExplorer is not null) _ = ReadExplorerAsync(front, version);
         return front;
     }

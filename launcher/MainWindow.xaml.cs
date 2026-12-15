@@ -52,7 +52,17 @@ public partial class MainWindow : Window
         InitializeComponent();
         Results.ItemsSource = _rows;
         _browser.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible && Browsing) Refresh(keepSelection: true); });
-        if (_front is not null) _front.Changed += () => Dispatcher.BeginInvoke(OnFrontWindowRead);
+        if (_front is not null)
+        {
+            _front.Changed += () => Dispatcher.BeginInvoke(OnFrontWindowRead);
+            // Read late (a busy PC): its rows weren't in the first render.
+            _front.Resolved += () => Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsVisible) return;
+                if (InActionMode) OnFrontWindowRead();
+                else Refresh(keepSelection: true);
+            });
+        }
         BuildScopeChips();
         SetUpChipScrolling();
         SetUpPreview();
@@ -143,9 +153,12 @@ public partial class MainWindow : Window
     internal SignalGate.Decision OnGlazeSignal(DateTime arrived, string mode)
     {
         var decision = _signalGate.OnSignal(arrived, IsVisible);
-        Log.Info($"GlazeWM binding mode '{mode}' signalled: {(decision == SignalGate.Decision.Ignore ? "ignored (same key press)" : decision.ToString().ToLowerInvariant())}");
+        var lag = DateTime.UtcNow - arrived;
+        var waited = lag.TotalMilliseconds > 50 ? $" (arrived {lag.TotalMilliseconds:0} ms ago)" : "";
+        Log.Info($"GlazeWM binding mode '{mode}' signalled: {(decision == SignalGate.Decision.Ignore ? "ignored (same key press)" : decision.ToString().ToLowerInvariant())}{waited}");
         if (decision == SignalGate.Decision.Show) ShowLauncher();
         else if (decision == SignalGate.Decision.Hide) HideLauncher(restoreFocus: true, "toggled");
+        if (decision != SignalGate.Decision.Ignore) _signalGate.Changed(DateTime.UtcNow);
         return decision;
     }
 
@@ -177,25 +190,33 @@ public partial class MainWindow : Window
     {
         if (IsVisible) { Native.ForceForeground(_hwnd); return; }
 
+        var timing = new ShowTiming();
         _previousForeground = Native.GetForegroundWindow();
         _front?.Capture(_previousForeground);
+        timing.Step("front");
         // The monitor the user is on (foreground window, or cursor over an empty desktop): the launcher opens
         // there, and a one-digit "@N" means that monitor's workspace group, the same rule as Alt+N.
         var snapshot = _glaze.Snapshot;
         _wm = snapshot.WithTarget(WorkspaceGroups.TargetMonitor(snapshot, _previousForeground));
+        timing.Step("monitor");
         ApplySettings();
         _scope = scope is { } wanted && _available.Contains(wanted) ? wanted : SearchScope.All;
         Placeholder.Text = PlaceholderText;
         QueryBox.Text = "";
+        timing.Step("settings");
         Refresh(keepSelection: false);
+        timing.Step("refresh");
 
         PlaceOn(_wm.TargetMonitor ?? _wm.FocusedMonitor);
         PlayOpenTransition();
+        timing.Step("place");
         Show();
+        timing.Step("show");
         Activate();
         Native.ForceForeground(_hwnd);
         QueryBox.Focus();
         Keyboard.Focus(QueryBox);
+        timing.Step("foreground");
         QueuePreview();
         QueueAnnouncement();
         if (_settings?.Current.SwitchToEnglish ?? true)
@@ -204,6 +225,13 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () => { if (IsVisible && !_hiding) _keyboard.Apply(); });
         }
         Log.Info($"shown on ws {_wm.FocusedWorkspace?.Name ?? "?"}, foreground={Native.GetForegroundWindow() == _hwnd}");
+        timing.Step("log");
+        // Loaded comes after the render pass: the first frame is on screen.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            timing.Step("render");
+            if (timing.Finish("show") is { } slow) Log.Info(slow);
+        });
 
         // The snapshot is kept current by IPC events, but titles can change without an event:
         // refresh once in the background and re-render without moving the selection.
@@ -285,12 +313,15 @@ public partial class MainWindow : Window
         if (_hiding || !IsVisible) return;
         _hiding = true;
         Log.Info($"hidden ({reason})");
+        var timing = new ShowTiming();
         try
         {
             // While the launcher may still have focus, so the language goes back to the app the user returns to.
             _keyboard.Restore(_hwnd);
+            timing.Step("keyboard");
             HidePreview();
             Hide();
+            timing.Step("hide");
             _confirm.Cancel();
             // Help's frame and whatever it came over are dropped: the next open starts fresh.
             if (InHelp) LeaveHelp(restore: false);
@@ -300,10 +331,16 @@ public partial class MainWindow : Window
             ResetAnnouncements();
             OpenOffset.BeginAnimation(TranslateTransform.YProperty, null);
             LauncherContent.BeginAnimation(OpacityProperty, null);
+            timing.Step("reset");
             if (restoreFocus && _previousForeground != IntPtr.Zero && Native.IsWindow(_previousForeground))
                 Native.SetForegroundWindow(_previousForeground);
+            timing.Step("focus");
         }
-        finally { _hiding = false; }
+        finally
+        {
+            _hiding = false;
+            if (timing.Finish("hide") is { } slow) Log.Info(slow);
+        }
     }
 
     /// <summary>Fits the window to the given monitor's work area (<see cref="LauncherFit"/>: the width setting at most,

@@ -404,6 +404,14 @@ public partial class App : Application
             case "debug:hang":
                 Dispatcher.BeginInvoke(new Action(() => Thread.Sleep(TimeSpan.FromSeconds(30))));
                 break;
+            // Holds the UI thread for N ms (at most 10 s), as a slow open does: with debug:signal, the signal gate's test.
+            case var b when b.StartsWith("debug:busy:", StringComparison.Ordinal) && int.TryParse(b[11..], out int busyMs):
+                Dispatcher.BeginInvoke(new Action(() => Thread.Sleep(Math.Clamp(busyMs, 0, 10_000))));
+                break;
+            // The latest open's and close's step times (logged by themselves only when slow).
+            case "debug:showtiming":
+                foreach (var report in ShowTiming.Latest.Values) Log.Info($"last {report}");
+                break;
             // The pick log in numbers (top-1 rate, mean rank, MRR, keystrokes to first) → ranking-report.txt.
             case "debug:ranking-report":
                 if (_usage is { } usage) Background.Run("ranking report", () => WriteRankingReport(usage));
@@ -508,6 +516,13 @@ public partial class App : Application
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     Log.Info("pipe: a client connected but sent nothing; dropped");
+                    continue;
+                }
+                if (line == "debug:signal")
+                {
+                    // A GlazeWM binding-mode signal, stamped as it arrives (off the UI thread), like OnBindingModesChanged.
+                    var arrived = DateTime.UtcNow;
+                    _ = Dispatcher.BeginInvoke(() => _window?.OnGlazeSignal(arrived, "debug:signal"));
                     continue;
                 }
                 if (!string.IsNullOrEmpty(line)) await Dispatcher.InvokeAsync(() => Execute(line));
