@@ -336,7 +336,10 @@ public partial class App : Application
 
     private void Execute(string command)
     {
-        Log.Info($"command: {command}");
+        // Scripts send query: and key: by the hundred (Smoke-Check, measurements): a log line each was a file write per
+        // keystroke on the UI thread.
+        if (!command.StartsWith("query:", StringComparison.Ordinal) && !command.StartsWith("key:", StringComparison.Ordinal))
+            Log.Info($"command: {command}");
         switch (command)
         {
             case "toggle": _window?.Toggle(); break;
