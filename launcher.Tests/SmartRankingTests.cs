@@ -437,6 +437,106 @@ public sealed class SmartRankingTests : IDisposable
         Assert.Equal((0, 0), reset.LearnedCounts);
     }
 
+    // ------------------------------------------------------------ the pair index and the cap
+
+    /// <summary>What <see cref="UsageStore.ForQuery"/> gave when it scanned every pair: the reference the index must match
+    /// exactly (the same weights, added in the same order, the same latch and pin).</summary>
+    private static (Dictionary<long, double>? Weights, long? Latched, long? Pinned) Scan(UsageStore usage, string text, bool learn, DateTime now)
+    {
+        var t = Ranking.QueryKey(text);
+        Dictionary<long, double>? scores = null;
+        long? latched = null, pinned = null;
+        double latchScore = 0;
+        if (t.Length == 0) return (null, null, null);
+        foreach (var pair in usage.PairSnapshot())
+        {
+            double w = Ranking.QueryWeightFor(t, pair.Query);
+            if (w == 0) continue;
+            bool exact = pair.Query.Length == t.Length;
+            if (exact && pair.Pinned) pinned = pair.Item;
+            if (!learn) continue;
+            double s = Ranking.Decayed(pair.Score, pair.Last, now, Ranking.QueryHalfLifeDays);
+            scores ??= [];
+            scores[pair.Item] = scores.GetValueOrDefault(pair.Item) + w * s;
+            if (exact && pair.Picks >= Ranking.LatchPicks && s >= Ranking.LatchMinScore && s > latchScore)
+                (latched, latchScore) = (pair.Item, s);
+        }
+        return (scores, latched, pinned);
+    }
+
+    private void AssertSameAsScan(UsageStore usage, IEnumerable<string> texts)
+    {
+        foreach (var text in texts)
+            foreach (bool learn in new[] { true, false })
+            {
+                var (weights, latched, pinned) = Scan(usage, text, learn, _now);
+                var view = usage.ForQuery(text, learn);
+                Assert.Equal((latched, pinned), (view.Latched, view.Pinned));
+                Assert.Equal(weights is null && pinned is null, view.IsEmpty);
+                if (weights is null) Assert.Null(view.Weights);
+                else Assert.Equal(weights.OrderBy(w => w.Key), view.Weights!.OrderBy(w => w.Key));   // exactly, not within a tolerance
+            }
+    }
+
+    [Fact]
+    public void The_pair_index_gives_what_a_scan_of_every_pair_gives()
+    {
+        var random = new Random(5);
+        string[] words = ["chrome", "char", "code", "copilot", "teams", "terminal", "tfs base", "mail", "m", "c", "co", "te", "ch r"];
+        string Text() { var w = words[random.Next(words.Length)]; return w[..random.Next(1, w.Length + 1)]; }
+        var start = _now;
+        for (int i = 0; i < 3_000; i++)
+        {
+            _now = start - TimeSpan.FromHours(random.NextDouble() * 24 * 40);
+            var key = $"app:{random.Next(150)}";
+            int repeats = random.Next(8) == 0 ? 3 : 1;
+            for (int r = 0; r < repeats; r++) Pick(key, Text(), rank: 1 + random.Next(4));
+            if (random.Next(60) == 0) _usage.Pin(Text(), key, ResultKind.App);
+        }
+        _now = start;
+        var texts = words.Concat(words.Select(w => w[..1])).Concat(["x", "chrome extra", "  CH  ", ""]).Distinct().ToList();
+        AssertSameAsScan(_usage, texts);
+
+        // After changes the index is built again: a new pair, a pin moved, a pin removed, a forget, a reset.
+        Pick("app:new", "chrome");
+        _usage.Pin("co", "app:7", ResultKind.App);
+        _usage.Pin("co", "app:8", ResultKind.App);
+        _usage.Unpin("c", "app:3");
+        _usage.ForgetForQuery("te", "app:1");
+        _usage.ForgetUsage("app:2", null);
+        AssertSameAsScan(_usage, texts);
+        _usage.ResetLearned();
+        AssertSameAsScan(_usage, texts);
+        Assert.True(_usage.ForQuery("chrome", true).IsEmpty);
+    }
+
+    [Fact]
+    public void Past_the_cap_the_weakest_pairs_go_and_pins_stay()
+    {
+        var usage = Store();
+        usage.Load();
+        var start = _now;
+        int total = Ranking.MaxPairs + 200;
+        // Pair i was picked i minutes before the newest: the oldest (weakest) are the first to go.
+        for (int i = 0; i < total; i++)
+        {
+            _now = start - TimeSpan.FromMinutes(total - i);
+            Pick($"app:{i}", $"q{i}", rank: 1, store: usage);
+        }
+        _now = start;
+        usage.Pin("q0", "app:0", ResultKind.App);   // the weakest pair, but pinned
+        usage.Save();
+        Assert.Equal(Ranking.MaxPairs, usage.LearnedCounts.Pairs);
+
+        var restarted = Store();
+        restarted.Load();
+        Assert.Equal((Ranking.MaxPairs, 1), restarted.LearnedCounts);
+        Assert.True(restarted.IsPinned("q0", "app:0"));
+        Assert.False(restarted.HasQueryMemory("q1", "app:1"));                    // the weakest went
+        Assert.False(restarted.HasQueryMemory($"q{total - Ranking.MaxPairs}", $"app:{total - Ranking.MaxPairs}"));
+        Assert.True(restarted.HasQueryMemory($"q{total - Ranking.MaxPairs + 1}", $"app:{total - Ranking.MaxPairs + 1}"));
+        Assert.True(restarted.HasQueryMemory($"q{total - 1}", $"app:{total - 1}"));
+    }
     // ------------------------------------------------------------ the pick log
 
     [Fact]

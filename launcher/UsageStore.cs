@@ -39,6 +39,8 @@ internal sealed class UsageStore : IDisposable
         public long Last;
         public int Picks;
         public bool Pinned;
+        /// <summary>Its place in <see cref="_pairs"/>' order when the index was last built (<see cref="PairIndex"/>).</summary>
+        public int Order;
     }
 
     private readonly string _jsonPath;
@@ -47,6 +49,9 @@ internal sealed class UsageStore : IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Query, long Item), Pair> _pairs = [];
+    // The pairs by the start of their text (PairIndex), built from _pairs when needed and dropped when a pair is added or
+    // removed or a pin changes (PairsChanged).
+    private PairIndex? _index;
     private readonly HashSet<string> _dirtyScores = new(StringComparer.Ordinal);
     private readonly HashSet<(string Query, long Item)> _dirtyPairs = [];
     private readonly List<PickRow> _pendingPicks = [];
@@ -120,6 +125,8 @@ internal sealed class UsageStore : IDisposable
                         Query = row.Query, Item = row.Item, Kind = row.Kind, Score = row.Score, Last = row.Last, Picks = row.Picks, Pinned = row.Pinned,
                     };
                 }
+                foreach (var id in CapPairs(now)) changes.DeletedPairs.Add(id);
+                PairsChanged();
                 _lastPick = _db.LastPick();
                 _typical = null;
                 _loaded = true;
@@ -238,8 +245,102 @@ internal sealed class UsageStore : IDisposable
     private Pair PairFor(string query, long item, ResultKind kind)
     {
         if (!_pairs.TryGetValue((query, item), out var pair))
+        {
             _pairs[(query, item)] = pair = new Pair { Query = query, Item = item, Kind = kind, Last = _now().Ticks };
+            PairsChanged();
+        }
         return pair;
+    }
+
+    /// <summary>Called under the lock whenever a pair is added or removed or a pin changes: the index is built again when
+    /// next needed.</summary>
+    private void PairsChanged() => _index = null;
+
+    /// <summary>The pairs that can count for <paramref name="text"/> (non-empty), in <see cref="_pairs"/>' order; under the lock.</summary>
+    private Pair[] PairsFor(string text) => Index().For(text);
+
+    private PairIndex Index() => _index ??= new PairIndex(_pairs.Values);
+
+    /// <summary>
+    /// The pairs by the start of their text. A pair counts for a typed text only when one text starts the other
+    /// (<see cref="Ranking.QueryWeightFor"/>), so for one typed letter only the pairs with that first letter can, and for
+    /// more only those with the same first two letters plus the one-letter pairs of its first letter. Every list keeps the
+    /// order of the pairs it was built from (<see cref="Pair.Order"/>), so the weights add up exactly as in a scan.
+    /// </summary>
+    private sealed class PairIndex
+    {
+        private readonly Dictionary<char, Pair[]> _first;
+        private readonly Dictionary<int, Pair[]> _firstTwo;
+        private readonly Dictionary<char, Pair[]> _oneLetter;
+        private readonly Dictionary<int, Pair[]> _merged = [];
+
+        /// <summary>The pinned item per text; the last pinned pair in order wins, as in a scan.</summary>
+        public Dictionary<string, long> Pinned { get; } = new(StringComparer.Ordinal);
+
+        public PairIndex(IEnumerable<Pair> pairs)
+        {
+            var first = new Dictionary<char, List<Pair>>();
+            var firstTwo = new Dictionary<int, List<Pair>>();
+            var oneLetter = new Dictionary<char, List<Pair>>();
+            int order = 0;
+            foreach (var pair in pairs)
+            {
+                var q = pair.Query;
+                if (q.Length == 0) continue;
+                pair.Order = order++;
+                Add(first, q[0], pair);
+                if (q.Length == 1) Add(oneLetter, q[0], pair);
+                else Add(firstTwo, Key(q), pair);
+                if (pair.Pinned) Pinned[q] = pair.Item;
+            }
+            _first = first.ToDictionary(e => e.Key, e => e.Value.ToArray());
+            _firstTwo = firstTwo.ToDictionary(e => e.Key, e => e.Value.ToArray());
+            _oneLetter = oneLetter.ToDictionary(e => e.Key, e => e.Value.ToArray());
+
+            static void Add<TKey>(Dictionary<TKey, List<Pair>> lists, TKey key, Pair pair) where TKey : notnull
+            {
+                if (!lists.TryGetValue(key, out var list)) lists[key] = list = [];
+                list.Add(pair);
+            }
+        }
+
+        private static int Key(string text) => text[0] << 16 | text[1];
+
+        public Pair[] For(string text)
+        {
+            if (text.Length == 1) return _first.GetValueOrDefault(text[0]) ?? [];
+            int key = Key(text);
+            var two = _firstTwo.GetValueOrDefault(key) ?? [];
+            var one = _oneLetter.GetValueOrDefault(text[0]) ?? [];
+            if (one.Length == 0) return two;
+            if (two.Length == 0) return one;
+            if (_merged.TryGetValue(key, out var merged)) return merged;
+            merged = new Pair[two.Length + one.Length];
+            for (int i = 0, a = 0, b = 0; i < merged.Length; i++)
+                merged[i] = b == one.Length || a < two.Length && two[a].Order < one[b].Order ? two[a++] : one[b++];
+            return _merged[key] = merged;
+        }
+    }
+
+    /// <summary>Past <see cref="Ranking.MaxPairs"/>, drops the weakest pairs that aren't pinned (lowest decayed score, then the
+    /// oldest) and returns them for deleting from the database; under the lock.</summary>
+    private List<(string Query, long Item)> CapPairs(DateTime now)
+    {
+        var dropped = new List<(string Query, long Item)>();
+        int excess = _pairs.Count - Ranking.MaxPairs;
+        if (excess <= 0) return dropped;
+        var weakest = _pairs.Values.Where(p => !p.Pinned)
+            .Select(p => (Pair: p, Score: Ranking.Decayed(p.Score, p.Last, now, Ranking.QueryHalfLifeDays)))
+            .OrderBy(x => x.Score).ThenBy(x => x.Pair.Last).ThenBy(x => x.Pair.Query, StringComparer.Ordinal).ThenBy(x => x.Pair.Item)
+            .Take(excess).Select(x => x.Pair).ToList();
+        foreach (var pair in weakest)
+        {
+            _pairs.Remove((pair.Query, pair.Item));
+            _dirtyPairs.Remove((pair.Query, pair.Item));
+            dropped.Add((pair.Query, pair.Item));
+        }
+        if (dropped.Count > 0) PairsChanged();
+        return dropped;
     }
 
     /// <summary>Called under the lock.</summary>
@@ -266,17 +367,19 @@ internal sealed class UsageStore : IDisposable
 
     /// <summary>The score on one workspace. Runs for every result on every keystroke, so the "ws:N|key" name is built on
     /// the stack, not as a new string.</summary>
-    public double ForWorkspace(string? workspace, string key)
+    public double ForWorkspace(string? workspace, string key) => ForWorkspace(workspace, key, _now());
+
+    private double ForWorkspace(string? workspace, string key, DateTime now)
     {
         if (workspace is null) return 0;
         int length = 3 + workspace.Length + 1 + key.Length;
-        if (length > 512 || !_entries.TryGetAlternateLookup<ReadOnlySpan<char>>(out var lookup)) return Get(WsKey(workspace, key));
+        if (length > 512 || !_entries.TryGetAlternateLookup<ReadOnlySpan<char>>(out var lookup)) return Get(WsKey(workspace, key), now);
         Span<char> name = stackalloc char[length];
         "ws:".CopyTo(name);
         workspace.CopyTo(name[3..]);
         name[3 + workspace.Length] = '|';
         key.CopyTo(name[(4 + workspace.Length)..]);
-        return lookup.TryGetValue(name, out var e) ? Decayed(e, _now()) : 0;
+        return lookup.TryGetValue(name, out var e) ? Decayed(e, now) : 0;
     }
 
     /// <summary>How many scores are kept (tests).</summary>
@@ -329,13 +432,15 @@ internal sealed class UsageStore : IDisposable
         lock (_gate)
         {
             if (_pairs.Count == 0) return QueryView.Empty;
-            foreach (var pair in _pairs.Values)
+            var candidates = PairsFor(t);
+            // A pair is pinned for exactly its own text; the last one in _pairs' order wins, as when every pair was scanned.
+            if (_index!.Pinned.TryGetValue(t, out long pin)) pinned = pin;
+            if (!learn) return pinned is null ? QueryView.Empty : new QueryView(t, null, null, pinned);
+            foreach (var pair in candidates)
             {
                 double w = Ranking.QueryWeightFor(t, pair.Query);
                 if (w == 0) continue;
                 bool exact = pair.Query.Length == t.Length;
-                if (exact && pair.Pinned) pinned = pair.Item;
-                if (!learn) continue;
                 double s = Ranking.Decayed(pair.Score, pair.Last, now, Ranking.QueryHalfLifeDays);
                 scores ??= [];
                 scores[pair.Item] = scores.GetValueOrDefault(pair.Item) + w * s;
@@ -346,18 +451,24 @@ internal sealed class UsageStore : IDisposable
         return scores is null && pinned is null ? QueryView.Empty : new QueryView(t, scores, latched, pinned);
     }
 
+    /// <summary>UTC now by the store's clock: a search reads it once for all its results' <see cref="Boost"/>.</summary>
+    public DateTime Now() => _now();
+
     /// <summary>
     /// The usage boost of one result (<see cref="Ranking.MaxBoost"/> at most). Learning:
     /// 12·s(S/Kp) + 6·s(W/Kp) + 25·s(A/3) with S = item + ½·group, W its workspace score, Kp the kind's typical score
     /// (<see cref="Typical"/>) and A the query pairs' weight. Not learning: the older min(4·S, 12) + min(8·W, 24).
     /// </summary>
-    public double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash, bool learn)
+    public double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash, bool learn) =>
+        Boost(itemKey, groupKey, kind, workspace, view, hash, learn, _now());
+
+    /// <summary><see cref="Boost(string, string?, ResultKind, string?, QueryView, long, bool)"/> at <paramref name="now"/>.</summary>
+    public double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash, bool learn, DateTime now)
     {
-        var now = _now();
         double s = Get(itemKey, now) + (groupKey is { Length: > 0 } g ? 0.5 * Get(g, now) : 0);
-        double w = ForWorkspace(workspace, StableKey(itemKey, groupKey));
+        double w = ForWorkspace(workspace, StableKey(itemKey, groupKey), now);
         if (!learn) return Math.Min(s * 4, 12) + Math.Min(w * 8, 24);
-        double kp = Typical(kind);
+        double kp = Typical(kind, now);
         double a = view.Weight(hash);
         return Math.Min(Ranking.MaxBoost, Ranking.ItemWeight * Ranking.Saturate(s / kp) + Ranking.WorkspaceWeight * Ranking.Saturate(w / kp)
             + Ranking.QueryWeight * Ranking.Saturate(a / Ranking.QueryScale));
@@ -366,10 +477,11 @@ internal sealed class UsageStore : IDisposable
     /// <summary>Kp: a normal amount of use for a kind, the median of its <see cref="Ranking.TypicalOf"/> best item scores
     /// (item + ½·group), at least 1. So a kind used all the time (tabs) gets no more out of it than one used now and then
     /// (apps). Worked out again after a pick, and every 10 minutes as scores fade.</summary>
-    public double Typical(ResultKind kind)
+    public double Typical(ResultKind kind) => Typical(kind, _now());
+
+    private double Typical(ResultKind kind, DateTime now)
     {
         var typical = _typical;
-        var now = _now();
         if (typical is null || now.Ticks - _typicalTicks > TimeSpan.TicksPerMinute * 10)
         {
             lock (_gate)
@@ -417,7 +529,7 @@ internal sealed class UsageStore : IDisposable
                     if (exact is not null && latched == item)
                         return $"First for '{t}': picked {exact.Picks}× · last {Ago(exact.Last, now)}";
                     if (exact is not null) return $"Picked {exact.Picks}× for '{t}' · last {Ago(exact.Last, now)}";
-                    var related = _pairs.Values.Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0)
+                    var related = PairsFor(t).Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0)
                         .OrderByDescending(p => p.Picks).ThenByDescending(p => p.Last).FirstOrDefault();
                     if (related is not null) return $"Picked {related.Picks}× for '{related.Query}' · last {Ago(related.Last, now)}";
                 }
@@ -451,7 +563,7 @@ internal sealed class UsageStore : IDisposable
     {
         var t = Ranking.QueryKey(text);
         long item = HashOf(itemKey);
-        lock (_gate) return t.Length > 0 && _pairs.Values.Any(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0);
+        lock (_gate) return t.Length > 0 && PairsFor(t).Any(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0);
     }
 
     public bool HasUsage(string itemKey)
@@ -475,6 +587,7 @@ internal sealed class UsageStore : IDisposable
             }
             PairFor(t, item, kind).Pinned = true;
             _dirtyPairs.Add((t, item));
+            PairsChanged();
         }
         ScheduleSave();
     }
@@ -487,6 +600,7 @@ internal sealed class UsageStore : IDisposable
             if (_pairs.GetValueOrDefault((t, HashOf(itemKey))) is not { Pinned: true } pair) return;
             pair.Pinned = false;
             _dirtyPairs.Add((pair.Query, pair.Item));
+            PairsChanged();
         }
         ScheduleSave();
     }
@@ -496,10 +610,11 @@ internal sealed class UsageStore : IDisposable
     public void ForgetForQuery(string text, string itemKey)
     {
         var t = Ranking.QueryKey(text);
+        if (t.Length == 0) return;
         long item = HashOf(itemKey);
         lock (_gate)
         {
-            foreach (var pair in _pairs.Values.Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0).ToList())
+            foreach (var pair in PairsFor(t).Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0).ToList())
                 RemovePair(pair);
         }
         ScheduleSave();
@@ -548,6 +663,7 @@ internal sealed class UsageStore : IDisposable
             _pairs.Clear();
             _dirtyPairs.Clear();
             _clearPairs = true;
+            PairsChanged();
         }
         ScheduleSave();
         Log.Info("usage: learned ordering reset");
@@ -562,6 +678,7 @@ internal sealed class UsageStore : IDisposable
     {
         _pairs.Remove((pair.Query, pair.Item));
         _dirtyPairs.Add((pair.Query, pair.Item));
+        PairsChanged();
     }
 
     // ------------------------------------------------------------ saving
@@ -600,6 +717,7 @@ internal sealed class UsageStore : IDisposable
                 else changes.DeletedScores.Add(key);
             }
             changes.ClearPairs = _clearPairs;
+            changes.DeletedPairs.AddRange(CapPairs(now));
             foreach (var id in _dirtyPairs)
             {
                 if (_pairs.TryGetValue(id, out var p))
@@ -638,6 +756,12 @@ internal sealed class UsageStore : IDisposable
 
     /// <summary>The pick log lines not yet written (tests).</summary>
     internal IReadOnlyList<PickRow> PendingPicks { get { lock (_gate) return [.. _pendingPicks]; } }
+
+    /// <summary>Every pair in the store's own order (tests: the index must give what a scan of these gives).</summary>
+    internal List<(string Query, long Item, double Score, long Last, int Picks, bool Pinned)> PairSnapshot()
+    {
+        lock (_gate) return _pairs.Values.Select(p => (p.Query, p.Item, p.Score, p.Last, p.Picks, p.Pinned)).ToList();
+    }
 }
 
 /// <summary>The query pairs' answer for one typed text (<see cref="UsageStore.ForQuery"/>): summed weight per item hash,
@@ -650,6 +774,9 @@ internal sealed class QueryView(string text, Dictionary<long, double>? weights, 
     public long? Latched => latched;
     public long? Pinned => pinned;
     public bool IsEmpty => weights is null && pinned is null;
+
+    /// <summary>The summed weight per item hash (tests).</summary>
+    internal IReadOnlyDictionary<long, double>? Weights => weights;
 
     public double Weight(long hash) => weights is not null && weights.TryGetValue(hash, out var w) ? w : 0;
 

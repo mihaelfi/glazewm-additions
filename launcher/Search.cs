@@ -274,6 +274,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var pins = home && scope == SearchScope.All ? options.Home.Pinned : [];
         foreach (var pin in pins) recents[pin.Key] = PinScore;
         var view = home ? QueryView.Empty : usage.ForQuery(query.Text, learn);
+        var usageNow = home ? default : usage.Now();
         var context = new SearchContext(query, wm, recents, home ? AliasBook.NoHits : aliases.Match(query.Text), scope)
         {
             Terms = terms,
@@ -339,7 +340,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 {
                     var item = result.Item;
                     long hash = view.IsEmpty ? 0 : usage.HashOf(item.ItemKey);
-                    boost = usage.Boost(item.ItemKey, item.GroupKey, provider.Kind, currentWs, view, hash, learn);
+                    boost = usage.Boost(item.ItemKey, item.GroupKey, provider.Kind, currentWs, view, hash, learn, usageNow);
                     if (!view.IsEmpty) lead = view.Lead(hash);
                 }
                 double score = home

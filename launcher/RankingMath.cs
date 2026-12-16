@@ -31,6 +31,9 @@ internal static class Ranking
     public const int TypicalOf = 20;
     /// <summary>The pick log keeps this many days and rows.</summary>
     public const int LogDays = 90, LogRows = 50_000;
+    /// <summary>At most this many query → choice pairs are kept: past it, the weakest (by decayed score; pins never) are
+    /// dropped when the store loads or saves.</summary>
+    public const int MaxPairs = 5_000;
 
     /// <summary>x/(1+x): 0 at 0, ½ at 1, never 1.</summary>
     public static double Saturate(double x) => x <= 0 ? 0 : x / (1 + x);
