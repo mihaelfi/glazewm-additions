@@ -11,9 +11,9 @@
 //! Filters can come as fields or inside the query text: `*.zip` / `ext:zip,rar`, `file:` / `folder:`, `in:D:\Mods`
 //! (`in:"D:\My Mods"` with spaces), and `sort:size` / `sort:modified`.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-use crate::index::{Index, DELETED, DIR, EXCLUDED, HIDDEN, NOISY, SYSTEM};
+use crate::index::{Index, ASCII, DELETED, DIR, EXCLUDED, HIDDEN, NOISY, SYSTEM};
 
 #[derive(Clone, Copy)]
 pub struct Hit {
@@ -158,6 +158,114 @@ pub fn lower_into(buffer: &mut String, name: &str) {
     }
 }
 
+/// A lower-case query word, ready to find in names without copying them. `str::find` sets up its searcher on every call,
+/// which was the biggest cost of a scan (about 8 ms per word over 2 M names).
+struct Needle {
+    bytes: Box<[u8]>,
+    /// Per byte, 0x20 when it's an ASCII lower-case letter: `b | fold == byte` then also accepts the upper-case letter.
+    fold: Box<[u8]>,
+}
+
+impl Needle {
+    fn new(word: &str) -> Needle {
+        let bytes: Box<[u8]> = word.as_bytes().into();
+        let fold = bytes.iter().map(|b| if b.is_ascii_lowercase() { 0x20 } else { 0 }).collect();
+        Needle { bytes, fold }
+    }
+
+    #[inline]
+    fn matches_at(&self, hay: &[u8], at: usize) -> bool {
+        hay[at..at + self.bytes.len()].iter().zip(self.fold.iter().zip(self.bytes.iter())).all(|(&h, (&f, &b))| h | f == b)
+    }
+
+    /// Where the word first appears in `hay`, as `hay.to_lowercase().find(word)` would say. `hay` must be ASCII or
+    /// already lower-case: only ASCII upper case is folded (no other character lower-cases to ASCII upper case).
+    /// Looks for the first byte eight at a time; every candidate is checked in full, so a false candidate costs only time.
+    #[inline]
+    fn find(&self, hay: &[u8]) -> Option<usize> {
+        const ONES: u64 = 0x0101_0101_0101_0101;
+        const HIGHS: u64 = 0x8080_8080_8080_8080;
+        let n = self.bytes.len();
+        if n == 0 { return Some(0); }
+        if n > hay.len() { return None; }
+        let last_start = hay.len() - n;
+        let (first, first_fold) = (ONES * self.bytes[0] as u64, ONES * self.fold[0] as u64);
+        let mut at = 0;
+        while at + 8 <= hay.len() {
+            let word = u64::from_le_bytes(hay[at..at + 8].try_into().unwrap());
+            let x = (word | first_fold) ^ first;
+            // A high bit for every zero byte (the first exactly; ones after it may be false).
+            let mut zeros = x.wrapping_sub(ONES) & !x & HIGHS;
+            while zeros != 0 {
+                let candidate = at + (zeros.trailing_zeros() / 8) as usize;
+                if candidate > last_start { return None; }
+                if self.matches_at(hay, candidate) { return Some(candidate); }
+                zeros &= zeros - 1;
+            }
+            at += 8;
+        }
+        let (first, first_fold) = (self.bytes[0], self.fold[0]);
+        (at..=last_start).find(|&at| hay[at] | first_fold == first && self.matches_at(hay, at))
+    }
+
+    #[inline]
+    fn starts(&self, hay: &[u8]) -> bool { hay.len() >= self.bytes.len() && self.matches_at(hay, 0) }
+}
+
+/// Which of a query's words appear in each folder's name or a folder above it (below the root), worked out once per folder
+/// and query instead of once per matching entry. A slot is 0 until known, then `KNOWN | levels << 8 | words`, where
+/// `levels` counts the folders from this one up to the root.
+struct FolderWords {
+    slots: Vec<u32>,
+}
+
+const KNOWN: u32 = 1 << 31;
+const LEVELS_MAX: u32 = (KNOWN >> 8) - 1;
+/// `ancestors_lower` looks at most this many folders up; deeper paths take that slow route so the results stay the same.
+const ANCESTORS_MAX: u32 = 512;
+
+const _: () = assert!(size_of::<AtomicU32>() == size_of::<u32>() && align_of::<AtomicU32>() == align_of::<u32>());
+
+impl FolderWords {
+    fn new(len: usize) -> FolderWords {
+        // A zeroed allocation: cheap even at millions of entries (a big one is fresh pages from the OS, already zero).
+        FolderWords { slots: vec![0u32; len] }
+    }
+
+    fn slots(&self) -> &[AtomicU32] {
+        // SAFETY: AtomicU32 has the same size, alignment and bit validity as u32 (asserted above), the borrow keeps the
+        // Vec alive and unmoved, and every access while it's shared goes through these atomics.
+        unsafe { std::slice::from_raw_parts(self.slots.as_ptr().cast::<AtomicU32>(), self.slots.len()) }
+    }
+
+    /// The words in `folder`'s path (itself and above, below the root), or None when that path is deeper than
+    /// `ANCESTORS_MAX` or doesn't reach the root.
+    fn of(&self, index: &Index, folder: u32, needles: &[Needle], chain: &mut Vec<u32>, buffer: &mut String) -> Option<u32> {
+        let slots = self.slots();
+        chain.clear();
+        let mut at = folder;
+        let (mut words, mut levels) = loop {
+            if at == index.root { break (0, 0); }
+            let slot = slots[at as usize].load(Ordering::Relaxed);
+            if slot & KNOWN != 0 { break (slot & 0xFF, (slot >> 8) & LEVELS_MAX); }
+            if chain.len() > ANCESTORS_MAX as usize { return None; }
+            chain.push(at);
+            at = index.parent[at as usize];
+        };
+        for &f in chain.iter().rev() {
+            let name = index.name(f as usize);
+            let hay = if index.flags[f as usize] & ASCII != 0 { name.as_bytes() } else { lower_into(buffer, name); buffer.as_bytes() };
+            for (k, needle) in needles.iter().enumerate() {
+                if words & (1 << k) == 0 && needle.find(hay).is_some() { words |= 1 << k; }
+            }
+            levels = (levels + 1).min(LEVELS_MAX);
+            // Racing threads store the same value.
+            slots[f as usize].store(KNOWN | levels << 8 | words, Ordering::Relaxed);
+        }
+        (levels <= ANCESTORS_MAX).then_some(words)
+    }
+}
+
 fn ancestors_lower(index: &Index, entry: usize, out: &mut String) {
     out.clear();
     let mut at = index.parent[entry];
@@ -277,9 +385,15 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
     }
     // Without words there's no relevance; list the biggest first.
     let sort = request.effective_sort();
+    let needles: Vec<Needle> = terms.iter().map(|t| Needle::new(t)).collect();
+    // A word with a backslash can span folders in `ancestors_lower`'s path, so it can't be looked up folder by folder.
+    let folder_words: Vec<Option<FolderWords>> = indexes.iter().map(|index| {
+        (terms.len() > 1 && request.path_parents.is_none() && !terms.iter().any(|t| t.contains('\\')))
+            .then(|| FolderWords::new(index.len()))
+    }).collect();
 
-    let results = parallel(indexes, || (Vec::<Hit>::with_capacity(limit + 1), 0usize, String::new(), String::new()),
-        |(best, matches, name, path), v, index, i| {
+    let results = parallel(indexes, || (Vec::<Hit>::with_capacity(limit + 1), 0usize, String::new(), String::new(), Vec::new()),
+        |(best, matches, name, path, chain), v, index, i| {
             let flags = index.flags[i];
             if flags & (DELETED | EXCLUDED) != 0 || i as u32 == index.root { return; }
             if !request.hidden && flags & (HIDDEN | SYSTEM) != 0 { return; }
@@ -300,15 +414,18 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
             let mut score = 0i32;
             let mut highlight = (0, 0);
             let mut missing = 0u32;
+            // ASCII names are matched as they are (the needles fold case); others are lower-cased first, as before.
+            let raw = index.name(i);
+            let ascii = flags & ASCII != 0;
             if !terms.is_empty() {
-                lower_into(name, index.name(i));
+                let hay: &str = if ascii { raw } else { lower_into(name, raw); name };
                 let (k, at) = if let Some(parents) = &request.path_parents {
-                    if !name.starts_with(terms[0].as_str()) || !path_parents_match(index, i, parents, path) { return; }
+                    if !needles[0].starts(hay.as_bytes()) || !path_parents_match(index, i, parents, path) { return; }
                     (0, 0)
                 } else {
                     let mut first: Option<(usize, usize)> = None;
-                    for (k, term) in terms.iter().enumerate() {
-                        match name.find(term.as_str()) {
+                    for (k, needle) in needles.iter().enumerate() {
+                        match needle.find(hay.as_bytes()) {
                             Some(at) => if first.is_none() { first = Some((k, at)); },
                             None => missing |= 1 << k,
                         }
@@ -317,18 +434,29 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
                     first
                 };
                 if missing != 0 {
-                    ancestors_lower(index, i, path);
-                    if terms.iter().enumerate().any(|(j, term)| missing & (1 << j) != 0 && !path.contains(term.as_str())) { return; }
+                    let parent = index.parent[i];
+                    let known = match &folder_words[v] {
+                        Some(_) if parent == index.root => Some(0),
+                        Some(words) => words.of(index, parent, &needles, chain, path),
+                        None => None,
+                    };
+                    match known {
+                        Some(words) => if missing & !words != 0 { return; },
+                        None => {
+                            ancestors_lower(index, i, path);
+                            if terms.iter().enumerate().any(|(j, term)| missing & (1 << j) != 0 && !path.contains(term.as_str())) { return; }
+                        }
+                    }
                 }
                 let term = &terms[k];
-                let bytes = name.as_bytes();
-                score = if name.len() == term.len() { 1000 }
+                let bytes = hay.as_bytes();
+                score = if hay.len() == term.len() { 1000 }
                     else if at == 0 { 800 }
                     else if !bytes[at - 1].is_ascii_alphanumeric() { 600 }
                     else { 400 };
                 if missing == 0 && terms.len() > 1 { score += 100; }
-                score -= (name.len().min(120) / 2) as i32;
-                highlight = (utf16_len(&name[..at]), utf16_len(term));
+                score -= (hay.len().min(120) / 2) as i32;
+                highlight = (utf16_len(&hay[..at]), utf16_len(term));
             }
             *matches += 1;
             if is_dir { score += 100; }
@@ -337,24 +465,32 @@ pub fn search(indexes: &[&Index], request: &Request, scope: Option<(usize, u32)>
 
             // The order bonus only for a hit that could still make the top N (a broad query matches tens of thousands).
             let ordered = terms.len() > 1;
-            let bonus = |name: &str, path: &str| order_bonus(&request.ordered, name, if missing != 0 { Some(path) } else { None });
+            let mut bonus = || {
+                if ascii { lower_into(name, raw); }
+                if missing != 0 { ancestors_lower(index, i, path); }
+                order_bonus(&request.ordered, name, if missing != 0 { Some(path.as_str()) } else { None })
+            };
             let key = match sort {
                 Sort::Score => {
                     if best.len() == limit && (score + if ordered { MAX_ORDER_BONUS } else { 0 }) as i64 <= best[limit - 1].key { return; }
-                    if ordered { score += bonus(name, path); }
+                    if ordered { score += bonus(); }
                     if best.len() == limit && (score as i64) <= best[limit - 1].key { return; }
                     score -= 4 * index.depth(i).min(30) as i32;
                     score as i64
                 }
                 Sort::Size | Sort::Modified => {
-                    if ordered { score += bonus(name, path); }
+                    if ordered { score += bonus(); }
                     if sort == Sort::Size { index.size[i] as i64 } else { index.modified[i] as i64 }
                 }
             };
             keep_top(best, Hit { key, score, volume: v, entry: i as u32, highlight }, limit);
         });
-    merge(results.into_iter().map(|(b, m, _, _)| (b, m)).collect(), limit)
+    merge(results.into_iter().map(|(b, m, ..)| (b, m)).collect(), limit)
 }
+
+#[cfg(test)]
+#[path = "search_reference.rs"]
+mod reference;
 
 #[cfg(test)]
 mod tests {
@@ -475,6 +611,26 @@ mod tests {
         assert_eq!(order_bonus(&words(&["games", "mods"]), "a.zip", Some(r"\mods\games")), 60, "the higher folder first");
         assert_eq!(order_bonus(&words(&["mods", "games"]), "a.zip", Some(r"\mods\games")), 0);
         assert_eq!(order_bonus(&words(&["tfs", "base"]), "tfs-base", None), 100);
+    }
+
+    #[test]
+    fn needles_find_what_lowercase_find_finds() {
+        let hays = ["", "a", "Tooltips", "detailed TOOLTIPS-248.zip", "aaaaaaaab", "xxxxxxxtoo", "toolTIPStooltips", "a.b-c d_e",
+            "Café über STRASSE", "\u{212A}elvin İzmir", "日本語 launcher.CS", "launcher search cs launcher search cs", "ab\u{0}ab"];
+        let words = ["a", "b", "ab", "too", "tooltips", "ips", "s", "cs", "café", "über", "kelvin", "i̇zmir", "日本", ".cs",
+            "-c d", "\u{0}", "aaaaaaaab", "launcher search cs launcher"];
+        for hay in hays {
+            for pad in 0..10 {
+                let hay = format!("{}{hay}", "z".repeat(pad));
+                let lower = hay.to_lowercase();
+                let input = if hay.is_ascii() { hay.as_bytes() } else { lower.as_bytes() };
+                for word in words {
+                    let needle = Needle::new(word);
+                    assert_eq!(needle.find(input), lower.find(word), "{word:?} in {hay:?}");
+                    assert_eq!(needle.starts(input), lower.starts_with(word), "{word:?} starts {hay:?}");
+                }
+            }
+        }
     }
 
     #[test]

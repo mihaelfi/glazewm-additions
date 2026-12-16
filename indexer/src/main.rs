@@ -15,6 +15,8 @@
 // Every unsafe block says why it's sound (`// SAFETY:`); most are Win32 calls declared in `win.rs`.
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+#[cfg(test)]
+mod bench;
 mod api;
 mod engine;
 mod index;

@@ -18,8 +18,15 @@ pub const NOISY: u8 = 8;
 pub const DELETED: u8 = 16;
 /// Inside an excluded folder (or the excluded folder itself): never listed or found; its size still counts above it.
 pub const EXCLUDED: u8 = 32;
+/// The name is plain ASCII, so search can match it without lower-casing a copy. Kept by `push` and `set_name`, and set
+/// again by `refresh` after a load (a snapshot from an older build doesn't have it).
+pub const ASCII: u8 = 64;
 
 const NONE: u32 = u32::MAX;
+
+fn ascii_flag(flags: u8, name: &[u8]) -> u8 {
+    if name.is_ascii() { flags | ASCII } else { flags & !ASCII }
+}
 
 pub struct Index {
     pub letter: char,
@@ -91,7 +98,7 @@ impl Index {
         self.size.push(size);
         self.files.push(if flags & DIR != 0 { 0 } else { 1 });
         self.modified.push(modified);
-        self.flags.push(flags);
+        self.flags.push(ascii_flag(flags, name));
         self.record.push(record);
         entry
     }
@@ -214,8 +221,10 @@ impl Index {
                 state[e] = 1 | inherited;
             }
         }
-        for (flags, s) in self.flags.iter_mut().zip(&state) {
-            *flags = (*flags & !(NOISY | EXCLUDED)) | (s & (NOISY | EXCLUDED));
+        for (i, (flags, s)) in self.flags.iter_mut().zip(&state).enumerate() {
+            let start = self.name_off[i] as usize;
+            let name = &self.names[start..start + self.name_len[i] as usize];
+            *flags = ascii_flag((*flags & !(NOISY | EXCLUDED)) | (s & (NOISY | EXCLUDED)), name);
         }
 
         for i in 0..n {
@@ -248,6 +257,7 @@ impl Index {
         self.name_off[entry] = self.names.len() as u32;
         self.name_len[entry] = name.len() as u16;
         self.names.extend_from_slice(name.as_bytes());
+        self.flags[entry] = ascii_flag(self.flags[entry], name.as_bytes());
     }
 
     /// The folder entry for a parent record, or None when it isn't indexed (e.g. `\$Extend\$Deleted`, where NTFS parks
@@ -433,6 +443,21 @@ mod tests {
         assert_ne!(index.flags[entry(&index, X_JS)] & NOISY, 0, "inherited from node_modules");
         assert_eq!(index.flags[entry(&index, A_ZIP)] & NOISY, 0);
         assert_eq!(index.path(entry(&index, A_ZIP)), r"C:\Games\Mods\a.zip");
+    }
+
+    #[test]
+    fn the_ascii_flag_follows_the_name_and_comes_back_after_a_load() {
+        let mut index = sample();
+        let rules = rules();
+        assert_ne!(index.flags[entry(&index, A_ZIP)] & ASCII, 0);
+        assert!(index.apply(&change(A_ZIP, MODS, REASON_RENAME_NEW, "ä.zip", 1000), &rules));
+        assert_eq!(index.flags[entry(&index, A_ZIP)] & ASCII, 0, "renamed outside ASCII");
+        assert!(index.apply(&change(A_ZIP, MODS, REASON_RENAME_NEW, "a.zip", 1000), &rules));
+        assert_ne!(index.flags[entry(&index, A_ZIP)] & ASCII, 0);
+        // A snapshot from an older build has no ASCII bits.
+        for flags in &mut index.flags { *flags &= !ASCII; }
+        index.refresh(&rules);
+        assert!((0..index.len()).all(|i| index.flags[i] & ASCII != 0));
     }
 
     #[test]

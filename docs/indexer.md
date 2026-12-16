@@ -127,6 +127,16 @@ component can start partway through that folder's name. Spaces inside names stay
 With a trailing separator, the result is a folder. The scan checks the filename first and walks the parents of matching
 entries before ranking them.
 
+How a scan stays fast (2026-12-16): each query word is prepared once (`Needle`: lower-case bytes plus which bytes are
+letters) and matched straight on the stored name, eight bytes at a time for its first letter; only names outside ASCII
+are lower-cased into a copy first (the index keeps an `ASCII` flag per name, set again by `refresh` after every load).
+With several words, which words each folder's path holds is worked out once per folder and query (`FolderWords`), not once
+per entry that needs a word from a folder; paths deeper than 512 folders take the old route. The results are exactly the
+old ones (`search_reference.rs` keeps the old search and a test compares both). On the work PC's C: (2.02 M entries),
+in-process medians in ms, old → new on the same snapshot and load: `tfs base` 27 → 19, `tooltips` 16 → 10,
+`glaze launcher` 25 → 14, `launcher search cs` 52 → 27, `program files microsoft` 45 → 23, `rep` 16 → 12,
+`src/tools` 16 → 4 (a quiet moment: `tooltips` about 6, `launcher search cs` about 18).
+
 Measured 2026-11-29 on a work PC (C: 349 GB used, NVMe, 8 walk threads): **walk 11.4 s for 1.28 M entries** (21–24 s on
 later mornings), 85 MB index, 90 MB private memory, snapshot 72 MB saved in 80 ms; a restart loads it in under 0.1 s and
 catches up from the journal. Create, write, rename and delete showed up within the 3 s checks.
@@ -216,16 +226,25 @@ Live, `installer\diagnostics\Smoke-Check.ps1` asks the running index for `--stat
 temp file and waits for `--search` and the launcher to find it, then deletes it and waits for it to leave the index
 ([installer/README.md](../installer/README.md#smoke-check)).
 
-`cargo test` in `indexer/` (50 tests; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
+`cargo test` in `indexer/` (54 tests; no admin, no real drive changed): `Index::apply` (create, grow, rename, move of
 files and folders, delete, changes outside the index, `\$Extend\$Deleted`), folder totals and flags, compaction, path
 resolution; snapshot round trip, damaged files and names split inside a character; a file opened by ID (name, size, time); USN record parsing (nameless, other versions, bad lengths); folder
 listing records (`.`/`..`, junctions not followed, flags, truncation) and the walk's assembly (hard links counted once);
-search parsing, ranking, filters and path fragment matching; settings normalization, field-by-field repair and unreadable files; 16 concurrent
+search parsing, ranking, filters and path fragment matching; the fast search against the old one (`search_reference.rs`:
+a generated two-drive index with mixed case, non-ASCII names, hidden, deleted and excluded entries and a 600-folder path,
+about 2,000 searches; identical hits and match counts) and the word finder against `to_lowercase().find`; the `ASCII`
+flag; settings normalization, field-by-field repair and unreadable files; 16 concurrent
 settings changes; whether a snapshot fits the journal; the pipe (one owner, many requests, the name kept between
 connections, its DACL read back, under a test name); log rotation; the sizes of the structs passed to Windows; quality of service (the process
 reads back power throttling off, a walk thread EcoQoS and then automatic again, which priority classes are raised); which
 drives start and stop when the drives change (`plan`), reading `WM_DEVICECHANGE` data, and a removal notice registered on
 the system drive's root folder.
+
+Search timings without touching the running index (`bench.rs`, ignored by default): copy a snapshot
+(`%LOCALAPPDATA%\GlazeIndex\data\vol-<serial>.glix`) to a temp folder, set `GLAZEINDEX_BENCH=<folder>;<serial>;<letter>`
+(optional `GLAZEINDEX_BENCH_RUNS`) and run `cargo test --release bench_snapshot -- --ignored --nocapture`. It prints the
+median ms and match count per query. For an A/B, build the other version in its own worktree with the same file and
+alternate the two test exes; the machine's load moves both by up to 2×, so compare runs taken back to back.
 
 ## How Everything-style indexing works
 
@@ -370,6 +389,24 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-16
+- **Faster search, same results** (performance check 2026-12-14, fix 5). The check found live searches 1.7–2.5× the
+  2026-12-07 numbers. An A/B on one copy of the live snapshot (2.02 M entries) showed the 2026-12-12 changes
+  (partial-path search, `effectiveSort`) cost nothing: the pre-sync build (`5d72fec`) and `main` were within noise with
+  the same match counts. The rest is the 48 % bigger index and the machine's load. Measured where the time went
+  (`launcher search cs`, about 51 ms then): reading the names about 4 ms, lower-casing a copy of each 3.5 ms, `str::find`
+  about 8 ms per word (it builds its searcher on every call), and 17 ms walking and lower-casing the whole path of the
+  183 k entries that had only some of the words. Fixes in `search.rs`: `Needle` (each word prepared once, matched on the
+  stored name with ASCII case folding, its first byte looked for eight at a time), the name is copied and lower-cased only
+  when it isn't ASCII (new `ASCII` flag in `index.rs`, kept by `push` and `set_name`, set again by `refresh`; an older
+  snapshot just gets it on load, an older build ignores it), and `FolderWords` (per query and folder, which words the path
+  holds, in a lazily filled table of atomics; 4 bytes per entry while a multi-word search runs). Old → new on the same
+  snapshot, back to back (medians in ms): `tfs base` 27 → 19, `tooltips` 16 → 10, `glaze launcher` 25 → 14,
+  `launcher search cs` 52 → 27, `program files microsoft` 45 → 23, `rep` 16 → 12, `src/tools` 16 → 4. Results identical:
+  `search_reference.rs` keeps the old search, and a test compares both over about 2,000 searches on a generated index;
+  it fails on purpose-made bugs (the 512-folder limit, skipping lower-casing). New `bench.rs` (ignored) for timings
+  on a snapshot copy. 54 tests pass, clippy clean, `Cargo.lock` unchanged.
 
 ### 2026-12-12
 - **A search reply says how it's sorted.** `indexer/src/search.rs` (`Request::effective_sort`, also used by the search
