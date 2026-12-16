@@ -690,8 +690,16 @@ internal sealed class UsageStore : IDisposable
         _saveTimer.Change(1500, Timeout.Infinite);
     }
 
-    /// <summary>Writes what changed now (on quit, before shut down).</summary>
-    public void Save() => Flush();
+    /// <summary>Writes what changed now and folds the database's log back into it (on quit, before shut down).</summary>
+    public void Save()
+    {
+        Flush();
+        try
+        {
+            if (_db.IsOpen) _db.Checkpoint();
+        }
+        catch (Exception e) { Log.Error("usage checkpoint (ranking.db)", e); }
+    }
 
     /// <summary>Writes what changed and closes the database.</summary>
     public void Dispose()

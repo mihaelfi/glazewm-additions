@@ -210,7 +210,19 @@ internal sealed class RankingDb(string path) : IDisposable
                 """;
             cmd.Parameters.AddWithValue("$cutoff", (now - TimeSpan.FromDays(Ranking.LogDays)).Ticks);
             cmd.Parameters.AddWithValue("$keep", Ranking.LogRows);
-            return cmd.ExecuteNonQuery();
+            int pruned = cmd.ExecuteNonQuery();
+            Checkpoint();
+            return pruned;
+        }
+    }
+
+    /// <summary>Folds the write-ahead log back into ranking.db and empties it (as the clipboard store does): SQLite's own
+    /// checkpoint waits for about 4 MB of log, and the connection stays open while the launcher runs.</summary>
+    public void Checkpoint()
+    {
+        lock (_gate)
+        {
+            if (_db is not null) Exec("PRAGMA wal_checkpoint(TRUNCATE)");
         }
     }
 
@@ -319,6 +331,8 @@ internal sealed class RankingDb(string path) : IDisposable
     {
         lock (_gate)
         {
+            try { Checkpoint(); }
+            catch (Exception e) { Log.Error("ranking.db checkpoint", e); }
             _db?.Dispose();
             _db = null;
         }

@@ -537,6 +537,29 @@ public sealed class SmartRankingTests : IDisposable
         Assert.True(restarted.HasQueryMemory($"q{total - Ranking.MaxPairs + 1}", $"app:{total - Ranking.MaxPairs + 1}"));
         Assert.True(restarted.HasQueryMemory($"q{total - 1}", $"app:{total - 1}"));
     }
+    [Fact]
+    public void Saving_and_closing_fold_the_log_back_into_ranking_db()
+    {
+        var usage = Store();
+        usage.Load();
+        var wal = usage.DatabasePath + "-wal";
+        long WalBytes() => File.Exists(wal) ? new FileInfo(wal).Length : 0;
+        for (int i = 0; i < 200; i++) Pick($"app:{i}", $"q{i}", store: usage);
+        usage.ReadPicks();                        // writes what's pending, without a checkpoint
+        Assert.True(WalBytes() > 0);
+        usage.Save();                             // on quit
+        Assert.Equal(0, WalBytes());
+
+        Pick("app:x", "x", store: usage);
+        usage.ReadPicks();
+        Assert.True(WalBytes() > 0);
+        usage.Dispose();
+        Assert.Equal(0, WalBytes());
+        var restarted = Store();
+        restarted.Load();
+        Assert.True(restarted.HasQueryMemory("x", "app:x"));
+        Assert.Equal(201, restarted.LearnedCounts.Pairs);
+    }
     // ------------------------------------------------------------ the pick log
 
     [Fact]
