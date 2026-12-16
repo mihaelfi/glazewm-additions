@@ -160,7 +160,7 @@ public partial class MainWindow
         index >= 0 && index < list.Items.Count && list.Items[index] is ResultItem { IsHeader: true };
 }
 
-/// <summary>The Emacs-style selection keys (<c>navigation.emacsKeys</c>): Ctrl+J and Ctrl+N down, Ctrl+P up. Ctrl alone,
+/// <summary>The Emacs-style selection keys (<c>navigation.emacsKeys</c>): Ctrl+J and Ctrl+N down, Ctrl+P and Ctrl+U up. Ctrl alone,
 /// so Ctrl+Shift+N and the like stay free; Ctrl+K keeps opening the action list.</summary>
 internal static class NavigationKeys
 {

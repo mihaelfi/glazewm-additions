@@ -409,8 +409,8 @@ internal sealed class PreviewSettings
 /// <summary>Moving the selection in the results and the action list.</summary>
 internal sealed class NavigationSettings
 {
-    /// <summary>Ctrl+J and Ctrl+N move down, Ctrl+P up (wrapping like ↑ ↓), as in Emacs, fzf and the older launcher.
-    /// Off: those chords do nothing, as before.</summary>
+    /// <summary>Ctrl+J and Ctrl+N move down, Ctrl+P and Ctrl+U up (wrapping like ↑ ↓), as in Emacs, fzf and the older
+    /// launcher (Ctrl+U as in vim). Off: those chords do nothing, as before.</summary>
     public bool EmacsKeys { get; set; } = true;
 
     /// <summary>The Ctrl+K list's filter keeps only matches at the start of an action's words (and initials), falling back

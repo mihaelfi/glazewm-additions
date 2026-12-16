@@ -137,9 +137,11 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   a row doesn't re-trim its title.
 - **↑ ↓ and Tab / Shift+Tab wrap around** in the results and the action list: ↑ on the top row goes to the last, ↓ on
   the last goes to the top. Page Up / Page Down move 8 rows and stop at the ends.
-- **Ctrl+J and Ctrl+N move down, Ctrl+P up** (from the older launcher; `navigation.emacsKeys`, on by default), wrapping
-  like ↓ ↑, in the results, folder browsing and the Ctrl+K list (its submenus and text-entry levels too). Ctrl alone:
-  Ctrl+Shift+N and the like do nothing new. Ctrl+K still opens the actions. No action and no other key used these chords.
+- **Ctrl+J and Ctrl+N move down, Ctrl+P and Ctrl+U up** (from the older launcher, Ctrl+U as in vim; `navigation.emacsKeys`,
+  on by default), wrapping like ↓ ↑, in the results, folder browsing, Help and the Ctrl+K list (its submenus, text-entry
+  levels and checklist too).
+  Ctrl alone: Ctrl+Shift+N, Ctrl+Shift+U, AltGr+U and the like do nothing new. Ctrl+K still opens the actions. No action
+  and no other key used these chords; a plugin can't declare them (docs/plugins.md).
 - **F1 is Help** (also the Help button, and the `help` command: `help`, `tips` or `shortcuts` in All or `>`; roadmap D3;
   `MainWindow.Help.cs`, `HelpSearch.cs`): a view over whatever is on screen, searched with everyday words ("move current
   window", "nickname", "zip", "timer", "launcher width"). It reads questions the way people ask them (roadmap S2,
@@ -1134,7 +1136,7 @@ described below.
   closes it when it already shows the keys (see "Keyboard shortcuts" in Using it). Same form and rules as `hotkey`, and
   it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
   like `hotkey`; an unusable value registers nothing (logged, and shown on the Keys page).
-- `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P up (see Using it).
+- `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P / Ctrl+U up (see Using it).
   `navigation.wordStartActionFilter` (default `true`): the Ctrl+K filter keeps word starts first (see Result actions).
 - `actions.consistent` (default `false`): one meaning per chord on every kind of result and one Ctrl+K order (see Result
   actions, "Consistent shortcuts"). Off: each kind keeps its own Ctrl+↵ and order, as before.
@@ -1348,7 +1350,7 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   following GlazeWM) and "Use GlazeWM's colour".
 - **Keys:** the keyboard shortcuts hotkey (`cheatSheetHotkey`): the same field and key capture as the launcher hotkey,
   "None" when unset, Change… and Clear, with its own status line. Keyboard: "Switch the keyboard to English while the
-  launcher is open" (`switchToEnglish`), "Ctrl+J and Ctrl+N move the selection down, Ctrl+P up" (`navigation.emacsKeys`)
+  launcher is open" (`switchToEnglish`), "Ctrl+J and Ctrl+N move the selection down, Ctrl+P and Ctrl+U up" (`navigation.emacsKeys`)
   and "Filter the Ctrl+K list by the start of each word" (`navigation.wordStartActionFilter`), "Consistent shortcuts on
   every result" (`actions.consistent`).
 - **Search & ranking:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known
@@ -1795,7 +1797,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `ResultRowsTests.cs` | The result rows updated in place: the same row objects raise nothing, new ones replace their slots, more or fewer rows are added or removed at the end, a moved row object or a long list is one Reset, rows found by id and by object; a real `ListBox` (off-screen window, recycling) keeps the same containers through a new search, with the new rows' screen-reader names and the selection set afterwards; the row tooltip worked out on opening for the row's current result; a part built only while the row has it |
 | `AccessibilityTests.cs` | What screen readers get: key hints, badges, rows and action rows in words; announcements (a new list's count, then moves only, silent on a refresh); settings fields and check boxes named from their text (beside, tooltip, above but not an empty note; panel rows by their first line), status lines live; `KeyHints` and `TrackedText` as text |
 | `ChipScrollTests.cs` | The chip row's scrolling: a row that fits stays at 0, a chip in view doesn't move it, chips past either edge come in with the fade margin, the first and last chips go to the ends, a chip wider than the room shows its start, hints only on a hidden side, wheel steps clamped |
-| `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys; the Ctrl+K filter (`ActionFilter`): word starts and initials only by default, best first then list order, a submenu row by a later word, looser matches only when nothing else matches, the switch off as before; only an action that worked counts: a throw, a cancel, a declined prompt or a gone target adds no score, pair or pick-log row; a waited-for action only through `Commit` (R6) |
+| `ActionTests.cs` | Action lists of apps, windows, files and folders and their shortcuts: Ctrl+Enter, Ctrl+1–9 and Ctrl+0 = workspace N (+Shift stay), Ctrl+Shift+Enter, Ctrl+W, End task only from the list, `KeyChord`; Ctrl+J / N / P / U (`NavigationKeys.Step`: Ctrl alone, off = nothing), no action using them, `navigation.emacsKeys` default and unknown keys; the Ctrl+K filter (`ActionFilter`): word starts and initials only by default, best first then list order, a submenu row by a later word, looser matches only when nothing else matches, the switch off as before; only an action that worked counts: a throw, a cancel, a declined prompt or a gone target adds no score, pair or pick-log row; a waited-for action only through `Commit` (R6) |
 | `KeysTipTests.cs` | The first-run tip: on top of All's home screen but not the first selection (`ResultItem.FirstSelectable`), Enter opens Keys, not with text, `@N` or in a scope, the setting off and on again, Hide this tip |
 | `OpenWithTests.cs` | Choose an app…: `ExeRank` (Program Files, the user's programs, Windows and System32 themselves first; WinSxS and other copies later), copies of one program grouped under the best-placed one with "N more copies", copies of an app's program under the app, the row limit; the solution IDEs for `.sln` / `.slnx` (Visual Studio, Rider, VS Code in that order, one row per program, VS Code with the folder, none for other files) |
 | `WebSearchTests.cs` | `??`: the pinned row with the words as typed and its address, only after two `?` (not in All, not with `@N`), the empty row inert, the switch off; URL encoding, the user's address, unusable addresses falling back to Bing, an empty setting; the home footer's `?? web` |
@@ -2038,6 +2040,13 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-16
+- **Ctrl+U moves the selection up**, next to Ctrl+P (the user: vim-style Ctrl+U up, Ctrl+N down, besides the arrows;
+  Ctrl+N already worked). A second binding of `LauncherKeys.EmacsUp`, so the same rules: `navigation.emacsKeys`, Ctrl
+  alone, everywhere Ctrl+P works (results, browsing, Help, the Ctrl+K list and its levels). The Keys list shows
+  "Ctrl+P Ctrl+U". Plugins can't declare Ctrl+U any more (`PluginParser.ParseShortcut`; navigation wins, as for N and P);
+  no plugin used it. Settings label and search words updated. Tests: `ActionTests`, `KeyCatalogTests`, `PluginTests`.
 
 ### 2026-12-15
 - **Alt+Space opening late or several times** (the user: pressed, nothing, pressed again, then it opened several times one

@@ -439,7 +439,7 @@
           </CheckBox>
           <CheckBox x:Name="EmacsKeys" Click="EmacsKeys_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
+                       Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P and Ctrl+U up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
           </CheckBox>
           <CheckBox x:Name="WordStartActionFilter" Click="WordStartActionFilter_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"

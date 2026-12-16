@@ -83,7 +83,7 @@ internal static class SettingsIndex
         // Keys
         new("KeysHotkeyBox", ["cheatSheetHotkey"], "cheat sheet keyboard shortcuts keybindings list hotkey !"),
         new("SwitchToEnglish", ["switchToEnglish"], "language layout input hebrew keyboard"),
-        new("EmacsKeys", ["navigation.emacsKeys"], "emacs vim fzf ctrl+j ctrl+n ctrl+p move selection navigation"),
+        new("EmacsKeys", ["navigation.emacsKeys"], "emacs vim fzf ctrl+j ctrl+n ctrl+p ctrl+u move selection navigation"),
         new("WordStartActionFilter", ["navigation.wordStartActionFilter"], "actions ctrl+k filter initials word start"),
         new("ConsistentActions", ["actions.consistent"],
             "consistent chords shortcuts ctrl+enter ctrl+shift+enter same meaning every result order ctrl+k actions"),

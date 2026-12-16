@@ -643,12 +643,16 @@ public sealed class ActionTests : IDisposable
     [InlineData(Key.J, ModifierKeys.Control, true, 1)]
     [InlineData(Key.N, ModifierKeys.Control, true, 1)]
     [InlineData(Key.P, ModifierKeys.Control, true, -1)]
+    [InlineData(Key.U, ModifierKeys.Control, true, -1)]              // vim-style up, next to Ctrl+P
     [InlineData(Key.J, ModifierKeys.Control, false, null)]           // navigation.emacsKeys off: nothing, as before
     [InlineData(Key.P, ModifierKeys.Control, false, null)]
+    [InlineData(Key.U, ModifierKeys.Control, false, null)]
     [InlineData(Key.K, ModifierKeys.Control, true, null)]            // Ctrl+K keeps opening the actions
     [InlineData(Key.N, ModifierKeys.Control | ModifierKeys.Shift, true, null)]
+    [InlineData(Key.U, ModifierKeys.Control | ModifierKeys.Shift, true, null)]
     [InlineData(Key.J, ModifierKeys.None, true, null)]               // typing a j
     [InlineData(Key.P, ModifierKeys.Alt | ModifierKeys.Control, true, null)]
+    [InlineData(Key.U, ModifierKeys.Alt | ModifierKeys.Control, true, null)]   // AltGr+U types a letter
     public void Emacs_keys_move_the_selection(Key key, ModifierKeys mods, bool enabled, int? step)
     {
         Assert.Equal(step, NavigationKeys.Step(key, mods, enabled));
@@ -669,7 +673,7 @@ public sealed class ActionTests : IDisposable
             ActionKits.File(@"D:\Tools\setup.exe"),
         ];
         foreach (var list in lists)
-            foreach (var key in new[] { Key.J, Key.N, Key.P })
+            foreach (var key in new[] { Key.J, Key.N, Key.P, Key.U })
                 Assert.Null(ResultAction.Find(list, new KeyChord(key, ModifierKeys.Control), allowConfirm: true));
     }
 

@@ -253,6 +253,7 @@ public sealed class KeyCatalogTests : IDisposable
         Assert.Contains(defaults, e => e.KeysText == "Alt+Shift+0–9");
         Assert.Contains(defaults, e => e.KeysText == "Ctrl+Alt+R");
         Assert.Contains(defaults, e => e.KeysText == "Ctrl+J Ctrl+N");
+        Assert.Contains(defaults, e => e.KeysText == "Ctrl+P Ctrl+U");
         Assert.All(defaults, e => Assert.True(e.IsLauncher && e.Commands.Count == 0));
 
         var custom = new LauncherSettings { Hotkey = "ctrl+alt+k", CheatSheetHotkey = "Alt+Shift+OemQuestion" };
@@ -325,6 +326,10 @@ public sealed class KeyCatalogTests : IDisposable
         Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.F, ModifierKeys.Control, Results with { Browsing = true, InActions = true }));
         Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.Right, ModifierKeys.None, Results with { CaretAtEnd = false }));
         Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.J, ModifierKeys.Control, Results with { EmacsKeys = false }));
+        // Ctrl+U moves up wherever Ctrl+P does: the results, browsing, the action list and its levels.
+        foreach (var state in new[] { Results, Results with { Browsing = true }, Results with { InActions = true, QueryEmpty = true } })
+            Assert.Equal(KeyCommand.SelectPrevious, LauncherKeys.Match(Key.U, ModifierKeys.Control, state));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.U, ModifierKeys.Control, Results with { EmacsKeys = false }));
     }
 
     [Fact]

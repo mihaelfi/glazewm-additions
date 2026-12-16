@@ -410,6 +410,7 @@ public sealed class PluginTests : IDisposable
     [InlineData("Ctrl+E", true)]
     [InlineData("Enter", false)]
     [InlineData("Ctrl+J", false)]
+    [InlineData("Ctrl+U", false)]
     [InlineData("Ctrl+1", false)]
     [InlineData("Alt+E", false)]
     public void Only_free_shortcuts_are_allowed(string text, bool allowed) =>

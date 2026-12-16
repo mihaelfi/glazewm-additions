@@ -129,9 +129,9 @@ internal static class LauncherKeys
     public static readonly LauncherKey EmacsDown = new("selection.emacsDown", "Move the selection down",
         [Emacs(Key.J, KeyCommand.SelectNext), Emacs(Key.N, KeyCommand.SelectNext)], EmacsOnly: true);
     public static readonly LauncherKey EmacsUp = new("selection.emacsUp", "Move the selection up",
-        [Emacs(Key.P, KeyCommand.SelectPrevious)], EmacsOnly: true);
+        [Emacs(Key.P, KeyCommand.SelectPrevious), Emacs(Key.U, KeyCommand.SelectPrevious)], EmacsOnly: true);
 
-    /// <summary>Ctrl+J / N / P (<c>navigation.emacsKeys</c>): Ctrl alone, so Ctrl+Shift+N, AltGr and the like stay free.</summary>
+    /// <summary>Ctrl+J / N / P / U (<c>navigation.emacsKeys</c>): Ctrl alone, so Ctrl+Shift+N, AltGr and the like stay free.</summary>
     private static KeyBinding Emacs(Key key, KeyCommand command) => new(key, ModifierKeys.Control, command, s => s.EmacsKeys, NoAlt: true);
     public static readonly LauncherKey Escape = new("escape", "Back a level, or close", [Any(Key.Escape, KeyCommand.Escape)],
         Footer: "Esc close");

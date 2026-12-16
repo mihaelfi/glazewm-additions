@@ -256,7 +256,7 @@ no actions at all (no `extends`, no `actions`) is shown but Enter does nothing; 
 | `id` | yes | Unique within the type. Sent back in `invoke`. |
 | `title` | yes | Shown in Ctrl+K. At most 60 characters. |
 | `glyph` | no | A Segoe Fluent Icons character (`"\uE8A7"`). Default: a generic action glyph. |
-| `shortcut` | no | Runs the action straight from the results list. One of `Ctrl+Enter`, `Shift+Enter`, `Ctrl+Shift+Enter`, `Ctrl+Delete`, `Ctrl+Backspace`, `Ctrl+<letter>` except the launcher's own `Ctrl+K`, `Ctrl+J`, `Ctrl+N`, `Ctrl+P` (and Ctrl+digits, Ctrl+Tab, Ctrl+, which aren't letters anyway). A plugin action's shortcut wins over a built-in's (the built-in then has none); an invalid one is ignored with a warning. |
+| `shortcut` | no | Runs the action straight from the results list. One of `Ctrl+Enter`, `Shift+Enter`, `Ctrl+Shift+Enter`, `Ctrl+Delete`, `Ctrl+Backspace`, `Ctrl+<letter>` except the launcher's own `Ctrl+K`, `Ctrl+J`, `Ctrl+N`, `Ctrl+P`, `Ctrl+U` (and Ctrl+digits, Ctrl+Tab, Ctrl+, which aren't letters anyway). A plugin action's shortcut wins over a built-in's (the built-in then has none); an invalid one is ignored with a warning. |
 | `confirm` | no | Needs a second Enter, like End task and Shut down: the row turns red and reads `confirmTitle`. Never runs from a shortcut on the results list. Default `false`. |
 | `confirmTitle` | no | With `confirm`: what the armed row says. Default `Press ↵ again to <title, lower case>` (screen readers say "Enter"). |
 | `destructive` | no | Shown in the danger colour. Default `false`. |

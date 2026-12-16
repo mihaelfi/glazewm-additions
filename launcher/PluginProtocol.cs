@@ -329,7 +329,7 @@ internal static class PluginParser
         if (key.Length == 1 && char.IsAsciiLetter(key[0]))
         {
             char c = char.ToUpperInvariant(key[0]);
-            if (c is 'K' or 'J' or 'N' or 'P') return null;
+            if (c is 'K' or 'J' or 'N' or 'P' or 'U') return null;
             return new KeyChord(Key.A + (c - 'A'), mods);
         }
         return null;
