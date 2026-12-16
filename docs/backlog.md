@@ -37,7 +37,9 @@ and the calculator's pinned row on ordinary names.
   position follows the new result; a plain row shows none. A tab row in a browser with several profiles shows its profile
   badge (and its tooltip); other rows don't. Type fast through `c`, `co`, `cop`: no row keeps an old highlight, badge or
   icon; arrow down past the visible rows and type again: the list is back at the top with its header. Narrator reads the
-  new rows and the count once per new search, as before.
+  new rows and the count once per new search, as before. Since 2026-12-16 the Ctrl+K list too: with the mouse and
+  Narrator, open it on a window, type a filter and clear it, open a submenu and go back: the rows, the first selected and
+  the selection motion as before, and Narrator reads the rows.
 
 - **Consistency and discovery (2026-12-12)** · `verify`. With the real keyboard, mouse and apps:
   - Ctrl+C on a file, a folder, a tab and a calculator result copies its path, URL or result (paste it somewhere); with
@@ -637,12 +639,19 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **Slow result rows (performance check 2026-12-14, fix 1)** · `done` 2026-12-15 · M. A keystroke took 85–165 ms and
   about 90–120 ms of launcher CPU, almost all WPF rebuilding the rows. Rows are now updated in place and keep their
   containers, the tooltip and the profile badge are built on demand (`launcher.md`, change log 2026-12-15): about
-  20–85 ms and 52 ms of CPU. Check under Check by hand. Left from the same check (each `idea`, S unless noted):
-  fewer allocations on one-letter searches (5.6–8.9 MB each, GC pauses make the p95); `Search.CombineDuplicates` in one
-  `RemoveAll` pass, `Destinations.Page` only with combineDuplicates on; `UsageStore.ForQuery` indexed by text and skipped
-  when learning is off without pins, a cap on the pairs; GlazeIndex A/B of the 12-07 and 12-12 builds for the
-  partial-path search cost (M); a `dotnet-gcdump` at steady state for the memory figure; `ranking.db` checkpointed on
-  dispose. The action list (Ctrl+K) still gets a new `ItemsSource` each time; it's short and rarely rebuilt.
+  20–85 ms and 52 ms of CPU. Check under Check by hand. The rest of the same check is `done` 2026-12-16 (`launcher.md`,
+  change log 2026-12-16; `indexer.md` for GlazeIndex): fewer allocations on one-letter searches (6.2 → 4.1 MB in the
+  harness, gen1/gen2 collections during them almost gone); `Search.CombineDuplicates` in one pass, `Destinations.Page`
+  only when the search combines; `UsageStore.ForQuery` through an index by the pairs' start, only the pin with learning
+  off, at most 5,000 pairs; GlazeIndex A/B (M; not the 12-12 change: per-call searcher setup, lowercasing every name and
+  walking the path per entry, now 1.4–4× faster with identical results); the memory figure measured with `dotnet-gcdump`
+  (10–22 MB live objects, the rest the GC's committed budget and native WPF and caches; nothing cut); `ranking.db`
+  checkpointed after pruning, on quit and on close; the Ctrl+K action list updated in place too.
+  - **Rows built only for shown candidates** · `idea` · M. A one-letter search still builds a `ResultItem` (with its
+    closures) for each of thousands of matches though a section shows a few. Ranking reads each candidate's title, id,
+    subtitle start and build-folder mark, so it'd need a light candidate per provider first and the row afterwards.
+  - **`ProjectTests.The_store_keeps_to_its_limits…` fails now and then** · `bug` · S.   Seen in a full parallel run on
+      2026-12-16 (an `Add` returned null), never alone (3 of 3 passed); likely the project store's file under load.
 
 - **Slow opens** · `investigating` (2026-12-15) · M. Alt+Space took 300–900 ms a dozen times in a week and 2.2 s once;
   the signal gate, the front-window read and the warm-up are done (`launcher.md`, change log 2026-12-15), but the cause
