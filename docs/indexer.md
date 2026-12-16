@@ -370,6 +370,8 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-index-perf-20261216-112451`: the work PC's exe before the
+  faster search (2026-12-16).
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-roadmap-fixes-20261212-105104`: the work PC's exe before
   `effectiveSort` (2026-12-12).
 - At home, `GlazeIndex.exe.before-leading-separator-20261211-140347` holds the executable before the leading-slash fix.
@@ -407,6 +409,12 @@ Newest first.
   `search_reference.rs` keeps the old search, and a test compares both over about 2,000 searches on a generated index;
   it fails on purpose-made bugs (the 512-folder limit, skipping lower-casing). New `bench.rs` (ignored) for timings
   on a snapshot copy. 54 tests pass, clippy clean, `Cargo.lock` unchanged.
+- **Deployed on the work PC** (stopped, backed up, started through `glazewm command shell-exec`; the log says `power
+  throttling off`, C: ready with 2.04 M entries). Live server medians over the pipe (7 runs), against the 2026-12-14 check
+  on the old exe: `tfs base` 22.0 → 15.6, `base tfs` 20.2 → 14.4, `tooltips` 14.3 → 7.9, `glaze launcher` 19.3 → 11.4,
+  `launcher search cs` 50.7 → 19.7, `program files microsoft` 39.5 → 17.8, `rep` 14.3 → 9.5; `src/tools` and
+  `launcher\search` 4.4. A different moment than the check, so the load differs; the snapshot A/B above is the fair
+  comparison. The launcher's Files search (`?report`) showed the folders with the right highlights.
 
 ### 2026-12-12
 - **A search reply says how it's sorted.** `indexer/src/search.rs` (`Request::effective_sort`, also used by the search
