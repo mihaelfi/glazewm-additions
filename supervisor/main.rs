@@ -11,6 +11,9 @@
 //! - every 2 s it asks Windows whether the launcher's main window is hung (`IsHungAppWindow`, which means
 //!   no message processing for 5 s); three hung checks in a row end the process and it restarts.
 //!
+//! A launcher it starts again after a crash or a hang gets `--restarted` (`--restarted=hung`), so it can tell the user.
+//! `--ensure` (GlazeWM's Alt+Space binding) and `--open` (the Start menu shortcut) are short jobs; see `ensure` and `open`.
+//!
 //! The hotkeys stay in the launcher, so key presses never pass through this process. A launcher that is
 //! already running when the supervisor starts (started by hand, or the supervisor itself was restarted)
 //! is asked to quit and replaced by a supervised one. Only launchers started from the supervisor's own
@@ -41,8 +44,8 @@ use windows::{
             },
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, MB_ICONWARNING, MB_OK,
-            MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
+            AllowSetForegroundWindow, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, MB_ICONWARNING,
+            MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
         },
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
@@ -52,7 +55,14 @@ const DETACHED_FLAG: &str = "--detached";
 /// GlazeWM's Alt+Space binding runs `GlazeSupervisor.exe --ensure` on every press: it costs a few milliseconds while the
 /// launcher runs (the launcher opens on GlazeWM's binding-mode signal) and starts it when it doesn't.
 const ENSURE_FLAG: &str = "--ensure";
+/// The Start menu shortcut runs `GlazeSupervisor.exe --open`: it opens the launcher, starting it (supervised) first when
+/// it isn't running.
+const OPEN_FLAG: &str = "--open";
+/// Passed to the supervisor by `--open`: its first launcher start opens the launcher.
+const SHOW_FLAG: &str = "--show";
 const LAUNCHER_EXE: &str = "GlazeLauncher.exe";
+const LAUNCHER_MUTEX: PCWSTR = w!("Local\\GlazeLauncher.Instance");
+const SUPERVISOR_MUTEX: PCWSTR = w!("Local\\GlazeLauncher.Supervisor");
 const LAUNCHER_PIPE: &str = r"\\.\pipe\GlazeLauncher";
 const CHECK_INTERVAL_MS: u32 = 2000;
 const HUNG_CHECKS_BEFORE_KILL: u32 = 3;
@@ -62,22 +72,29 @@ const KILLED_HUNG_EXIT_CODE: u32 = 0xDEAD;
 const ANOTHER_INSTANCE_EXIT_CODE: u32 = 3;
 
 fn main() {
-    if is_ensure(std::env::args().skip(1)) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if is_first(&args, ENSURE_FLAG) {
         ensure();
         return;
     }
+    if is_first(&args, OPEN_FLAG) {
+        open();
+        return;
+    }
+    let show = args.iter().any(|arg| arg == SHOW_FLAG);
 
     // GlazeWM's shell-exec starts children with handle inheritance on. Like the launcher and the Zebar
     // collector, relaunch once without inherited handles so we never keep GlazeWM's sockets alive.
-    if !std::env::args().any(|arg| arg == DETACHED_FLAG) {
-        if let Err(e) = start_detached(&std::env::current_exe().unwrap_or_default(), DETACHED_FLAG, true) {
+    if !args.iter().any(|arg| arg == DETACHED_FLAG) {
+        let relaunch = if show { "--detached --show" } else { DETACHED_FLAG };
+        if let Err(e) = start_detached(&std::env::current_exe().unwrap_or_default(), relaunch, true) {
             log(&format!("detached relaunch failed: {e}"));
         }
         return;
     }
 
     // One supervisor at a time. The handle stays open for the life of the process.
-    let _mutex = unsafe { CreateMutexW(None, true, w!("Local\\GlazeLauncher.Supervisor")) };
+    let _mutex = unsafe { CreateMutexW(None, true, SUPERVISOR_MUTEX) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return;
     }
@@ -90,8 +107,9 @@ fn main() {
 
     let mut crashes: Vec<Instant> = Vec::new();
     let mut replaced_in_a_row = 0u32;
+    let mut start = Start::First { show };
     loop {
-        let process = match start_detached(&launcher, "--detached --supervised", false) {
+        let process = match start_detached(&launcher, launcher_args(start), false) {
             Ok(process) => process,
             Err(e) => {
                 log(&format!("could not start the launcher: {e}; retrying in 10 s"));
@@ -99,7 +117,7 @@ fn main() {
                 continue;
             }
         };
-        log(&format!("launcher started (pid {})", process.dwProcessId));
+        log(&format!("launcher started (pid {}){}", process.dwProcessId, start.describe()));
 
         let code = watch(&process);
         unsafe {
@@ -112,6 +130,7 @@ fn main() {
         }
         if code == ANOTHER_INSTANCE_EXIT_CODE {
             // Not a crash: take over from the unsupervised launcher, then start a supervised one.
+            start = start.after_replacement();
             replaced_in_a_row += 1;
             log("another launcher is running (started outside the supervisor); replacing it");
             if replace_unsupervised(&launcher) == Replaced::OnlyOthers {
@@ -126,6 +145,7 @@ fn main() {
             continue;
         }
         replaced_in_a_row = 0;
+        start = Start::after_exit(code);
 
         match after_crash(&mut crashes, Instant::now()) {
             Next::Restart(delay) => {
@@ -155,26 +175,123 @@ fn launcher_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(LAUNCHER_EXE))
 }
 
-/// `--ensure` as the first argument (GlazeWM's Alt+Space binding).
-fn is_ensure(mut args: impl Iterator<Item = String>) -> bool {
-    args.next().is_some_and(|arg| arg == ENSURE_FLAG)
+/// Whether the first argument is `flag` (`--ensure` from GlazeWM's Alt+Space binding, `--open` from the shortcut).
+fn is_first(args: &[String], flag: &str) -> bool {
+    args.first().is_some_and(|arg| arg == flag)
+}
+
+/// Why the supervisor starts the launcher this time, which decides its arguments.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Start {
+    /// The supervisor's first start; `show` when `--open` started the supervisor, so the launcher opens.
+    First { show: bool },
+    /// After a crash or another unexpected exit: the launcher tells the user it was restarted.
+    AfterCrash,
+    /// After the supervisor ended a hung launcher.
+    AfterHang,
+}
+
+impl Start {
+    fn after_exit(code: u32) -> Start {
+        if code == KILLED_HUNG_EXIT_CODE { Start::AfterHang } else { Start::AfterCrash }
+    }
+
+    /// A launcher that found another one running is started again: a restart still tells the user, a first start no
+    /// longer opens (the other launcher may have opened already).
+    fn after_replacement(self) -> Start {
+        match self {
+            Start::First { .. } => Start::First { show: false },
+            other => other,
+        }
+    }
+
+    fn describe(self) -> &'static str {
+        match self {
+            Start::First { show: true } => ", opening it",
+            Start::First { show: false } => "",
+            Start::AfterCrash => " after a crash",
+            Start::AfterHang => " after a hang",
+        }
+    }
+}
+
+/// The launcher's arguments. `--restarted` is new (2026-12-16); older launchers ignore it.
+fn launcher_args(start: Start) -> &'static str {
+    match start {
+        Start::First { show: false } => "--detached --supervised",
+        Start::First { show: true } => "--detached --supervised --show",
+        Start::AfterCrash => "--detached --supervised --restarted",
+        Start::AfterHang => "--detached --supervised --restarted=hung",
+    }
+}
+
+fn mutex_exists(name: PCWSTR) -> bool {
+    match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, name) } {
+        Ok(mutex) => {
+            unsafe {
+                let _ = CloseHandle(mutex);
+            }
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Alt+Space: nothing to do while the launcher runs (it holds `Local\GlazeLauncher.Instance` and opens on GlazeWM's
 /// signal); otherwise start it opening (`--detached --ensure`, as the launcher's own `--ensure` start did) and leave.
 /// No relaunch, mutex or log on the fast path: this runs on every press.
 fn ensure() {
-    if let Ok(mutex) = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("Local\\GlazeLauncher.Instance")) } {
-        unsafe {
-            let _ = CloseHandle(mutex);
+    if mutex_exists(LAUNCHER_MUTEX) {
+        return;
+    }
+    start_unsupervised("--ensure");
+}
+
+fn start_unsupervised(flag: &str) {
+    let launcher = launcher_path();
+    match start_detached(&launcher, "--detached --ensure", true) {
+        Ok(_) => log(&format!("{flag}: the launcher wasn't running; started {}", launcher.display())),
+        Err(e) => log(&format!("{flag}: could not start the launcher: {e}")),
+    }
+}
+
+/// The Start menu shortcut: a running launcher is told to show itself. Otherwise, without a supervisor, this starts one
+/// that opens the launcher (so later crashes are restarted too); with a supervisor waiting to restart it (or for a dev
+/// build to exit), it starts an unsupervised launcher that opens, as `--ensure` does, which the supervisor then replaces.
+fn open() {
+    if mutex_exists(LAUNCHER_MUTEX) {
+        if !show_running() {
+            log("--open: the launcher runs but didn't take \"show\" over its pipe");
         }
         return;
     }
-    let launcher = launcher_path();
-    match start_detached(&launcher, "--detached --ensure", true) {
-        Ok(_) => log(&format!("--ensure: the launcher wasn't running; started {}", launcher.display())),
-        Err(e) => log(&format!("--ensure: could not start the launcher: {e}")),
+    if mutex_exists(SUPERVISOR_MUTEX) {
+        start_unsupervised("--open");
+        return;
     }
+    let exe = std::env::current_exe().unwrap_or_default();
+    match start_detached(&exe, "--detached --show", true) {
+        Ok(_) => log("--open: the launcher wasn't running; started the supervisor, which opens it"),
+        Err(e) => {
+            log(&format!("--open: could not start the supervisor: {e}"));
+            start_unsupervised("--open");
+        }
+    }
+}
+
+/// Sends "show" to the running launcher, letting it take the foreground (this process has the right from the Start
+/// menu click). Retries for about 3 s: a launcher that is just starting holds its mutex before its pipe is up.
+fn show_running() -> bool {
+    for _ in 0..10 {
+        if let Ok(mut pipe) = OpenOptions::new().write(true).open(LAUNCHER_PIPE) {
+            if let Some(pid) = pipe_server_pid(&pipe) {
+                let _ = unsafe { AllowSetForegroundWindow(pid) };
+            }
+            return pipe.write_all(b"show\n").is_ok();
+        }
+        sleep(Duration::from_millis(300));
+    }
+    false
 }
 
 /// Crashes this close together mean restarting won't help (a broken build or settings): stop and say so once.
@@ -209,7 +326,8 @@ fn after_crash(crashes: &mut Vec<Instant>, now: Instant) -> Next {
 fn give_up_notice() {
     let text = HSTRING::from(format!(
         "GlazeLauncher crashed {GIVE_UP_AFTER} times in {} minutes, so GlazeSupervisor stopped restarting it.\n\n\
-         Alt+Space starts it again (without the supervisor until GlazeWM restarts).\n\n\
+         To start it again: open GlazeLauncher from the Start menu, or restart GlazeWM (exit it and start it again; \
+         reloading its config doesn't start the launcher).\n\n\
          Details: launcher.log and supervisor.log in %LOCALAPPDATA%\\GlazeLauncher.",
         GIVE_UP_WINDOW.as_secs() / 60
     ));
@@ -511,12 +629,28 @@ mod tests {
     }
 
     #[test]
-    fn only_a_first_argument_of_ensure_takes_the_fast_path() {
-        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>().into_iter();
-        assert!(is_ensure(args(&["--ensure"])));
-        assert!(!is_ensure(args(&[])));
-        assert!(!is_ensure(args(&["--detached"])), "the supervisor's own relaunch");
-        assert!(!is_ensure(args(&["--detached", "--ensure"])));
-        assert!(!is_ensure(args(&["--Ensure"])));
+    fn only_a_first_argument_takes_the_short_paths() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(is_first(&args(&["--ensure"]), ENSURE_FLAG));
+        assert!(!is_first(&args(&[]), ENSURE_FLAG));
+        assert!(!is_first(&args(&["--detached"]), ENSURE_FLAG), "the supervisor's own relaunch");
+        assert!(!is_first(&args(&["--detached", "--ensure"]), ENSURE_FLAG));
+        assert!(!is_first(&args(&["--Ensure"]), ENSURE_FLAG));
+        assert!(is_first(&args(&["--open"]), OPEN_FLAG));
+        assert!(!is_first(&args(&["--detached", "--show"]), OPEN_FLAG), "the supervisor --open started");
+        assert!(!is_first(&args(&["--open"]), ENSURE_FLAG));
+    }
+
+    #[test]
+    fn only_restarts_after_a_crash_or_a_hang_tell_the_launcher() {
+        assert_eq!(launcher_args(Start::First { show: false }), "--detached --supervised");
+        assert_eq!(launcher_args(Start::First { show: true }), "--detached --supervised --show");
+        assert_eq!(launcher_args(Start::after_exit(0xE0434352)), "--detached --supervised --restarted");
+        assert_eq!(launcher_args(Start::after_exit(1)), "--detached --supervised --restarted", "killed");
+        assert_eq!(launcher_args(Start::after_exit(KILLED_HUNG_EXIT_CODE)), "--detached --supervised --restarted=hung");
+        // Another launcher was running (exit code 3): a restart keeps its notice, a first start no longer opens.
+        assert_eq!(Start::AfterCrash.after_replacement(), Start::AfterCrash);
+        assert_eq!(Start::AfterHang.after_replacement(), Start::AfterHang);
+        assert_eq!(Start::First { show: true }.after_replacement(), Start::First { show: false });
     }
 }
