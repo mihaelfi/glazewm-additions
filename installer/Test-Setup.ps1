@@ -495,12 +495,32 @@ Assert ($launcherJson.hotkey -eq 'Alt+Space' -and $launcherJson.fileIndex.autoSt
 Assert ((Resolve-UninstallComponents @('All')) -join ',' -eq 'Startup,Browser,VsCode,Bar,Index,Launcher') 'All removes every part, the launcher last.'
 Assert ((Resolve-UninstallComponents @('index,bar')) -join ',' -eq 'Bar,Index') 'Parts come in removal order.'
 try { $null = Resolve-UninstallComponents @('Launcher'); throw 'Expected a refusal.' } catch { if ($_.Exception.Message -notlike '*-Component takes*') { throw } }
-$uninstallPaths = @{ BrowserDir = 'B'; BrowserHostDir = 'BH'; PackDir = 'P'; IndexDir = 'I'; IndexData = 'ID'; LauncherDir = 'L'; LauncherData = 'LD' }
+$uninstallPaths = @{ BrowserDir = 'B'; BrowserHostDir = 'BH'; PackDir = 'P'; IndexDir = 'I'; IndexData = 'ID'; LauncherDir = 'L'; LauncherData = 'LD'; StartMenuShortcut = 'S.lnk' }
 $keepData = Get-UninstallTargets (Resolve-UninstallComponents 'All') $uninstallPaths $false
-Assert (@(@('L', 'I', 'B', 'BH', (Join-Path 'P' 'dist')) | Where-Object { $_ -notin $keepData.Remove }).Count -eq 0) 'Uninstall removes the installed files.'
+Assert (@(@('L', 'I', 'B', 'BH', 'S.lnk', (Join-Path 'P' 'dist')) | Where-Object { $_ -notin $keepData.Remove }).Count -eq 0) 'Uninstall removes the installed files and the Start menu shortcut.'
+Assert ('S.lnk' -notin (Get-UninstallTargets (Resolve-UninstallComponents 'Bar,Index,Browser') $uninstallPaths $true).Remove) 'Only uninstalling everything removes the Start menu shortcut.'
 Assert (@(@('LD', 'ID', 'P') | Where-Object { $_ -in $keepData.Remove }).Count -eq 0 -and 'LD' -in $keepData.Keep -and (Join-Path 'P' 'settings.json') -in $keepData.Keep) 'User data stays by default.'
 $dropData = Get-UninstallTargets (Resolve-UninstallComponents 'All') $uninstallPaths $true
 Assert ('LD' -in $dropData.Remove -and 'ID' -in $dropData.Remove -and 'P' -in $dropData.Remove -and !$dropData.Keep.Count) '-RemoveUserData removes it too.'
+
+# ---- Start menu shortcut ----
+Assert ((Split-Path -Leaf (Get-LauncherShortcutPath)) -eq 'GlazeLauncher.lnk' -and
+    (Split-Path -Parent (Get-LauncherShortcutPath)) -eq [Environment]::GetFolderPath('Programs')) 'The shortcut goes in this user''s Start menu Programs folder.'
+$shortcutDir = Join-Path $root 'launcher dir'
+$null = [IO.Directory]::CreateDirectory($shortcutDir)
+foreach ($name in @('GlazeSupervisor.exe', 'GlazeLauncher.exe')) { [IO.File]::WriteAllBytes((Join-Path $shortcutDir $name), [byte[]] @(0)) }
+$shortcutPath = Join-Path $root 'Start Menu\Programs\GlazeLauncher.lnk'
+Assert ($null -eq (Get-LauncherShortcut $shortcutPath)) 'No shortcut reads as none.'
+Set-LauncherShortcut $shortcutPath $shortcutDir
+$link = Get-LauncherShortcut $shortcutPath
+Assert ($link.TargetPath -eq (Join-Path $shortcutDir 'GlazeSupervisor.exe') -and $link.Arguments -eq '--open' -and
+    $link.WorkingDirectory -eq $shortcutDir -and $link.IconLocation -eq ((Join-Path $shortcutDir 'GlazeLauncher.exe') + ',0') -and
+    $link.Description -like 'Open GlazeLauncher*') 'The shortcut runs GlazeSupervisor.exe --open from the launcher folder, with the launcher''s icon.'
+$otherDir = Join-Path $root 'other launcher'
+$null = [IO.Directory]::CreateDirectory($otherDir)
+Set-LauncherShortcut $shortcutPath $otherDir
+Assert ((Get-LauncherShortcut $shortcutPath).TargetPath -eq (Join-Path $otherDir 'GlazeSupervisor.exe') -and
+    @(Get-ChildItem -LiteralPath (Split-Path -Parent $shortcutPath)).Count -eq 1) 'Writing it again replaces the shortcut.'
 
 # ---- plugins: browser selection, VS Code ----
 $change = Get-BrowserSelectionChange @('Edge', 'Chrome') @('Chrome')
@@ -664,5 +684,5 @@ foreach ($script in Get-ChildItem -Path $PSScriptRoot -Recurse -File -Include *.
         Assert (!@($parseErrors).Count) "$($script.Name) must parse: $(@($parseErrors) | Select-Object -First 1)"
     }
 }
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, the unblock step, and that the shipped scripts parse in Windows PowerShell 5.1.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the Start menu shortcut, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, the unblock step, and that the shipped scripts parse in Windows PowerShell 5.1.'
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

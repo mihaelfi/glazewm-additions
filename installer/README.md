@@ -101,6 +101,12 @@ component update needs a full installation first.
   during a swap, keep the backups and staged files for manual recovery.
 - Registry entries (sign-in, browser host, policy) and the VS Code extension are applied after the files are in place
   and the apps run. A failure there is reported, and the installed files stay.
+- **Start menu shortcut** (since 2026-12-16): every run that leaves a launcher installed (first install, update,
+  `-Reconfigure`) writes `GlazeLauncher.lnk` in the user's Start menu (`%APPDATA%\Microsoft\Windows\Start
+  Menu\Programs`, no administrator rights), so Windows Search finds "GlazeLauncher". It runs `GlazeSupervisor.exe --open`
+  from the launcher folder, which opens the launcher and, when it isn't running, starts it under the supervisor first
+  (docs/launcher.md, Is it running?). The icon is the launcher's. `-PlanOnly` says whether it would create or update it;
+  a failure only warns. Uninstalling everything removes it.
 - A widget release always ships the complete `dist`. Widgets and the collector must match: package the widget build
   tested with that collector in the same bundle.
 - Every bundle carries the installer scripts and `glazewm.yaml`, so an update also delivers installer fixes.
@@ -131,7 +137,7 @@ removes everything:
 | VS Code extension | `VsCode` | `mihaelfi.glazelauncher`, through VS Code's command line |
 | The bar | `Bar` | Zebar's startup entry for the pack, the bar's GlazeWM commands (backed up), the pack's `dist`, `zpack.json` and collector |
 | GlazeIndex | `Index` | `%LOCALAPPDATA%\Programs\GlazeIndex` |
-| Everything | (default, or `All`) | All of the above, the launcher (`%USERPROFILE%\.glzr\launcher`) and setup's record. The GlazeWM config is moved to `config.yaml.before-uninstall-<id>`, so GlazeWM writes its default config at its next start |
+| Everything | (default, or `All`) | All of the above, the launcher (`%USERPROFILE%\.glzr\launcher`), its Start menu shortcut and setup's record. The GlazeWM config is moved to `config.yaml.before-uninstall-<id>`, so GlazeWM writes its default config at its next start |
 
 User data stays unless `-RemoveUserData` is given:
 - `%LOCALAPPDATA%\GlazeLauncher`: settings, usage, clipboard history, logs and plugins.
@@ -406,6 +412,12 @@ Keep for each run: the Windows build, the ZIP's SHA-256, the console text of set
 - **Something doesn't work after setup:** run `diagnostics\Check-GlazeInstall.cmd` from the bundle folder. It says which
   file, prerequisite, app, entry or extension is missing or different, without changing anything. Then
   `diagnostics\Smoke-Check.cmd` says which part doesn't answer or work together (launcher, index, bar, GlazeWM).
+- **Is the launcher running?** Its tray icon (the steel tile with a lens) means it runs; no icon means it doesn't. After a
+  crash or a hang GlazeSupervisor starts it again by itself and the launcher says so once ("GlazeLauncher restarted").
+  To start it by hand: Start menu or Windows Search, **GlazeLauncher**; or restart GlazeWM (Alt+Shift+E, then start it
+  again, or sign out and in), whose startup commands start the supervisor. Reloading the config (Alt+Shift+R) doesn't run
+  startup commands, so it doesn't help here. Logs: `%LOCALAPPDATA%\GlazeLauncher\launcher.log` and `supervisor.log`.
+  Details: [docs/launcher.md](../docs/launcher.md#is-it-running).
 - **The Zebar bar sits in the middle of the screen** (setup 1.0.5 and earlier). Zebar 3.3.1 shows each widget window
   first and only then marks it as a tool window, which GlazeWM skips. When GlazeWM 3.10.1 catches the bar in between,
   which is likelier on a busy or slow PC at sign-in, it manages the bar. The bar can't be resized, so GlazeWM makes it
@@ -528,6 +540,15 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-16 (Start menu shortcut)
+- **Setup writes the Start menu shortcut `GlazeLauncher.lnk`** (`Setup.psm1`: `Get-LauncherShortcutPath`,
+  `Set-LauncherShortcut`, `Get-LauncherShortcut`; `Install.ps1`: the `-PlanOnly` line and a post-install step on every run
+  that leaves a launcher installed; `Get-UninstallTargets` adds it to everything's removal). Target `GlazeSupervisor.exe
+  --open` (new in the supervisor, docs/launcher.md), icon from `GlazeLauncher.exe`. `Smoke-Check.ps1` checks the shortcut
+  and now WARNs when no supervisor runs (a crash wouldn't be restarted). New Troubleshooting item: is the launcher
+  running? Checked: `Test-Setup.ps1` (Windows PowerShell 5.1: path, target, arguments, icon, rewrite, uninstall targets),
+  `Install.ps1 -PlanOnly` against the 1.0.8 full bundle (lists the shortcut) and `-Uninstall -PlanOnly`.
 
 ### 2026-12-16 (Smoke-Check: Alt+Space without GlazeWM's binding)
 - **`diagnostics\Smoke-Check.ps1` reads the GlazeWM config without its commented-out lines**, so a commented-out Alt+Space

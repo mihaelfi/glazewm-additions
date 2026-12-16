@@ -649,6 +649,42 @@ function Update-LauncherPreferences($Settings, $Options) {
     return $Settings
 }
 
+# ---- Start menu shortcut ----
+
+# The per-user Start menu shortcut (no admin needed), so Windows Search finds "GlazeLauncher".
+function Get-LauncherShortcutPath {
+    Join-Path ([Environment]::GetFolderPath('Programs')) 'GlazeLauncher.lnk'
+}
+
+# Writes (or rewrites) the shortcut: GlazeSupervisor.exe --open in $LauncherDir opens the launcher, starting it under the
+# supervisor when it isn't running. The icon is the launcher's.
+function Set-LauncherShortcut([string] $Path, [string] $LauncherDir) {
+    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $link = $shell.CreateShortcut($Path)
+        $link.TargetPath = Join-Path $LauncherDir 'GlazeSupervisor.exe'
+        $link.Arguments = '--open'
+        $link.WorkingDirectory = $LauncherDir
+        $link.IconLocation = (Join-Path $LauncherDir 'GlazeLauncher.exe') + ',0'
+        $link.Description = 'Open GlazeLauncher (starts it if it isn''t running)'
+        $link.Save()
+    } finally { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+}
+
+# The shortcut's target, arguments, icon and description; $null when there is none.
+function Get-LauncherShortcut([string] $Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $link = $shell.CreateShortcut($Path)
+        [pscustomobject] @{
+            TargetPath = $link.TargetPath; Arguments = $link.Arguments; WorkingDirectory = $link.WorkingDirectory
+            IconLocation = $link.IconLocation; Description = $link.Description
+        }
+    } finally { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+}
+
 # ---- uninstall ----
 
 $script:UninstallOrder = @('Startup', 'Browser', 'VsCode', 'Bar', 'Index', 'Launcher')
@@ -685,6 +721,7 @@ function Get-UninstallTargets([string[]] $Components, [hashtable] $Paths, [bool]
     }
     if ('Launcher' -in $Components) {
         & $add $remove $Paths.LauncherDir
+        if ($Paths.ContainsKey('StartMenuShortcut')) { & $add $remove $Paths.StartMenuShortcut }
         if ($RemoveUserData) { & $add $remove $Paths.LauncherData } else { & $add $keep $Paths.LauncherData }
     }
     [pscustomobject] @{ Remove = @($remove); Keep = @($keep) }

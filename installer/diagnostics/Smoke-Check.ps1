@@ -146,7 +146,15 @@ Check ([bool] $launcherProcess) "GlazeLauncher runs$(if ($launcherProcess) { " (
 if ($supervisorProcess) {
     $supervisorDir = Split-Path -Parent (Get-ProcessPath $supervisorProcess)
     Check ($supervisorDir -eq $LauncherDirectory) 'GlazeSupervisor runs from the launcher''s folder' "supervisor in $supervisorDir"
-} else { Report 'INFO' 'GlazeSupervisor is not running (GlazeWM starts it on an installed PC; a dev setup may start the launcher directly).' }
+} else { Report 'WARN' 'GlazeSupervisor is not running, so a launcher crash is not restarted (GlazeWM''s startup_commands start it on an installed PC; the Start menu''s GlazeLauncher starts it too).' }
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'GlazeLauncher.lnk'
+if (Test-Path -LiteralPath $shortcut) {
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shortcut)
+    $linkTarget = $link.TargetPath; $linkArgs = $link.Arguments
+    $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+    Check ($linkTarget -eq (Join-Path $LauncherDirectory 'GlazeSupervisor.exe') -and $linkArgs -eq '--open') 'The Start menu''s GlazeLauncher runs GlazeSupervisor.exe --open from the launcher''s folder' "$linkTarget $linkArgs"
+} else { Report 'INFO' "No Start menu shortcut ($shortcut); setup creates it." }
 $zebarInstalled = Test-Path -LiteralPath (Join-Path $PackDirectory 'zebar-cpu-collector.exe')
 if ($zebarInstalled) {
     Check ([bool] $zebarProcess) 'Zebar runs'

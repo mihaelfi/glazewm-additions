@@ -52,6 +52,7 @@ $widgetManifestPath = Join-Path $packDir 'zpack.json'
 $collectorExe = Join-Path $packDir 'zebar-cpu-collector.exe'
 $launcherExe = Join-Path $launcherDir 'GlazeLauncher.exe'
 $supervisorExe = Join-Path $launcherDir 'GlazeSupervisor.exe'
+$launcherShortcut = Get-LauncherShortcutPath
 $indexExe = Join-Path $indexDir 'GlazeIndex.exe'
 $glazeExe = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\glazewm.exe'
 $glazeCli = Join-Path $env:ProgramFiles 'glzr.io\GlazeWM\cli\glazewm.exe'
@@ -393,7 +394,7 @@ function Invoke-Uninstall {
     $state = Read-SetupState
     $paths = @{
         BrowserDir = $browserDir; BrowserHostDir = $browserHostDir; PackDir = $packDir; IndexDir = $indexDir; IndexData = $indexData
-        LauncherDir = $launcherDir; LauncherData = $launcherData
+        LauncherDir = $launcherDir; LauncherData = $launcherData; StartMenuShortcut = $launcherShortcut
     }
     $targets = Get-UninstallTargets $parts $paths ([bool] $RemoveUserData)
     $context = if ('Browser' -in $parts) { Get-BrowserSetupContext } else { $null }
@@ -692,6 +693,14 @@ $removeVsCode = $previous -and $previous.vscodeExtension -and !$options.vscodeEx
 if ($installVsCode) { Write-Host "VS Code $($vsCode.Version): would install the GlazeLauncher extension $($vsix.Version) ($($vsCode.Cli))." }
 if ($removeVsCode) { Write-Host 'VS Code: would remove the GlazeLauncher extension.' }
 
+# The Start menu shortcut (per user): written on every run that leaves a launcher installed, so updates and -Reconfigure
+# keep it and an older installation gets it.
+$writeShortcut = 'launcher' -in $activeIds -or (Test-Path -LiteralPath $supervisorExe)
+if ($writeShortcut) {
+    $shortcutVerb = if (Test-Path -LiteralPath $launcherShortcut) { 'update' } else { 'create' }
+    Write-Host "Start menu: would $shortcutVerb GlazeLauncher ($launcherShortcut), which opens the launcher and starts it if it isn't running."
+}
+
 # The GlazeWM config: an existing one keeps its content; only missing standard ignore rules are added, and the bar's
 # commands when -Reconfigure turns the bar on or off.
 $patchGlaze = !$first -and !$ReplaceGlazeConfig -and (Test-Path -LiteralPath $glazeConfig -PathType Leaf)
@@ -849,6 +858,9 @@ try {
     }
     if ($first -or (& $changed 'autostart')) {
         & $post 'The sign-in entry' { $null = Set-StartupEntry ([bool] $options.autostart) }
+    }
+    if ($writeShortcut) {
+        & $post 'The Start menu shortcut' { Set-LauncherShortcut $launcherShortcut $launcherDir }
     }
     if ($browserChange.Dropped.Count -or ($updateBrowser -and $browserPlan.Count)) {
         & $post 'Browser registrations' {
