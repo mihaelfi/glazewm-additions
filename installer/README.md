@@ -347,7 +347,8 @@ the apps where they run (so a dev setup works too), else in setup's folders; `-L
 - **Processes and GlazeWM** (`glazewm query`, read-only): the apps run; GlazeWM manages no Zebar or launcher window; each
   monitor holds only its own group's workspaces (`workspaceOrder`); the config ignores Zebar, has Alt+Space's
   `glazelauncher-open` signal and `--ensure` (INFO when that is still `GlazeLauncher.exe --ensure`, a launcher start per
-  press), and no binding on Alt+0–9 or Alt+Shift+0–9.
+  press; commented-out lines don't count, and without the binding it's a WARN when the launcher registered Alt+Space
+  itself, a FAIL otherwise), and no binding on Alt+0–9 or Alt+Shift+0–9.
 - **The launcher's log and files:** power throttling off, the hotkeys and workspace keys registered since this start
   (ERROR lines are a WARN); the browser host copy matching the launcher's and the browsers' registrations naming it.
 - **The launcher**, over its pipe and read back with UI Automation (the names screen readers hear): it opens, the search
@@ -527,6 +528,13 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-16 (Smoke-Check: Alt+Space without GlazeWM's binding)
+- **`diagnostics\Smoke-Check.ps1` reads the GlazeWM config without its commented-out lines**, so a commented-out Alt+Space
+  binding no longer passes. Without the binding it WARNs when the launcher's log shows `hotkey Alt+Space registered` since
+  its start (the launcher's own hotkey takes the key, docs/launcher.md) and FAILs otherwise. The log's start lookup is one
+  helper for this and the launcher section. Checked live (WARN), the binding pattern against a config that has it (found);
+  `Test-Setup.ps1` passes.
 
 ### 2026-12-15 (Alt+Space without a launcher start per press)
 - **`glazewm.yaml`'s Alt+Space runs `GlazeSupervisor.exe --ensure`** instead of `GlazeLauncher.exe --ensure`, which

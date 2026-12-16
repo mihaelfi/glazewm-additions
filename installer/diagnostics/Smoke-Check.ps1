@@ -124,6 +124,15 @@ if (!$GlazeWmCli) {
 $launcherData = Join-Path $env:LOCALAPPDATA 'GlazeLauncher'
 $launcherLog = Join-Path $launcherData 'launcher.log'
 $indexExe = Join-Path $IndexDirectory 'GlazeIndex.exe'
+# launcher.log from the running launcher's start line on; $null when there is no such line.
+function Get-LauncherLogSinceStart {
+    if (!$launcherProcess -or !(Test-Path -LiteralPath $launcherLog)) { return $null }
+    $lines = @(Get-Content -LiteralPath $launcherLog -Tail 4000)
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        if ($lines[$i] -match "INFO starting \(pid $($launcherProcess.Id)(, supervised)?\)") { return , $lines[$i..($lines.Count - 1)] }
+    }
+    return $null
+}
 $runId = 'glaze-smoke-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 
 $os = [Environment]::OSVersion.Version
@@ -194,10 +203,15 @@ elseif ($glazeProcess) {
 
     $config = Join-Path $env:USERPROFILE '.glzr\glazewm\config.yaml'
     if (Test-Path -LiteralPath $config) {
-        $text = Get-Content -LiteralPath $config -Raw
+        # Commented-out lines don't count (a binding left out on purpose is commented out, docs/launcher.md).
+        $text = (@(Get-Content -LiteralPath $config) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
         Check ($text -match "window_process:\s*\{\s*equals:\s*'zebar'") 'The GlazeWM config ignores Zebar''s windows'
         Check ($text -match "(?m)^\s*-\s*name:\s*'glazelauncher-open'") 'The GlazeWM config has the glazelauncher-open binding mode'
-        Check ($text -match "(?s)wm-enable-binding-mode --name glazelauncher-open.{0,400}--ensure.{0,200}bindings:\s*\[\s*'alt\+space'") 'Alt+Space signals the launcher and runs --ensure'
+        if ($text -match "(?s)wm-enable-binding-mode --name glazelauncher-open.{0,400}--ensure.{0,200}bindings:\s*\[\s*'alt\+space'") {
+            Report 'PASS' 'Alt+Space signals the launcher and runs --ensure'
+        } elseif (@(Get-LauncherLogSinceStart | Where-Object { $_ -match 'hotkey Alt\+Space registered' }).Count) {
+            Report 'WARN' 'The launcher''s own hotkey takes Alt+Space (no GlazeWM binding); Alt+Space can''t start a launcher that isn''t running.'
+        } else { Report 'FAIL' 'Alt+Space neither signals the launcher through GlazeWM nor is the launcher''s registered hotkey' }
         if ($text -match '(?i)GlazeLauncher\.exe["'']?\s+--ensure') {
             Report 'INFO' 'Alt+Space starts GlazeLauncher.exe --ensure on every press (about 0.4 s of CPU); GlazeSupervisor.exe --ensure from the same folder checks in a few milliseconds (installer/README.md).'
         }
@@ -210,13 +224,10 @@ elseif ($glazeProcess) {
 Section 'Launcher (log and files)'
 $launcherStart = $null
 if ($launcherProcess -and (Test-Path -LiteralPath $launcherLog)) {
-    $lines = @(Get-Content -LiteralPath $launcherLog -Tail 4000)
-    $startAt = -1
-    for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -match "INFO starting \(pid $($launcherProcess.Id)(, supervised)?\)") { $startAt = $i; break } }
-    if ($startAt -lt 0) { Report 'WARN' "launcher.log has no start line for pid $($launcherProcess.Id) (a launcher started from a packaged app's shell logs elsewhere)." }
+    $since = Get-LauncherLogSinceStart
+    if (!$since) { Report 'WARN' "launcher.log has no start line for pid $($launcherProcess.Id) (a launcher started from a packaged app's shell logs elsewhere)." }
     else {
-        $since = $lines[$startAt..($lines.Count - 1)]
-        $launcherStart = [datetime]::ParseExact($lines[$startAt].Substring(0, 23), 'yyyy-MM-dd HH:mm:ss.fff', $null)
+        $launcherStart = [datetime]::ParseExact($since[0].Substring(0, 23), 'yyyy-MM-dd HH:mm:ss.fff', $null)
         Check (@($since -match 'quality of service: power throttling off').Count -gt 0) 'The launcher turned power throttling off at start'
         Check (@($since -match 'hotkey .+ registered').Count -gt 0 -and !@($since -match 'hotkey .+ (failed|taken|held)').Count) 'The launcher hotkey is registered'
         $held = @($since -match 'workspace hotkeys held by another program')

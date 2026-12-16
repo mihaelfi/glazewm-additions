@@ -113,7 +113,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     the trade-off is that Alt+Space then can't start a launcher that isn't running (GlazeSupervisor still restarts it
     after a crash). The binding mode can stay; it's unused. Uncomment and reload to switch back. The log tells the two
     paths apart: through GlazeWM, `shown on ws N` follows a `signalled: show` line; through the hotkey, it stands alone.
-    Smoke-Check's binding check looks only at the text, so it still passes with the lines commented out.
+    Smoke-Check then warns that the launcher's own hotkey takes Alt+Space (it fails only if the launcher hasn't
+    registered it either); it ignores commented-out lines.
 
   The mode is turned off by the same key press, so GlazeWM's other keys keep working (while a mode is active, GlazeWM
   only honours that mode's keys; the `escape` binding is a way out if it ever stays on).
@@ -2052,7 +2053,9 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
 - **Alt+Space without GlazeWM's binding** (docs only): "Opening it through GlazeWM" now says the binding is optional,
   why one might leave it out (GlazeWM delivered the presses minutes late and bunched), the trade-off (Alt+Space can't
   start a stopped launcher), how to switch and how the log tells the paths apart. Checked with a synthetic Alt+Space:
-  the launcher opened through its own hotkey. Smoke-Check's binding check matches commented-out lines (left as is).
+  the launcher opened through its own hotkey. Smoke-Check (`installer/diagnostics/Smoke-Check.ps1`) ignores commented-out
+  config lines now (they used to pass the binding check) and warns, rather than fails, when the binding is absent but the
+  launcher registered Alt+Space; the launcher-log start lookup is one helper (`Get-LauncherLogSinceStart`) for both uses.
 - **Ctrl+U moves the selection up**, next to Ctrl+P (the user: vim-style Ctrl+U up, Ctrl+N down, besides the arrows;
   Ctrl+N already worked). A second binding of `LauncherKeys.EmacsUp`, so the same rules: `navigation.emacsKeys`, Ctrl
   alone, everywhere Ctrl+P works (results, browsing, Help, the Ctrl+K list and its levels). The Keys list shows
