@@ -65,4 +65,31 @@ public partial class MainWindow
         enc.Save(fs);
         Log.Info($"snapshot saved: {path}");
     }
+
+    /// <summary><c>snapshot:preview</c> and <c>snapshot:image</c>: the preview beside the launcher, or the large image view,
+    /// rendered to a PNG (nothing when it isn't shown).</summary>
+    public void SaveSideSnapshot(bool image, string path)
+    {
+        Window? window = image ? (_imageView is { IsOpen: true } v ? v : null) : (_preview?.Shown is not null ? _preview : null);
+        if (window?.Content is not FrameworkElement)
+        {
+            Log.Info($"snapshot: no {(image ? "image view" : "preview")} shown");
+            return;
+        }
+        window.UpdateLayout();
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, System.Windows.Media.PixelFormats.Pbgra32);
+        var bg = new System.Windows.Media.DrawingVisual();
+        using (var dc = bg.RenderOpen()) dc.DrawRectangle(window.Background, null, new Rect(0, 0, window.ActualWidth, window.ActualHeight));
+        bmp.Render(bg);
+        // The window itself, so its adorner layer (the preview's text selection) is in the picture too.
+        bmp.Render(window);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+        Log.Info($"snapshot saved: {path}");
+    }
 }

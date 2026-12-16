@@ -93,7 +93,15 @@ internal readonly record struct TopHold(string? Id, bool Hard = false, string? A
 /// <summary>Whether losing activation should close the launcher.</summary>
 internal static class DeactivationGuard
 {
-    /// <summary>False when the launcher is still the foreground window once the activation messages have settled: the
-    /// deactivation was spurious.</summary>
-    public static bool ShouldHide(IntPtr foreground, IntPtr launcher) => foreground != launcher || launcher == IntPtr.Zero;
+    /// <summary>False when the launcher is still the foreground window once the activation messages have settled (the
+    /// deactivation was spurious), or when the foreground is one of its own <paramref name="own"/> windows (the preview or
+    /// the image view: they never take activation, but touch or a screen reader might give it to them).</summary>
+    public static bool ShouldHide(IntPtr foreground, IntPtr launcher, params ReadOnlySpan<IntPtr> own)
+    {
+        if (launcher == IntPtr.Zero) return true;
+        if (foreground == launcher) return false;
+        foreach (var window in own)
+            if (window != IntPtr.Zero && foreground == window) return false;
+        return true;
+    }
 }

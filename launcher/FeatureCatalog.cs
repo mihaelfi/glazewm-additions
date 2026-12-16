@@ -362,6 +362,22 @@ internal static class FeatureCatalog
         {
             Intent = I("paste remove", "text format", "plain without unformatted rich", "plain text|without format|rich text|paste plain"),
         },
+        F("clipboard.part", "Copy part of a clipboard entry", "Select text in the clipboard preview with the mouse, then Ctrl+C",
+            FeatureCategory.Clipboard, "copy part piece some portion select selection highlight preview clipboard text word line mouse",
+            "\" then a word, select in the preview, Ctrl+C", "chord.copySelection", new FeatureRoute.Scope(SearchScope.Clipboard),
+            risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")) with
+        {
+            Intent = I("copy paste select take", "part piece portion selection text word line preview", "some only partial",
+                "copy part|part of|select text|copy selection|paste selection|piece of text|some of the text"),
+        },
+        F("clipboard.image", "See a copied image bigger", "Show a clipboard image large on the screen and zoom in",
+            FeatureCategory.Clipboard, "image picture screenshot bigger large larger zoom enlarge full screen view clipboard",
+            "\" then Space on an image, or Ctrl+Enter", "clipboard.viewImage", new FeatureRoute.Scope(SearchScope.Clipboard),
+            risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")) with
+        {
+            Intent = I("view see show zoom enlarge open", "image picture screenshot", "bigger large larger full actual size",
+                "bigger image|image bigger|zoom image|full screen|actual size|larger picture|see screenshot"),
+        },
 
         // ---- settings ----
         F("settings.launcher", "Change launcher settings", "The launcher's own settings window", FeatureCategory.Settings,

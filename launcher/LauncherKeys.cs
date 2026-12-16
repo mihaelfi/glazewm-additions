@@ -25,10 +25,13 @@ internal enum KeyCommand
     Right,
     ActionsBack,
     RunRow,
+    ViewImage,
 }
 
-/// <summary>The launcher's state a key depends on.</summary>
-internal readonly record struct KeyState(bool InActions, bool Browsing, bool QueryEmpty, bool CaretAtEnd, bool InScope, bool EmacsKeys);
+/// <summary>The launcher's state a key depends on. <paramref name="ImageRow"/>: the selected result is a clipboard
+/// image.</summary>
+internal readonly record struct KeyState(bool InActions, bool Browsing, bool QueryEmpty, bool CaretAtEnd, bool InScope, bool EmacsKeys,
+    bool ImageRow = false);
 
 /// <summary>One key (or chord) and the command it runs when <paramref name="When"/> holds. <paramref name="AnyMods"/>: the
 /// modifiers don't matter (↑, Enter, Esc); otherwise Ctrl and Shift must be exactly <paramref name="Mods"/>, and Alt is
@@ -180,10 +183,17 @@ internal static class LauncherKeys
         "In Save project…'s checklist: Enter checks or unchecks a row, Ctrl+Enter saves the checked ones, Esc goes back", [],
         Shown: ["Enter", "Ctrl+Enter", "Esc"], Footer: "↵ check   Ctrl+↵ save checked   Esc back");
 
+    /// <summary>Space on a clipboard image with an empty search box (with text in the box, Space types a space); Ctrl+↵ is
+    /// the image's View large action.</summary>
+    public static readonly LauncherKey ViewImage = new("clipboard.viewImage",
+        "Show a clipboard image large (Space in an empty box, or Ctrl+Enter; in it: wheel, + and − zoom, 1 actual size, 0 fit, Esc closes)",
+        [new(Key.Space, ModifierKeys.None, KeyCommand.ViewImage, s => s.ImageRow && s.QueryEmpty && !s.InActions && !s.Browsing)],
+        Shown: ["Space", "Ctrl+Enter"], Footer: "Space view large");
+
     /// <summary>The order <c>HandleKey</c> tries them in (the first match wins).</summary>
     internal static readonly LauncherKey[] Handled =
         [EmacsDown, EmacsUp, Escape, Settings, Help, BrowseSort, BrowseUp, BrowseWiden, Select, Scope, Tab, BackToAll, Page, Run, Actions, Right,
-            ActionsBack, RunRow];
+            ActionsBack, RunRow, ViewImage];
 
     /// <summary>What <paramref name="key"/> does in <paramref name="state"/>; <see cref="KeyCommand.None"/> when the
     /// table has nothing (a Ctrl chord then goes to the selected result's actions; anything else to the search box).</summary>
@@ -197,10 +207,11 @@ internal static class LauncherKeys
 
     // ---- what results' actions do with a chord (TryShortcut finds the action) ----
 
-    public static readonly LauncherKey Alternate = new("chord.alternate", "Its second action (new window, bring here, shell here, …)", [],
+    public static readonly LauncherKey Alternate = new("chord.alternate", "Its second action (new window, bring here, shell here, view an image large, …)", [],
         Shown: [Words(Chords.Alternate)]);
     public static readonly LauncherKey ConsistentAlternate = new("chord.alternate",
-        "Open another one: a new window or tab (on a window: bring it to this workspace)", [], Shown: [Words(Chords.Alternate)]);
+        "Open another one: a new window or tab (on a window: bring it to this workspace; on a clipboard image: view it large)", [],
+        Shown: [Words(Chords.Alternate)]);
     public static readonly LauncherKey Stay = new("chord.stay", "Stay on this workspace, or open in a new window", [], Shown: ["Shift+Enter"]);
     public static readonly LauncherKey Admin = new("chord.admin", "Run as administrator", [], Shown: [Words(Chords.Admin)]);
     public static readonly LauncherKey Workspace = new("chord.workspace", "Send to workspace N (Shift: stay here)", [], Shown: ["Ctrl+0–9"]);
@@ -212,6 +223,9 @@ internal static class LauncherKeys
     public static readonly LauncherKey ShellKey = new("chord.shell", "Open a shell (terminal) in its folder", [], Shown: [Words(Chords.Shell)]);
     public static readonly LauncherKey PlainPaste = new("chord.plainPaste", "Paste a clipboard entry as plain text", [],
         Shown: [Words(Chords.PlainPaste)]);
+    public static readonly LauncherKey CopySelection = new("chord.copySelection",
+        "Copy part of a clipboard entry: select it in the preview with the mouse, then Ctrl+C (Ctrl+K: Paste selection)", [],
+        Shown: [Words(Chords.Copy)], Footer: "Ctrl+C copy selection");
 
     // ---- things to type ----
 
@@ -244,6 +258,8 @@ internal static class LauncherKeys
         yield return LocationKey;
         yield return ShellKey;
         yield return PlainPaste;
+        yield return CopySelection;
+        yield return ViewImage;
         yield return Select;
         if (emacsKeys)
         {
@@ -308,6 +324,7 @@ internal static class LauncherKeys
         Key.PageUp => "PgUp",
         Key.PageDown => "PgDn",
         Key.OemComma => ",",
+        Key.Space => "Space",
         >= Key.D0 and <= Key.D9 => ((int)(key - Key.D0)).ToString(),
         >= Key.NumPad0 and <= Key.NumPad9 => ((int)(key - Key.NumPad0)).ToString(),
         _ => key.ToString(),

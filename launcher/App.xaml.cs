@@ -399,6 +399,8 @@ public partial class App : Application
             case "quit": Quit(); break;
             // Debug helpers (pipe only): type a query / render the window to snapshot.png.
             case "snapshot": _window?.SaveSnapshot(Paths.File("snapshot.png")); break;
+            case "snapshot:preview": _window?.SaveSideSnapshot(image: false, Paths.File("preview-snapshot.png")); break;
+            case "snapshot:image": _window?.SaveSideSnapshot(image: true, Paths.File("image-snapshot.png")); break;
             case var q when q.StartsWith("query:", StringComparison.Ordinal): _window?.SetQuery(q[6..]); break;
             case "enter" or "enter:ctrl" or "enter:shift": _window?.DebugEnter(command.EndsWith("ctrl"), command.EndsWith("shift")); break;
             // Debug helpers (pipe only): open the selected result's action list (Ctrl+K) and go back a level.

@@ -1008,6 +1008,83 @@ public sealed class ClipboardHistoryTests : IDisposable
         Assert.InRange(many, 1.5, PreviewFit.MaxAspect);
     }
 
+    [Fact]
+    public void Wrapping_is_on_by_default_and_off_keeps_long_lines_to_one_row()
+    {
+        Assert.True(TestData.Settings(_dir, "{}").Current.Preview.Wrap);
+        Assert.False(TestData.Settings(_dir, """{ "preview": { "wrap": false } }""").Current.Preview.Wrap);
+        var code = string.Join("\n", Enumerable.Range(0, 6).Select(i => new string('x', 200)));
+        Assert.True(ClipboardPreview.TextAspect(code, monospace: true, wrap: true) > ClipboardPreview.TextAspect(code, monospace: true, wrap: false));
+    }
+
+    // ------------------------------------------------------------ copy part of an entry, view an image large
+
+    [Fact]
+    public async Task Copy_and_Paste_selection_are_offered_only_while_the_entrys_preview_has_a_selection()
+    {
+        var history = History();
+        Add(history, "alpha beta gamma", "other entry");
+        var log = new List<string>();
+        var input = new FakeInput(log) { Target = 42 };
+        var paster = new ClipboardPaster(new FakeClipboard { Log = log }, input, NoWait);
+        var entry = history.Entries.Single(e => e.Text == "alpha beta gamma");
+        var other = history.Entries.Single(e => e.Text == "other entry");
+        string? selected = null;
+        var provider = new ClipboardSearchProvider(history, paster, () => input.Target, () => _now)
+        {
+            PreviewSelection = id => id == entry.Id ? selected : null,
+        };
+
+        Assert.DoesNotContain(provider.ActionsFor(entry), a => a.Id is "clipboard.copySelection" or "clipboard.pasteSelection");
+        selected = "beta";
+        var actions = provider.ActionsFor(entry);
+        Assert.Equal("Paste", actions[0].Title);   // Enter still pastes the whole entry
+        var copy = actions.Single(a => a.Id == "clipboard.copySelection");
+        var paste = actions.Single(a => a.Id == "clipboard.pasteSelection");
+        // Ctrl+C copies the selection (not the whole entry's Copy only); in Ctrl+K, Shift+Enter on Paste selection copies it.
+        Assert.Same(copy, ResultAction.Find(Chords.WithShared(actions), Chords.Copy, allowConfirm: false));
+        Assert.Same(copy, paste.Shifted);
+        await copy.Run!();
+        Assert.Equal(["set:beta"], log);
+        log.Clear();
+        await paste.Run!();
+        Assert.Equal(["set:beta", "ctrl+v"], log);
+        // A selection in another entry's preview doesn't count.
+        Assert.DoesNotContain(provider.ActionsFor(other), a => a.Id == "clipboard.copySelection");
+        // Under actions.consistent the chord stays.
+        Assert.Contains(ActionContract.Apply(actions), a => a.Id == "clipboard.copySelection" && a.Shortcut == Chords.Copy);
+    }
+
+    [Fact]
+    public async Task An_image_row_views_large_on_Ctrl_Enter_and_keeps_it_under_consistent_chords()
+    {
+        var history = History();
+        Assert.True(history.Add(new ClipboardCapture(null) { Image = Png(12, 9, 3), ImageIsPng = true }));
+        Add(history, "some text");
+        var paster = new ClipboardPaster(new FakeClipboard(), new FakeInput([]), NoWait);
+        ClipboardPreviewTarget? viewed = null;
+        var provider = new ClipboardSearchProvider(history, paster, () => IntPtr.Zero, () => _now)
+        {
+            ViewImage = target => viewed = target,
+            PreviewSelection = _ => "text",
+        };
+        var image = history.Entries.Single(e => e.Kind == ClipboardKind.Image);
+
+        var actions = provider.ActionsFor(image);
+        Assert.Equal("Paste", actions[0].Title);
+        var view = ResultAction.Find(actions, Chords.Alternate, allowConfirm: false)!;
+        Assert.Equal("clipboard.viewImage", view.Id);
+        Assert.True(view.Flags.HasFlag(ActionFlags.KeepOpen));
+        Assert.DoesNotContain(actions, a => a.Id == "clipboard.copySelection");
+        Assert.Equal("clipboard.viewImage", ResultAction.Find(ActionContract.Apply(actions), Chords.Alternate, allowConfirm: false)?.Id);
+        await view.Run!();
+        Assert.Equal(image.Id, viewed!.Entry.Id);
+        Assert.NotNull(viewed.Full);
+        Assert.Equal(12, ((System.Windows.Media.Imaging.BitmapSource)viewed.Full!()!).PixelWidth);
+        // Text rows have no View large (Ctrl+Enter keeps falling back to Paste there).
+        Assert.DoesNotContain(provider.ActionsFor(history.Entries.Single(e => e.Kind == ClipboardKind.Text)), a => a.Id == "clipboard.viewImage");
+    }
+
     // ------------------------------------------------------------ paste as plain text
 
     [Fact]

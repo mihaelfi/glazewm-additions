@@ -187,7 +187,13 @@ public partial class App
                 new KeySearchProvider(_settings, command => glaze.RunCommand(command), () => _hotkey?.Text, keyCatalog,
                     pluginKeys: plugins.DeclaredShortcuts),
                 // Clipboard history ("): Enter pastes into the window that was in front when the launcher opened.
-                new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero) { Aliases = aliases },
+                new ClipboardSearchProvider(clipboard, paster, () => _window?.PreviousForeground ?? IntPtr.Zero)
+                {
+                    Aliases = aliases,
+                    // Copy / Paste selection: the text selected in the preview; View large: an image over the screen.
+                    PreviewSelection = id => _window?.PreviewSelection(id),
+                    ViewImage = target => _window?.OpenImageView(target),
+                },
                 // The calculator (=, and math typed in All): its own parser, no eval; Enter copies the result.
                 new CalculatorSearchProvider(paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
                 // Web search (??): one row; Enter opens the search page in the default browser, nothing is sent before.

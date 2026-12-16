@@ -25,6 +25,13 @@ public partial class MainWindow
         bool shift = mods.HasFlag(ModifierKeys.Shift);
         bool ctrl = mods.HasFlag(ModifierKeys.Control);
 
+        // The large image view takes every key while it's open (Esc closes it, back to the same row).
+        if (ImageViewOpen)
+        {
+            ImageViewKey(key, mods);
+            return true;
+        }
+
         // A pending confirmation only survives a second Enter.
         if ((_armed is not null || _confirm.Armed is not null) && key is not (Key.Enter or Key.LeftShift or Key.RightShift))
         {
@@ -38,7 +45,7 @@ public partial class MainWindow
         // What the key does comes from the one key table (LauncherKeys), which the Keys list and the footer also read.
         var state = new KeyState(InActionMode, Browsing, QueryBox.Text.Length == 0,
             QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length, _scope != SearchScope.All,
-            _settings?.Current.Navigation.EmacsKeys ?? true);
+            _settings?.Current.Navigation.EmacsKeys ?? true, ImageRowSelected);
         if (InHelp) return HandleHelpKey(key, mods, state);
         switch (LauncherKeys.Match(key, mods, state))
         {
@@ -99,6 +106,9 @@ public partial class MainWindow
                 return true;
             case KeyCommand.RunRow:
                 RunNumberedRow(KeyChord.From(key, mods).Key - Key.D0, shift);
+                return true;
+            case KeyCommand.ViewImage:
+                if (Results.SelectedItem is ResultItem { ContentPreview: { } image }) OpenImageView(image);
                 return true;
         }
 

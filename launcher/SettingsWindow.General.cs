@@ -42,6 +42,7 @@ public partial class SettingsWindow
         WidthBox.Text = s.WindowWidth.ToString();
         PreviewOn.IsChecked = s.Preview.Enabled;
         PreviewClipboardOn.IsChecked = s.Preview.Clipboard;
+        PreviewWrap.IsChecked = s.Preview.Wrap;
         PreviewTabCaptures.IsChecked = s.Preview.TabCaptures;
         PreviewWidthBox.Text = s.Preview.Width.ToString();
         ShowPreviewPosition(s.Preview.Position);
@@ -444,6 +445,9 @@ public partial class SettingsWindow
 
     private void PreviewClipboardOn_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(PreviewClipboardOn, (s, on) => s.Preview.Clipboard = on);
+
+    private void PreviewWrap_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(PreviewWrap, (s, on) => s.Preview.Wrap = on);
 
     private void PreviewTabCaptures_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(PreviewTabCaptures, (s, on) => s.Preview.TabCaptures = on);

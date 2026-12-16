@@ -179,4 +179,15 @@ public sealed class SelectionTests : IDisposable
         Assert.True(DeactivationGuard.ShouldHide(new IntPtr(7), new IntPtr(42)));
         Assert.True(DeactivationGuard.ShouldHide(IntPtr.Zero, new IntPtr(42)));
     }
+
+    [Fact]
+    public void Clicking_the_launchers_own_preview_or_image_view_doesnt_hide_it()
+    {
+        IntPtr launcher = 42, preview = 43, imageView = 44;
+        Assert.False(DeactivationGuard.ShouldHide(preview, launcher, preview, imageView));
+        Assert.False(DeactivationGuard.ShouldHide(imageView, launcher, preview, imageView));
+        Assert.True(DeactivationGuard.ShouldHide(7, launcher, preview, imageView));
+        // Not created yet (zero): another window's zero foreground still hides.
+        Assert.True(DeactivationGuard.ShouldHide(IntPtr.Zero, launcher, IntPtr.Zero, IntPtr.Zero));
+    }
 }

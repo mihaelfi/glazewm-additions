@@ -6,6 +6,9 @@ namespace GlazeLauncher;
 /// Two targets for the same entry are equal, so the preview stays up while the results refresh.</summary>
 internal sealed record ClipboardPreviewTarget(ClipboardEntry Entry, Func<ClipboardPreviewContent?> Load) : IPreviewSubject
 {
+    /// <summary>An image entry at its full size, for the large view (<see cref="ImageViewWindow"/>); null for other kinds.</summary>
+    public Func<ImageSource?>? Full { get; init; }
+
     public bool Equals(ClipboardPreviewTarget? other) => other is not null && other.Entry.Id == Entry.Id;
     public override int GetHashCode() => Entry.Id.GetHashCode();
 }
@@ -45,6 +48,8 @@ internal static class ClipboardPreview
     public const int MaxRtfBytes = 512 * 1024;
     /// <summary>The widest an image is decoded (the preview is at most 720 DIPs wide; 2× for a high-DPI screen).</summary>
     public const int MaxImagePixels = 1440;
+    /// <summary>The widest an image is decoded for the large view (wider ones are scaled down to this).</summary>
+    public const int MaxFullPixels = 8192;
 
     /// <summary>Programs whose text is code or terminal output: shown in a monospace font.</summary>
     private static readonly HashSet<string> CodeApps = new(StringComparer.OrdinalIgnoreCase)
@@ -146,15 +151,16 @@ internal static class ClipboardPreview
         return indented * 10 >= lines * 3 || endings * 10 >= lines * 3 || symbols * 100 >= chars * 8;
     }
 
-    /// <summary>The shape text wants in the default-width preview: its lines (long ones wrapped) up to about 32 rows.</summary>
-    internal static double TextAspect(string text, bool monospace)
+    /// <summary>The shape text wants in the default-width preview: its lines (long ones wrapped, unless
+    /// <paramref name="wrap"/> is off) up to about 32 rows.</summary>
+    internal static double TextAspect(string text, bool monospace, bool wrap = true)
     {
         const double Width = PreviewSettings.DefaultWidth - 2 * PreviewFit.Pad, LineHeight = 17, Chrome = 40;
         int perLine = monospace ? 48 : 56;
         int rows = 0;
         foreach (var line in text.AsSpan().EnumerateLines())
         {
-            rows += monospace ? 1 : Math.Max(1, (line.Length + perLine - 1) / perLine);
+            rows += wrap ? Math.Max(1, (line.Length + perLine - 1) / perLine) : 1;
             if (rows >= 32) break;
         }
         return Math.Clamp((Math.Min(rows, 32) * LineHeight + Chrome) / Width, PreviewFit.MinAspect, PreviewFit.MaxAspect);

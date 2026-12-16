@@ -573,7 +573,11 @@
           </CheckBox>
           <CheckBox x:Name="PreviewClipboardOn" Click="PreviewClipboardOn_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="Also preview the selected clipboard entry (&quot;): the start of long text, the image larger, the files, formatted text as a page. HTML is never rendered."/>
+                       Text="Also preview the selected clipboard entry (&quot;): the start of long text, the image larger, the files, formatted text as a page. HTML is never rendered. Select text in it with the mouse and press Ctrl+C to copy part of an entry; Space (empty search box) or Ctrl+Enter shows an image large."/>
+          </CheckBox>
+          <CheckBox x:Name="PreviewWrap" Click="PreviewWrap_Click" Margin="24,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Wrap long lines in the clipboard preview (code too). Off: each line stays on one row and Shift+wheel scrolls sideways."/>
           </CheckBox>
           <CheckBox x:Name="PreviewTabCaptures" Click="PreviewTabCaptures_Click" Margin="0,6,0,0">
             <TextBlock TextWrapping="Wrap"

@@ -61,4 +61,13 @@ public partial class MainWindow
         _announceTimer?.Stop();
         _announcer.Reset();
     }
+
+    /// <summary>Says <paramref name="text"/> now through the live region (the image view opening, its zoom), when
+    /// <c>accessibility.announceResults</c> is on.</summary>
+    private void AnnounceText(string text)
+    {
+        if (!IsVisible || !(_settings?.Current.Accessibility.AnnounceResults ?? true)) return;
+        Announcer.Text = text;
+        AccessibleNames.RaiseLiveRegion(Announcer, text);
+    }
 }

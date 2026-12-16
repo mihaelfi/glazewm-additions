@@ -388,6 +388,7 @@ public partial class MainWindow
         if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));
         if (item.BrowsePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ browse");
         else if (item.CompletePath is not null) parts.Insert(Math.Min(1, parts.Count), "→ list it");
+        else if (ImageRowSelected && QueryBox.Text.Length == 0) parts.Insert(Math.Min(1, parts.Count), LauncherKeys.Footer(LauncherKeys.ViewImage));
         // Not for the calculator's row: "* any order" means nothing to "12 * 7".
         if (LooseHint.Length > 0 && !CalculatorSearchProvider.IsRow(item)) parts.Add(LooseHint.TrimEnd());
         parts.Add(LauncherKeys.ScopeHint);

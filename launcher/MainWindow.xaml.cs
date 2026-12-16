@@ -299,9 +299,9 @@ public partial class MainWindow : Window
         {
             if (!IsVisible || _hiding) return;
             var foreground = Native.GetForegroundWindow();
-            if (!DeactivationGuard.ShouldHide(foreground, _hwnd))
+            if (!DeactivationGuard.ShouldHide(foreground, _hwnd, _preview?.Handle ?? IntPtr.Zero, _imageView?.Handle ?? IntPtr.Zero))
             {
-                Log.Info("deactivated while still in front; staying open");
+                Log.Info(foreground == _hwnd ? "deactivated while still in front; staying open" : "our own window took activation; staying open");
                 Activate();
                 return;
             }
@@ -320,6 +320,7 @@ public partial class MainWindow : Window
             // While the launcher may still have focus, so the language goes back to the app the user returns to.
             _keyboard.Restore(_hwnd);
             timing.Step("keyboard");
+            CloseImageView();
             HidePreview();
             Hide();
             timing.Step("hide");

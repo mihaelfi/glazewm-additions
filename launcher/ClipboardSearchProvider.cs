@@ -38,6 +38,15 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
     /// <summary>For removing an entry's aliases when it's deleted (null in tests that don't need it).</summary>
     internal AliasBook? Aliases { get; init; }
 
+    /// <summary>The text selected in an entry's preview (by entry ID), or null: Copy selection and Paste selection are
+    /// offered only while there is some.</summary>
+    internal Func<long, string?>? PreviewSelection { get; init; }
+
+    /// <summary>Shows an image entry large (<see cref="ImageViewWindow"/>); null: no View large action.</summary>
+    internal Action<ClipboardPreviewTarget>? ViewImage { get; init; }
+
+    internal const string ViewGlyph = "\uE8A3";
+
     private static string AliasKeyOf(long id) => AliasKinds.Clip + id;
 
     private static long? IdOf(string key) =>
@@ -250,9 +259,20 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
         AliasKey = AliasKeyOf(entry.Id),
         AliasTitle = DefaultTitle(entry),
         MatchedAlias = alias,
-        ContentPreview = new ClipboardPreviewTarget(entry, () => ClipboardPreview.Build(entry, history, _now())),
+        ContentPreview = PreviewOf(entry),
         Actions = _ => ActionsFor(entry),
     };
+
+    /// <summary>The entry's preview: what the pane shows, and the whole image for the large view.</summary>
+    internal ClipboardPreviewTarget PreviewOf(ClipboardEntry entry) =>
+        new(entry, () => ClipboardPreview.Build(entry, history, _now()))
+        {
+            Full = entry.Kind == ClipboardKind.Image ? () => FullImage(entry) : null,
+        };
+
+    /// <summary>An image entry at its full size (up to <see cref="ClipboardPreview.MaxFullPixels"/> wide), or null.</summary>
+    private System.Windows.Media.ImageSource? FullImage(ClipboardEntry entry) =>
+        history.ImagePath(entry) is { } path ? ClipboardImages.LoadFile(path, entry.Width, ClipboardPreview.MaxFullPixels) : null;
 
     /// <summary>The row's thumbnail, decoded once (a few KB of PNG) and kept for the newest few hundred.</summary>
     private ImageSource? Thumbnail(ClipboardEntry entry)
@@ -327,9 +347,29 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
                 copyOther,
             ];
         }
+        List<ResultAction> extras = [];
+        if (entry.Kind == ClipboardKind.Image && ViewImage is { } view)
+        {
+            var target = PreviewOf(entry);
+            // Ctrl+↵ (Chords.Alternate, "its second action"): on an image, showing it large. Kept with actions.consistent.
+            extras.Add(new ResultAction("View large", ViewGlyph, () => { view(target); return Task.CompletedTask; },
+                Shortcut: Chords.Alternate, Hint: "Space", Detail: "zoom with the wheel, + and −; Esc closes",
+                Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen, Id: "clipboard.viewImage"));
+        }
+        else if (entry.Kind != ClipboardKind.Image && PreviewSelection?.Invoke(entry.Id) is { Length: > 0 } part)
+        {
+            var detail = part.Length == 1 ? "1 character" : $"{part.Length:N0} characters";
+            var copyPart = new ResultAction("Copy selection", CopyGlyph, () => { paster.Copy(part); return Task.CompletedTask; },
+                Shortcut: Chords.Copy, Detail: detail + " selected in the preview", Flags: Flags, Id: "clipboard.copySelection");
+            extras.Add(new ResultAction("Paste selection", PasteGlyph, () => paster.PasteAsync(part, previousWindow()),
+                Shifted: copyPart, Detail: detail, Flags: Flags, Glance: "Paste part", Id: "clipboard.pasteSelection"));
+            extras.Add(copyPart);
+        }
         return
         [
-            .. pastes,
+            pastes[0],
+            .. extras,
+            .. pastes.Skip(1),
             entry.Pinned
                 ? new ResultAction("Stop keeping", UnpinGlyph, () => { history.SetPinned(entry.Id, false); return Task.CompletedTask; },
                     Flags: ActionFlags.NoUsage | ActionFlags.KeepOpen, Detail: "the limits may remove it again", Id: "clipboard.unkeep")

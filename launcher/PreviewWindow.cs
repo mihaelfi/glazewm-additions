@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Interop;
@@ -13,8 +14,10 @@ namespace GlazeLauncher;
 /// The live preview of the selected window beside the launcher, like Alt+Tab's: a DWM thumbnail (composited by DWM on
 /// the GPU; no screenshots, no polling) in a small frame with the window's title. Windows on other workspaces work too:
 /// GlazeWM hides them by DWM cloaking, and DWM still has their content. An opaque window (DWM draws thumbnails into an
-/// HWND's client area), owned by the launcher, topmost, never activated and click-through, so the launcher keeps focus.
-/// Created once and reused; at most one thumbnail is registered, and only while shown.
+/// HWND's client area), owned by the launcher, topmost and never activated, so the launcher keeps focus: click-through
+/// for a window or a picture; a clipboard entry's content takes the mouse (select its text, scroll, click an image) but
+/// still never activates (<c>MA_NOACTIVATE</c>). Created once and reused; at most one thumbnail is registered, and only
+/// while shown.
 /// </summary>
 internal sealed class PreviewWindow : Window
 {
@@ -31,6 +34,18 @@ internal sealed class PreviewWindow : Window
     /// <summary>Showing content (<see cref="ShowContent"/>) rather than a window's thumbnail.</summary>
     private bool _contentMode;
     private (int Width, int Height) _contentShape;
+    /// <summary>Clicks pass through (a window's thumbnail, a picture); off while content is shown, so its text can be
+    /// selected and scrolled. The preview never takes activation either way.</summary>
+    private bool _clickThrough = true;
+    private PreviewTextView? _textView;
+
+    /// <summary>Text was selected in the content (or the selection cleared).</summary>
+    public event Action? SelectionChanged;
+    /// <summary>The clipboard image in the preview was clicked.</summary>
+    public event Action<ClipboardPreviewTarget>? ImageClicked;
+
+    /// <summary>The preview's window handle (zero until it's first shown).</summary>
+    public IntPtr Handle => _hwnd;
 
     public PreviewWindow(Window owner)
     {
@@ -41,7 +56,7 @@ internal sealed class PreviewWindow : Window
         ShowActivated = false;
         Topmost = true;
         Focusable = false;
-        IsHitTestVisible = false;
+        IsHitTestVisible = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
         SizeToContent = SizeToContent.Manual;
         UseLayoutRounding = true;
@@ -79,7 +94,7 @@ internal sealed class PreviewWindow : Window
             Width = 40, Height = 2, Margin = new(18, 0, 0, 0), Fill = Brush("AccentBrush"),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
         };
-        // Content (a clipboard entry) where the thumbnail goes; clipped, never scrolled (the window is click-through).
+        // Content (a clipboard entry) where the thumbnail goes: its text selectable and scrolled with the mouse.
         _body = new Border
         {
             Margin = new(PreviewFit.Pad, PreviewFit.CaptionHeight, PreviewFit.Pad, PreviewFit.Pad),
@@ -110,6 +125,36 @@ internal sealed class PreviewWindow : Window
     /// <summary>A picture is shown (not a window's thumbnail or content).</summary>
     public bool PictureShown => _picture.Visibility == Visibility.Visible;
 
+    /// <summary>Clicks pass through the window (<paramref name="on"/>) or reach its content.</summary>
+    private void SetClickThrough(bool on)
+    {
+        if (_clickThrough == on || _hwnd == IntPtr.Zero) { _clickThrough = on; return; }
+        _clickThrough = on;
+        long ex = Native.GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
+        ex = on ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT;
+        Native.SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(ex));
+    }
+
+    /// <summary>The text selected in <paramref name="entryId"/>'s preview, or null (another entry, or nothing selected).</summary>
+    public string? SelectedText(long entryId) =>
+        IsVisible && _contentMode && _shown is ClipboardPreviewTarget target && target.Entry.Id == entryId ? _textView?.SelectedText : null;
+
+    /// <summary>The text selected in whatever clipboard entry is shown, or null.</summary>
+    public string? Selection => _shown is ClipboardPreviewTarget target ? SelectedText(target.Entry.Id) : null;
+
+    /// <summary>Highlights <paramref name="terms"/> in the shown text (the query changed while the same entry stayed).</summary>
+    public void Highlight(SearchTerms terms) => _textView?.Highlight(terms);
+
+    private void DropText()
+    {
+        bool had = _textView?.SelectedText is not null;
+        if (_textView is not null) _textView.SelectionMade -= OnSelectionMade;
+        _textView = null;
+        if (had) SelectionChanged?.Invoke();
+    }
+
+    private void OnSelectionMade() => SelectionChanged?.Invoke();
+
     private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
 
     /// <summary>Shows a plugin's picture of <paramref name="target"/>'s item in place of the window; false (and hidden) when
@@ -122,6 +167,8 @@ internal sealed class PreviewWindow : Window
         _thumb = IntPtr.Zero;
         _shown = target;
         _contentMode = false;
+        DropText();
+        SetClickThrough(true);
         _body.Child = null;
         _body.Visibility = Visibility.Collapsed;
         _source = new Native.RECT { Right = size.Item1, Bottom = size.Item2 };
@@ -173,6 +220,8 @@ internal sealed class PreviewWindow : Window
             return false;
         }
         if (previous != IntPtr.Zero) DwmUnregisterThumbnail(previous);
+        DropText();
+        SetClickThrough(true);
         _body.Visibility = Visibility.Collapsed;
         _body.Child = null;
 
@@ -230,6 +279,8 @@ internal sealed class PreviewWindow : Window
         }
         _shown = null;
         _contentMode = false;
+        DropText();
+        SetClickThrough(true);
         _body.Child = null;
         _body.Visibility = Visibility.Collapsed;
         HidePicture();
@@ -242,9 +293,10 @@ internal sealed class PreviewWindow : Window
         _picture.Source = null;
     }
 
-    /// <summary>Shows a clipboard entry's content beside the launcher in the same frame (no thumbnail); false (and
-    /// hidden) when there's no room.</summary>
-    public bool ShowContent(IPreviewSubject subject, ClipboardPreviewContent content, IntPtr launcher, PreviewSettings settings)
+    /// <summary>Shows a clipboard entry's content beside the launcher in the same frame (no thumbnail), with
+    /// <paramref name="terms"/> highlighted; false (and hidden) when there's no room.</summary>
+    public bool ShowContent(IPreviewSubject subject, ClipboardPreviewContent content, IntPtr launcher, PreviewSettings settings,
+        SearchTerms terms)
     {
         if (_hwnd == IntPtr.Zero) new WindowInteropHelper(this).EnsureHandle();
         if (_thumb != IntPtr.Zero)
@@ -254,19 +306,23 @@ internal sealed class PreviewWindow : Window
         }
         _contentMode = true;
         HidePicture();
+        DropText();
         _shown = subject;
-        _contentShape = (1000, (int)Math.Round(1000 * content.Aspect));
+        double aspect = content.Image is null && content.Rtf is null
+            ? ClipboardPreview.TextAspect(content.Text, content.Monospace, settings.Wrap) : content.Aspect;
+        _contentShape = (1000, (int)Math.Round(1000 * aspect));
         if (!Place(launcher, settings)) { HidePreview(); return false; }
         _title.Text = content.Title;
         _detail.Text = content.Detail;
-        _body.Child = ContentView(content);
+        _body.Child = ContentView(subject as ClipboardPreviewTarget, content, settings.Wrap, terms);
         _body.Visibility = Visibility.Visible;
+        SetClickThrough(false);
         if (!IsVisible) Show();
         return true;
     }
 
     /// <summary>The content's view: a note, the image, the RTF page or the text, and a footer.</summary>
-    private UIElement ContentView(ClipboardPreviewContent content)
+    private UIElement ContentView(ClipboardPreviewTarget? target, ClipboardPreviewContent content, bool wrap, SearchTerms terms)
     {
         var panel = new DockPanel { LastChildFill = true };
         if (content.Note is { } note) panel.Children.Add(Docked(Muted(note, new(8, 6, 8, 2)), Dock.Top));
@@ -274,49 +330,28 @@ internal sealed class PreviewWindow : Window
 
         if (content.Image is { } image)
         {
-            panel.Children.Add(new Image { Source = image, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
-            return panel;
-        }
-        if (content.Rtf is { } rtf && RtfPage(rtf) is { } page)
-        {
-            panel.Children.Add(page);
-            return panel;
-        }
-        var text = new TextBlock
-        {
-            Text = content.Text,
-            Foreground = Brush("TextBrush"),
-            FontSize = content.Monospace ? 12 : 12.5,
-            Margin = new(8, 6, 8, 4),
-            TextWrapping = content.Monospace ? TextWrapping.NoWrap : TextWrapping.Wrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        if (content.Monospace) text.FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New");
-        else if (TryFindResource("UiFont") is FontFamily font) text.FontFamily = font;
-        panel.Children.Add(text);
-        return panel;
-    }
-
-    /// <summary>RTF rendered as a white page by WPF's own RTF reader (no scripts; pictures only from inside the RTF);
-    /// null when it can't be read (the plain text shows instead).</summary>
-    private static UIElement? RtfPage(byte[] rtf)
-    {
-        try
-        {
-            var document = new FlowDocument { PagePadding = new Thickness(10), Background = Brushes.White, Foreground = Brushes.Black };
-            new TextRange(document.ContentStart, document.ContentEnd).Load(new System.IO.MemoryStream(rtf), DataFormats.Rtf);
-            return new RichTextBox
+            var picture = new Image { Source = image, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+            if (target is not null)
             {
-                Document = document, IsReadOnly = true, Focusable = false, IsHitTestVisible = false, BorderThickness = new Thickness(0),
-                Background = Brushes.White, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            };
+                picture.Cursor = System.Windows.Input.Cursors.Hand;
+                picture.ToolTip = "Show it large (Space or Ctrl+Enter)";
+                AutomationProperties.SetName(picture, content.Title);
+                picture.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    ImageClicked?.Invoke(target);
+                };
+            }
+            panel.Children.Add(picture);
+            return panel;
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.IO.IOException or NotSupportedException)
-        {
-            Log.Info($"preview: the RTF couldn't be read ({e.GetType().Name})");
-            return null;
-        }
+        var view = content.Rtf is { } rtf ? PreviewTextView.ForRtf(rtf) : null;
+        view ??= new PreviewTextView(content.Text, content.Monospace, wrap, TryFindResource("UiFont") as FontFamily);
+        view.Highlight(terms);
+        view.SelectionMade += OnSelectionMade;
+        _textView = view;
+        panel.Children.Add(view);
+        return panel;
     }
 
     /// <summary>Decodes a plugin's picture (PNG or JPEG, checked by <see cref="PluginParser.ParsePreviewReply"/>) off the UI
@@ -383,7 +418,8 @@ internal sealed class PreviewWindow : Window
 
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_NCHITTEST) { handled = true; return new IntPtr(HTTRANSPARENT); }
+        if (msg == WM_NCHITTEST && _clickThrough) { handled = true; return new IntPtr(HTTRANSPARENT); }
+        // Never activated, even when clicked: the launcher keeps activation and the keyboard.
         if (msg == WM_MOUSEACTIVATE) { handled = true; return new IntPtr(MA_NOACTIVATE); }
         return IntPtr.Zero;
     }

@@ -330,6 +330,12 @@ public sealed class KeyCatalogTests : IDisposable
         foreach (var state in new[] { Results, Results with { Browsing = true }, Results with { InActions = true, QueryEmpty = true } })
             Assert.Equal(KeyCommand.SelectPrevious, LauncherKeys.Match(Key.U, ModifierKeys.Control, state));
         Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.U, ModifierKeys.Control, Results with { EmacsKeys = false }));
+        // Space shows a clipboard image large only with an empty box; otherwise it's a space to type.
+        Assert.Equal(KeyCommand.ViewImage, LauncherKeys.Match(Key.Space, ModifierKeys.None, Results with { ImageRow = true, QueryEmpty = true }));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.Space, ModifierKeys.None, Results with { ImageRow = true }));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.Space, ModifierKeys.None, Results with { QueryEmpty = true }));
+        Assert.Equal(KeyCommand.None, LauncherKeys.Match(Key.Space, ModifierKeys.None,
+            Results with { ImageRow = true, QueryEmpty = true, InActions = true }));
     }
 
     [Fact]

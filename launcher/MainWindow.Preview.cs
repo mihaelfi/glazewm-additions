@@ -13,6 +13,30 @@ public partial class MainWindow
 
     private PreviewSettings PreviewOptions => _settings?.Current.Preview ?? DefaultPreview;
 
+    /// <summary>The words to highlight in a clipboard preview: the query as the search reads it (lower case, without
+    /// <c>*</c> or <c>@N</c>); null while the action list is open or browsing (the box holds other text then), so the
+    /// highlights stay as they were.</summary>
+    private SearchTerms? PreviewTerms
+    {
+        get
+        {
+            if (InActionMode || Browsing) return null;
+            var query = CurrentQuery;
+            return new SearchTerms(query.Text.ToLowerInvariant(), query.Loose);
+        }
+    }
+
+    private PreviewWindow CreatePreview()
+    {
+        var preview = new PreviewWindow(this);
+        preview.SelectionChanged += UpdateFooter;
+        preview.ImageClicked += target => OpenImageView(target);
+        return preview;
+    }
+
+    /// <summary>The text selected in the clipboard preview of entry <paramref name="entryId"/>, or null.</summary>
+    internal string? PreviewSelection(long entryId) => _preview?.SelectedText(entryId);
+
     /// <summary>Follows the selection (after <see cref="PreviewTiming"/>'s delay); the launcher's size is followed from
     /// <c>WM_SIZE</c> (<see cref="FrameHook"/>).</summary>
     private void SetUpPreview()
@@ -30,10 +54,14 @@ public partial class MainWindow
         return PreviewOptions.Clipboard ? item?.ContentPreview : null;
     }
 
-    /// <summary>The selection changed: show, swap or hide the preview once it has settled.</summary>
+    /// <summary>The selection changed: show, swap or hide the preview once it has settled. The same clipboard entry kept
+    /// (the query changed): its search words are highlighted again at once.</summary>
     private void QueuePreview()
     {
-        var delay = PreviewTiming.DelayFor(_preview?.Shown, WantedPreview());
+        var wanted = WantedPreview();
+        if (wanted is ClipboardPreviewTarget && _preview is { } shown && Equals(shown.Shown, wanted) && PreviewTerms is { } terms)
+            shown.Highlight(terms);
+        var delay = PreviewTiming.DelayFor(_preview?.Shown, wanted);
         _previewTimer?.Stop();
         if (delay is null) return;
         if (_previewTimer is null)
@@ -54,7 +82,7 @@ public partial class MainWindow
         var wanted = WantedPreview();
         if ((wanted as PreviewTarget)?.Picture?.Key != _pictureKey) CancelPicture();
         if (wanted is null) { _preview?.HidePreview(); return; }
-        _preview ??= new PreviewWindow(this);
+        _preview ??= CreatePreview();
         if (wanted is ClipboardPreviewTarget content)
         {
             if (!Equals(_preview.Shown, content)) _ = ShowContentAsync(content);
@@ -97,7 +125,7 @@ public partial class MainWindow
         }
         if (_preview is null || !Equals(WantedPreview(), target) || Equals(_preview.Shown, target)) return;
         if (content is null) { _preview.HidePreview(); return; }
-        try { _preview.ShowContent(target, content, _hwnd, PreviewOptions); }
+        try { _preview.ShowContent(target, content, _hwnd, PreviewOptions, PreviewTerms ?? SearchTerms.Empty); }
         catch (Exception e)
         {
             Log.Error("preview", e);
