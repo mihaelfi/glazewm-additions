@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-09
+Last updated: 2026-12-16
 
 ## Goal
 
@@ -74,7 +74,9 @@ Versions: GlazeWM 3.10.1, Zebar 3.3.1 (npm `zebar@3.3.1`), `glazewm@1.7.0` JS cl
 Startup order (from GlazeWM's `startup_commands`): Zebar, then GlazeSupervisor, which starts GlazeLauncher and restarts it
 after a crash or hang. Zebar's bar starts the collector itself when its feed fails. GlazeLauncher starts GlazeIndex
 (`fileIndex.autoStart`). GlazeWM's `alt+space` binding turns the `glazelauncher-open` binding mode on and off (the launcher
-opens on that signal) and runs `GlazeLauncher.exe --ensure`; see `docs/glazewm.md`.
+opens on that signal) and runs `GlazeLauncher.exe --ensure`; see `docs/glazewm.md`. By hand, the Start menu's **GlazeLauncher**
+(`GlazeSupervisor.exe --open`, written by setup) opens it, starting it under the supervisor when it's down (`docs/launcher.md`,
+Is it running?).
 
 **Workspaces follow the monitors.** Each monitor owns ten workspaces (primary `11`–`19` and `10`, then `21`–`29` and `20` …
 left to right, up to six monitors). GlazeLauncher owns Alt+0…9, Alt+Shift+0…9 and Ctrl+Alt+R and keeps GlazeWM's config in step when

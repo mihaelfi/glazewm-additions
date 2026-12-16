@@ -316,6 +316,12 @@ and the calculator's pinned row on ordinary names.
   from another folder (a dev build): the supervisor logs that it leaves it alone and waits, and starts its own once that
   one quits. A launcher that crashes right after every start (e.g. a broken settings file) gets one "GlazeLauncher
   stopped" notice after about 7 minutes and the supervisor exits; Alt+Space still starts it.
+- **Restart notice and Start menu shortcut (2026-12-16)** · `verify`. Unit-tested (supervisor arguments, `RestartNotice`,
+  the shortcut in `Test-Setup.ps1`); on the work PC a `debug:crash` was restarted and logged the notice (launcher.md,
+  Is it running?). To check by eye: the "GlazeLauncher restarted" notification appears once after a crash (not after
+  Quit, an update or a sign-in); Start menu / Windows Search finds **GlazeLauncher** with the launcher's icon; it opens a
+  running launcher in front, and starts and opens a stopped one (then `supervisor.log` shows a new supervisor); the
+  give-up message box's new text; Settings' taskbar button shows the new exe icon.
 - **Windows:** Enter restores a minimized floating window; the window rescue when a new GlazeWM starts within 3 s of the
   old one dying.
 - **Focus border (2026-12-05):** by eye on the Windows 10 1809 guest and here (the smoke check only checks that it
@@ -769,7 +775,8 @@ Follow-ups from the 2026-12-07 review (each `idea`):
   bundles but setup doesn't run it, so setup's questions and behaviour stay as they were. A last question (default no)
   could run it once the apps are up; it opens the launcher and a test window, so not during an unattended install.
 - **Smoke check follow-ups** · `idea` · S (2026-12-08). Not covered yet and scriptable: the supervisor restarting a
-  crashed launcher (`debug:crash`, needs a minute of waiting), a clipboard copy recorded (needs a restore of the
+  crashed launcher (`debug:crash`; under the supervisor it's back within seconds, and since 2026-12-16 `launcher.log`
+  says `restarted by the supervisor`), a clipboard copy recorded (needs a restore of the
   clipboard and the history entry's removal), present mode's overlay (`present:on` / `present:key:` / `present:off`), and
   the tray icon over UI Automation of the notification area.
 

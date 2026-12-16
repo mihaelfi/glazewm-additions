@@ -60,7 +60,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   shortcuts (the Keys cheat sheet), Present mode (checked while on; the tooltip then ends with "· presenting") and Quit
   GlazeLauncher. Quit stops the supervisor too (exit code 0), so the workspace
   keys stop until GlazeWM starts it again. Windows 11 puts a new icon in the overflow (^) at first; drag it onto the
-  taskbar to keep it in view.
+  taskbar to keep it in view. No icon means the launcher isn't running; see [Is it running?](#is-it-running).
 - **Focus border:** the launcher draws the focused window's border itself, the same on Windows 10 and 11: a ring in
   GlazeWM's border colour, 3 px at 100 % scaling, with smooth rounded corners (8 px, like Windows 11's windows), in the gap
   around the window GlazeWM focuses. GlazeWM's own borders use a Windows 11 API (nothing shows on Windows 10), so its config
@@ -111,7 +111,7 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     presses arrive late and bunched (seen as late as minutes, then several at once). Leave the Alt+Space keybinding out
     (comment it out, then `glazewm command wm-reload-config`) and the launcher's own `RegisterHotKey` opens it directly;
     the trade-off is that Alt+Space then can't start a launcher that isn't running (GlazeSupervisor still restarts it
-    after a crash). The binding mode can stay; it's unused. Uncomment and reload to switch back. The log tells the two
+    after a crash, and the Start menu's GlazeLauncher starts it). The binding mode can stay; it's unused. Uncomment and reload to switch back. The log tells the two
     paths apart: through GlazeWM, `shown on ws N` follows a `signalled: show` line; through the hotkey, it stands alone.
     Smoke-Check then warns that the launcher's own hotkey takes Alt+Space (it fails only if the launcher hasn't
     registered it either); it ignores commented-out lines.
@@ -880,6 +880,28 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
 - **Store suggestions never show.** Only apps installed for this user are results; Windows Search's Store ads for apps you
   don't have (Netflix and the like) are filtered out with the Store stubs (checked 2026-11-27: `netflix` finds nothing).
 
+## Is it running?
+
+- **Tray icon = running.** While GlazeLauncher runs, its icon (the steel tile with a lens) is in the notification area
+  (on Windows 11 perhaps in the overflow, ^). No icon: it isn't running. A crashed launcher's icon can stay until the
+  pointer passes over it.
+- **It comes back on its own.** GlazeSupervisor (GlazeWM starts it at sign-in) starts the launcher again at once after a
+  crash and about 11 s into a hang. The new launcher then shows one notification, "GlazeLauncher restarted" ("… stopped
+  unexpectedly" or "… stopped responding", "and was started again"). A Quit, an update's `--quit` or signing out shows
+  none. After 10 crashes in 10 minutes the supervisor stops trying and says so in a message box. How often it crashes:
+  on the work PC, not once from 2026-12-09 to 2026-12-16 (35 starts in `launcher.log`, all deploys, sign-ins or GlazeWM
+  restarts; no unhandled errors, nothing in Windows Error Reporting).
+- **Starting it by hand:** Start menu or Windows Search, **GlazeLauncher** (setup makes the shortcut). It opens the
+  launcher, starting it under the supervisor first when it isn't running (`GlazeSupervisor.exe --open`). Or restart
+  GlazeWM: exit it (Alt+Shift+E) and start it again, or sign out and in, because GlazeWM's `startup_commands` start the
+  supervisor. Reloading the config (Alt+Shift+R, `wm-reload-config`) doesn't run startup commands, so it doesn't start
+  the launcher. With GlazeWM's Alt+Space binding (`GlazeSupervisor.exe --ensure`) Alt+Space starts it too; the
+  launcher's own hotkey can't, since it lives in the launcher.
+- **Logs** in `%LOCALAPPDATA%\GlazeLauncher\`: `launcher.log` (each start is `INFO starting (pid N, supervised)`, a crash
+  an `ERROR unhandled …` line before it, a restart notice `restarted by the supervisor; telling the user`) and
+  `supervisor.log` (`launcher ended with code 0x…; restarting in N s`, then `launcher started (pid N) after a crash`).
+  `installer\diagnostics\Smoke-Check.ps1` checks the launcher, the supervisor and the shortcut.
+
 ## Result actions
 
 Every result has a list of actions. **Enter** runs the first (the default). **Ctrl+K**, or **→** with the caret at the end
@@ -1515,7 +1537,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `FocusBorder.cs` | The focused-window border. `FocusBorderLayout.For` (pure, tested): the ring around the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`, not `GetWindowRect`, which has Windows 10's invisible resize borders), cut to its monitor, none for a maximized or monitor-filling window. `FocusBorder`: one raw Win32 popup (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions off), Four strips (`Pieces`: top and bottom, `width + radius` tall, hold the corners; the sides are straight), each cut to the monitor. `Paint` fills a strip's premultiplied BGRA pixels from the signed distance to the outer (radius + width) and inner (radius) rounded rectangles at each pixel's centre, so the curves are anti-aliased. `FocusBorder`: four raw Win32 popups (`WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` → transparent, DWM transitions and rounding off), each showing its strip with `UpdateLayeredWindow` (per-pixel alpha) from a DIB kept in a memory DC: a strip is repainted only when its size, the width, the radius or the colour change, so a move only moves it. Around a 2560×1440 window the four bitmaps are about 250 KB in all (a full-window bitmap would be about 14 MB). It goes right below the target (`hWndInsertAfter` = target): the ring shows in the gap and windows above the target still cover it. `Track` takes GlazeWM's focused window; out-of-context WinEvent hooks on the target's process (location change, show/hide/destroy, cloak/uncloak, minimize) update or hide it. Thickness and radius from `GetDpiForMonitor`. `GlazeBorderColor` reads GlazeWM's config. Wired in `App.StartFocusBorder` |
 | `WindowPreview.cs`, `PreviewWindow.cs`, `MainWindow.Preview.cs` | The preview beside the launcher. `IPreviewSubject`: a window (`PreviewTarget`) or a clipboard entry (`ClipboardPreviewTarget`), compared with `Equals`. `PreviewTargets` (pure, tested): which window a result previews (`ResultItem.Preview`, set by the providers), with a note for a background tab or an app with several windows. `PreviewFit` (pure, tested): right, left or below the launcher in physical pixels, from its rectangle, the work area, the DPI scale and the window's shape; `PreviewTiming`: 150 ms before the first preview, 60 ms to swap or hide. `PreviewWindow`: an opaque WPF window (a DWM thumbnail draws into an HWND's client area), owned by the launcher, topmost, `WS_EX_NOACTIVATE \| TRANSPARENT \| TOOLWINDOW`, `WM_NCHITTEST` → transparent; one thumbnail registered at a time (the new one before the old one goes, so a swap doesn't blank), the source cropped to the window's visible frame (`DWMWA_EXTENDED_FRAME_BOUNDS`), the caption from the window's title and process. Cloaked windows (other workspaces) still have their content in DWM. `PreviewWindow.ShowContent`: the same frame with a clipboard entry's view where the thumbnail goes (no thumbnail registered; text, image, a white RTF page through `TextRange.Load`, a note and a footer; the shape from the content). `MainWindow.Preview.cs`: follows `Results.SelectionChanged` with one `DispatcherTimer` (a window row's `Preview` first, else its `ContentPreview` when `preview.clipboard` is on; content is loaded by `Task.Run` and shown only if the row is still selected), hides with the launcher, placed again after `PlaceOn` and on the launcher's `WM_SIZE` (its height follows the results; `SizeChanged` comes before the HWND has resized), and again when `#` opens or closes another window's actions. A `PreviewTarget` may carry a `PreviewPicture` (`Picture`; a background tab's screenshot, `TabCaptures.cs`, or a plugin's): `MainWindow.Preview.cs` shows the window while it's fetched off the UI thread, then `PreviewWindow.ShowPicture` (an `Image` in the thumbnail's place; `DecodePicture`: PNG or JPEG, at most `PreviewPicture.MaxSide`). The thumbnail, content and picture modes replace one another. |
 | `TabCaptures.cs` | Screenshots of browser tabs for background tabs' previews. `TabCaptures`: by window handle and tab runtime ID, with the title (shown only while it's the same), JPEG bytes and time; `AfterRead` (each tab read: drop pictures of tabs and windows gone, queue every window's front tab unless captured with that title in the last 30 s), `FocusLeft` (GlazeWM's `focus_changed` left a browser window: its front tab read with `BrowserTabReader.TabsOf`, then captured), `Store` (2 h max age, then least recently used beyond 40 pictures or 8 MB), `PictureFor` (a `PreviewPicture` keyed by the capture, whose `Fetch` returns the bytes from memory), `Clear`; private windows never; one below-normal thread of its own. `PrintWindowCapturer`: `PrintWindow(PW_RENDERFULLCONTENT)` into a 32-bit DIB, refused when minimized or blank (`IsBlank`), cropped to `DWMWA_EXTENDED_FRAME_BOUNDS`, scaled to 720 px wide, JPEG quality 80 (`Encode`; about 35 ms and 30 KB for a 1900×1000 window). Wired in `App.Composition.cs` (`preview.enabled` and `tabCaptures`; off clears). The picture display (`PreviewTarget.Picture`, `PreviewWindow.ShowPicture`) is shared with the browser extension's pictures. |
-| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and says "· presenting" while present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices |
+| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and says "· presenting" while present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices; `Notify` shows a notification (a warning, or information for the restart notice). `GlazeLauncher.ico` (the exe's `ApplicationIcon`, which the Start menu shortcut shows) holds the same drawing at 16–256 px, written once from `RenderPng` (2026-12-16); draw it again if the mark changes |
 | `PresentKeys.cs` | Present mode's key catalog (pure, tested). `Chord` (Ctrl / Alt / Shift / Win + a virtual key), keycap label ↔ VK (the inverse of `KeyCatalog.KeyLabel`), `PresentKeys.Parse` (`0–9` ranges give one chord per digit). `PresentCatalog` indexes GlazeWM's rows (`KeyCatalogCache`: normal keys and each binding mode's), the launcher's (`KeyCatalog.LauncherKeys`: global, workspace and inside keys) and `WindowsShortcuts` by chord; `Match` applies the order (the active mode's keys replace GlazeWM's normal ones, as GlazeWM's `active_keybinding_configs` does; then the launcher's global keys, its workspace keys and GlazeWM's keys while connected, the inside keys while the launcher is open, the Windows list) and drops typing (`IsTyping`) and the launcher's editing keys (`IsEditing`). `OutcomeOf` reads what a GlazeWM command is expected to change; `FillDigit` writes the digit into a range's title |
 | `PresentInput.cs` | `KeyTracker` (pure, tested): key events → chord presses; drops synthetic keys, modifier-only presses and auto-repeat (a held key's key-down within 1.1 s of its last one; a longer gap means a missed key-up), and modifiers `GetAsyncKeyState` says are up. `InputHooks`: `WH_KEYBOARD_LL` and (for the ripple) `WH_MOUSE_LL` on one thread of their own with a message loop; each hook procedure only `PostThreadMessage`s the event to that thread and returns `CallNextHookEx`, so matching runs after the key has gone on. `Reinstall` puts them in front of hooks installed since (GlazeWM's, after a GlazeWM restart: its hook swallows the keys it binds). Nothing about keys is logged |
 | `PresentLines.cs` | `LineQueue` (pure, tested): the lines, newest last, at most `maxLines`; the same entry and keys as the newest line count up; `Notice` lines ("Present mode on"); `IsIdle`. `OutcomeTracker` (pure, tested): after a key with an expected change, the next GlazeWM snapshot within 0.5 s is compared with the one at the key (focused workspace, focused window, where the focused window is); only the newest key's outcome is looked for; app names only |
@@ -1641,14 +1663,25 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
     job: it opens the launcher's mutex `Local\GlazeLauncher.Instance` and exits when that exists (no relaunch, mutex or
     log), else starts `GlazeLauncher.exe --detached --ensure` from its folder without inherited handles (which opens it)
     and logs `--ensure: the launcher wasn't running; started …`. It never becomes a supervisor;
+  - `GlazeSupervisor.exe --open` (first argument; the Start menu shortcut setup makes, 2026-12-16) opens the launcher:
+    running, it sends `show` over the pipe (after `AllowSetForegroundWindow` for the pipe's server, retrying for about 3 s
+    while a starting launcher brings its pipe up); not running and no supervisor, it starts the supervisor with `--show`,
+    whose first start (`--detached --supervised --show`) opens the launcher; not running while a supervisor waits (a
+    restart delay, a dev build), it starts `--detached --ensure` as `--ensure` does, which the supervisor replaces later
+    (exit code 3). It logs only when it starts something or fails;
+  - a launcher started again after a crash gets `--restarted`, after a hang `--restarted=hung`
+    (`launcher_args`; a replacement after exit code 3 keeps it): the launcher shows the tray notification "GlazeLauncher
+    restarted" (`App.RestartNotice`). The first start and a Quit don't. Older launchers ignore the argument; with an
+    older supervisor nothing is shown;
   - exit code 0 (Quit, or `--quit` before a deploy): the supervisor exits too;
   - exit code 3 (`App.ExitAnotherInstance`): its start found a launcher it didn't start running (GlazeWM's `--ensure`
     during a restart wait). The supervised start forwards nothing (no toggle); the supervisor asks that launcher to quit
     (ends it after 5 s) and starts a supervised one; three in a row and it waits 60 s;
   - any other exit (crash, killed): restart at once; repeats within 2 min wait 2 s, 10 s, then 60 s. After 10 crashes
     within 10 minutes (about 7 minutes of a launcher that crashes right after every start) it stops restarting, logs it,
-    shows one "GlazeLauncher stopped" notice and exits; Alt+Space (`--ensure`) still starts the launcher, unsupervised
-    until GlazeWM starts the supervisor again;
+    shows one "GlazeLauncher stopped" notice (which says to start it from the Start menu or restart GlazeWM, since a config
+    reload doesn't) and exits; the shortcut (`--open`) then starts a new supervisor, and Alt+Space through GlazeWM's binding
+    (`--ensure`) starts the launcher unsupervised until GlazeWM starts the supervisor again;
   - every 2 s, `IsHungAppWindow` on the launcher's main window, even while hidden (Windows' "not responding": no message processing
     for 5 s); three hung checks in a row end the process (exit code `0xDEAD`) and it restarts. A hang is caught about
     11 s after it starts.
@@ -1925,8 +1958,12 @@ change was checked with is in the git history of this file. The limits and behav
 - **The workspace keys need the launcher.** The supervisor restarts it at once after a crash and after a hang in about
   11 s; keys pressed in between do nothing. Without the supervisor (Quit, never started, or given up after a crash loop), a
   crash leaves the keys dead
-  until GlazeWM or the supervisor is started again. The settle watch only fixes windows GlazeWM manages; an app that
+  until GlazeWM or the supervisor is started again (the Start menu's GlazeLauncher starts the supervisor). The settle watch only fixes windows GlazeWM manages; an app that
   moves itself more than 30 s after a display change needs Ctrl+Alt+R.
+- **The restart notification can go unseen.** Windows holds tray notifications back during Do not disturb / Focus assist
+  and while a full-screen app runs, and shows none when the tray icon couldn't be added yet. `launcher.log` still has the
+  line. A launcher the Start menu shortcut started while a supervisor waited to restart one runs unsupervised for a moment,
+  until the supervisor replaces it.
 - **The settings search matches words, not typos.** Every typed word must be in a setting's name, section, page,
   keywords or description (short words at a word start); a misspelt word finds nothing. Keywords live in
   `SettingsIndex.All`: a setting added to the window needs a row there (`SettingsIndexTests` fails until it has one).
@@ -2016,6 +2053,10 @@ copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy si
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- On the work PC (2026-12-16), `<install>.before-supervisor-20261216-101737` and
+  `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-supervisor-20261216-101737` before the restart notice and `--open`
+  (settings weren't changed), and `%USERPROFILE%\.glzr\glazewm\config.yaml.before-supervisor-20261216-100739` before its
+  startup line moved from the launcher to `GlazeSupervisor.exe`.
 - On the work PC (2026-12-15), `<install>.before-alt-space-20261215-202819` and
   `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-alt-space-20261215-202819` before the Alt+Space fixes (see the change
   log; settings weren't changed), and `%USERPROFILE%\.glzr\glazewm\config.yaml.before-alt-space-20261215-202819` before
@@ -2050,6 +2091,28 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-16
+- **Restart if it stops, a Start menu shortcut, and telling the user** (the user: "starting it up if it's down? … how can
+  the user know it crashed and how can the user know it's up again?"). New section [Is it running?](#is-it-running).
+  - `supervisor/main.rs`: `--open` for the shortcut (show the running launcher; else start the supervisor with `--show`,
+    or an unsupervised `--ensure` start while a supervisor waits); restarts pass `--restarted` / `--restarted=hung`
+    (`Start`, `launcher_args`); the give-up notice says to use the Start menu or restart GlazeWM (a reload isn't enough).
+    Tests for the argument choice and the first-argument switches.
+  - Launcher: `App.RestartNotice` and a one-time info notification "GlazeLauncher restarted" (`TrayIcon.Notify` takes
+    `warning: false`); `GlazeSignalTests`. New `GlazeLauncher.ico` as the exe's icon (the tray tile at 16–256 px), for the
+    shortcut; windows without their own icon (Settings in the taskbar) show it too.
+  - Setup makes `GlazeLauncher.lnk` in the user's Start menu (installer/README.md); Smoke-Check reports the shortcut and
+    warns when no supervisor runs.
+  - On the work PC GlazeWM's startup line started the launcher directly (no supervisor, and the Alt+Space binding is
+    off, so nothing restarted a stopped launcher); it now starts `GlazeSupervisor.exe` from the same folder.
+  - Checked on the work PC: the 2026-12-15 supervisor took over the running unsupervised launcher ("replacing 1 running
+    launcher(s)", one launcher, hotkeys registered) and restarted it after `debug:crash` (6 s from the error to the new
+    process, which Windows spends ending the crashed one). After the deploy: `debug:crash` again restarted it at once with
+    `--restarted` (`launcher started (pid …) after a crash`, then `restarted by the supervisor; telling the user`); the
+    shortcut opened the running launcher in front; with the launcher and supervisor quit, `GlazeSupervisor.exe --open`
+    (through GlazeWM's shell-exec) started a supervisor that opened the launcher. Smoke-Check passed (1 warning: the
+    launcher's own Alt+Space). Supervisor `cargo test` and `clippy`, 1,848 launcher tests, Release build without
+    warnings. Not seen yet: the notification itself on screen, and Windows Search listing the shortcut (backlog, Check by
+    hand).
 - **Alt+Space without GlazeWM's binding** (docs only): "Opening it through GlazeWM" now says the binding is optional,
   why one might leave it out (GlazeWM delivered the presses minutes late and bunched), the trade-off (Alt+Space can't
   start a stopped launcher), how to switch and how the log tells the paths apart. Checked with a synthetic Alt+Space:
