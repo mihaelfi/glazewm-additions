@@ -74,7 +74,25 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
             _multiProfile = value.GroupBy(f => f.Browser.Name)
                 .Where(g => g.Select(f => f.ProfileDirectory).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
                 .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            _texts = new FavoriteTexts(value, value.Select(f => Text(f, _multiProfile)).ToArray());
         }
+    }
+
+    /// <summary>The parts of a favorite's subtitle, worked out once when the favorites are read instead of on every
+    /// keystroke for every favorite.</summary>
+    private readonly record struct FavoriteText(string Url, string Folder, int PrefixLength, string Subtitle);
+
+    private sealed record FavoriteTexts(IReadOnlyList<Favorite> For, FavoriteText[] Texts);
+
+    private FavoriteTexts? _texts;
+
+    private static FavoriteText Text(Favorite favorite, HashSet<string> multiProfile)
+    {
+        var url = UrlMatch.WithoutScheme(favorite.Url);
+        var prefix = $"{favorite.Browser.Name} favorite"
+            + (multiProfile.Contains(favorite.Browser.Name) ? $" ({favorite.ProfileName})" : "") + " · ";
+        var folder = favorite.Subfolder.Length > 0 ? favorite.Subfolder + " · " : "";
+        return new FavoriteText(url, folder, prefix.Length, prefix + folder + url);
     }
 
     /// <summary>History titles per favorite (tests set them).</summary>
@@ -153,14 +171,17 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
             : context.Query.Text;
         var urlTerms = context.Terms.With(urlQuery);
 
-        foreach (var favorite in favorites)
+        var cached = _texts;
+        var texts = cached is not null && ReferenceEquals(cached.For, favorites) ? cached.Texts : null;
+        var multiProfile = _multiProfile;
+        for (int index = 0; index < favorites.Count; index++)
         {
+            var favorite = favorites[index];
             if (recent && (inRecent ? !context.Recents.ContainsKey(favorite.Key) : context.Recents.GetValueOrDefault(favorite.Key) < SearchEngine.PinScore))
                 continue;
-            var url = UrlMatch.WithoutScheme(favorite.Url);
-            var prefix = $"{favorite.Browser.Name} favorite"
-                + (_multiProfile.Contains(favorite.Browser.Name) ? $" ({favorite.ProfileName})" : "") + " · ";
-            var folder = favorite.Subfolder.Length > 0 ? favorite.Subfolder + " · " : "";
+            var text = texts?[index] ?? Text(favorite, multiProfile);
+            var (url, folder) = (text.Url, text.Folder);
+            int prefixLength = text.PrefixLength;
             var match = default(TextMatch);
             int? subtitleStart = null;
             string? alias = null;
@@ -173,7 +194,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
                 if (byUrl.CompareTo(match) > 0)
                 {
                     match = byUrl;
-                    subtitleStart = prefix.Length + folder.Length;
+                    subtitleStart = prefixLength + folder.Length;
                 }
                 if (folder.Length > 0)
                 {
@@ -182,14 +203,14 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
                     if (byFolder.CompareTo(match) > 0)
                     {
                         match = byFolder;
-                        subtitleStart = prefix.Length;
+                        subtitleStart = prefixLength;
                     }
                 }
                 var across = context.SplitsWords ? context.MatchAcross(favorite.Name, folder + url, match) : default;
                 if (across.CompareTo(match) > 0)
                 {
                     match = across;
-                    subtitleStart = prefix.Length;
+                    subtitleStart = prefixLength;
                 }
                 match = context.WithAlias(favorite.Key, match, out alias);
                 if (alias is not null) subtitleStart = null;
@@ -210,7 +231,7 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
             {
                 Id = favorite.Key,
                 Title = favorite.Name,
-                Subtitle = prefix + folder + url,
+                Subtitle = text.Subtitle,
                 SubtitleMatchStart = subtitleStart,
                 Badge = host is null ? "★ favorite" : $"★ {(certain ? "open" : "open?")} · ws {context.Wm.LabelFor(host.WorkspaceName)}",
                 BadgeHere = host?.WorkspaceName is { } ws && ws == context.Wm.FocusedWorkspace?.Name,

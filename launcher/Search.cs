@@ -248,6 +248,12 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     private const int MaxListed = 400;
 
+    // A search's candidate lists, kept for the next one: a one-letter query has thousands of candidates, and building
+    // these lists anew (one growing by doubling) was about 2 MB per keystroke on the large object heap, which only a
+    // full collection frees. Taken and given back with Interlocked, so overlapping searches each get their own.
+    private List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)>? _spareResults;
+    private List<Ranked>? _spareKeyed;
+
     /// <summary>
     /// The rows for a query. In the All scope with text, the best match comes first as the top hit, then a section per
     /// kind of result with a few rows each and a "Show all" row that opens that scope. In one scope, everything matching
@@ -255,6 +261,24 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// part of the list. <paramref name="hold"/> keeps the previous top result first while typing (<see cref="TopHold"/>).
     /// </summary>
     public List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope = SearchScope.All, TopHold hold = default)
+    {
+        var results = Interlocked.Exchange(ref _spareResults, null) ?? new(64);
+        var keyed = Interlocked.Exchange(ref _spareKeyed, null) ?? [];
+        try { return Search(query, wm, scope, hold, results, keyed); }
+        finally
+        {
+            // Cleared, so the rows they held can go; kept unless a huge list (a folder of everything) made them big.
+            results.Clear();
+            keyed.Clear();
+            if (results.Capacity <= SpareCapacity) Volatile.Write(ref _spareResults, results);
+            if (keyed.Capacity <= SpareCapacity) Volatile.Write(ref _spareKeyed, keyed);
+        }
+    }
+
+    private const int SpareCapacity = 32_768;
+
+    private List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope, TopHold hold,
+        List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> results, List<Ranked> keyed)
     {
         var typed = query.Text;
         LastAlternativeId = null;
@@ -282,7 +306,6 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             CombinesDuplicates = !home && scope == SearchScope.All && options.Search.CombineDuplicates,
         };
 
-        var results = new List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)>(64);
         var pinned = new List<ResultItem>();
         var all = Providers;
         bool searched = false;
@@ -422,7 +445,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         // Within a tier, a title match comes before a subtitle match (a URL, a path), then a title that starts with the
         // query ("app-notes" → app-notes.txt before my-app-notes.txt), then open windows (other workspaces first), then
         // the score. The keys are worked out once per result.
-        var keyed = new List<Ranked>(results.Count);
+        keyed.EnsureCapacity(results.Count);
         foreach (var (result, score, kind, boost, lead) in results)
             keyed.Add(new Ranked(result, score, kind, result.Item.Title.StartsWith(query.Text, StringComparison.OrdinalIgnoreCase),
                 openFirst ? OpenPriority(result.TargetWindow, currentWs) : 0, boost, lead));
