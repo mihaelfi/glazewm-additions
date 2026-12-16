@@ -184,6 +184,16 @@ and the calculator's pinned row on ordinary names.
 - **Clipboard preview (2026-12-07)** · `verify`. Arrowing through `"`: text, long text with its footer, code in a
   monospace font, an image, copied files, a Word copy as a white page, a browser copy with the HTML note; the shape
   following the content; swapping with a window row; Settings › General's "Also preview the selected clipboard entry".
+- **Clipboard preview: select, highlights, wrapping, large image (2026-12-16)** · `verify`. Checked on the work PC with
+  real mouse input and the pipe. By hand: drag across lines (and past the bottom edge, which scrolls), double-click a
+  word, triple-click a line, Shift+click; Ctrl+C and then paste elsewhere (exactly the selected part, CRLFs and tabs as
+  copied); Ctrl+K › Paste selection into Notepad; typing right after selecting goes to the search box, Esc closes; a new
+  row clears the selection; the search words highlighted and scrolled to in a long entry; a long code line wrapped, and
+  with Settings › "Wrap long lines…" off, one row with Shift+wheel sideways; a Word copy (RTF page) selected and
+  highlighted; Space (empty box), Ctrl+Enter and a click on the preview image open the large view; wheel at a corner,
+  + / − / 1 / 0, drag and arrows to pan, Esc / Space / a click outside the image close it on the same row; a screenshot
+  larger than the screen fits; Narrator reads the preview text (scan mode) and hears the image view open; Reduce motion
+  (no fade); a 150 % screen and a second monitor.
 - **Paths and environment variables (2026-12-07)** · `verify`. Deployed; checked live through the pipe (see launcher.md). With the real
   keyboard: `%user`, `%appd`, `%temp`, `%prog`, `%appdata%` then Enter (opens) and → (browses), Ctrl+K on a path variable
   (Terminal here), a text variable (Enter copies), a secret (masked; the second Enter; not in the clipboard history nor
@@ -620,8 +630,12 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   - **Safe HTML in the clipboard preview** · `idea` · M. An entry with only HTML (browsers, VS Code) previews as plain
     text. A small converter from a safe subset of HTML (bold, italic, links as text, lists, headings, tables, `pre`,
     colours) to a WPF `FlowDocument` would show it formatted without a browser engine; never scripts or remote images.
-  - **Scrolling the clipboard preview** · `idea` · S. The preview is click-through and shows only the start of long
-    text; keys to scroll it (Ctrl+↓ / Ctrl+↑ while a clipboard row is selected) would show the rest.
+  - **Scrolling the clipboard preview** · `done 2026-12-16` (with the mouse: the preview's text takes the wheel and can be
+    selected; see Check by hand). Left: keys to scroll it without the mouse (↑ ↓ with any modifier move the selection
+    today, so it needs another key).
+  - **Keyboard selection in the clipboard preview** · `idea` · S. Selecting is mouse-only (the keyboard stays in the
+    search box); "Copy line N" or "Copy lines N–M" actions, or a key that selects the matched words, would cover the
+    keyboard.
   - **Paste with another key** · `idea` · S. (Paste as plain text was built on 2026-12-07.) Some terminals paste with Ctrl+Shift+V; a per-app paste key
     (by process name) or a "Type it" action (`SendInput` with Unicode characters) would cover them. An elevated window
     can't be typed into by a normal program at all; the text stays on the clipboard for a manual paste there.
