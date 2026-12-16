@@ -129,6 +129,12 @@ public partial class App : Application
 
         Compose();
 
+        if (RestartNotice(e.Args) is var (noticeTitle, noticeText))
+        {
+            Log.Info("restarted by the supervisor; telling the user");
+            _tray?.Notify(noticeTitle, noticeText, warning: false);
+        }
+
         if (command is "show" or "toggle" or "ensure") _window.ShowLauncher();
         else if (command is "keys") _window.ShowLauncher(SearchScope.Keys);
         else if (command is "settings") OpenSettings(null);
@@ -166,6 +172,19 @@ public partial class App : Application
     /// e.g. by GlazeWM's <c>--ensure</c> while the supervisor waited to restart a crashed one). GlazeSupervisor then
     /// replaces that launcher with a supervised one instead of taking the exit for a Quit (code 0) and ending.</summary>
     internal const int ExitAnotherInstance = 3;
+
+    /// <summary>The one-time tray notification for a launcher GlazeSupervisor started again after it stopped unexpectedly:
+    /// <c>--restarted</c> after a crash, <c>--restarted=hung</c> after it stopped responding (supervisors from 2026-12-16 on;
+    /// older ones pass neither, and an older launcher ignores both). Null for any other start, including the launcher's own
+    /// <c>--restart</c> replacement.</summary>
+    internal static (string Title, string Text)? RestartNotice(string[] args)
+    {
+        bool hung = args.Contains("--restarted=hung", StringComparer.OrdinalIgnoreCase);
+        if (!hung && !args.Contains("--restarted", StringComparer.OrdinalIgnoreCase)) return null;
+        var why = hung ? "stopped responding" : "stopped unexpectedly";
+        return ("GlazeLauncher restarted",
+            $"GlazeLauncher {why} and was started again. Details: launcher.log and supervisor.log in %LOCALAPPDATA%\\GlazeLauncher.");
+    }
 
     /// <summary>What a start that finds the launcher already running does: forward its command (none when supervised:
     /// that start is the supervisor's own and must not toggle the running one) and exit with this code.</summary>

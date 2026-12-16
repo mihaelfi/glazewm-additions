@@ -10,6 +10,8 @@
     <AssemblyName>GlazeLauncher</AssemblyName>
     <RootNamespace>GlazeLauncher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The tray icon's tile (TrayIcon.RenderPng, 16–256 px); the exe and the Start menu shortcut show it. -->
+    <ApplicationIcon>GlazeLauncher.ico</ApplicationIcon>
     <Version>0.1.0</Version>
 
     <!-- Startup and steady-state speed: the launcher stays resident, so most

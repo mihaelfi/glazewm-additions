@@ -306,4 +306,21 @@ public sealed class GlazeSignalTests : IDisposable
         Assert.Equal((null, App.ExitAnotherInstance), App.AlreadyRunning(command, supervised: true));
         Assert.NotEqual(0, App.ExitAnotherInstance);
     }
+
+    [Theory]
+    [InlineData(new[] { "--detached", "--supervised", "--restarted" }, "stopped unexpectedly")]
+    [InlineData(new[] { "--detached", "--supervised", "--restarted=hung" }, "stopped responding")]
+    [InlineData(new[] { "--detached", "--supervised" }, null)]
+    [InlineData(new[] { "--detached", "--supervised", "--show" }, null)]
+    [InlineData(new[] { "--detached", "--restart" }, null)]
+    public void Only_a_supervisor_restart_tells_the_user(string[] args, string? why)
+    {
+        var notice = App.RestartNotice(args);
+        if (why is null) { Assert.Null(notice); return; }
+        Assert.Equal("GlazeLauncher restarted", notice!.Value.Title);
+        Assert.Contains(why, notice.Value.Text);
+        Assert.True(notice.Value.Text.Length <= 255, "a tray notification holds 255 characters");
+        // The flag is no command: the restarted launcher stays hidden.
+        Assert.Null(App.ParseCommand(args));
+    }
 }
