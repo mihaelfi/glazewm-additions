@@ -71,7 +71,7 @@ public partial class MainWindow
         // The action list and the folder stay as they were, only out of the way.
         _actionItem = null;
         _levels.Clear();
-        ActionList.ItemsSource = null;
+        _actionRows.Show([]);
         ActionList.Visibility = Visibility.Collapsed;
         if (_browser.Path is not null) _browser.Close();
 

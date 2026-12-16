@@ -11,13 +11,25 @@ namespace GlazeLauncher;
 /// (they carry the query's highlights), so rows are matched by position, not by id: a slot with a new object is a
 /// Replace, which keeps that slot's container; extra rows are added or removed at the end.
 /// </summary>
-internal sealed class ResultRows : ObservableCollection<ResultItem>
+internal sealed class ResultRows : InPlaceRows<ResultItem>
+{
+    /// <summary>The position of the row with <paramref name="id"/>, or -1.</summary>
+    public int IndexOf(string id)
+    {
+        for (int i = 0; i < Count; i++)
+            if (this[i].Id == id) return i;
+        return -1;
+    }
+}
+
+/// <summary>Rows bound once and updated in place, slot by slot (<see cref="ResultRows"/>; the Ctrl+K action list too).</summary>
+internal class InPlaceRows<T> : ObservableCollection<T> where T : class
 {
     /// <summary>Past this many rows (a folder with thousands of items) one Reset costs less than an event per row.</summary>
     internal const int ResetAbove = 300;
 
     /// <summary>Shows <paramref name="rows"/>: unchanged slots stay as they are, the others are replaced in place.</summary>
-    public void Show(IReadOnlyList<ResultItem> rows)
+    public void Show(IReadOnlyList<T> rows)
     {
         if (Count > ResetAbove || rows.Count > ResetAbove || Moves(rows))
         {
@@ -37,29 +49,21 @@ internal sealed class ResultRows : ObservableCollection<ResultItem>
 
     /// <summary>A row object shown now comes back at another position: replacing slot by slot would list it twice for a
     /// moment, which confuses the list's selection, so that update is a Reset.</summary>
-    private bool Moves(IReadOnlyList<ResultItem> rows)
+    private bool Moves(IReadOnlyList<T> rows)
     {
         if (Count == 0 || rows.Count == 0) return false;
-        Dictionary<ResultItem, int>? shown = null;
+        Dictionary<T, int>? shown = null;
         for (int i = 0; i < rows.Count; i++)
         {
             if (i < Count && ReferenceEquals(this[i], rows[i])) continue;
             if (shown is null)
             {
-                shown = new Dictionary<ResultItem, int>(Count, ReferenceEqualityComparer.Instance);
+                shown = new Dictionary<T, int>(Count, ReferenceEqualityComparer.Instance);
                 for (int j = 0; j < Count; j++) shown.TryAdd(this[j], j);
             }
             if (shown.ContainsKey(rows[i])) return true;
         }
         return false;
-    }
-
-    /// <summary>The position of the row with <paramref name="id"/>, or -1.</summary>
-    public int IndexOf(string id)
-    {
-        for (int i = 0; i < Count; i++)
-            if (this[i].Id == id) return i;
-        return -1;
     }
 }
 

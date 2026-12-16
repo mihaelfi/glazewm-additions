@@ -179,7 +179,7 @@ public partial class MainWindow
         _actionItem = null;
         _levels.Clear();
         _armed = null;
-        ActionList.ItemsSource = null;
+        _actionRows.Show([]);
         ActionList.Visibility = Visibility.Collapsed;
         Results.Visibility = Results.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Crumb.Visibility = Visibility.Collapsed;
@@ -257,7 +257,7 @@ public partial class MainWindow
 
         for (int i = 0; i < rows.Count && i < 10; i++) rows[i].Number = (i + 1) % 10;
         StopSelectionMotion();
-        ActionList.ItemsSource = rows;
+        _actionRows.Show(rows);
         if (rows.Count > 0) ActionList.SelectedIndex = 0;
         CrumbText.Text = string.Join("  ›  ", _levels.Select(l => l.Title));
         UpdateFooter();

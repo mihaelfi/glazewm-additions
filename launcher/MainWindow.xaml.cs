@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         _browser = browser;
         InitializeComponent();
         Results.ItemsSource = _rows;
+        ActionList.ItemsSource = _actionRows;
         _browser.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible && Browsing) Refresh(keepSelection: true); });
         if (_front is not null)
         {

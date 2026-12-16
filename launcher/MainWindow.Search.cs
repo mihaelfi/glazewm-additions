@@ -149,6 +149,9 @@ public partial class MainWindow
     /// containers between keystrokes.</summary>
     private readonly ResultRows _rows = new();
 
+    /// <summary>The Ctrl+K action list's rows, bound once and updated in place like <see cref="_rows"/>.</summary>
+    private readonly InPlaceRows<ActionRow> _actionRows = new();
+
     /// <summary>Puts <paramref name="rows"/> in the result list. Running selection motion stops first, so a reused row
     /// never shows a fading fill that belonged to another result.</summary>
     private void ShowRows(IReadOnlyList<ResultItem> rows)
