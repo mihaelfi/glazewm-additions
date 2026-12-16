@@ -278,6 +278,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         {
             Terms = terms,
             TypedText = typed,
+            CombinesDuplicates = !home && scope == SearchScope.All && options.Search.CombineDuplicates,
         };
 
         var results = new List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)>(64);
@@ -353,7 +354,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             }
         }
 
-        if (!home && scope == SearchScope.All && options.Search.CombineDuplicates) CombineDuplicates(results);
+        if (context.CombinesDuplicates) CombineDuplicates(results);
 
         if (home && scope == SearchScope.All)
         {
@@ -693,11 +694,14 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// The other row's id stays reachable (<see cref="ResultItem.AlsoIds"/>), so a selection or held top on it stays put.
     /// One dictionary pass over this search's rows; nothing is stored.
     /// </summary>
-    private static void CombineDuplicates(List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> results)
+    internal static void CombineDuplicates(List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> results)
     {
-        var pairs = Destinations.Pairs(results.Select(entry => entry.Result.Item).ToList());
+        var items = new List<ResultItem>(results.Count);
+        foreach (var entry in results) items.Add(entry.Result.Item);
+        var pairs = Destinations.Pairs(items);
         if (pairs.Count == 0) return;
-        var gone = new HashSet<int>();
+        var gone = new bool[results.Count];
+        bool any = false;
         foreach (var (open, other) in pairs)
         {
             var (a, b) = (results[open], results[other]);
@@ -715,10 +719,14 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                 Usage = Math.Max(a.Usage, b.Usage),
                 Lead = Math.Max(a.Lead, b.Lead),
             };
-            gone.Add(other);
+            gone[other] = any = true;
         }
-        for (int i = results.Count - 1; i >= 0; i--)
-            if (gone.Contains(i)) results.RemoveAt(i);
+        if (!any) return;
+        // One pass that keeps the order (RemoveAt per row was quadratic on a one-letter query's thousands of rows).
+        int kept = 0;
+        for (int i = 0; i < results.Count; i++)
+            if (!gone[i]) results[kept++] = results[i];
+        results.RemoveRange(kept, results.Count - kept);
     }
 
     /// <summary>The previous top result when <paramref name="hold"/> keeps it first over <paramref name="challenger"/>

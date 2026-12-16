@@ -26,6 +26,10 @@ internal readonly record struct SearchContext(
         init => _typedText = value;
     }
 
+    /// <summary>This search combines duplicate destinations (All, text typed, <c>search.combineDuplicates</c> on; set by the
+    /// engine): only then does a provider need <see cref="ResultItem.Destination"/>, which nothing else reads.</summary>
+    public bool CombinesDuplicates { get; init; }
+
     /// <summary>How the query matches a title (or any text that ranks as one).</summary>
     public TextMatch Match(string text) => Fuzzy.Match(Terms, text);
 

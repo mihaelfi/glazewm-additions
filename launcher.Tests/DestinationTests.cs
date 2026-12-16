@@ -168,6 +168,72 @@ public sealed class DestinationTests : IDisposable
         Assert.Equal("tab:1", engine.LastTopId);
     }
 
+    // The engine's combine step before it became one pass (RemoveAt per row): the new one must leave the same rows.
+    private static void CombineOld(List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> results)
+    {
+        var pairs = Destinations.Pairs(results.Select(entry => entry.Result.Item).ToList());
+        if (pairs.Count == 0) return;
+        var gone = new HashSet<int>();
+        foreach (var (open, other) in pairs)
+        {
+            var (a, b) = (results[open], results[other]);
+            if (a.Result.Pinned || b.Result.Pinned) continue;
+            var item = a.Result.Item;
+            var extra = b.Result.Item;
+            item.CombinedWith = extra;
+            item.AlsoIds = [extra.Id];
+            if (extra.DestinationSource == "favorite" && !item.Badge.StartsWith('★')) item.Badge = "★ " + item.Badge;
+            var match = b.Result.Match.CompareTo(a.Result.Match) > 0 ? b.Result.Match : a.Result.Match;
+            results[open] = a with
+            {
+                Result = a.Result with { Match = match },
+                Score = Math.Max(a.Score, b.Score),
+                Usage = Math.Max(a.Usage, b.Usage),
+                Lead = Math.Max(a.Lead, b.Lead),
+            };
+            gone.Add(other);
+        }
+        for (int i = results.Count - 1; i >= 0; i--)
+            if (gone.Contains(i)) results.RemoveAt(i);
+    }
+
+    private static List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> RandomRows(int seed, int count)
+    {
+        var random = new Random(seed);
+        var rows = new List<(ProviderResult, double, ResultKind, double, int)>(count);
+        for (int i = 0; i < count; i++)
+        {
+            bool open = random.Next(3) == 0;
+            var item = new ResultItem
+            {
+                Id = $"r{i}", Title = "t", UsageKey = $"u{i}", Actions = _ => [], Badge = random.Next(2) == 0 ? "ws 1" : "",
+                Destination = random.Next(5) == 0 ? null : $"page:x|y|site{random.Next(count / 3 + 1)}",
+                IsOpenDestination = open, DestinationSource = open ? "tab" : random.Next(2) == 0 ? "favorite" : "file",
+                MatchedAlias = random.Next(20) == 0 ? "a" : null,
+            };
+            var match = new TextMatch((MatchQuality)random.Next(1, 9), random.Next(1000));
+            rows.Add((new ProviderResult(item, match, Pinned: random.Next(30) == 0), random.Next(1000), open ? ResultKind.Tab : ResultKind.Favorite,
+                random.Next(30), random.Next(3)));
+        }
+        return rows;
+    }
+
+    [Theory]
+    [InlineData(1, 10)]
+    [InlineData(2, 300)]
+    [InlineData(3, 5_600)]
+    public void Combining_in_one_pass_leaves_the_same_rows_as_before(int seed, int count)
+    {
+        var old = RandomRows(seed, count);
+        var now = RandomRows(seed, count);
+        CombineOld(old);
+        SearchEngine.CombineDuplicates(now);
+        static object Row((ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead) e) =>
+            (e.Result.Item.Id, e.Result.Match, e.Result.Pinned, e.Score, e.Kind, e.Usage, e.Lead, e.Result.Item.Badge,
+                e.Result.Item.CombinedWith?.Id, string.Join(",", e.Result.Item.AlsoIds ?? []));
+        Assert.True(old.Count < count || count == 10, "some rows were combined");
+        Assert.Equal(old.Select(Row), now.Select(Row));
+    }
     [Fact]
     public void Combining_many_rows_takes_one_pass()
     {

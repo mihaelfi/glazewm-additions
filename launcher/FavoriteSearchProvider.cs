@@ -229,7 +229,8 @@ internal sealed class FavoriteSearchProvider : IRefreshableSearchProvider, IAlia
                 LaunchTarget = exe ?? favorite.Url,
                 // Open: its browser window (a tab shows only when it's the one in front).
                 Preview = certain ? PreviewTargets.ForTab(host!, status.Active) : null,
-                Destination = Destinations.Page(favorite.Url, favorite.Browser.ProcessName, favorite.ProfileDirectory),
+                Destination = context.CombinesDuplicates
+                    ? Destinations.Page(favorite.Url, favorite.Browser.ProcessName, favorite.ProfileDirectory) : null,
                 DestinationSource = "favorite",
             }, match);
         }
