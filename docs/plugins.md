@@ -971,6 +971,10 @@ function connect(onMessage, delay = 1000) {
 
 ## Browser extension relay
 
+Extension 0.3.0 shares ID `lhenimkiipbjidggiclmannedelekbgd` across Chrome and Edge.
+The plugins checkout pins the public key and registers the matching origin. The installer checks
+the signed package against the unpacked files. See the [migration and office tests](audits/standalone-installer/office-browser-check.md).
+
 A browser extension can't open a named pipe; it can only talk to a **native messaging host**, a program the browser starts
 and talks to over stdin and stdout (each message a 4-byte little-endian length and UTF-8 JSON). `GlazeBrowserHost.exe`
 (repository folder `browser-host/`, a small Rust program deployed next to the launcher) is that host: started with the
@@ -997,6 +1001,13 @@ repository (`browser/`, with `Register-Host.ps1`).
 ## Change log
 
 ### 2026-12-19
+- Rotated the public identity in the plugins repo (`browser/extension/manifest.json`, `package.json`,
+  `Register-Host.ps1`, README and `test/identity.test.js`). The 27 browser tests passed. Separate
+  Chrome for Testing and Edge profiles connected to the live launcher with 0.3.0. At home, both
+  regular Chrome profiles use this checkout. The host temporarily accepts both IDs. The original
+  manifest backup ends in `.before-key-rotation-20261219-202407`. After both profiles migrate,
+  re-register for Chrome only to retire the old origin. A rollback copy of the previous extension
+  and registration script is in `installer/out/browser-0.2.0-rollback.zip`. No plugin protocol changes.
 - `PluginSearchProvider.cs` identifies the default tab focus action locally for Present mode.
   `MainWindow.Actions.cs` reports completion against the original invocation. Check a real refusal
   and focus follow-up during a demo. The updated launcher is live at home. See [launcher backups](launcher.md#backups).

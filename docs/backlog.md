@@ -115,7 +115,7 @@ and the calculator's pinned row on ordinary names.
     call, Alt+Space `<`: Recent windows lists the browser then the editor; Enter goes to exactly that window; close one
     and Enter on its row says "That window was closed". Lock and unlock the PC: the list is empty. `Return to recent
     windows` in All opens it; with the setting off it isn't there.
-  - W3: reload the browser extension 0.2.0 and install the VS Code extension 0.2.0; the `plugins` pipe command logs their
+  - W3: migrate to the browser extension 0.3.0 and install the VS Code extension 0.2.0; the `plugins` pipe command logs their
     capabilities and growing activation counts as you switch tabs; an InPrivate window's tabs are never counted.
   - W5 (Settings › Search & ranking › Combine duplicates on): a favorite whose page is open in a tab of the same profile
     shows once in All (★ in the chip), Enter switches to the tab, Ctrl+K has Open in new tab · favorite; a file open in
@@ -429,15 +429,24 @@ and the calculator's pinned row on ordinary names.
 
 ### Installer and GlazeWM (`installer/README.md`, `glazewm.md`)
 
-- **A clean offline install** · `verify` · updated 2026-12-08. Follow the [clean-machine test](../installer/README.md#clean-machine-test)
+- **A clean offline install** · `verify` · updated 2026-12-19. The [offline desktop probe](../installer/README.md#offline-desktop-probe)
+  passed twice on the separate clean 1809 VM, including a checkpoint restore. The evaluation reports
+  an expired license. Use licensed media for release acceptance. Follow the [clean-machine test](../installer/README.md#clean-machine-test)
   on a fresh Windows 10 1809 checkpoint (no network, Basic Session) and on Windows 11, ending each step with
   `diagnostics\Check-GlazeInstall.cmd` and `diagnostics\Smoke-Check.cmd`: the full bundle with missing prerequisites, sign-in startup, Alt+Space, the
   workspace keys, the bar's popups, the launcher-only and widget-only updates, `-Reconfigure` and the uninstall (a file
   created after the start in search, GlazeIndex's unprivileged journal read on 1809, is in the smoke check). Force a failed start once
   to see the rollback. The 1.0.8 bundle (2026-12-08, real prerequisites) passed every check short of installing; the 1.0.5
-  retry worked on the existing 1809 VM; a clean checkpoint was never run.
-- **Office Docker transfer** · `verify`. The 1.0.5 Docker carrier passed local ZIP extraction and its Hub tag was
-  verified. The office pull is pending. See the [Docker transfer notes](../installer/README.md#transfer-the-zip-using-docker).
+  retry worked on the existing 1809 VM.
+  - `done` · 2026-12-19. The 1.0.9 test build passed offline 1809 installation with trust repair,
+    reboot, sign-in, keyboard, indexing, clipboard, CPU and clock popup checks, default uninstall,
+    non-elevated reinstall and `-RemoveVendorApps`. Fixed false failures for an empty GPU list and
+    GlazeWM's UIAccess path. Both diagnostics passed after reboot and reinstall. Restored the checkpoint.
+  - `verify` · Repeat on licensed 1809 and Windows 11 including per-package UAC, browser/editor
+    integration, component upgrades, reconfiguration, rollback and explicit user data removal.
+- **Office Docker transfer** · `verify` · 2026-12-19. Published `glaze-desktop-1.0.9-wizard-test`
+  with the same layout as 1.0.5. ZIP extraction, SHA-256 and the Docker Hub manifest passed.
+  Office pull pending. See the [Docker transfer notes](../installer/README.md#transfer-the-zip-using-docker).
 - **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
   - `Uninstall.cmd -Component Bar`, then `Index`, then everything: files gone, user data kept, GlazeWM's config moved
     aside, the sign-in entry removed.
@@ -447,8 +456,14 @@ and the calculator's pinned row on ordinary names.
     reload. Indexing on, and the extensions on and off.
   - The VS Code extension from a full bundle (a per-user and a machine VS Code), and `-VsCodeExtension No`.
 - **The browser extension from setup (2026-12-07)** · `verify`.
+  - `done` · 2026-12-19. Rotated to browser 0.3.0, verified CRX signing and keyless packaging,
+    narrowed policy eligibility and checked the live host with disposable Chrome and Edge profiles.
+  - `verify` · Migrate the two regular Chrome profiles at home, review their capture exclusions and
+    retire the temporary old host origin. Arrange an approved offline recovery backup for the signing key.
+  - [Office Claude checklist](audits/standalone-installer/office-browser-check.md) · confirm approval for
+    the new ID, test first install and offline update separately in each browser and migrate old profiles.
   - A workgroup PC: the Load unpacked steps.
-  - A domain or Entra PC with setup run as administrator: the extension appears through policy.
+  - An eligible IT-approved test PC with applicable policy: the extension installs, connects and updates.
   - A blocking policy, reported in `-PlanOnly`.
   - `-BrowserExtension Edge` after `Edge,Chrome`: Chrome's registration goes.
   - `None`: the folders go.
@@ -782,8 +797,7 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     `forced-colors` with system colours.
   - **Text size** · S–M. WPF ignores Windows' "Make text bigger"; a launcher "Text size" setting (a scale on the content)
     and slightly larger 10.5 px keycaps and section labels.
-  - **GlazeWM key clashes** · S. Decide on Alt+←/→/↑, Alt+Enter, Alt+D/F/V, AltGr+R (Ctrl+Alt+R) and confirmations for
-    Alt+Shift+Q / E (`glazewm.md`, Known issues).
+  - **GlazeWM key clashes** · see [keyboard profiles](#glazewm). Confirmations for Alt+Shift+Q / E remain open.
   - **Installer wording** · S. A plain-language pass over the remaining errors (exit codes, `-ReplaceGlazeConfig`,
     registry names, "local bundle"), each saying what to do next.
   - **Zebar** · S each: a text summary for the popup graphs (avg and peak), Storage's header callout (`role="status"`)
@@ -832,6 +846,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ## GlazeWM
 
+- **Keyboard profiles in setup** · `ready` · next release, 2026-12-19. Offer the current layout and a
+  Windows-friendly layout that preserves Alt+←/→/↑, Alt+Enter and Alt+D/F/V. Check AltGr+R on international
+  keyboards. Keep existing bindings on upgrade and verify that Help lists the selected profile's keys.
 - **Dwindle-style automatic splits** · `idea` · M · 2026-12-05. Start with one opt-in workspace. Reuse GlazeLauncher's
   event connection to prepare the next split from the focused tile's aspect ratio. Check rapid opens, same-axis splits,
   `Alt+V`, moves, and monitor changes before expanding the trial. See [Tiling behavior](glazewm.md#tiling-behavior)
@@ -860,6 +877,30 @@ Items:
 
 ## Installer
 
+- **Browser eligibility and updates** · `bug` · 2026-12-19. The planner predicts silent installation on
+  MDM alone and on Entra-only Edge. Account for browser-specific rules, existing central policy and
+  unknowns. Confirm actual installation and native host connectivity. Test the update source separately
+  with two versions. See the [office checklist](audits/standalone-installer/office-browser-check.md).
+- **[Standalone installer audit](audits/standalone-installer/README.md)** · 2026-12-19.
+  - `verify` · [F1–F3](audits/standalone-installer/findings.md). Live settings, targeted edits, UTF-8,
+    clipboard consent and read-only structured planning implemented. Check migrated non-English profiles.
+  - `verify` · [F4–F6](audits/standalone-installer/findings.md). Removal, subsequent update planning
+    and reinstall passed on offline 1809. Managed gap returned from 54 to 20 and back to 54 px.
+    Widget bundles include the picker manifest. Verify a real 1.0.5 upgrade and custom YAML.
+  - `verify` · [F7–F9](audits/standalone-installer/findings.md). Lock, journal, ownership checks, partial
+    results and disabled-feature diagnostics implemented. Both diagnostics passed for all four
+    bar/index combinations. A brief launcher lock triggered rollback during an immediate retry.
+    Added bounded retries and repeated the missing-editor test successfully. Test interrupted swaps,
+    long-lived locks, denied UAC, legacy ownership and individual failed post-install tasks.
+  - `verify` · [Release checklist](audits/standalone-installer/release.md). Build from clean revisions
+    and run the full matrix on licensed offline guests, including actual browser and editor integrations.
+- **[Visual installation wizard](audits/standalone-installer/wizard.md)** · `verify` · 2026-12-19.
+  `Setup.cmd` launches the WPF wizard with examples, presets, undo and separate consents. Clean VM install
+  passed. Check standard-user elevation, display scaling, keyboard navigation and real upgrade cases.
+  Keep the Windows-friendly keyboard profile for the next release.
+- **Widget updates and the window picker** · `verify` · 2026-12-19. Required widget pages and local
+  permissions are checked. Test upgrading from the 1.0.5 manifest and opening the picker from a workspace.
+
 Follow-ups from the 2026-12-07 review (each `idea`):
 - **A machine-wide browser host for one user's files** · S. When a policy allows only machine-wide native messaging hosts,
   setup (as administrator) registers the host under HKLM, but the manifest and host copy are this user's
@@ -883,6 +924,16 @@ Follow-ups from the 2026-12-07 review (each `idea`):
 
 ## Zebar: theme and layout
 
+- **Bar improvements** · `idea` · 2026-12-19. Follow up after the current installer work.
+  - **High priority.** Keep the active workspace and important controls visible on narrow screens.
+    Check popup placement on secondary monitors at different scales and picker focus on minimized
+    and floating windows. Use the existing [hands-on checks](#check-by-hand) for these cases.
+  - **Medium priority.** Make stale collector data recognizable and show recovery. Use distinct shapes
+    and hints to reveal available actions, including the workspace right-click and process window picker.
+    Measure idle CPU and memory with popups closed. Check screen profiles after docking and battery
+    readings after sleep, resume and plugging in.
+  - **Bar spacing.** Explore keeping the GlazeWM top gap in sync with bar height while preserving
+    custom margins. Today only initial setup computes the gap from the chosen height.
 - [A9 Process picker](audits/8b42967/fixes.md#a9-process-picker) · deployed at home 2026-12-19. Simulated
   unavailable, ended, wrong handle and verified outcomes pass. Check retry in the live picker during an outage.
 - **Bar workflows W9–W11** (roadmap, `codex/launcher-design`) · `done 2026-12-12`, see Check by hand › Bar workflows ·

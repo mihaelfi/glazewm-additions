@@ -1,9 +1,48 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Read-SetupJson([string] $Path) {
+    try {
+        $text = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true))
+        $value = ConvertFrom-Json -InputObject $text -ErrorAction Stop
+        if ($value -isnot [pscustomobject]) { throw 'Expected a JSON object.' }
+        return $value
+    } catch { throw "Cannot read UTF-8 JSON in '$Path'. Check the file and retry." }
+}
+
 function Write-SetupJson($Path, $Value) {
-    $json = ConvertTo-Json -InputObject $Value -Depth 15
+    $json = ConvertTo-Json -InputObject $Value -Depth 100
     [IO.File]::WriteAllText($Path, "$json`r`n", [Text.UTF8Encoding]::new($false))
+}
+
+# Non-elevated Windows PowerShell can see a UIAccess process but get no Path for it.
+# Keep the exact executable check even then. Never identify an app by name alone.
+function Get-SetupProcessPath($Process) {
+    try { $path = $Process.Path } catch { $path = $null }
+    if ($path) { return $path }
+    if (!('GlazeImagePath' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class GlazeImagePath {
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public static string Get(int pid) {
+        IntPtr handle = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        if (handle == IntPtr.Zero) return null;
+        try {
+            int size = 32768;
+            var path = new StringBuilder(size);
+            return QueryFullProcessImageName(handle, 0, path, ref size) ? path.ToString() : null;
+        } finally { CloseHandle(handle); }
+    }
+}
+'@
+    }
+    return [GlazeImagePath]::Get($Process.Id)
 }
 
 function Get-PlainFiles([string] $Root) {
@@ -52,7 +91,7 @@ function New-ReleaseZip([string] $Source, [string] $Destination) {
 
 function Read-SetupBundle([string] $Root) {
     $index = Get-BundleFileIndex $Root
-    $manifest = Get-Content -LiteralPath (Join-Path $Root 'bundle.json') -Raw | ConvertFrom-Json
+    $manifest = Read-SetupJson (Join-Path $Root 'bundle.json')
     if ($manifest.format -ne 1 -or $manifest.architecture -ne 'x64' -or $manifest.kind -notin @('full', 'update')) {
         throw 'This installer requires a format 1 x64 bundle.'
     }
@@ -92,7 +131,7 @@ function Read-SetupBundle([string] $Root) {
             if (!$seen.ContainsKey("payload/$id/$name")) { throw "Component '$id' is missing '$name'." }
         }
         if ($id -eq 'launcher') {
-            $runtime = Get-Content -LiteralPath $index['payload/launcher/GlazeLauncher.runtimeconfig.json'] -Raw | ConvertFrom-Json
+            $runtime = Read-SetupJson $index['payload/launcher/GlazeLauncher.runtimeconfig.json']
             if ('Microsoft.WindowsDesktop.App' -notin @($runtime.runtimeOptions.includedFrameworks.name)) {
                 throw 'GlazeLauncher must be a self-contained Windows Desktop publish.'
             }
@@ -129,7 +168,10 @@ function Get-FileProductVersion([string] $Path) {
 function Get-GitSource([string] $Path) {
     if (!(Get-Command git -ErrorAction SilentlyContinue)) { return $null }
     $directory = if (Test-Path -LiteralPath $Path -PathType Leaf) { Split-Path -Parent $Path } else { $Path }
-    $commit = (& git -C $directory rev-parse HEAD 2>$null)
+    # An extracted signed extension can live outside Git. In Windows PowerShell 5.1
+    # redirected git stderr can throw before the exit code check below.
+    try { $commit = (& git -C $directory rev-parse --verify HEAD 2>$null) }
+    catch [System.Management.Automation.RemoteException] { return $null }
     if ($LASTEXITCODE -ne 0 -or !$commit) { return $null }
     $changes = @(& git -C $directory status --porcelain --untracked-files=no 2>$null)
     [ordered]@{ commit = ([string] $commit).Trim(); dirty = $changes.Count -gt 0 }
@@ -453,11 +495,11 @@ public static class GlazeCrx {
 # one whose public half the extension's manifest.json pins ("key"). Returns the extension id.
 function New-ExtensionCrx([string] $Source, [string] $KeyPath, [string] $Destination) {
     Initialize-GlazeCrx
-    $manifest = Get-Content -LiteralPath (Join-Path $Source 'manifest.json') -Raw | ConvertFrom-Json
+    $manifest = Read-SetupJson (Join-Path $Source 'manifest.json')
     $pem = [IO.File]::ReadAllText($KeyPath)
     $rsa = [GlazeCrx]::LoadPrivateKey($pem)
     try { $public = [Convert]::ToBase64String([GlazeCrx]::PublicKeyInfo($rsa)) } finally { $rsa.Dispose() }
-    if (!$manifest.PSObject.Properties['key'] -or $manifest.key -ne $public) {
+    if (!$manifest.PSObject.Properties['key'] -or $manifest.key -cne $public) {
         throw "The private key doesn't match the extension's pinned key in manifest.json."
     }
     [IO.File]::WriteAllBytes($Destination, [GlazeCrx]::Pack($Source, $pem))
@@ -472,6 +514,25 @@ function Read-ExtensionCrx([string] $Path) {
     return [GlazeCrx]::Read([IO.File]::ReadAllBytes($Path))
 }
 
+function Get-ExtensionSourceId([string] $Source) {
+    Initialize-GlazeCrx
+    $manifest = Read-SetupJson (Join-Path $Source 'manifest.json')
+    return [GlazeCrx]::Id([Convert]::FromBase64String($manifest.key))
+}
+
+# Managed and unpacked installations must receive exactly the same files, even on a build PC without the PEM.
+function Assert-ExtensionCrx([string] $Source, [string] $Path, [string] $ExpectedId) {
+    $package = Read-ExtensionCrx $Path
+    if (!$package.SignatureValid -or $package.Id -cne $ExpectedId) {
+        throw 'Invalid browser extension signature or unexpected extension ID.'
+    }
+    $manifest = Read-SetupJson (Join-Path $Source 'manifest.json')
+    if ($manifest.key -cne $package.PublicKey -or
+        ![Linq.Enumerable]::SequenceEqual([byte[]] $package.Zip, [GlazeCrx]::Zip($Source))) {
+        throw 'The signed CRX does not match the unpacked extension. Use the matching folder, including original line endings.'
+    }
+}
+
 # ---- VS Code extension packages (VSIX) ----
 
 # Packs a built VS Code extension folder (package.json, its compiled main script) as a VSIX: extension/<files> plus the
@@ -481,7 +542,7 @@ function Read-ExtensionCrx([string] $Path) {
 function New-VsCodeVsix([string] $Source, [string] $Destination) {
     Initialize-GlazeCrx
     $root = (Get-Item -LiteralPath $Source).FullName.TrimEnd('\')
-    $package = Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+    $package = Read-SetupJson (Join-Path $root 'package.json')
     foreach ($field in @('publisher', 'name', 'version', 'main')) {
         if (!$package.PSObject.Properties[$field] -or !$package.$field) { throw "The extension's package.json has no '$field'." }
     }
@@ -567,5 +628,5 @@ function Read-VsCodeVsix([string] $Path) {
     }
 }
 
-Export-ModuleMember -Function Write-SetupJson, Get-PlainFiles, Get-BundleFileIndex, New-ReleaseZip, Read-SetupBundle, Assert-SetupDependencies,
-    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, Get-RegistryValue, Compare-InstalledFiles, New-ExtensionCrx, Read-ExtensionCrx, New-VsCodeVsix, Read-VsCodeVsix
+Export-ModuleMember -Function Read-SetupJson, Write-SetupJson, Get-SetupProcessPath, Get-PlainFiles, Get-BundleFileIndex, New-ReleaseZip, Read-SetupBundle, Assert-SetupDependencies,
+    Get-FileProductVersion, Get-GitSource, Get-StalePayloadWarning, Find-BuildPaths, Get-RegistryValue, Compare-InstalledFiles, New-ExtensionCrx, Read-ExtensionCrx, Assert-ExtensionCrx, Get-ExtensionSourceId, New-VsCodeVsix, Read-VsCodeVsix

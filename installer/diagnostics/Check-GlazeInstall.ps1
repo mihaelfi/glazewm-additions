@@ -6,6 +6,7 @@ param([string] $BundleDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $setup = Split-Path -Parent $PSScriptRoot
+Import-Module (Join-Path $setup 'Setup.psm1') -Force
 Import-Module (Join-Path $setup 'Bundle.psm1') -Force
 Import-Module (Join-Path $setup 'Plugins.psm1') -Force
 if (!$BundleDirectory) { $BundleDirectory = Join-Path $setup 'Bundle' }
@@ -21,7 +22,7 @@ function Check([bool] $Passed, [string] $Text) { Report $(if ($Passed) { 'PASS' 
 $sessionId = (Get-Process -Id $PID).SessionId
 function Test-Running([string] $Path) {
     $name = [IO.Path]::GetFileNameWithoutExtension($Path)
-    [bool] @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.Path -eq $Path }).Count
+    [bool] @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and (Get-SetupProcessPath $_) -eq $Path }).Count
 }
 
 $glzr = Join-Path $env:USERPROFILE '.glzr'
@@ -41,8 +42,8 @@ if (!(Test-Path -LiteralPath $statePath)) {
     Report 'FAIL' "No installation record at $statePath; setup has not finished for this user."
     exit 1
 }
-$state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-$options = $state.options
+$state = Read-SetupJson $statePath
+$options = Get-EffectiveOptions $state.options (Join-Path $env:LOCALAPPDATA 'GlazeLauncher\settings.json') (Join-Path $packDir 'settings.json')
 $installed = @{}
 foreach ($entry in $state.versions.PSObject.Properties) { $installed[$entry.Name] = [string] $entry.Value }
 Report 'INFO' ('Recorded answers: ' + (($options.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value -join ',')" }) -join '; '))
@@ -76,6 +77,7 @@ $webView = @(foreach ($key in @('HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE'))
 foreach ($pair in @(@('vcredist', $(if ($vc) { ([string] $vc).TrimStart('v') })), @('webview2', $webView))) {
     $id, $version = $pair
     if (!$release.Components.ContainsKey($id)) { continue }
+    if ($id -eq 'webview2' -and !$options.zebar) { Report 'INFO' 'The bar is off. WebView2 is optional.'; continue }
     $needed = [version] $release.Components[$id].version
     Check ([bool] ($version -and [version] $version -ge $needed)) "$id $(if ($version) { $version } else { 'missing' }) (bundle $needed)"
 }
@@ -86,6 +88,15 @@ if (Test-Path -LiteralPath $glazeExe) {
 }
 if ($options.zebar) { Check (Test-Path -LiteralPath $zebarExe) "Zebar at $zebarExe" }
 
+if ($options.zebar) {
+    try {
+        Assert-WidgetEntries (Read-SetupJson (Join-Path $packDir 'zpack.json')) (Join-Path $packDir 'dist')
+        Report 'PASS' 'All required widget entries are installed'
+    } catch { Report 'FAIL' $_.Exception.Message }
+}
+$link = Get-LauncherShortcut (Get-LauncherShortcutPath)
+Check ($link -and $link.TargetPath -eq (Join-Path $launcherDir 'GlazeSupervisor.exe') -and $link.Arguments -eq '--open') 'The launcher shortcut targets the supervisor'
+
 # The apps run in this session.
 $apps = [ordered]@{ GlazeWM = $glazeExe; GlazeSupervisor = (Join-Path $launcherDir 'GlazeSupervisor.exe'); GlazeLauncher = (Join-Path $launcherDir 'GlazeLauncher.exe') }
 if ($options.zebar) { $apps.Zebar = $zebarExe; $apps['the bar''s collector'] = Join-Path $packDir 'zebar-cpu-collector.exe' }
@@ -95,7 +106,7 @@ if ($options.index) { Check (Test-Path -LiteralPath '\\.\pipe\GlazeIndex') 'Glaz
 
 # Configuration and the sign-in entry.
 $config = Join-Path $glzr 'glazewm\config.yaml'
-Check ((Test-Path -LiteralPath $config) -and (Get-Content -LiteralPath $config -Raw) -match "window_process:\s*\{\s*equals:\s*'zebar'") "The GlazeWM config ignores Zebar's windows ($config)"
+Check ((Test-Path -LiteralPath $config) -and (Get-Content -LiteralPath $config -Raw -Encoding UTF8) -match "window_process:\s*\{\s*equals:\s*'zebar'") "The GlazeWM config ignores Zebar's windows ($config)"
 $run = Get-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'GlazeDesktop'
 Check ([bool] $run -eq [bool] $options.autostart) "Sign-in entry $(if ($run) { 'present' } else { 'absent' }) (chosen: $(if ($options.autostart) { 'on' } else { 'off' }))"
 
@@ -105,7 +116,7 @@ foreach ($browser in @($options.browserExtension | Where-Object { $_ })) {
     $manifest = @(foreach ($root in @('HKCU:\', 'HKLM:\')) {
         Get-RegistryValue (Join-Path $root "$keyPath\NativeMessagingHosts\com.glazelauncher.browser") '(default)'
     }) | Select-Object -First 1
-    $hostExe = if ($manifest -and (Test-Path -LiteralPath $manifest)) { (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).path } else { $null }
+    $hostExe = if ($manifest -and (Test-Path -LiteralPath $manifest)) { (Read-SetupJson $manifest).path } else { $null }
     Check ([bool] ($hostExe -and (Test-Path -LiteralPath $hostExe))) "$browser's native messaging host is registered ($(if ($hostExe) { $hostExe } else { 'missing' }))"
     Report 'INFO' "$browser`: check by hand that GlazeLauncher is on in $(if ($browser -eq 'Edge') { 'edge://extensions' } else { 'chrome://extensions' })."
 }

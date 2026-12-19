@@ -7,7 +7,7 @@ Import-Module "$PSScriptRoot\Bundle.psm1" -Force
 function Get-ClipboardRestartWarning([string] $SettingsPath, [bool] $TurningOff) {
     try {
         $settings = if (Test-Path -LiteralPath $SettingsPath) {
-            Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            Read-SetupJson $SettingsPath
         } else { [pscustomobject] @{} }
         $enabled = $true
         $keep = $true
@@ -117,7 +117,7 @@ function Complete-SetupOptions($Options) {
 # The wizard's answers. -Defaults answers nothing and takes the defaults (or $Current, the saved answers, when setup runs
 # again with -Reconfigure). GlazeIndex is always installed; "index" only says whether it indexes the system drive and starts
 # with the launcher. The bar's style and height are asked only when the bar is new: afterwards the bar's Settings own them.
-function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(), [bool] $VsCodeFound = $false, $Current) {
+function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(), [bool] $VsCodeFound = $false, $Current, [switch] $NewBar) {
     $options = [ordered]@{
         zebar = $true; index = $false; clipboard = $false; browserTabs = $true
         autostart = $true; barStyle = 'graph'; barHeight = 38; browserExtension = @(); vscodeExtension = $VsCodeFound
@@ -130,7 +130,7 @@ function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(
     $yesNo = { param($value) if ($value) { 'yes' } else { 'no' } }
     Write-Host 'Glaze desktop setup'
     Write-Host 'Press Enter on a question to keep the answer in [brackets].'
-    $hadBar = $Current -and $Current.zebar
+    $hadBar = !$NewBar -and $Current -and $Current.zebar
     $options.zebar = (Read-SetupChoice 'Enable the Zebar status bar' @('yes', 'no') (& $yesNo $options.zebar)) -eq 'yes'
     if ($options.zebar -and !$hadBar) {
         $options.barStyle = Read-SetupChoice 'Bar metric style' @('graph', 'compact') $options.barStyle
@@ -248,7 +248,7 @@ function Get-GlazeConfig($Options, [string] $ZebarPath) {
             }
         }
     )
-    $template = Get-Content -LiteralPath "$PSScriptRoot\glazewm.yaml" -Raw
+    $template = Get-Content -LiteralPath "$PSScriptRoot\glazewm.yaml" -Raw -Encoding UTF8
     $template.Replace('__STARTUP__', ($startup -join "`r`n")).Replace('__SHUTDOWN__', $shutdown).
         Replace('__TOP_GAP__', [string] $topGap).Replace('__WORKSPACES__', ($workspaces -join "`r`n"))
 }
@@ -501,7 +501,7 @@ function Add-GlazeIgnoreRules([string] $Yaml) {
 # -EnsureViaSupervisor (the launcher component is installed in the same run) Alt+Space's --ensure moved to GlazeSupervisor.
 # The file's encoding (UTF-8, with or without a BOM) and line endings stay as they are.
 function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $null, [string] $ZebarPath = '', [switch] $SkipIgnoreRules,
-    [switch] $EnsureViaSupervisor) {
+    [switch] $EnsureViaSupervisor, $ManagedGap = $null, $TargetGap = $null) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
     $offset = if ($bom) { 3 } else { 0 }
@@ -525,7 +525,13 @@ function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $nul
         $ensureChanged = $edit.Changed
         $result = [pscustomobject] @{ Text = $edit.Text; Added = $result.Added; Warning = $result.Warning }
     }
-    $changed = $result.Added.Count -gt 0 -or $zebarChanged -or $ensureChanged
+    $gap = Get-TopGapMatch $result.Text
+    $gapChanged = $false
+    if ($null -ne $TargetGap -and $gap -and $null -ne $ManagedGap -and [int]$gap.Value -eq $ManagedGap -and $ManagedGap -ne $TargetGap) {
+        $result.Text = $result.Text.Remove($gap.Index,$gap.Length).Insert($gap.Index,[string]$TargetGap)
+        $gapChanged = $true
+    }
+    $changed = $result.Added.Count -gt 0 -or $zebarChanged -or $ensureChanged -or $gapChanged
     if ($Destination -and $changed) {
         [IO.File]::WriteAllText($Destination, $result.Text, [Text.UTF8Encoding]::new($bom))
     }
@@ -655,8 +661,86 @@ function Set-ZebarStartupConfig($Settings, [bool] $Enabled) {
     return $Settings
 }
 
+# Resolve the settings the applications actually use before asking the user for changes.
+function Get-SetupField($InputObject, [string] $Name, $Default = $null) {
+    if ($null -ne $InputObject -and $InputObject.PSObject.Properties[$Name]) { return $InputObject.$Name }
+    return $Default
+}
+
+function Get-EffectiveOptions($Recorded, [string] $LauncherSettings, [string] $BarSettings) {
+    $options = Get-SetupOptions -Defaults -Current $Recorded
+    if (Test-Path -LiteralPath $LauncherSettings) {
+        $live = Read-SetupJson $LauncherSettings
+        $providers = Get-SetupField (Get-SetupField $live 'search') 'providers'
+        $options.clipboard = Get-SetupField $providers 'clipboard' $true
+        $options.browserTabs = Get-SetupField $providers 'tabs' $true
+        $auto = Get-SetupField (Get-SetupField $live 'fileIndex') 'autoStart' $true
+        $files = Get-SetupField $providers 'files' $true
+        foreach ($flag in $auto,$files,$options.clipboard,$options.browserTabs) {
+            if ($flag -isnot [bool]) { throw "Expected true or false in $LauncherSettings." }
+        }
+        $options.index = $options.indexInstalled -and $auto -and $files
+    }
+    if (Test-Path -LiteralPath $BarSettings) {
+        $live = Read-SetupJson $BarSettings
+        $height = Get-SetupField $live 'barHeight' $options.barHeight
+        if ($height -in (34..52)) { $options.barHeight = [int]$height }
+        $style = Get-SetupField (Get-SetupField $live 'metricDisplay') 'cpu'
+        if ($style -in 'graph','compact') { $options.barStyle = $style }
+    }
+    return $options
+}
+
+function Set-SetupChoices($Options, $Choices) {
+    foreach ($field in $Choices.PSObject.Properties) {
+        $name = $field.Name
+        $v = $field.Value
+        $ok = switch ($name) {
+            'barHeight' { "$v" -match '^(3[4-9]|4[0-9]|5[0-2])$' }
+            'barStyle' { $v -is [string] -and $v -in 'graph','compact' }
+            'browserExtension' { $v -is [array] -and !@($v | Where-Object { $_ -notin 'Chrome','Edge' }).Count }
+            default { $name -in 'zebar','clipboard','index','browserTabs','autostart','vscodeExtension' -and $v -is [bool] }
+        }
+        if (!$ok) { throw "Invalid setup option '$name'." }
+        if ($name -eq 'barHeight') { $v = [int]$v }
+        $Options.$name = $v
+    }
+    if ($Options.index) { $Options.indexInstalled = $true }
+}
+
+function Get-SetupFingerprint([string[]] $Paths) {
+    $entries = foreach ($path in $Paths) {
+        if (Test-Path -LiteralPath $path -PathType Leaf) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+        else { '-' }
+    }
+    $entries -join '.'
+}
+
+function Get-ManagedTopGap($Options) {
+    if ($Options.zebar) { return ([int]$Options.barHeight + 16) }
+    return 20
+}
+
+# Restrict edits to the single gaps.outer_gap.top line in a setup-generated block.
+function Get-TopGapMatch([string] $Text) {
+    $m = [regex]::Matches($Text, '(?m)^gaps:[ \t]*\r?\n(?:^  (?!outer_gap:)[^\r\n]*\r?\n)*^  outer_gap:[ \t]*\r?\n    top: [''"]?(?<px>\d+)px[''"]?[ \t]*(?:#[^\r\n]*)?\r?$')
+    if ($m.Count -eq 1) { return $m[0].Groups['px'] }
+}
+
+function Repair-WidgetRecord($State) {
+    # A hidden bar retains its payload and dependencies. Only removal drops them.
+    if (!$State.options.zebar -and !$State.versions.PSObject.Properties['widgets']) {
+        $State.widgetRequires = [pscustomobject]@{}
+        if ($State.PSObject.Properties['builds']) {
+            foreach ($id in 'widgets','collector') {
+                if (!$State.versions.PSObject.Properties[$id]) { $State.builds.PSObject.Properties.Remove($id) }
+            }
+        }
+    }
+}
+
 # The launcher's settings.json with the wizard's answers applied, keeping every other setting.
-function Update-LauncherPreferences($Settings, $Options) {
+function Update-LauncherPreferences($Settings, $Options, [string[]] $Edited = @('index','browserTabs','clipboard')) {
     if (!$Settings) { $Settings = [pscustomobject] @{} }
     $child = {
         param($parent, $name)
@@ -665,11 +749,15 @@ function Update-LauncherPreferences($Settings, $Options) {
         }
         $parent.$name
     }
-    $fileIndex = & $child $Settings 'fileIndex'
-    $fileIndex | Add-Member -NotePropertyName autoStart -NotePropertyValue ([bool] $Options.index) -Force
-    $providers = & $child (& $child $Settings 'search') 'providers'
-    foreach ($pair in @(@('files', $Options.index), @('tabs', $Options.browserTabs), @('clipboard', $Options.clipboard))) {
-        $providers | Add-Member -NotePropertyName $pair[0] -NotePropertyValue ([bool] $pair[1]) -Force
+    if ('index' -in $Edited) {
+        $fileIndex = & $child $Settings 'fileIndex'
+        $fileIndex | Add-Member -NotePropertyName autoStart -NotePropertyValue ([bool] $Options.index) -Force
+    }
+    $map = @{index='files'; browserTabs='tabs'; clipboard='clipboard'}
+    foreach ($name in $Edited) {
+        if (!$map.ContainsKey($name)) { continue }
+        $providers = & $child (& $child $Settings 'search') 'providers'
+        $providers | Add-Member -NotePropertyName $map[$name] -NotePropertyValue ([bool] $Options.$name) -Force
     }
     return $Settings
 }
@@ -791,7 +879,7 @@ function Get-WindowsExplorer {
 }
 
 function Get-InstalledWidgetManifest([string] $Source, [string] $PackPath, [string] $ExplorerPath, [string] $Version) {
-    $manifest = Get-Content -LiteralPath $Source -Raw | ConvertFrom-Json
+    $manifest = Read-SetupJson $Source
     $manifest.version = $Version
     foreach ($widget in $manifest.widgets) {
         if (!$widget.PSObject.Properties['privileges'] -or !$widget.privileges.PSObject.Properties['shellCommands']) { continue }
@@ -802,6 +890,13 @@ function Get-InstalledWidgetManifest([string] $Source, [string] $PackPath, [stri
                 [IO.Path]::GetFileName($command.program) -eq 'explorer.exe') {
                 $command.program = $ExplorerPath
             }
+        }
+    }
+    foreach ($name in 'bar','storage-activity','network-activity') {
+        $expected = if ($name -eq 'bar') { Join-Path $PackPath 'zebar-cpu-collector.exe' } else { $ExplorerPath }
+        $entry = @($manifest.widgets | Where-Object name -eq $name)
+        if ($entry.Count -ne 1 -or @($entry[0].privileges.shellCommands | Where-Object { $_.program -ceq $expected }).Count -ne 1) {
+            throw "Missing local shell permission for widget '$name'. Rebuild the widget bundle."
         }
     }
     return $manifest
@@ -821,12 +916,36 @@ function Set-WidgetExplorerPath([string] $Dist, [string] $ExplorerPath) {
 }
 
 function Assert-WidgetEntries($Manifest, [string] $Dist) {
+    $required = @{bar='bar'; 'cpu-activity'='panel'; 'ram-activity'='ram'; 'gpu-activity'='gpu'
+        'storage-activity'='storage'; 'network-activity'='network'; clock='clock'; windows='windows'; settings='settings'}
+    foreach ($name in $required.Keys) {
+        $entries = @($Manifest.widgets | Where-Object name -eq $name)
+        if ($entries.Count -ne 1 -or $entries[0].htmlPath -cne "./dist/$($required[$name]).html") {
+            throw "Missing or incompatible widget '$name'. Include the matching zpack.json."
+        }
+    }
     foreach ($widget in $Manifest.widgets) {
         if ($widget.htmlPath -notmatch '^\./dist/([\w-]+\.html)$' -or
             !(Test-Path -LiteralPath (Join-Path $Dist $Matches[1]) -PathType Leaf)) {
             throw "Widget '$($widget.name)' has no matching HTML in the update. Include its zpack template."
         }
     }
+}
+
+# PowerShell 5.1 can follow junctions during recursive removal. Refuse redirected targets.
+function Assert-SetupRemovalPath([string] $Path) {
+    $target = [IO.Path]::GetFullPath($Path)
+    if ($target -eq [IO.Path]::GetPathRoot($target)) { throw 'Cannot remove a drive root.' }
+    if (!(Test-Path -LiteralPath $target)) { return }
+    $item = Get-Item -LiteralPath $target -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Setup cannot remove a redirected target '$target'." }
+    $parent = if ($item.PSIsContainer) { $item.Parent } else { $item.Directory }
+    for ($current = $parent; $current; $current = $current.Parent) {
+        if ($current.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Setup cannot remove redirected files. Check '$($current.FullName)'."
+        }
+    }
+    if ($item.PSIsContainer) { Get-PlainFiles $target | Out-Null }
 }
 
 function New-ChangeStage([string] $Destination, [string] $RunId, [string] $Source) {
@@ -852,8 +971,21 @@ function Move-SetupItem([string] $Source, [string] $Destination) {
     }
     $item = Get-Item -LiteralPath $from -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Cannot move redirected item '$from'." }
-    if ($item.PSIsContainer) { [IO.Directory]::Move($from, $to) }
-    else { [IO.File]::Move($from, $to) }
+    # Process exit can precede release of the last Windows image or directory handle.
+    # Retry only access/sharing violations on a same-directory move, never an existing target.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            if ($item.PSIsContainer) { [IO.Directory]::Move($from, $to) }
+            else { [IO.File]::Move($from, $to) }
+            return
+        } catch {
+            $win32 = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($attempt -ge 20 -or $win32 -notin 5,32,33 -or (Test-Path -LiteralPath $to) -or
+                !(Test-Path -LiteralPath $from)) { throw }
+            if (!$attempt) { Write-Host "Waiting for Windows to release $from." }
+            Start-Sleep -Milliseconds 250
+        }
+    }
 }
 
 function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptblock] $BeforeRollback) {
@@ -878,7 +1010,10 @@ function Invoke-SetupSwap([object[]] $Changes, [scriptblock] $Check, [scriptbloc
             try {
                 if ($item.Installed) { Move-SetupItem $change.Destination $change.Failed }
                 if (Test-Path -LiteralPath $change.Backup) { Move-SetupItem $change.Backup $change.Destination }
-            } catch { Write-Warning "Restore failed for '$($change.Destination)'. Backup '$($change.Backup)'. $_" }
+            } catch {
+                $change | Add-Member -NotePropertyName RestoreFailed -NotePropertyValue $true -Force
+                Write-Warning "Restore failed for '$($change.Destination)'. Backup '$($change.Backup)'. $_"
+            }
         }
         throw $failure
     }

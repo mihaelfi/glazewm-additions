@@ -553,6 +553,7 @@ the GlazeWM command returned successfully. It does not verify the final foregrou
   live bar or with real disk busy time and Wi-Fi link speeds.
 
 - Changing bar height does not change GlazeWM's top gap. Adjust the gap separately for a different tiling margin.
+  [Bar improvements](backlog.md#zebar-theme-and-layout) tracks automatic spacing and visual hints.
 - Larger CPU counts scroll within the heatmap and processor grid. On short displays, CPU Activity,
   RAM Activity, and GPU Activity can scroll as a whole to reach the bottom of the process table.
 - Storage and Network Activity keep their headers visible when their drive or adapter lists scroll.
@@ -622,6 +623,9 @@ and copies of the collector executable, settings.json and timer.json ending in `
 ## Change log
 
 ### 2026-12-19
+- Prioritized narrow screens, secondary displays and window picker checks in `docs/backlog.md`.
+  Collector feedback, discovery, performance, docking, battery and spacing remain follow-ups.
+  Documentation only. No live changes or backup needed.
 - **Deployed Present mode at home.** Swapped the complete dist folder and collector, then restarted Zebar
   through GlazeWM. All 309 widget files matched the build. Verified both monitor bars, collector responses
   and preservation of the manifest and settings. Only the screen profile's lastUsed timestamp changed.

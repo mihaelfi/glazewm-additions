@@ -154,7 +154,7 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
   Properties in Explorer and fullscreen in terminals and players; Alt+D, Alt+F and Alt+V take the address bar and menus;
   launcher's Ctrl+Alt+R is AltGr+R on European layouts; a fast Alt+Shift+letter can trip the Alt+Shift input-language
   switch; Alt+Shift+Q (close) and Alt+Shift+E (exit GlazeWM) don't confirm. No duplicates; resize mode exits on Esc or
-  Enter. Listed in the backlog for a decision. The launcher's Keys cheat sheet (Alt+Space, then F1 or `!`) lists them all,
+  Enter. A choice of keyboard profiles is planned for the next release. The launcher's Keys cheat sheet (Alt+Space, then F1 or `!`) lists them all,
   and the installer's template now says so in a header comment.
 - **GlazeWM 3.10.1 leaves windows hidden when it dies.** Hidden workspaces are shell-cloaked; its watcher re-shows the
   windows after a crash or kill but doesn't uncloak them, and a new GlazeWM skips cloaked windows. GlazeLauncher now
@@ -185,6 +185,8 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 Newest first.
 
 ### 2026-12-19
+- Recorded the next release's keyboard profile choice in `docs/backlog.md`. Current bindings are unchanged.
+  Documentation only. No live changes or backup needed.
 - **Home's Alt+Space runs `GlazeSupervisor.exe --ensure`** instead of `GlazeLauncher.exe --ensure`, changed with setup's
   own `Update-GlazeConfig`. The config reloaded, and the smoke check found the binding.
 

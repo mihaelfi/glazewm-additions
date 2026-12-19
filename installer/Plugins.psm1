@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 
 # ---- browser extension (Edge and Chrome) ----
 
-$script:BrowserExtensionId = 'dbefjjpmfkaeoiojfjhlkgnhanbaijke'
+$script:BrowserExtensionId = 'lhenimkiipbjidggiclmannedelekbgd'
+$script:PreviousBrowserExtensionId = 'dbefjjpmfkaeoiojfjhlkgnhanbaijke'
 $script:BrowserHostName = 'com.glazelauncher.browser'
 $script:BrowserKeys = [ordered]@{
     Edge = @{ Exe = 'msedge.exe'; Hosts = 'Microsoft\Edge\NativeMessagingHosts'; Policies = 'Policies\Microsoft\Edge'; Page = 'edge://extensions' }
@@ -113,8 +114,9 @@ function Test-EntraJoined([string] $DsregStatus) { $DsregStatus -match '(?m)^\s*
 # How setup installs the extension in each selected, installed browser (pure). Mode: force (policy, from the CRX),
 # unpacked (setup prepares it; the user loads it once), blocked, or skipped. HostScope: user (HKCU) or machine (HKLM).
 function Get-BrowserExtensionPlan([string[]] $Selected, [string[]] $Installed, $Join, [bool] $IsAdmin, [hashtable] $Policies) {
-    $managed = $Join.Domain -or $Join.Entra -or $Join.Mdm
     foreach ($browser in $script:BrowserKeys.Keys) {
+        # Generic MDM enrollment alone does not establish off-store eligibility.
+        $managed = $Join.Domain -or ($browser -eq 'Chrome' -and $Join.Entra)
         $plan = [ordered]@{ Browser = $browser; Installed = $Installed -contains $browser; Selected = $Selected -contains $browser
             Mode = 'skipped'; HostScope = $null; Reasons = @(); Notes = @() }
         if ($plan.Installed) {
@@ -129,7 +131,6 @@ function Get-BrowserExtensionPlan([string[]] $Selected, [string[]] $Installed, $
             if ($plan.Reasons.Count) { $plan.Mode = 'blocked' }
             elseif ($managed -and $IsAdmin) {
                 $plan.Mode = 'force'
-                if ($browser -eq 'Edge' -and !$Join.Domain) { $plan.Notes += 'Edge documents force-installing outside its store for AD-joined PCs only; check that it appears' }
             } elseif ($blocks.Unpacked) {
                 $plan.Mode = 'blocked'
                 $plan.Reasons += $blocks.Unpacked
@@ -148,7 +149,7 @@ function Get-BrowserExtensionPlan([string[]] $Selected, [string[]] $Installed, $
 function Format-BrowserExtensionPlan($Plan) {
     foreach ($p in $Plan) {
         $what = if (!$p.Installed) { 'not installed' }
-            elseif ($p.Mode -eq 'force') { 'force-install through policy (no steps for the user)' }
+            elseif ($p.Mode -eq 'force') { 'request installation through policy, then verify in the browser' }
             elseif ($p.Mode -eq 'unpacked') { "load it once in $($script:BrowserKeys[$p.Browser].Page) (Developer mode, Load unpacked)" }
             elseif ($p.Mode -eq 'blocked') { 'blocked: ' + ($p.Reasons -join '; ') }
             else { $p.Mode }
@@ -229,6 +230,10 @@ function Set-BrowserForceInstall([string] $SoftwareRoot, [string] $Browser, [str
     $item = Get-Item -LiteralPath $key
     $entry = "$($script:BrowserExtensionId);$UpdateUrl"
     $name = $item.GetValueNames() | Where-Object { ([string] $item.GetValue($_)).StartsWith("$($script:BrowserExtensionId);") } | Select-Object -First 1
+    # Migrate only the entry for our own local feed. Leave IT's URLs untouched.
+    if (!$name -and $UpdateUrl -like 'file:///*') {
+        $name = $item.GetValueNames() | Where-Object { $item.GetValue($_) -eq "$($script:PreviousBrowserExtensionId);$UpdateUrl" } | Select-Object -First 1
+    }
     if (!$name) {
         $used = @($item.GetValueNames() | ForEach-Object { $_ -as [int] } | Where-Object { $_ })
         $next = 1

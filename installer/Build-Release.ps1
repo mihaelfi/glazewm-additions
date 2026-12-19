@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory)] [version] $ReleaseVersion,
     # The browser extension's private key (PEM), kept outside every repository.
-    [Parameter(Mandatory)] [string] $ExtensionKey,
+    [string] $ExtensionKey,
+    [string] $SignedBrowserCrx,
     # The runtime versions of the WebView2 and VC++ offline installers in -DependenciesDirectory.
     [Parameter(Mandatory)] [version] $WebViewVersion,
     [Parameter(Mandatory)] [version] $VcRuntimeVersion,
@@ -19,6 +20,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ([bool]$ExtensionKey -eq [bool]$SignedBrowserCrx) { throw 'Specify exactly one of -ExtensionKey or -SignedBrowserCrx.' }
 $repo = Split-Path -Parent $PSScriptRoot
 if (!$PluginsRepository) { $PluginsRepository = Join-Path (Split-Path -Parent $repo) 'glazelauncher-plugins' }
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot "out\full-$ReleaseVersion" }
@@ -74,7 +76,7 @@ foreach ($folder in @((Join-Path $repo 'zebar-cpu'), (Join-Path $PluginsReposito
 
 & (Join-Path $PSScriptRoot 'New-Bundle.ps1') -ReleaseVersion $ReleaseVersion -OutputDirectory $output -Include Full `
     -DependenciesDirectory $DependenciesDirectory -LauncherPublish $publish -WebViewVersion $WebViewVersion `
-    -VcRuntimeVersion $VcRuntimeVersion -PluginsRepository $PluginsRepository -ExtensionKey $ExtensionKey
+    -VcRuntimeVersion $VcRuntimeVersion -PluginsRepository $PluginsRepository -ExtensionKey $ExtensionKey -SignedBrowserCrx $SignedBrowserCrx
 
 $zip = Join-Path (Split-Path -Parent $output) "GlazeDesktop-$ReleaseVersion-x64.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }

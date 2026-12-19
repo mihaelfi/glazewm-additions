@@ -12,6 +12,11 @@ function Assert($Passed, $Message) {
 $root = Join-Path ([IO.Path]::GetTempPath()) ('glazedesk-test-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($root)
 
+$self = Get-Process -Id $PID
+Assert ((Get-SetupProcessPath $self) -eq $self.Path) 'The running process matches its executable.'
+Assert ((Get-SetupProcessPath ([pscustomobject] @{ Id = $PID; Path = $null })) -eq $self.Path) 'Limited query finds the image when PowerShell cannot read Path.'
+Assert (!(Get-SetupProcessPath ([pscustomobject] @{ Id = 0; Path = $null }))) 'An inaccessible process must not match by name alone.'
+
 $prefs = Join-Path $root 'clipboard-settings.json'
 Assert (!(Get-ClipboardRestartWarning $prefs $false)) 'Default settings keep history'
 Set-Content -LiteralPath $prefs -Value '{"clipboard":{"keepAfterRestart":false}}'
@@ -179,6 +184,30 @@ try {
 Assert (Test-Path -LiteralPath (Join-Path $dist 'old.html')) 'Rollback did not restore dist.'
 Assert ((Get-Content -LiteralPath $prefs) -eq 'saved preferences') 'Setup changed user preferences.'
 
+# Simulate an image handle that outlives process shutdown. No processes are killed.
+Add-Type -TypeDefinition @'
+using System.IO;
+using System.Threading;
+public static class GlazeTestHandle {
+    public static void Hold(string path) {
+        var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(650); stream.Dispose(); });
+    }
+}
+'@
+$held = Join-Path $root 'held.txt'
+$released = Join-Path $root 'released.txt'
+Set-Content -LiteralPath $held -Value 'unchanged'
+[GlazeTestHandle]::Hold($held)
+Move-SetupItem $held $released
+Assert ((Get-Content -LiteralPath $released) -eq 'unchanged') 'A transient file lock must not fail a swap.'
+Assert-SetupRemovalPath $released
+Assert-SetupRemovalPath $dist
+try {
+    Assert-SetupRemovalPath ([IO.Path]::GetPathRoot($root))
+    throw 'Expected drive root rejection.'
+} catch { if ($_.Exception.Message -ne 'Cannot remove a drive root.') { throw } }
+
 $requirements = @([pscustomobject] @{ id = 'widgets'; requires = [pscustomobject] @{ collector = '1.0.0' } })
 Assert-SetupDependencies $requirements @{ collector = '1.0.0' }
 try {
@@ -249,7 +278,9 @@ Assert ($p.Edge.Mode -eq 'force' -and $p.Chrome.Mode -eq 'force') 'A domain-join
 $p = PlanFor $domain $false
 Assert ($p.Edge.Mode -eq 'unpacked' -and ($p.Edge.Notes -join ' ') -like '*administrator*') 'Without administrator rights a domain PC loads it unpacked and says why.'
 $p = PlanFor $entra $true
-Assert ($p.Edge.Mode -eq 'force' -and ($p.Edge.Notes -join ' ') -like '*AD-joined*') 'Entra-only Edge force-installs with a caveat.'
+Assert ($p.Edge.Mode -eq 'unpacked' -and $p.Chrome.Mode -eq 'force') 'Entra alone is a policy candidate only for Chrome.'
+$p = PlanFor ([pscustomobject] @{Domain=$false; Entra=$false; Mdm=$true}) $true
+Assert ($p.Edge.Mode -eq 'unpacked' -and $p.Chrome.Mode -eq 'unpacked') 'Generic MDM alone does not establish off-store eligibility.'
 $p = PlanFor $noJoin $false @{ Edge = @{ ExtensionDeveloperModeSettings = 1 } }
 Assert ($p.Edge.Mode -eq 'blocked' -and $p.Chrome.Mode -eq 'unpacked') 'A policy blocks only its own browser.'
 $p = PlanFor $domain $true @{ Edge = @{ ExtensionDeveloperModeSettings = 1 } }
@@ -295,7 +326,9 @@ try {
     $forcelist = "$machine\Policies\Google\Chrome\ExtensionInstallForcelist"
     $null = New-Item -Path $forcelist -Force
     $null = New-ItemProperty -LiteralPath $forcelist -Name '1' -Value 'aaaabbbbccccddddeeeeffffgggghhhh;https://example.org/updates.xml'
+    $null = New-ItemProperty -LiteralPath $forcelist -Name '2' -Value 'dbefjjpmfkaeoiojfjhlkgnhanbaijke;file:///C:/ProgramData/GlazeLauncher/browser/updates.xml'
     Set-BrowserForceInstall $machine 'Chrome' 'file:///C:/ProgramData/GlazeLauncher/browser/updates.xml'
+    Assert ((Get-Item -LiteralPath $forcelist).GetValue('2') -eq "$extensionId;file:///C:/ProgramData/GlazeLauncher/browser/updates.xml") 'The previous local identity migrates in place.'
     Set-BrowserForceInstall $machine 'Chrome' 'file:///C:/ProgramData/GlazeLauncher/browser/updates2.xml'
     $item = Get-Item -LiteralPath $forcelist
     Assert (@($item.GetValueNames()).Count -eq 2) 'One entry of ours next to the organization''s.'
@@ -335,6 +368,14 @@ $keyPath = Join-Path $root 'test-key.pem'
 [IO.File]::WriteAllText($keyPath, "-----BEGIN PRIVATE KEY-----`n" + [Convert]::ToBase64String($pkcs8, 'InsertLineBreaks') + "`n-----END PRIVATE KEY-----`n")
 $extension = Join-Path $root 'extension'
 $null = [IO.Directory]::CreateDirectory((Join-Path $extension 'lib'))
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    # Keep the fixture independent of any repository surrounding the temp directory.
+    $previousGitDir = $env:GIT_DIR
+    try {
+        $env:GIT_DIR = Join-Path $extension 'missing-git-dir'
+        Assert ($null -eq (Get-GitSource $extension)) 'An extracted extension has no source commit.'
+    } finally { $env:GIT_DIR = $previousGitDir }
+}
 Set-Content -LiteralPath (Join-Path $extension 'lib\a.js') -Value 'export const a = 1;'
 Write-SetupJson (Join-Path $extension 'manifest.json') @{ manifest_version = 3; name = 'Test'; version = '1.2.3' }
 try {
@@ -361,6 +402,19 @@ $bytes = [IO.File]::ReadAllBytes((Join-Path $root 'a.crx'))
 $bytes[$bytes.Length - 30] = $bytes[$bytes.Length - 30] -bxor 0xFF
 [IO.File]::WriteAllBytes((Join-Path $root 'tampered.crx'), $bytes)
 Assert (!(Read-ExtensionCrx (Join-Path $root 'tampered.crx')).SignatureValid) 'A changed package does not verify.'
+Assert ((Get-ExtensionSourceId $extension) -ceq $id) 'The unpacked identity matches the CRX.'
+Assert-ExtensionCrx $extension (Join-Path $root 'a.crx') $id
+foreach ($case in @(@('tampered.crx', $id), @('a.crx', 'wrong-id'))) {
+    try {
+        Assert-ExtensionCrx $extension (Join-Path $root $case[0]) $case[1]
+        throw 'Expected signature or identity failure.'
+    } catch { if ($_.Exception.Message -notlike '*Invalid browser extension signature*') { throw } }
+}
+Set-Content -LiteralPath (Join-Path $extension 'lib\a.js') -Value 'export const a = 2;'
+try {
+    Assert-ExtensionCrx $extension (Join-Path $root 'a.crx') $id
+    throw 'Expected changed source rejection.'
+} catch { if ($_.Exception.Message -notlike '*does not match the unpacked*') { throw } }
 $rsa.Dispose()
 $cng.Dispose()
 
@@ -663,27 +717,61 @@ $failedTwice = $false
 try { $null = New-ReleaseZip $zipSource $releaseZip } catch { $failedTwice = $true }
 Assert $failedTwice 'The release ZIP never overwrites an existing file.'
 
-# Install.cmd and Check-GlazeInstall.cmd clear the internet mark of a downloaded ZIP's files before running PowerShell.
-$unblockCommands = @(foreach ($cmd in @('Install.cmd', 'diagnostics\Check-GlazeInstall.cmd', 'diagnostics\Smoke-Check.cmd')) {
-    $line = Get-Content -LiteralPath (Join-Path $PSScriptRoot $cmd) | Where-Object { $_ -like '*Unblock-File*' }
-    Assert (@($line).Count -eq 1 -and $line -match '-Command "(.+)"\s*$') "$cmd must run one unblock command."
-    $Matches[1]
-})
-Assert (@($unblockCommands | Select-Object -Unique).Count -eq 1) 'Install.cmd and the diagnostics must unblock the same way.'
-$marked = Join-Path $root 'downloaded'
-$null = New-Item -ItemType Directory -Force -Path (Join-Path $marked 'payload')
-$markedFile = Join-Path $marked 'payload\Install.ps1'
-[IO.File]::WriteAllText($markedFile, '# test')
-Set-Content -LiteralPath $markedFile -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
-Assert (@(Get-Item -LiteralPath $markedFile -Stream * | Where-Object { $_.Stream -eq 'Zone.Identifier' }).Count -eq 1) 'The test file must carry the internet mark.'
-$savedSetupDir = $env:GLAZE_SETUP_DIR
-$env:GLAZE_SETUP_DIR = "$marked\"
+# Read-only plans never remove the download mark. Exercise the actual .cmd on a component with no registration.
+foreach ($cmd in 'Install.cmd','Uninstall.cmd','diagnostics\Check-GlazeInstall.cmd','diagnostics\Smoke-Check.cmd') {
+    Assert (!(Select-String -LiteralPath (Join-Path $PSScriptRoot $cmd) -SimpleMatch 'Unblock-File' -Quiet)) 'Wrappers must not recursively unblock files.'
+}
+$settingsFixture = Join-Path $root 'preferences.json'
+$sample = ConvertFrom-Json '{"alias":"\u05e9\u05dc\u05d5\u05dd caf\u00e9 \u6771\u4eac \ud83c\udf0e a''b","search":{"providers":{"clipboard":true,"tabs":false,"files":false}},"fileIndex":{"autoStart":false},"clipboard":{"keepAfterRestart":true}}'
+Write-SetupJson $settingsFixture $sample
+$live = Get-EffectiveOptions (Get-SetupOptions -Defaults) $settingsFixture "$root\absent.json"
+Assert ($live.clipboard -and !$live.browserTabs -and !$live.index) 'Use live preferences instead of stale setup answers.'
+Set-SetupChoices $live ([pscustomobject]@{index=$true})
+$patch = Update-LauncherPreferences (Read-SetupJson $settingsFixture) $live @('index')
+Write-SetupJson $settingsFixture $patch
+$again = Read-SetupJson $settingsFixture
+Assert ($again.alias -ceq $sample.alias -and $again.search.providers.clipboard -and !$again.search.providers.tabs -and $again.fileIndex.autoStart) 'UTF8 and untouched providers survive an indexing change.'
+Assert (Get-ClipboardRestartWarning $settingsFixture $true) 'Turning off retained clipboard needs consent, even before starting a stopped launcher.'
+[IO.File]::WriteAllBytes($settingsFixture,[byte[]](0x7b,0xff,0x7d))
+try { $null = Read-SetupJson $settingsFixture; throw 'Expected invalid UTF8 rejection' } catch { if ($_.Exception.Message -notlike 'Cannot read UTF-8*') {throw} }
+$orphan = ConvertFrom-Json '{"options":{"zebar":false},"versions":{},"widgetRequires":{"collector":"1.0.5"},"builds":{"widgets":{},"collector":{}}}'
+Repair-WidgetRecord $orphan
+Assert (!$orphan.widgetRequires.PSObject.Properties['collector'] -and !$orphan.builds.PSObject.Properties['widgets']) 'Removed widgets cannot block future updates.'
+$orphan.versions | Add-Member widgets '1.0.5'
+$orphan.widgetRequires | Add-Member collector '1.0.5'
+Repair-WidgetRecord $orphan
+Assert ($orphan.widgetRequires.collector -eq '1.0.5') 'A hidden bar retains its dependencies.'
+$gapFile = Join-Path $root 'managed.yaml'
+$noBar = Get-SetupOptions -Defaults
+$noBar.zebar=$false
+[IO.File]::WriteAllText($gapFile,(Get-GlazeConfig $noBar 'C:\zebar.exe'))
+foreach ($h in 34,38,52) {
+    $next = Update-GlazeConfig $gapFile '' -ManagedGap 20 -TargetGap ($h+16)
+    Assert ((Get-TopGapMatch $next.Text).Value -eq [string]($h+16)) 'Managed gap follows bar height.'
+}
+Assert ((Get-TopGapMatch (Update-GlazeConfig $gapFile '' -ManagedGap 52 -TargetGap 54).Text).Value -eq '20') 'Do not overwrite a customized gap.'
+$old = Read-SetupJson $templatePath
+$old.widgets = @($old.widgets | Where-Object name -ne 'windows')
+try { Assert-WidgetEntries $old $build; throw 'Expected missing picker rejection' } catch { if ($_.Exception.Message -notlike '*incompatible widget*') {throw} }
+
+$badPermission = Read-SetupJson $templatePath
+$badPermission.widgets[0].privileges.shellCommands[0].program = 'C:\other\collector.exe'
+Write-SetupJson "$root\bad-permission.json" $badPermission
 try {
-    & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -Command $unblockCommands[0]
-    $unblockExit = $LASTEXITCODE
-} finally { $env:GLAZE_SETUP_DIR = $savedSetupDir }
-Assert ($unblockExit -in 0, 5) "The unblock command must end with 0, or 5 under a signed-only policy (got $unblockExit)."
-Assert (@(Get-Item -LiteralPath $markedFile -Stream * | Where-Object { $_.Stream -eq 'Zone.Identifier' }).Count -eq 0) 'The unblock step must clear the internet mark.'
+    $null = Get-InstalledWidgetManifest "$root\bad-permission.json" $root $explorer '1.0.9'
+    throw 'Expected invalid collector permission rejection.'
+} catch { if ($_.Exception.Message -notlike 'Missing local shell permission*') {throw} }
+foreach ($invalid in '{"clipboard":"false"}','{"allowClipboardLoss":true}','{"barHeight":80}','{"browserExtension":["Other"]}') {
+    try { Set-SetupChoices $live (ConvertFrom-Json $invalid); throw 'Invalid option accepted.' }
+    catch { if ($_.Exception.Message -notlike 'Invalid setup option*') { throw } }
+}
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+[xml]$layout = [IO.File]::ReadAllText("$PSScriptRoot\Wizard.xaml")
+$wizard = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout))
+foreach ($control in 'Welcome','Check','Choose','Review','Run','Finish','Recommended','All','None','Undo','Loss','Trust','ConfirmRemove','Next') {
+    Assert ($null -ne $wizard.FindName($control)) "Missing wizard element $control."
+}
+$wizard.Close()
 
 # The scripts shipped in the bundle parse in Windows PowerShell 5.1, which reads a file without a BOM as ANSI: keep their
 # code ASCII (comments may use other characters).
@@ -696,5 +784,5 @@ foreach ($script in Get-ChildItem -Path $PSScriptRoot -Recurse -File -Include *.
         Assert (!@($parseErrors).Count) "$($script.Name) must parse: $(@($parseErrors) | Select-Object -First 1)"
     }
 }
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the Start menu shortcut, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, the unblock step, and that the shipped scripts parse in Windows PowerShell 5.1.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the Start menu shortcut, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, read-only wrappers and upgrade safety, and that the shipped scripts parse in Windows PowerShell 5.1.'
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

@@ -6,6 +6,14 @@ param(
     [string] $BundleDirectory,
     [switch] $Defaults,
     [switch] $PlanOnly,
+    [switch] $PackageOnly,
+    [switch] $Json,
+    [switch] $PassThru,
+    [string] $OptionsFile,
+    [pscustomobject] $Choices,
+    [string] $ExpectedSignature,
+    [switch] $AdoptExisting,
+    [switch] $ApproveTrustRepair,
     [switch] $AllowClipboardLoss,
     [switch] $ReplaceGlazeConfig,
     # Asks the wizard's questions again on an installed PC, with the saved answers as defaults, and applies the changes.
@@ -95,7 +103,7 @@ function Get-VendorVersion($Id) {
 function Get-VendorProduct($Id) {
     $uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
     foreach ($product in Get-ItemProperty -Path $uninstall -ErrorAction SilentlyContinue) {
-        if ($product.PSObject.Properties['DisplayName'] -and $product.DisplayName -like "$Id*" -and
+        if ($product.PSObject.Properties['DisplayName'] -and $product.DisplayName -eq $Id -and
             $product.PSObject.Properties['DisplayVersion']) {
             $product
         }
@@ -109,7 +117,7 @@ function Invoke-ElevatedInstaller([string] $Exe, [string] $Arguments, [string] $
         $process.WaitForExit()
         $exitCode = $process.ExitCode
     } finally { $process.Dispose() }
-    if ($exitCode -in @(1641, 3010)) { throw "$Name requires a reboot. Restart Windows and run the installer again." }
+    if ($exitCode -in @(1641, 3010)) { $report.reboot = $true; throw "$Name requires a reboot. Restart Windows and run the installer again." }
     if ($exitCode -ne 0) { throw "$Name installer returned exit code $exitCode." }
 }
 
@@ -225,7 +233,8 @@ function Remove-BrowserRegistration($Context, [string[]] $Browsers) {
 
 # Removes the extension completely: every browser's registration, then its files.
 function Remove-BrowserExtensionSetup($Context) {
-    $result = Remove-BrowserRegistration $Context @(Get-SupportedBrowsers)
+    foreach ($path in $browserDir,$browserHostDir,$machineBrowserDir) { Assert-SetupRemovalPath $path }
+    $result = Remove-BrowserRegistration $Context $previousBrowsers
     $removed = @($result.Removed)
     $left = @($result.Left)
     if (Test-Path -LiteralPath $machineBrowserDir) {
@@ -235,16 +244,16 @@ function Remove-BrowserExtensionSetup($Context) {
     if (Test-Path -LiteralPath $browserDir) { Remove-Item -LiteralPath $browserDir -Recurse -Force; $removed += $browserDir }
     if (Test-Path -LiteralPath $browserHostDir) {
         try { Remove-Item -LiteralPath $browserHostDir -Recurse -Force -ErrorAction Stop; $removed += $browserHostDir }
-        catch { Write-Warning "$browserHostDir is in use (a browser has the extension open); delete it after closing the browser." }
+        catch { throw "Close the browser, then retry removing $browserHostDir." }
     }
     foreach ($item in $removed) { Write-Host "Removed $item." }
-    if ($left.Count) { Write-Warning ('Run setup as administrator to remove ' + ($left -join ', ') + '.') }
+    if ($left.Count) { throw ('Run setup as administrator to remove ' + ($left -join ', ') + '.') }
     Write-Host 'Remove GlazeLauncher in edge://extensions or chrome://extensions where it was loaded unpacked; a force-installed copy goes by itself.'
 }
 
 function Get-AppProcess([string] $Path) {
     $name = [IO.Path]::GetFileNameWithoutExtension($Path)
-    Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.Path -eq $Path }
+    Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and (Get-SetupProcessPath $_) -eq $Path }
 }
 
 function Wait-Setup([scriptblock] $Condition, [string] $Description, [scriptblock] $Alive, [int] $Timeout = $StartupTimeout) {
@@ -268,16 +277,6 @@ function Test-Glaze {
     try {
         return (Invoke-SetupCommand $glazeCli 'query app-metadata' 2000) -eq 0
     } catch { return $false }
-}
-
-function Confirm-LauncherStop([bool] $TurningOff) {
-    if (!(Get-AppProcess $launcherExe)) { return $true }
-    $warning = Get-ClipboardRestartWarning $launcherSettings $TurningOff
-    if (!$warning) { return $true }
-    Write-Warning $warning
-    if ($PlanOnly -or $AllowClipboardLoss) { return $true }
-    if ($Defaults -or $Force) { throw 'Setup stopped before changing anything. Use -AllowClipboardLoss to accept losing clipboard history.' }
-    return "$(Read-Host 'Continue and risk losing clipboard history? [y/N]')".Trim() -in @('y', 'yes')
 }
 
 function Stop-Launcher {
@@ -385,9 +384,16 @@ function Set-StartupEntry([bool] $Enabled) {
 
 function Read-SetupState {
     if (!(Test-Path -LiteralPath $statePath)) { return $null }
-    $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+    $state = Read-SetupJson $statePath
     if ($state.format -ne 1) { throw 'This installer does not recognize the existing setup state.' }
     $null = Complete-SetupOptions $state.options
+    if (!$state.PSObject.Properties['runId'] -or !$state.runId -or !$state.versions.PSObject.Properties['launcher']) {
+        throw 'Incomplete installation record. Restore a known installation.json backup before continuing.'
+    }
+    if ($state.PSObject.Properties['ownerSid'] -and $state.ownerSid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+        throw 'This installation belongs to another Windows account.'
+    }
+    Repair-WidgetRecord $state
     return $state
 }
 
@@ -403,11 +409,41 @@ function Invoke-Uninstall {
     $parts = Resolve-UninstallComponents $UninstallComponent
     $all = 'Launcher' -in $parts
     $state = Read-SetupState
+    if (!$state) { throw 'No managed installation record. Uninstall cannot remove manually managed files.' }
+    $null = Assert-SetupIdentity
+    $ownedProducts = Get-SetupField $state 'ownedProducts'
+    $report.operation = 'remove'
+    $report.current = $state.options
+    $previousBrowsers = @($state.options.browserExtension)
+    $parts = @($parts | Where-Object {
+        switch ($_) {
+            'Browser' { [bool]$state.versions.PSObject.Properties['browser'] }
+            'VsCode' { [bool]$state.versions.PSObject.Properties['vscode'] }
+            'Bar' { [bool]$state.versions.PSObject.Properties['widgets'] }
+            'Index' { [bool]$state.versions.PSObject.Properties['index'] }
+            'Startup' { [bool]$state.options.autostart }
+            default { $true }
+        }
+    })
+    if (!$parts.Count) { throw 'None of the selected components is owned by this installation.' }
+    $report.actions = @($parts)
+    $report.signature += '|remove|' + ($parts -join ',') + "|$RemoveUserData|$RemoveVendorApps"
     $paths = @{
         BrowserDir = $browserDir; BrowserHostDir = $browserHostDir; PackDir = $packDir; IndexDir = $indexDir; IndexData = $indexData
         LauncherDir = $launcherDir; LauncherData = $launcherData; StartMenuShortcut = $launcherShortcut
     }
+    $managedGap = Get-SetupField $state 'managedGap'
+    $targetGap = $null
+    if (!$all -and 'Bar' -in $parts -and (Test-Path -LiteralPath $glazeConfig)) {
+        $gap = Get-TopGapMatch ([IO.File]::ReadAllText($glazeConfig))
+        if ($gap -and $null -ne $managedGap -and [int]$gap.Value -eq $managedGap) {
+            $targetGap = Get-ManagedTopGap @{zebar=$false}
+            $report.gap = if ($targetGap -eq $managedGap) { "Top gap stays at $targetGap px." } else { "Top gap changes from $managedGap to $targetGap px." }
+        } else { $report.gap = 'Custom top gap preserved.' }
+        Write-Host $report.gap
+    }
     $targets = Get-UninstallTargets $parts $paths ([bool] $RemoveUserData)
+    foreach ($path in $targets.Remove) { Assert-SetupRemovalPath $path }
     $context = if ('Browser' -in $parts) { Get-BrowserSetupContext } else { $null }
     $vsCode = if ('VsCode' -in $parts) { Find-VsCode } else { $null }
     $runId = [guid]::NewGuid().ToString('N').Substring(0, 6) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
@@ -428,27 +464,41 @@ function Invoke-Uninstall {
     if ($all) {
         if (Test-Path -LiteralPath $glazeConfig) { Write-Host "  - the GlazeWM config (moved to config.yaml.before-uninstall-$runId; GlazeWM writes its default config at its next start)" }
         Write-Host "  - setup's record of the installation ($statePath)"
-        if ($RemoveVendorApps) { Write-Host '  - the GlazeWM and Zebar apps (Windows asks for administrator approval)' }
+        if ($RemoveVendorApps) { Write-Host '  - only matching GlazeWM and Zebar MSI products installed by this setup (administrator approval)' }
     }
     $kept = @($targets.Keep | Where-Object { Test-Path -LiteralPath $_ })
     if ($kept.Count) {
         Write-Host 'User data stays (add -RemoveUserData to remove it too):'
         foreach ($path in $kept) { Write-Host "  - $path" }
     }
-    if ($all -and !(Confirm-LauncherStop $false)) { Write-Host 'Nothing was removed.'; return }
-    if ($PlanOnly) { return }
-
-    $null = Assert-SetupIdentity
-    if (!$Force) {
-        if ("$(Read-Host 'Remove these? [y/N]')".Trim() -notin @('y', 'yes')) { Write-Host 'Nothing was removed.'; return }
+    if ($all -and !$AllowClipboardLoss) {
+        $report.clipboardWarning = [string](Get-ClipboardRestartWarning $launcherSettings $false)
+        if ($RemoveUserData -and (Test-Path -LiteralPath $launcherData)) {
+            $report.clipboardWarning = 'Removing user data deletes saved settings, history and clipboard items.'
+        }
+        if ($report.clipboardWarning -and ($PlanOnly -or $PassThru -or $Json -or $Force -or $Defaults)) {
+            $report.status = 'needs-input'
+            $report.reason = "$($report.clipboardWarning) Confirm with -AllowClipboardLoss."
+            return
+        }
+        if ($report.clipboardWarning) {
+            Write-Warning $report.clipboardWarning
+            if ("$(Read-Host 'Accept this data loss? [y/N]')".Trim() -notin 'yes','y') { $report.status='cancelled'; return }
+        }
     }
-
+    if ($PlanOnly) { $report.status='ready'; return }
+    if (!$Force) {
+        if ($Json -or $PassThru) { throw 'Confirm removal explicitly before applying.' }
+        if ("$(Read-Host 'Remove these? [y/N]')".Trim() -notin @('y','yes')) { $report.status='cancelled'; return }
+    }
+    Start-Operation
+    Save-Phase 'removing'
     $failures = [Collections.Generic.List[string]]::new()
     $step = {
         param([string] $Name, [scriptblock] $Action)
         try { & $Action } catch { $failures.Add("${Name}: $($_.Exception.Message)"); Write-Warning "${Name}: $($_.Exception.Message)" }
     }
-    if ($all -and $RemoveVendorApps -and (Test-Glaze)) {
+    if ($all -and $RemoveVendorApps -and (Get-SetupField $ownedProducts glazewm) -and (Test-Glaze)) {
         & $step 'Stopping GlazeWM' {
             $null = Invoke-SetupCommand $glazeCli 'command wm-exit' 5000
             Wait-Setup { !(Get-AppProcess $glazeExe) } 'GlazeWM to exit' -Timeout 20
@@ -473,11 +523,11 @@ function Invoke-Uninstall {
     if ('Bar' -in $parts) {
         if (!$all -and (Test-Path -LiteralPath $glazeConfig)) {
             & $step 'The GlazeWM config' {
-                $plan = Update-GlazeConfig $glazeConfig '' $false $zebarExe -SkipIgnoreRules
+                $plan = Update-GlazeConfig $glazeConfig '' $false $zebarExe -SkipIgnoreRules -ManagedGap $managedGap -TargetGap $targetGap
                 foreach ($warning in $plan.ZebarWarnings) { Write-Warning "GlazeWM config: $warning" }
-                if ($plan.ZebarChanged) {
+                if ($plan.Changed) {
                     Copy-Item -LiteralPath $glazeConfig -Destination "$glazeConfig.before-uninstall-$runId"
-                    $null = Update-GlazeConfig "$glazeConfig.before-uninstall-$runId" $glazeConfig $false $zebarExe -SkipIgnoreRules
+                    $null = Update-GlazeConfig "$glazeConfig.before-uninstall-$runId" $glazeConfig $false $zebarExe -SkipIgnoreRules -ManagedGap $managedGap -TargetGap $targetGap
                     Write-Host "Removed Zebar from the GlazeWM config (backup: config.yaml.before-uninstall-$runId)."
                     if (Test-Glaze) { $null = Invoke-SetupCommand $glazeCli 'command wm-reload-config' 5000 }
                 }
@@ -486,7 +536,7 @@ function Invoke-Uninstall {
         if (Test-Path -LiteralPath $zebarSettings) {
             & $step 'Zebar''s startup list' {
                 Copy-Item -LiteralPath $zebarSettings -Destination "$zebarSettings.before-uninstall-$runId"
-                Write-SetupJson $zebarSettings (Set-ZebarStartupConfig (Get-Content -LiteralPath $zebarSettings -Raw | ConvertFrom-Json) $false)
+                Write-SetupJson $zebarSettings (Set-ZebarStartupConfig (Read-SetupJson $zebarSettings) $false)
             }
         }
     }
@@ -504,7 +554,9 @@ function Invoke-Uninstall {
         }
         if ($RemoveVendorApps) {
             foreach ($id in @('zebar', 'glazewm')) {
-                foreach ($product in @(Get-VendorProduct $id)) {
+                $ownedCode = Get-SetupField $ownedProducts $id
+                if (!$ownedCode) { continue }
+                foreach ($product in @(Get-VendorProduct $id | Where-Object PSChildName -eq $ownedCode)) {
                     & $step "Uninstalling $($product.DisplayName)" {
                         $code = $product.PSChildName
                         if ($code -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw 'Not a Windows Installer product; remove it in Settings > Apps.' }
@@ -514,22 +566,32 @@ function Invoke-Uninstall {
                 }
             }
         }
-        foreach ($path in @($statePath, "$statePath.lock")) {
+        if (!$failures.Count) {
+            $path = $statePath
             if (Test-Path -LiteralPath $path) { & $step 'Setup''s record' { Remove-Item -LiteralPath $path -Force } }
         }
-    } elseif ($state) {
+    } elseif (!$failures.Count) {
         & $step 'Setup''s record' {
             $options = $state.options
             if ('Startup' -in $parts) { $options.autostart = $false }
             if ('Browser' -in $parts) { $options.browserExtension = @() }
             if ('VsCode' -in $parts) { $options.vscodeExtension = $false }
-            if ('Bar' -in $parts) { $options.zebar = $false }
+            if ('Bar' -in $parts) {
+                $options.zebar = $false
+                if ($state.PSObject.Properties['managedGap']) { $state.managedGap = $targetGap }
+            }
             if ('Index' -in $parts) { $options.index = $false; $options.indexInstalled = $false }
             $gone = @{ Browser = @('browser'); VsCode = @('vscode'); Bar = @('widgets', 'collector'); Index = @('index') }
             foreach ($part in $parts) {
                 if (!$gone.ContainsKey($part)) { continue }
                 foreach ($id in $gone[$part]) { if ($state.versions.PSObject.Properties[$id]) { $state.versions.PSObject.Properties.Remove($id) } }
             }
+            if ($state.PSObject.Properties['builds']) {
+                foreach ($id in @($state.builds.PSObject.Properties | ForEach-Object Name)) {
+                    if (!$state.versions.PSObject.Properties[$id]) { $state.builds.PSObject.Properties.Remove($id) }
+                }
+            }
+            Repair-WidgetRecord $state
             Write-SetupJson $statePath $state
         }
     }
@@ -537,9 +599,69 @@ function Invoke-Uninstall {
     if ($all -and !$RemoveVendorApps -and (Get-AppProcess $glazeExe)) {
         Write-Host 'GlazeWM keeps running until you sign out or press Alt+Shift+E; it starts with its default config next time.'
     }
+    $report.status='removed'
+    foreach ($part in $parts) { $report.components[$part]='removed' }
+    Save-Phase 'removed'
     Write-Host 'Uninstall finished.'
 }
 
+# One versioned result for console automation and the graphical wizard.
+$report = [ordered]@{
+    format=1; status='checking'; reason=''; mediaVerified=$false; operation='install'
+    current=$null; proposed=$null; edits=@(); actions=@(); skipped=@(); issues=@()
+    prerequisites=@(); browsers=@(); editor=$false; existingConfig=$false; clipboardWarning=''
+    barPreferences=$false; unmanaged=$false; version=''; full=$false; gap=''; signature=''; recovery=''; availableMB=0; payloadMB=0
+    components=[ordered]@{}; backups=@(); reboot=$false
+}
+$journal = Join-Path (Split-Path $statePath -Parent) 'operation.json'
+$lock = $null
+$phase = 'checking'
+$record = $null
+function Save-Phase([string] $Stage) {
+    $record.phase = $Stage
+    $record['components'] = $report.components
+    $record['issues'] = $report.issues
+    $record.updated = [DateTime]::UtcNow.ToString('o')
+    $temp = "$journal.tmp"
+    Write-SetupJson $temp $record
+    if (Test-Path -LiteralPath $journal) { [IO.File]::Replace($temp,$journal,"$journal.previous") }
+    else { [IO.File]::Move($temp,$journal) }
+}
+
+function Get-TargetFingerprint {
+    Get-SetupFingerprint @($statePath,$launcherSettings,$barPreferences,$glazeConfig,$zebarSettings,$indexSettings)
+}
+
+function Start-Operation {
+    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $statePath))
+    try { $script:lock = [IO.File]::Open("$statePath.lock",'OpenOrCreate','ReadWrite','None') }
+    catch { throw 'Another installation or removal is active. Wait for it to finish.' }
+    if ($initial -cne (Get-TargetFingerprint)) { throw 'Settings changed during review. Review setup again.' }
+    if ($ExpectedSignature -and $ExpectedSignature -cne $report.signature) { throw 'The reviewed plan changed. Review it again.' }
+    if (Test-Path -LiteralPath $journal) {
+        $old = Read-SetupJson $journal
+        if ($old.phase -in 'swapping','recovery-required') {
+            throw "An interrupted file swap needs review. Check the backup paths in $journal before retrying."
+        }
+    }
+    $script:record = [ordered]@{ format=1; phase='starting'; operation=$report.operation; options=$report.proposed
+        changes=@(); updated=''; recovery='Retry the same operation from this bundle. Check backup paths before restoring files.' }
+    $script:phase = 'applying'
+    Save-Phase 'starting'
+}
+
+function Invoke-DesktopSetup {
+$old = $null
+if ($PackageOnly -and ($Uninstall -or $RemoveBrowserExtension)) { throw 'Package verification cannot remove components.' }
+if (!$PackageOnly) {
+    $initial = Get-TargetFingerprint
+    $report.signature = $initial
+}
+if (!$PackageOnly -and (Test-Path -LiteralPath $journal)) {
+    $old = Read-SetupJson $journal
+    if ($old.phase -notin 'complete','removed') { $report.recovery = "Previous run: $($old.phase). $($old.recovery) See $journal." }
+    if ($old.phase -in 'swapping','recovery-required') { throw $report.recovery }
+}
 if ($RemoveBrowserExtension) { $Uninstall = $true; $UninstallComponent = @('Browser'); $Force = $true }
 if ($Uninstall) {
     Invoke-Uninstall
@@ -556,25 +678,32 @@ if (!$BundleDirectory) { $BundleDirectory = Join-Path $PSScriptRoot 'Bundle' }
 $bundleRoot = (Get-Item -LiteralPath $BundleDirectory).FullName
 $release = Read-SetupBundle $bundleRoot
 $isFull = $release.Manifest.kind -eq 'full'
+$report.mediaVerified = $true
+$report.version = $release.Manifest.version
+$report.full = $isFull
+if ($PackageOnly) {
+    if ($isFull) { & $trustRepair -CheckOnly }
+    if ($release.Components.ContainsKey('browser')) {
+        Assert-ExtensionCrx (Join-Path $bundleRoot 'payload\browser\extension') (Join-Path $bundleRoot 'payload\browser\GlazeLauncher.crx') (Get-BrowserExtensionId)
+    }
+    if ($release.Components.ContainsKey('vscode')) { $null = Read-VsCodeVsix (Join-Path $bundleRoot 'payload\vscode\glazelauncher.vsix') }
+    if ($release.Components.ContainsKey('widgets')) {
+        $manifest = Get-InstalledWidgetManifest (Join-Path $bundleRoot 'payload\widgets\zpack.json') $packDir (Get-WindowsExplorer) $release.Components['widgets'].version
+        Assert-WidgetEntries $manifest (Join-Path $bundleRoot 'payload\widgets\dist')
+    }
+    $report.status='package-only'
+    return
+}
 $state = Read-SetupState
 $first = $null -eq $state
 
 if (!$isFull -and $ReplaceGlazeConfig) { throw 'Replacing the GlazeWM config requires a full bundle.' }
-if (!$PlanOnly -and (!$isFull -and $first)) { throw 'Install a full bundle before applying a component update.' }
+if (!$isFull -and $first) { throw 'Install a full bundle before applying a component update.' }
 if ($Reconfigure -and $first) { throw 'Nothing is installed yet. Run Install.cmd without -Reconfigure.' }
-$identityWarning = $null
-if (!$PlanOnly) {
-    $identityWarning = Assert-SetupIdentity
-    # Files from a downloaded ZIP carry the internet zone mark; Windows then warns before starting the programs.
-    Get-ChildItem -LiteralPath $PSScriptRoot, $bundleRoot -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
-}
-if (!$PlanOnly -and $env:GLAZEWM_CONFIG_PATH -and
+$identityWarning = Assert-SetupIdentity
+if ($env:GLAZEWM_CONFIG_PATH -and
     [IO.Path]::GetFullPath($env:GLAZEWM_CONFIG_PATH) -ne $glazeConfig) {
     throw 'GLAZEWM_CONFIG_PATH points to a custom file. Run setup with the default GlazeWM config path.'
-}
-if (!$PlanOnly -and ($first -or $ReplaceGlazeConfig) -and
-    (Test-Path -LiteralPath $glazeConfig) -and !$ReplaceGlazeConfig) {
-    throw "A GlazeWM config already exists at '$glazeConfig'. To install the generated config with a backup, pass -ReplaceGlazeConfig."
 }
 
 $browserContext = Get-BrowserSetupContext
@@ -582,15 +711,23 @@ $vsCode = Find-VsCode
 $versions = @{}
 $builds = @{}
 $widgetRequires = [pscustomobject] @{}
-if ($first) {
-    $previous = $null
-    $options = Get-SetupOptions -Defaults:($Defaults -or $PlanOnly) -InstalledBrowsers $browserContext.Installed -VsCodeFound ($null -ne $vsCode)
-} else {
-    $previous = $state.options | ConvertTo-Json -Depth 5 | ConvertFrom-Json
-    $null = Complete-SetupOptions $previous
-    $options = if ($Reconfigure) {
-        Get-SetupOptions -Defaults:$Defaults -InstalledBrowsers $browserContext.Installed -VsCodeFound ($null -ne $vsCode) -Current $state.options
-    } else { $state.options }
+$report.operation = if ($first) { 'install' } elseif ($Reconfigure) { 'configure' } else { 'update' }
+$recorded = if ($first) { Get-SetupOptions -Defaults -VsCodeFound ($null -ne $vsCode) } else { $state.options }
+$baseline = Get-EffectiveOptions $recorded $launcherSettings $barPreferences
+$previous = if (!$first) { $baseline }
+$report.current = $baseline
+$report.barPreferences = Test-Path -LiteralPath $barPreferences
+$options = Get-SetupOptions -Defaults:($Defaults -or $PlanOnly -or $PassThru -or $Json -or $OptionsFile -or $Choices -or (!$first -and !$Reconfigure)) -InstalledBrowsers $browserContext.Installed -VsCodeFound ($null -ne $vsCode) -Current $baseline -NewBar:($first -and !$report.barPreferences)
+if ($OptionsFile) { $Choices = Read-SetupJson $OptionsFile }
+if ($Choices) {
+    if (!$first -and !$Reconfigure) { throw 'Use -Reconfigure to change existing options.' }
+    Set-SetupChoices $options $Choices
+}
+if ($report.barPreferences) {
+    $options.barHeight = $baseline.barHeight
+    $options.barStyle = $baseline.barStyle
+}
+if (!$first) {
     $widgetRequires = $state.widgetRequires
     foreach ($entry in $state.versions.PSObject.Properties) { $versions[$entry.Name] = $entry.Value }
     if ($state.PSObject.Properties['builds'] -and $state.builds) {
@@ -611,7 +748,7 @@ $barOff = !$first -and $previous.zebar -and !$options.zebar
 if ($barOn -and !$isFull) { throw 'Turning the bar on installs Zebar; run it from a full bundle.' }
 
 # What the bundle installs.
-$selection = Select-SetupComponents $release.Manifest.components $options $versions $isFull ([bool] $PlanOnly) $widgetRequires
+$selection = Select-SetupComponents $release.Manifest.components $options $versions $isFull $false $widgetRequires
 $active = [Collections.Generic.List[object]] @($selection.Active)
 $skipped = [Collections.Generic.List[object]] @($selection.Skipped)
 $vsix = $null
@@ -652,7 +789,9 @@ foreach ($skip in $skipped) { Write-Host "  Leaves out $($skip.Id): $($skip.Reas
 foreach ($id in @('vcredist', 'webview2', 'glazewm', 'zebar')) {
     if ($id -notin $activeIds) { continue }
     $component = $release.Components[$id]
-    if (Test-VendorCurrent $component) { Write-Host "  $id $($component.version): already installed." }
+    $installed = Test-VendorCurrent $component
+    $report.prerequisites += [pscustomobject]@{name=$id; version=$component.version; installed=$installed}
+    if ($installed) { Write-Host "  $id $($component.version): already installed." }
     else { Write-Host "  $id $($component.version): would install from the bundle (Windows asks for administrator approval)." }
 }
 if (($first -or $ReplaceGlazeConfig) -and (Test-Path -LiteralPath $glazeConfig)) {
@@ -666,8 +805,7 @@ if (!$first -and !$Reconfigure -and !$options.vscodeExtension -and $vsCode -and 
 # Browser extension: install, register, or remove for browsers no longer selected.
 $updateBrowser = 'browser' -in $activeIds
 if ($updateBrowser) {
-    $crx = Read-ExtensionCrx (Join-Path $bundleRoot 'payload\browser\GlazeLauncher.crx')
-    if (!$crx.SignatureValid -or $crx.Id -ne (Get-BrowserExtensionId)) { throw 'The bundled browser extension package does not verify.' }
+    Assert-ExtensionCrx (Join-Path $bundleRoot 'payload\browser\extension') (Join-Path $bundleRoot 'payload\browser\GlazeLauncher.crx') (Get-BrowserExtensionId)
 }
 $browserPlan = @(Get-BrowserExtensionPlan @($options.browserExtension) $browserContext.Installed $browserContext.Join `
     $browserContext.IsAdmin $browserContext.Policies)
@@ -675,14 +813,21 @@ $browserTargets = @($browserPlan | Where-Object { $_.Selected -and $_.Installed 
 $previousBrowsers = @(if ($previous) { $previous.browserExtension | Where-Object { $_ } })
 $browserChange = Get-BrowserSelectionChange $previousBrowsers @($options.browserExtension)
 $registerBrowser = @($options.browserExtension).Count -and ($updateBrowser -or (Test-Path -LiteralPath $browserExtensionDir))
+# A launcher-only update must not switch an older extension's native host to a different ID.
+if ($registerBrowser -and !$updateBrowser) {
+    try { $registerBrowser = (Get-ExtensionSourceId $browserExtensionDir) -ceq (Get-BrowserExtensionId) }
+    catch { $registerBrowser = $false }
+    if (!$registerBrowser) { Write-Warning 'Keeping the existing browser host registration. Use a matching browser bundle to migrate the extension.' }
+}
 # Choosing no browser removes the extension it had, or one there with an explicit -BrowserExtension None.
-$removeBrowserFiles = !@($options.browserExtension).Count -and ($previousBrowsers.Count -or ($BrowserExtension -and (Test-Path -LiteralPath $browserDir)))
+$removeBrowserFiles = !@($options.browserExtension).Count -and ($previousBrowsers.Count -and $state.versions.PSObject.Properties['browser'])
 if ($PlanOnly -or $updateBrowser -or @($options.browserExtension).Count -or $previousBrowsers.Count) {
     Write-BrowserContext $browserContext $browserPlan
     if (@($options.browserExtension).Count -and !$updateBrowser -and !(Test-Path -LiteralPath $browserExtensionDir)) {
         Write-Warning 'This bundle has no browser extension; use a bundle that includes it to install the extension.'
     }
     if ($updateBrowser) {
+        Write-Host "  Extension ID $(Get-BrowserExtensionId). If upgrading from 0.2.0, disable the old unpacked copy in each profile and load the new one. Ask IT about managed copies."
         Write-Host "  Would install the extension to $browserExtensionDir, its host to $browserHostDir and its host manifest to $browserHostManifest."
     }
     if ($registerBrowser) {
@@ -715,12 +860,26 @@ if ($writeShortcut) {
 
 # The GlazeWM config: an existing one keeps its content; only missing standard ignore rules are added, and the bar's
 # commands when -Reconfigure turns the bar on or off.
+$managedGap = Get-SetupField $state 'managedGap'
+$targetGap = $null
+if ($first -or $ReplaceGlazeConfig) { $managedGap = Get-ManagedTopGap $options }
+elseif ($barOn -or $barOff) {
+    $gap = Get-TopGapMatch ([IO.File]::ReadAllText($glazeConfig))
+    if ($gap -and $null -ne $managedGap -and [int]$gap.Value -eq $managedGap) {
+        $targetGap = Get-ManagedTopGap $options
+        $report.gap = "Top gap changes from $managedGap to $targetGap px."
+    } else {
+        $managedGap = $null
+        $report.gap = "Custom top gap preserved. Check gaps.outer_gap.top against the bar height."
+    }
+    Write-Host $report.gap
+}
 $patchGlaze = !$first -and !$ReplaceGlazeConfig -and (Test-Path -LiteralPath $glazeConfig -PathType Leaf)
 $zebarEdit = if ($barOn) { $true } elseif ($barOff) { $false } else { $null }
 # The supervisor that understands --ensure arrives with the launcher component, so the binding moves only then.
 $ensureViaSupervisor = 'launcher' -in $activeIds
 if ($patchGlaze) {
-    $glazePatch = Update-GlazeConfig $glazeConfig '' $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor
+    $glazePatch = Update-GlazeConfig $glazeConfig '' $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor -ManagedGap $managedGap -TargetGap $targetGap
     if ($glazePatch.Warning) {
         Write-Warning "$($glazePatch.Warning) Add the ignore rules from glazewm.yaml by hand (see README.md)."
     } elseif ($glazePatch.Added.Count) {
@@ -736,31 +895,95 @@ if ($Reconfigure) {
     }
     if ($barOff) { Write-Host "  The bar's files stay; Install.cmd -Uninstall -Component Bar removes them." }
 }
-$changePreferences = !$first -and $Reconfigure -and ((& $changed 'index') -or (& $changed 'clipboard') -or (& $changed 'browserTabs'))
-if (('launcher' -in $activeIds -or $changePreferences) -and !(Confirm-LauncherStop ($changePreferences -and !$options.clipboard))) {
-    Write-Host 'Setup postponed. Nothing was installed.'
+$report.proposed = $options
+$report.edits = @('zebar','index','clipboard','browserTabs','autostart','vscodeExtension','browserExtension','barHeight','barStyle' | Where-Object {
+    [string]($baseline.$_ -join ',') -ne [string]($options.$_ -join ',')
+})
+$prefEdits = @($report.edits | Where-Object { $_ -in 'index','clipboard','browserTabs' })
+$changePreferences = $prefEdits.Count -gt 0
+$report.actions = $activeIds
+$report.skipped = @($skipped)
+$report.browsers = $browserPlan
+$report.editor = [bool]($vsCode -and $vsix -and (Test-VsCodeEngine $vsix.Engine $vsCode.Version))
+$report.existingConfig = $first -and (Test-Path -LiteralPath $glazeConfig)
+$report.availableMB = [math]::Floor([IO.DriveInfo]::new([IO.Path]::GetPathRoot($launcherDir)).AvailableFreeSpace/1MB)
+$report.payloadMB = [math]::Ceiling((Get-ChildItem -LiteralPath "$bundleRoot\payload" -File -Recurse | Measure-Object Length -Sum).Sum/1MB)
+if ($report.availableMB -lt $report.payloadMB) { throw 'Insufficient free space for the selected installation. Free space and review again.' }
+if ('widgets' -in $activeIds) {
+    $template = Join-Path $bundleRoot 'payload\widgets\zpack.json'
+    if (!(Test-Path -LiteralPath $template)) { throw 'Missing zpack.json. Rebuild the widgets update with its manifest.' }
+    $readyWidgets = Get-InstalledWidgetManifest $template $packDir (Get-WindowsExplorer) $versions.widgets
+    Assert-WidgetEntries $readyWidgets (Join-Path $bundleRoot 'payload\widgets\dist')
+}
+if (!$first -and !$patchGlaze -and !$ReplaceGlazeConfig) { throw 'The managed GlazeWM config is missing. Restore the backup or use -ReplaceGlazeConfig with a full bundle.' }
+if ($report.existingConfig -and !$ReplaceGlazeConfig) { $report.issues += 'Existing GlazeWM config. Choose backup and replace, or keep it and cancel.' }
+$report.unmanaged = $first -and ((Test-Path $launcherDir) -or (Test-Path $indexDir) -or
+    ($options.zebar -and ((Test-Path $collectorExe) -or (Test-Path $widgetManifestPath) -or (Test-Path "$packDir\dist"))) -or
+    ($updateBrowser -and ((Test-Path $browserDir) -or (Test-Path $browserHostDir))))
+if ($report.unmanaged -and !$AdoptExisting) {
+    $report.issues += 'Existing program files are unmanaged. Review and explicitly adopt them with -AdoptExisting.'
+}
+if ('launcher' -in $activeIds -or $changePreferences) {
+    $report.clipboardWarning = [string](Get-ClipboardRestartWarning $launcherSettings ($baseline.clipboard -and !$options.clipboard))
+    if (!$report.clipboardWarning -and !$options.clipboard -and ((Test-Path "$launcherData\clipboard.db") -or (Test-Path "$launcherData\clipboard-images"))) {
+        $report.clipboardWarning = 'Clipboard data exists. Starting with history disabled can erase it, including pinned entries and images.'
+    }
+
+}
+$report.signature += '|' + (Get-FileHash (Join-Path $bundleRoot 'bundle.json')).Hash + '|' + (ConvertTo-Json @($options,$report.browsers,$report.editor,$report.prerequisites,$report.clipboardWarning) -Depth 8 -Compress)
+if ($report.issues.Count) {
+    $report.status = 'needs-input'
+    $report.reason = $report.issues -join [Environment]::NewLine
     return
 }
-if ($PlanOnly) { return }
+if ($report.clipboardWarning -and !$AllowClipboardLoss) {
+    if ($PlanOnly -or $PassThru -or $Json -or $Defaults -or $Force -or $OptionsFile) {
+        $report.status = 'needs-input'
+        $report.reason = "$($report.clipboardWarning) Explicit consent requires -AllowClipboardLoss."
+        return
+    }
+    Write-Warning $report.clipboardWarning
+    if ("$(Read-Host 'Continue and risk losing clipboard history? [y/N]')".Trim() -notin @('y','yes')) {
+        $report.status='cancelled'
+        return
+    }
+}
+if ($PlanOnly) { $report.status='ready'; return }
 
-# ---- install ----
-
-$null = [IO.Directory]::CreateDirectory((Split-Path -Parent $statePath))
-$lock = [IO.File]::Open("$statePath.lock", 'OpenOrCreate', 'ReadWrite', 'None')
-try {
+Start-Operation
+Save-Phase 'prerequisites'
+# Only files covered by the verified component manifest are unblocked, after consent.
+foreach ($item in $active) {
+    foreach ($file in $item.files) { Unblock-File -LiteralPath (Join-Path $bundleRoot $file.path) }
+}
     # The state may have changed while a second installer was planning or prompting.
     if ($first -eq (Test-Path -LiteralPath $statePath) -or
-        (!$first -and (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json).runId -ne $state.runId)) {
+        (!$first -and (Read-SetupJson $statePath).runId -ne $state.runId)) {
         throw 'Another installation changed the setup state. Run this installer again.'
     }
+    $ownedProducts = @{}
+    foreach ($id in 'glazewm','zebar') {
+        $previousCode = Get-SetupField (Get-SetupField $state 'ownedProducts') $id
+        if ($previousCode) { $ownedProducts[$id] = $previousCode }
+    }
     foreach ($id in @('vcredist', 'webview2', 'glazewm', 'zebar')) {
-        if ($id -in $activeIds) { Install-VendorPackage $release.Components[$id] }
+        if ($id -notin $activeIds) { continue }
+        if ($id -in 'glazewm','zebar') {
+            $before = @(Get-VendorProduct $id)
+            $canOwn = (!$before.Count -and !(Test-Path -LiteralPath $(if ($id -eq 'zebar') {$zebarExe} else {$glazeExe}))) -or
+                ($before.Count -eq 1 -and $before[0].PSChildName -eq $ownedProducts[$id])
+        }
+        Install-VendorPackage $release.Components[$id]
+        if ($id -in 'glazewm','zebar' -and $canOwn) {
+            $after = @(Get-VendorProduct $id)
+            if ($after.Count -eq 1) { $ownedProducts[$id] = $after[0].PSChildName }
+        }
     }
     if (!(Test-Path -LiteralPath $glazeExe) -or !(Test-Path -LiteralPath $glazeCli) -or
         ($options.zebar -and !(Test-Path -LiteralPath $zebarExe))) {
         throw 'Expected the GlazeWM and selected Zebar apps in their default Program Files locations.'
     }
-    if ($isFull) { & $trustRepair -RequireTrusted:$Defaults }
+    if ($isFull) { & $trustRepair -RequireTrusted:(($Defaults -or $PassThru -or $Json -or $OptionsFile) -and !$ApproveTrustRepair) -ApproveRepair:$ApproveTrustRepair }
 
     $runId = [guid]::NewGuid().ToString('N').Substring(0, 6) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
     $updateLauncher = 'launcher' -in $activeIds
@@ -776,7 +999,7 @@ try {
     $reloadGlaze = $false
     if ($patchGlaze) {
         $change = New-ChangeStage $glazeConfig $runId
-        if ((Update-GlazeConfig $glazeConfig $change.Stage $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor).Changed) {
+        if ((Update-GlazeConfig $glazeConfig $change.Stage $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor -ManagedGap $managedGap -TargetGap $targetGap).Changed) {
             $changes += $change
             $reloadGlaze = $true
         }
@@ -793,18 +1016,16 @@ try {
         $change = New-ChangeStage $launcherSettings $runId
         Write-SetupJson $change.Stage (Get-LauncherPreferences $options)
         $changes += $change
-    } elseif ($first) {
-        Write-Warning 'Existing launcher preferences take precedence over the wizard preferences.'
     } elseif ($changePreferences) {
         $change = New-ChangeStage $launcherSettings $runId
-        $current = if (Test-Path -LiteralPath $launcherSettings) { Get-Content -LiteralPath $launcherSettings -Raw | ConvertFrom-Json } else { $null }
-        Write-SetupJson $change.Stage (Update-LauncherPreferences $current $options)
+        $current = if (Test-Path -LiteralPath $launcherSettings) { Read-SetupJson $launcherSettings } else { $null }
+        Write-SetupJson $change.Stage (Update-LauncherPreferences $current $options $prefEdits)
         $changes += $change
         $restartLauncher = $true
     }
     if (($first -and $options.zebar) -or $barOn -or $barOff) {
         $change = New-ChangeStage $zebarSettings $runId
-        $settings = if (Test-Path -LiteralPath $zebarSettings) { Get-Content -LiteralPath $zebarSettings -Raw | ConvertFrom-Json } else { $null }
+        $settings = if (Test-Path -LiteralPath $zebarSettings) { Read-SetupJson $zebarSettings } else { $null }
         Write-SetupJson $change.Stage (Set-ZebarStartupConfig $settings ([bool] $options.zebar))
         $changes += $change
         if ($options.zebar -and !(Test-Path -LiteralPath $barPreferences)) {
@@ -841,14 +1062,22 @@ try {
     if ($removeBrowserFiles) { $null = $versions.Remove('browser'); $null = $builds.Remove('browser') }
     if ($removeVsCode) { $null = $versions.Remove('vscode'); $null = $builds.Remove('vscode') }
     $newState = [ordered]@{
+        ownedProducts = $ownedProducts
+        managedGap = $(if ($null -ne $targetGap) { $targetGap } else { $managedGap })
+        ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         format = 1; runId = $runId; options = $options; versions = $versions; widgetRequires = $widgetRequires; builds = $builds
     }
     $change = New-ChangeStage $statePath $runId
     Write-SetupJson $change.Stage $newState
     $changes += $change
 
+    if ($initial -cne (Get-TargetFingerprint)) { throw 'Preferences changed during preparation. Rerun setup.' }
+    $report.backups = @($changes | Where-Object { Test-Path -LiteralPath $_.Destination } | ForEach-Object Backup)
+    $record.changes = $changes
+    Save-Phase 'staged'
     try {
         Stop-SetupApps
+        Save-Phase 'swapping'
         Invoke-SetupSwap $changes {
             # The browser's host runs from a copy of its own (a browser would lock it in the launcher's folder). Copied before the
             # launcher starts, which refreshes the copy too; a copy in use is renamed aside. A failure here only warns.
@@ -859,12 +1088,26 @@ try {
             Start-SetupApps
         } { Stop-SetupApps }
     } catch {
-        if (!$first) {
+        $failure = $_
+        $unrestored = @($changes | Where-Object { $_.PSObject.Properties['RestoreFailed'] -or (Test-Path -LiteralPath $_.Backup) })
+        if ($unrestored.Count) {
+            $record.recovery = 'Manual recovery required. Compare destinations, stages and backups in the journal before retrying.'
+            Save-Phase 'recovery-required'
+        } else {
+            foreach ($id in $activeIds) {
+                if ($id -in 'launcher','widgets','collector','index','browser') { $report.components[$id]='rolled back' }
+            }
+            Save-Phase 'restored'
+        }
+        if (!$first -and !$unrestored.Count) {
+            $startIndex = $previous.index
+            $restartBar = $previous.zebar
             $enableSystemDrive = $false
             try { Start-SetupApps } catch { Write-Warning "Could not restart restored applications. $_" }
         }
-        throw
+        throw $failure
     }
+    Save-Phase 'post-install'
 
     # Registry entries and the plugins: after the files are in place and the apps run. A failure here leaves the
     # installed files as they are and is reported.
@@ -873,7 +1116,8 @@ try {
         param([string] $Name, [scriptblock] $Action)
         try { & $Action } catch { $postWarnings.Add("${Name}: $($_.Exception.Message)"); Write-Warning "${Name}: $($_.Exception.Message)" }
     }
-    if ($first -or (& $changed 'autostart')) {
+    if (($first -and $options.autostart) -or (& $changed 'autostart') -or
+        ($null -ne $old -and $old.phase -eq 'partial' -and $old.operation -in 'install','configure')) {
         & $post 'The sign-in entry' { $null = Set-StartupEntry ([bool] $options.autostart) }
     }
     if ($writeShortcut) {
@@ -881,10 +1125,10 @@ try {
     }
     if ($browserChange.Dropped.Count -or ($updateBrowser -and $browserPlan.Count)) {
         & $post 'Browser registrations' {
-            $notTargets = @($browserPlan | Where-Object { $_.Browser -notin @($browserTargets | ForEach-Object { $_.Browser }) } | ForEach-Object { $_.Browser })
+            $notTargets = @($browserPlan | Where-Object { $_.Browser -in $previousBrowsers -and $_.Browser -notin @($browserTargets | ForEach-Object { $_.Browser }) } | ForEach-Object { $_.Browser })
             $drop = @(@($browserChange.Dropped) + $(if ($updateBrowser) { $notTargets } else { @() }) | Select-Object -Unique)
             $result = Remove-BrowserRegistration $browserContext $drop
-            if ($result.Left.Count) { Write-Warning ('Run setup as administrator to remove ' + ($result.Left -join ', ') + '.') }
+            if ($result.Left.Count) { throw ('Run setup as administrator to remove ' + ($result.Left -join ', ') + '.') }
         }
     }
     if ($registerBrowser) {
@@ -928,8 +1172,7 @@ try {
         Write-SetupJson $statePath $newState
     }
 
-    Write-Host 'Glaze desktop setup finished. Press Alt+Space to open the launcher, then F1 for Help (its first row lists every key).'
-    if ($updateBrowser -or $browserChange.Added.Count) {
+    if ($updateBrowser -or ($registerBrowser -and $browserChange.Added.Count)) {
         foreach ($p in $browserTargets | Where-Object Mode -eq 'unpacked') {
             $page = if ($p.Browser -eq 'Edge') { 'edge://extensions' } else { 'chrome://extensions' }
             Write-Host ("To finish the browser extension in $($p.Browser) (once): open $page, switch on Developer mode, choose " +
@@ -937,15 +1180,80 @@ try {
                 'turn off developer-mode extensions, keep them. Updates replace the folder; the browser reloads it at its next start.')
         }
         foreach ($p in $browserTargets | Where-Object Mode -eq 'force') {
-            Write-Host "$($p.Browser) installs the extension through policy at its next start (edge://policy or chrome://policy shows the entry)."
+            Write-Host "Check $($p.Browser) after restart for extension $(Get-BrowserExtensionId). Verify the policy and test tab search in the launcher."
         }
         foreach ($p in $browserPlan | Where-Object { $_.Selected -and $_.Mode -eq 'blocked' }) {
             Write-Warning "The browser extension can't be installed in $($p.Browser): $($p.Reasons -join '; ')."
         }
     }
-    if ($barOff) { Write-Host "The bar is off. Its top gap stays in the GlazeWM config (gaps.outer_gap.top); lower it if you like." }
+    $report.issues += @($postWarnings)
+    foreach ($item in $activeIds) { $report.components[$item] = 'installed' }
+    foreach ($item in $skipped) {
+        $report.components[$item.Id] = 'skipped'
+        if ($item.Id -eq 'vscode' -and $options.vscodeExtension) {
+            $report.components.vscode = 'unavailable'
+            $report.issues += $item.Reason
+        }
+    }
+    if ($vsCodeFailed) { $report.components.vscode = 'failed' }
+    foreach ($p in $browserPlan | Where-Object Selected) {
+        if (!$p.Installed -or $p.Mode -eq 'blocked') {
+            $report.components[$p.Browser] = 'unavailable'
+            $report.issues += "$($p.Browser) unavailable. Check installation and policies. $($p.Reasons -join ', ')"
+        } elseif ($registerBrowser) {
+            $report.components[$p.Browser] = 'pending'
+            if ($p.Mode -eq 'unpacked') {
+                $report.issues += "$($p.Browser) needs Developer mode and Load unpacked. Select $browserExtensionDir."
+            } else { $report.issues += "Restart $($p.Browser) and verify extension $(Get-BrowserExtensionId) and tab search." }
+        } elseif ($p.Browser -in $browserChange.Added) {
+            $report.components[$p.Browser] = 'pending'
+            $report.issues += "Use a bundle with the matching browser extension for $($p.Browser)."
+        }
+    }
+    if ($report.issues.Count) {
+        $report.status = 'partial'
+        $report.reason = $report.issues -join [Environment]::NewLine
+        Write-Warning "Some steps need attention. $($report.reason)"
+    } else {
+        $report.status = 'complete'
+        Write-Host 'Glaze desktop setup finished. Press Alt+Space to open the launcher, then F1 for Help.'
+    }
     if ($identityWarning) { Write-Warning $identityWarning }
-    if ($postWarnings.Count) { Write-Warning ('Setup finished, but: ' + ($postWarnings -join '; ')) }
+    Save-Phase $report.status
+}
+
+try {
+    if ($Json) { Invoke-DesktopSetup 6>$null 3>$null | Out-Null }
+    elseif ($PassThru) { Invoke-DesktopSetup | Out-Null }
+    else { Invoke-DesktopSetup }
+} catch {
+    $report.reason = $_.Exception.Message
+    $report.status = if ($phase -eq 'checking') { 'blocked' }
+        elseif ($report.reboot) { 'reboot-needed' }
+        elseif ($record.phase -eq 'restored') { 'restored' }
+        elseif ($record.phase -in 'post-install','removing') { 'partial' }
+        else { 'failed' }
+    if ($record) {
+        $report.recovery = "$($record.recovery) See $journal."
+        $record.error = $report.reason
+        if ($record.phase -notin 'swapping','recovery-required') { Save-Phase $report.status }
+    }
 } finally {
-    $lock.Dispose()
+    if ($lock) { $lock.Dispose() }
+}
+if ($PassThru) { return [pscustomobject]$report }
+if ($Json) { ConvertTo-Json $report -Depth 12 -Compress }
+else {
+    Write-Host "Setup status: $($report.status)"
+    if ($report.reason) { Write-Host $report.reason }
+    if ($report.recovery) { Write-Host $report.recovery }
+}
+switch ($report.status) {
+    'blocked' { exit 2 }
+    'needs-input' { exit 3 }
+    'partial' { exit 4 }
+    'cancelled' { exit 6 }
+    'reboot-needed' { exit 3010 }
+    'restored' { exit 7 }
+    'failed' { exit 1 }
 }

@@ -21,6 +21,9 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$setupRoot = Split-Path -Parent $PSScriptRoot
+Import-Module "$setupRoot\Setup.psm1" -Force
+Import-Module "$setupRoot\Bundle.psm1" -Force
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
@@ -155,13 +158,30 @@ if (Test-Path -LiteralPath $shortcut) {
     $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
     Check ($linkTarget -eq (Join-Path $LauncherDirectory 'GlazeSupervisor.exe') -and $linkArgs -eq '--open') 'The Start menu''s GlazeLauncher runs GlazeSupervisor.exe --open from the launcher''s folder' "$linkTarget $linkArgs"
 } else { Report 'INFO' "No Start menu shortcut ($shortcut); setup creates it." }
-$zebarInstalled = Test-Path -LiteralPath (Join-Path $PackDirectory 'zebar-cpu-collector.exe')
+$recordPath = Join-Path $env:LOCALAPPDATA 'GlazeDesktop\installation.json'
+$managed = Test-Path -LiteralPath $recordPath
+if ($managed) {
+    $state = Read-SetupJson $recordPath
+    $live = Get-EffectiveOptions $state.options (Join-Path $launcherData 'settings.json') (Join-Path $PackDirectory 'settings.json')
+    $zebarInstalled = $live.zebar
+    $indexInstalled = $live.index
+    if ($zebarInstalled) {
+        Check (Test-Path -LiteralPath (Join-Path $PackDirectory 'zebar-cpu-collector.exe')) 'The enabled bar has a collector executable'
+        try {
+            Assert-WidgetEntries (Read-SetupJson (Join-Path $PackDirectory 'zpack.json')) (Join-Path $PackDirectory 'dist')
+            Report 'PASS' 'All required widgets include their entry page, including the window picker'
+        } catch { Report 'FAIL' $_.Exception.Message }
+    }
+    if ($indexInstalled) { Check (Test-Path -LiteralPath $indexExe) 'The enabled indexer has its executable' }
+} else {
+    $zebarInstalled = Test-Path -LiteralPath (Join-Path $PackDirectory 'zebar-cpu-collector.exe')
+    $indexInstalled = Test-Path -LiteralPath $indexExe
+}
 if ($zebarInstalled) {
     Check ([bool] $zebarProcess) 'Zebar runs'
     Check ([bool] $collectorProcess) 'The bar''s collector runs'
-} else { Report 'SKIP' "No bar pack at $PackDirectory." }
-$indexInstalled = Test-Path -LiteralPath $indexExe
-if ($indexInstalled) { Check ([bool] $indexProcess) 'GlazeIndex runs' } else { Report 'SKIP' "No GlazeIndex at $indexExe." }
+} else { Report 'SKIP' 'Bar is off or unavailable.' }
+if ($indexInstalled) { Check ([bool] $indexProcess) 'GlazeIndex runs' } else { Report 'SKIP' 'File indexing is off or unavailable.' }
 
 # ---------------------------------------------------------------------------------------------------------------------
 Section 'GlazeWM (read-only queries)'
@@ -192,7 +212,7 @@ elseif ($glazeProcess) {
 
     # Workspaces follow the monitors: each monitor holds only its own group's workspaces (docs/launcher.md, Workspace manager).
     $settingsPath = Join-Path $launcherData 'settings.json'
-    $launcherSettings = if (Test-Path -LiteralPath $settingsPath) { Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json } else { $null }
+    $launcherSettings = if (Test-Path -LiteralPath $settingsPath) { Read-SetupJson $settingsPath } else { $null }
     $order = if ($launcherSettings -and $launcherSettings.PSObject.Properties['workspaceOrder']) { [string] $launcherSettings.workspaceOrder } else { 'primaryFirst' }
     $perScreen = !($launcherSettings -and $launcherSettings.PSObject.Properties['perScreenWorkspaces'] -and $launcherSettings.perScreenWorkspaces -eq $false)
     if ($monitors.Count -and $perScreen) {
@@ -212,7 +232,7 @@ elseif ($glazeProcess) {
     $config = Join-Path $env:USERPROFILE '.glzr\glazewm\config.yaml'
     if (Test-Path -LiteralPath $config) {
         # Commented-out lines don't count (a binding left out on purpose is commented out, docs/launcher.md).
-        $text = (@(Get-Content -LiteralPath $config) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+        $text = (@(Get-Content -LiteralPath $config -Encoding UTF8) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
         Check ($text -match "window_process:\s*\{\s*equals:\s*'zebar'") 'The GlazeWM config ignores Zebar''s windows'
         Check ($text -match "(?m)^\s*-\s*name:\s*'glazelauncher-open'") 'The GlazeWM config has the glazelauncher-open binding mode'
         if ($text -match "(?s)wm-enable-binding-mode --name glazelauncher-open.{0,400}--ensure.{0,200}bindings:\s*\[\s*'alt\+space'") {
@@ -261,7 +281,7 @@ elseif ((Test-Path -LiteralPath $hostSource) -and (Test-Path -LiteralPath $hostC
             if (!$manifest -and (Test-Path -LiteralPath $key)) { $manifest = (Get-Item -LiteralPath $key).GetValue('') }
         }
         if (!$manifest) { Report 'SKIP' "$($browser[0]): the browser host is not registered."; continue }
-        $hostPath = if (Test-Path -LiteralPath $manifest) { (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).path } else { $null }
+        $hostPath = if (Test-Path -LiteralPath $manifest) { (Read-SetupJson $manifest).path } else { $null }
         Check ($hostPath -and ([IO.Path]::GetFullPath($hostPath) -eq [IO.Path]::GetFullPath($hostCopy))) "$($browser[0])'s host registration names the copy" "manifest $manifest names $hostPath"
     }
 } elseif (Test-Path -LiteralPath $hostSource) { Report 'WARN' "The launcher has GlazeBrowserHost.exe but there is no copy at $hostCopy yet." }
@@ -369,7 +389,7 @@ try {
                 $settingsPath = Join-Path $launcherData 'settings.json'
                 $border = $true
                 if (Test-Path -LiteralPath $settingsPath) {
-                    $s = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
+                    $s = Read-SetupJson $settingsPath
                     if ($s.PSObject.Properties['focusBorder'] -and $s.focusBorder.PSObject.Properties['enabled']) { $border = [bool] $s.focusBorder.enabled }
                 }
                 if ($border -and $launcherProcess) {
@@ -543,7 +563,7 @@ if ($indexInstalled -and $indexProcess) {
         $gone = Wait-Until { $r = Invoke-Index @('--search', $runId); $r -and !@($r.results | Where-Object { $_.path -eq $testFile }).Count }
         Check ([bool] $gone) 'A deleted file leaves the index'
     }
-} elseif ($indexInstalled) { Report 'SKIP' 'GlazeIndex is not running (the launcher starts it on the first file search).' }
+}
 
 # ---------------------------------------------------------------------------------------------------------------------
 Section 'Bar collector (http://127.0.0.1:6128, local only)'
@@ -568,8 +588,14 @@ if ($zebarInstalled -and $collectorProcess) {
     Check ($history.Status -eq 200 -and $history.Json.PSObject.Properties['session'] -and @($history.Json.samples).Count -gt 0) '/history (bar view) returns samples' "status $($history.Status)"
     foreach ($kind in 'cpu', 'memory', 'io', 'gpu') {
         $result = Invoke-Collector "/$kind/processes?window=60"
-        $list = if ($result.Json) { @($result.Json.processes) } else { @() }
-        $shape = !$list.Count -or ($list[0].PSObject.Properties['name'] -and $list[0].PSObject.Properties['pid'] -and $list[0].PSObject.Properties['average'] -and $list[0].PSObject.Properties['peak'])
+        # An if statement unrolls its output. Keep even zero GPU rows or a single process as an array.
+        $list = @()
+        $shape = $result.Json -and $result.Json.PSObject.Properties['processes'] -and $result.Json.processes -is [array]
+        if ($shape) { $list = $result.Json.processes }
+        if ($list.Count) {
+            $fields = $list[0].PSObject.Properties
+            $shape = $fields['name'] -and $fields['pid'] -and $fields['average'] -and $fields['peak']
+        }
         $needsRows = $kind -ne 'gpu'
         Check ($result.Status -eq 200 -and $shape -and (!$needsRows -or $list.Count)) "/$kind/processes lists processes ($($list.Count))" "status $($result.Status)"
     }

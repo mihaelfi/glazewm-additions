@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch] $CheckOnly, [switch] $Apply, [switch] $RequireTrusted)
+param([switch] $CheckOnly, [switch] $Apply, [switch] $RequireTrusted, [switch] $ApproveRepair)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -51,7 +51,7 @@ if ($CheckOnly) {
 if (!$Apply) {
     Write-Host "Windows could not verify GlazeWM's signature. $($signature.StatusMessage)"
     Write-Host 'The offline repair offers the pinned GlobalSign signing certificates. It will add the DigiCert timestamp chain only if needed.'
-    if ((Read-Host 'Allow the repair to add missing certificates to this computer? [y/N]') -notin @('y', 'yes')) {
+    if (!$ApproveRepair -and (Read-Host 'Allow the repair to add missing certificates to this computer? [y/N]') -notin @('y', 'yes')) {
         throw 'Certificate repair declined.'
     }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'

@@ -20,6 +20,7 @@ param(
     # every repository.
     [string] $BrowserExtension,
     [string] $ExtensionKey,
+    [string] $SignedBrowserCrx,
     # The VS Code extension: a .vsix, or the built extension folder (packed here).
     [string] $VsCodeExtension
 )
@@ -48,7 +49,7 @@ if ('Widgets' -in $Include -and !$CollectorVersion) {
 }
 if ($withBrowser) {
     if (!$BrowserExtension) { $BrowserExtension = Join-Path $PluginsRepository 'browser\extension' }
-    if (!$ExtensionKey) { throw 'The browser extension needs -ExtensionKey, its private key (kept outside the repositories).' }
+    if ([bool]$ExtensionKey -eq [bool]$SignedBrowserCrx) { throw 'Specify exactly one of -ExtensionKey or -SignedBrowserCrx.' }
     if (!(Test-Path -LiteralPath (Join-Path $BrowserExtension 'manifest.json'))) { throw "No browser extension at '$BrowserExtension'. Pass -BrowserExtension or -PluginsRepository." }
 }
 if ($withVsCode) {
@@ -122,7 +123,8 @@ try {
         foreach ($file in Get-PlainFiles $dist) {
             $inputs['dist\' + $file.FullName.Substring($dist.Length + 1)] = $file.FullName
         }
-        if ($WithWidgetManifest) { $inputs['zpack.json'] = Join-Path $repo 'zebar-cpu\zpack.json' }
+        $inputs['zpack.json'] = Join-Path $repo 'zebar-cpu\zpack.json'
+        Assert-WidgetEntries (Read-SetupJson $inputs['zpack.json']) $dist
         $sources['widgets'] = @{ Version = $ReleaseVersion; Inputs = $inputs; Requires = @{
             zebar = $ZebarVersion.ToString(); collector = $CollectorVersion.ToString()
         }; Source = $repositorySource }
@@ -131,15 +133,23 @@ try {
     if ($withBrowser) {
         $extensionRoot = (Get-Item -LiteralPath $BrowserExtension).FullName.TrimEnd('\')
         $pluginSource = Get-GitSource $extensionRoot
-        $extensionVersion = [version] (Get-Content -LiteralPath (Join-Path $extensionRoot 'manifest.json') -Raw | ConvertFrom-Json).version
-        $crxPath = Join-Path ([IO.Path]::GetTempPath()) ('GlazeLauncher-' + [guid]::NewGuid().ToString('N') + '.crx')
-        $temporary.Add($crxPath)
-        $extensionId = New-ExtensionCrx $extensionRoot $ExtensionKey $crxPath
-        if ($extensionId -ne (Get-BrowserExtensionId)) { throw "The extension's id is $extensionId; setup expects $(Get-BrowserExtensionId)." }
+        $extensionVersion = [version] (Read-SetupJson (Join-Path $extensionRoot 'manifest.json')).version
         $inputs = [ordered]@{}
+        if ($ExtensionKey) { $ExtensionKey = (Get-Item -LiteralPath $ExtensionKey).FullName }
         foreach ($file in Get-PlainFiles $extensionRoot) {
+            if ($file.FullName -eq $ExtensionKey -or $file.Extension -in '.pem','.key','.pfx','.p12','.dpapi','.crx') {
+                throw 'Keep keys, backups and packages outside the browser extension folder.'
+            }
             $inputs['extension\' + $file.FullName.Substring($extensionRoot.Length + 1)] = $file.FullName
         }
+        if ($SignedBrowserCrx) {
+            $crxPath = (Get-Item -LiteralPath $SignedBrowserCrx).FullName
+        } else {
+            $crxPath = Join-Path ([IO.Path]::GetTempPath()) ('GlazeLauncher-' + [guid]::NewGuid().ToString('N') + '.crx')
+            $temporary.Add($crxPath)
+            $null = New-ExtensionCrx $extensionRoot $ExtensionKey $crxPath
+        }
+        Assert-ExtensionCrx $extensionRoot $crxPath (Get-BrowserExtensionId)
         $inputs['GlazeLauncher.crx'] = $crxPath
         $sources['browser'] = @{ Version = $extensionVersion; Inputs = $inputs; Requires = @{}; Source = $pluginSource }
     }
@@ -226,7 +236,7 @@ try {
     $manifest.components = $components
     Write-SetupJson (Join-Path $bundle 'bundle.json') $manifest
     $null = Read-SetupBundle $bundle
-    foreach ($file in @('Install.ps1', 'Install.cmd', 'Uninstall.cmd', 'Bundle.psm1', 'Setup.psm1', 'Plugins.psm1', 'glazewm.yaml', 'README.md')) {
+    foreach ($file in @('Install.ps1', 'Install.cmd', 'Uninstall.cmd', 'Setup.cmd', 'Wizard.ps1', 'Wizard.xaml', 'Bundle.psm1', 'Setup.psm1', 'Plugins.psm1', 'glazewm.yaml', 'README.md')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $output
     }
     if ($full) {

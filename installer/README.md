@@ -10,22 +10,33 @@ One self-contained folder installs the whole Glaze desktop on an offline PC, inc
 Setup targets x64 Windows 10 1809 (build 17763) and later, including Windows 11. It installs for the Windows account that
 runs it, and the same folder updates, reconfigures and removes the installation.
 
+See the [standalone installer audit](../docs/audits/standalone-installer/README.md) in the source
+repository for release checks and the graphical wizard design.
+Run **`Setup.cmd`** for the graphical wizard or **`Install.cmd`** for the console. The 2026-12-19 builds are test fixtures.
+The full desktop passed a clean offline install, reboot, normal-user reinstall and removal
+on the 1809 evaluation VM. Production rollout still needs licensed acceptance and upgrade tests.
+
 ## Quick start
 
 1. On the build PC, `Build-Release.ps1` writes `GlazeDesktop-<version>-x64.zip` and a `.sha256` file next to it. Copy both
    with your approved offline media.
 2. On the target PC, check the ZIP: `Get-FileHash GlazeDesktop-<version>-x64.zip` must print the hash in the `.sha256`
-   file. If the ZIP came through a browser, mail or chat, right-click it › Properties › **Unblock** before extracting, so
-   Windows doesn't treat every extracted file as coming from the internet. `Install.cmd` also clears that mark on its own
-   folder.
-3. Extract the ZIP to a new folder and run `Install.cmd` as the user of this desktop. Administrator rights are fine, but
-   don't use "Run as administrator" with another account (see [Accounts and rights](#accounts-and-rights)).
-4. Answer the wizard. Setup installs the prerequisites, asking for administrator approval for each, then the apps, and
-   starts them.
+   file. Use a trusted transfer and check the expected hash separately.
+3. Extract to a new folder. Run **`Setup.cmd`** as the signed-in desktop user. Approve any required vendor
+   installers with the same account. See [Accounts and rights](#accounts-and-rights).
+4. Check this PC, choose features and review. Focus or toggle a feature to see a local example.
+   **Recommended**, **Yes to all**, **No to all** and **Undo** change available optional features.
+   Review clipboard storage, indexing and browser access before applying. Trust repair, existing
+   files, removal and potential loss of history each require separate decisions.
+5. Review the finish page for skipped or pending steps. Run the installation check, then try Alt+Space.
+   Run `Setup.cmd` again to update, change options or remove a managed installation.
 
-`Install.cmd -PlanOnly` checks the whole bundle and prints what setup would do, without changing anything.
+Both entry points use `Install.ps1`. The wizard runs with Windows PowerShell 5.1 and WPF before
+WebView2 is available. To try the wizard without allowing installation, run
+`powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Wizard.ps1 -Preview` in the extracted folder.
+Planning and diagnostics preserve download marks. Apply clears marks only on selected verified payloads.
 
-Before a planned launcher restart or full removal, setup checks the running launcher's clipboard settings.
+Before a planned launcher restart or full removal, setup checks clipboard preferences on disk, even when the launcher is stopped.
 Session-only history, disabling history or unreadable settings trigger a warning. Enter postpones the operation.
 `-PlanOnly` prints the warning without asking. With `-Defaults` or `-Force`, setup stops unless the operator explicitly
 accepts the risk with `-AllowClipboardLoss`. Setup never changes retention to avoid the warning. A manual restart
@@ -43,15 +54,21 @@ outside setup still needs a separate retention check.
 | The VS Code extension | on where VS Code is installed | Asked only when VS Code is installed ([details](#vs-code-extension)) |
 | Start GlazeWM at sign-in | on | |
 
-Existing launcher and bar preferences take precedence over the wizard's first answers. Updates reuse the saved answers;
-`-Reconfigure` asks again.
+Setup reads live launcher preferences and only writes changed providers. Existing bar appearance
+stays under Zebar's control. The initial selection on a managed PC reflects its existing choices.
 
 ## Switches
 
 | Switch | What it does |
 | --- | --- |
 | `-Defaults` | No questions: the defaults above. Setup reports a GlazeWM trust error instead of offering the repair |
-| `-PlanOnly` | Checks the bundle and prints the plan; changes nothing. With `-Reconfigure` it asks and then only prints |
+| `-PlanOnly` | Noninteractive readiness check for this PC. Pass choices with `-OptionsFile` |
+| `-PackageOnly` | Verify the offline package independently of the installation record |
+| `-Json` | Print a versioned structured result and use noninteractive defaults. Combine with `-PlanOnly` to prevent applying |
+| `-OptionsFile path.json` | A UTF-8 object, e.g. `{"index":true,"zebar":false}`. Add `-Reconfigure` for existing installations |
+| `-AdoptExisting` | Accept management and future removal of existing program files on first installation |
+| `-AllowClipboardLoss` | Explicitly accept losing history when warned |
+| `-ApproveTrustRepair` | Permit the pinned GlazeWM certificate repair if required. Windows may request elevation |
 | `-Reconfigure` | Asks the wizard's questions again on an installed PC, with the saved answers as defaults, and applies the changes ([details](#changing-the-choices-later)) |
 | `-BrowserExtension Edge`, `Chrome`, `Edge,Chrome`, `None` | Sets the browser extension choice; `None` removes it |
 | `-VsCodeExtension Yes` / `No` | Installs or removes the VS Code extension |
@@ -60,6 +77,11 @@ Existing launcher and bar preferences take precedence over the wizard's first an
 | `-BundleDirectory <folder>` | Uses another bundle's `Bundle` folder with this installer |
 | `-Uninstall [-Component …] [-RemoveUserData] [-RemoveVendorApps] [-Force]` | Removes the installation or parts of it ([details](#uninstall)). `Uninstall.cmd` is the same as `Install.cmd -Uninstall` |
 | `-RemoveBrowserExtension` | The same as `-Uninstall -Component Browser -Force` |
+
+For automation use the JSON `status` with the process exit code. Ready, package-only, complete and
+removed return 0. Failed returns 1, blocked 2, needs-input 3, partial 4, policy restriction 5,
+cancelled 6, restored 7 and reboot-needed 3010. Shell startup failures may precede a JSON result.
+Manual browser steps and post-install failures require attention even if the desktop starts.
 
 ## What a full bundle contains
 
@@ -128,12 +150,14 @@ changes:
 - **Sign-in:** adds or removes the sign-in entry.
 - **The bar:** turning it on installs Zebar, the widgets and the collector, so run it from a full bundle. Setup adds
   Zebar to its startup list and its start and stop commands to the GlazeWM config. Turning it off removes those entries;
-  the files stay (`-Uninstall -Component Bar` removes them), and so does the config's top gap.
+  the files stay (`-Uninstall -Component Bar` removes them). The setup-managed top gap changes between
+  20 px and the bar height plus 16 px. Custom and untracked gaps stay as they are.
 
 ## Uninstall
 
 `Uninstall.cmd` (or `Install.cmd -Uninstall`) lists what it will remove and what it keeps, and asks before removing
-anything (`-Force` skips the question; `-PlanOnly` only lists). It runs from any bundle folder. Without `-Component` it
+anything (`-Force` skips the question; `-PlanOnly` only lists). It requires a valid installation record
+for this user. Only recorded components are eligible. Without `-Component` it
 removes everything:
 
 | Part | `-Component` | Removes |
@@ -150,7 +174,9 @@ User data stays unless `-RemoveUserData` is given:
 - `%LOCALAPPDATA%\GlazeIndex`: settings, the index snapshots and the log.
 - The bar's `settings.json` and `timer.json`.
 
-`-RemoveVendorApps` (with everything) also uninstalls the GlazeWM and Zebar apps. Windows asks for administrator
+With full removal, `-RemoveVendorApps` removes only GlazeWM and Zebar MSI products matching the
+product codes setup recorded when installing them. Pre-existing apps and untracked legacy MSI
+installations stay. Windows asks for administrator
 approval. The shared WebView2 and VC++ runtimes stay. An unpacked browser extension is removed in the browser's
 extensions page. Without `-RemoveVendorApps`, GlazeWM keeps running until you sign out or press Alt+Shift+E.
 
@@ -159,9 +185,19 @@ extensions page. Without `-RemoveVendorApps`, GlazeWM keeps running until you si
 The GlazeLauncher browser extension (the plugins repository's `browser/`) lists every open tab in the launcher with its
 URL, and keeps pictures of tabs for the launcher's preview. The wizard offers it for the installed browsers.
 
-How it gets into the browser depends on the PC. Chrome and Edge force-install an extension from outside their stores
-only on a managed PC (joined to an AD domain or Entra ID, or enrolled in MDM). Policy written by a local administrator
-on a workgroup PC isn't enough; the browsers ignore it.
+**Migration to 0.3.0** uses extension ID `lhenimkiipbjidggiclmannedelekbgd` in both browsers.
+For each unpacked profile, record the previous options and retain the old folder for rollback.
+Disable the old copy, update the host registration and load the new folder. Check the ID,
+restore the options and test tab search and switching before removing the old copy. A managed
+profile needs the new ID approved. An update without a browser component leaves an older ID's
+host registration in place.
+
+Signing a CRX establishes the extension identity. Silent installation also requires an applicable browser
+policy. For our off-store Windows package, [Edge's force-install policy](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/ExtensionInstallForcelist)
+specifies Active Directory domain membership. The [Chromium policy definition for Chrome](https://github.com/chromium/chromium/blob/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionInstallForcelist.yaml)
+lists Active Directory, Entra join or Chrome Enterprise Core enrollment. Generic MDM enrollment alone
+does not confirm either path. Check the effective browser policy in the target profile. See the
+[office verification handoff](../docs/audits/standalone-installer/office-browser-check.md) in the source repository.
 
 - **Always (no administrator rights):**
   - The extension's folder goes to `%LOCALAPPDATA%\GlazeLauncher\browser\extension`.
@@ -171,16 +207,17 @@ on a workgroup PC isn't enough; the browsers ignore it.
   - The host is `GlazeBrowserHost.exe` from the launcher component, copied to `%LOCALAPPDATA%\GlazeLauncher\browser-host\`.
     The browser keeps the host running, so it must not run from the launcher's folder. Setup copies it after the files
     are swapped and before the launcher starts. A running copy is renamed aside and the new one takes its place, and the
-    launcher refreshes the copy at each start too. Setup rewrites the manifest at each run, so one from an older setup
+    launcher refreshes the copy at each start too. Setup rewrites the manifest on registration, so one from an older setup
     that still names GlazeLauncher.exe moves to the copy. Uninstalling the browser extension removes the copy (one a
     browser still runs is reported; close the browser and delete it).
-- **Managed PC and setup running as administrator:**
+- **When setup predicts policy installation:** elevated setup considers AD join for both browsers
+  and Entra join for Chrome. Setup cannot infer Chrome Enterprise Core enrollment from generic MDM.
+  Check central policy with IT on those machines.
   - The signed package and an update manifest go to `%ProgramData%\GlazeLauncher\browser\` (`GlazeLauncher.crx` and
     `updates.xml`, with `file:///` URLs).
-  - An `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...`, at the next free number; other
-    entries stay. The browser installs the extension at its next start.
-  - A Group Policy that manages the same list may remove the entry. Edge's documentation names AD-joined PCs only, so on
-    an Entra- or MDM-only PC, check that the extension appears.
+  - An `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...`, reusing the previous ID’s slot for the same
+    local update URL when possible. Other entries stay. Verify that the browser accepts the policy, installs the expected ID and connects
+    to the host. Central policy may supersede local entries.
 - **Otherwise:** setup prints the steps:
   1. Open `edge://extensions` or `chrome://extensions`.
   2. Switch on Developer mode.
@@ -199,10 +236,15 @@ on a workgroup PC isn't enough; the browsers ignore it.
 `-PlanOnly` shows all of this before installing:
 - whether the PC is joined (domain, Entra ID, MDM)
 - whether setup runs as administrator
-- for each installed browser, the path (force-install, load unpacked, or blocked and why), plus what setup would write
+- for each installed browser, a predicted path (force-install, load unpacked, or blocked and why), plus what setup would write.
+  The preview cannot confirm that the browser will apply the policy.
 
 Updates that carry the extension replace the folder, and the browser reloads an unpacked extension at its next start. A
-force-installed one updates from `updates.xml`. Dropping a browser from the choice (`-BrowserExtension` or
+policy-installed extension needs a separate update check. The force-list URL controls initial installation.
+Version 0.3.0 has no `update_url` in its manifest and setup does not configure an
+[`ExtensionSettings` update override](https://support.google.com/chrome/a/answer/7532015?hl=en).
+Replacing `updates.xml` alone does not establish that a later version will be installed.
+Dropping a browser from the choice (`-BrowserExtension` or
 `-Reconfigure`) removes its registration. Choosing none removes the folders too. The extension's id is pinned by the
 public key in its `manifest.json`, and the host accepts only that id.
 
@@ -295,6 +337,11 @@ Place these in `installer/out/dependencies`:
   Keep that key outside every repository and back it up: a new key means a new extension id. The packer is plain
   PowerShell and .NET (`Bundle.psm1`, `New-ExtensionCrx`), with no browser or store needed. The zip is written by hand
   (sorted, stored, fixed dates), so the same folder and key give the same bytes in Windows PowerShell and PowerShell 7.
+- **Build without a private key** using `-SignedBrowserCrx <path-to-GlazeLauncher.crx>` in place
+  of `-ExtensionKey` with either build script. Provide the matching plugins checkout. For a component
+  build you can also pass `-BrowserExtension` pointing at the exact unpacked folder from the handoff.
+  Setup checks the signature, expected ID, manifest pin and every file against the deterministic
+  signed archive. Preserve file names and line endings. A changed extension needs a newly signed CRX.
 - **The VS Code extension:** `New-Bundle.ps1` packs the built `vscode` folder as a VSIX the same way
   (`New-VsCodeVsix`: `extension/` with the package, its compiled `out\` without tests and source maps, the README,
   CHANGELOG and LICENSE, plus the manifest files vsce writes). VS Code installs it like a vsce package. An extension
@@ -331,7 +378,7 @@ Use a new release version for updated payloads, and copy only the update to the 
 .\installer\New-Bundle.ps1 -ReleaseVersion 1.0.9 -Include Browser,VsCode -ExtensionKey $extensionKeyPem -OutputDirectory installer/out/plugins-1.0.9
 ```
 
-- Use `-WithWidgetManifest` for changed widget entries, presets or shell permissions.
+- Every widget update includes the matching manifest. `-WithWidgetManifest` is retained for older build commands.
 - The browser and VS Code components take their versions from the extensions themselves.
 - An index-only update fails where GlazeIndex was uninstalled; `-Reconfigure` from a full bundle brings it back.
 
@@ -342,7 +389,7 @@ Use a new release version for updated payloads, and copy only the update to the 
   - the GlazeWM config edits, the wizard's answers and the component choice
   - the startup waits, rollback and the uninstall targets
   - bundle and version checks, the CRX and VSIX packers, and the browser policies
-  - the release ZIP, the unblock step of the `.cmd` files, and that every shipped script parses in Windows PowerShell 5.1
+  - the release ZIP, read-only planning wrappers, and that every shipped script parses in Windows PowerShell 5.1
 - `Install.cmd -PlanOnly`, with `-Reconfigure`, `-BrowserExtension`, `-VsCodeExtension` or `-Uninstall`, checks a real
   bundle on a real PC without changing it. It lists each prerequisite as installed or to install.
 - `diagnostics\Check-GlazeInstall.cmd` checks an installation against the bundle it came from, read-only: the installed
@@ -393,7 +440,7 @@ Never on a PC someone works on.
 3. **Plan.** `Install.cmd -PlanOnly` must print `full bundle <version> verified`, both commits without "with
    uncommitted changes", all four prerequisites as "would install", and no warning about an existing GlazeWM config.
    The 1809 LTSC image has only the old Edge, so there is no browser question there; Windows 11 offers Edge.
-4. **Install.** Run `Install.cmd` as the desktop user. Answer yes to the bar, indexing, clipboard history and (Windows 11)
+4. **Install.** Run `Setup.cmd` as the desktop user. Answer yes to the bar, indexing, clipboard history and (Windows 11)
    the Edge extension. Expect one administrator prompt per prerequisite. Note how long it takes and any "Still waiting"
    lines.
 5. **Check.** `diagnostics\Check-GlazeInstall.cmd` must end with "All checks passed", and so must
@@ -414,6 +461,14 @@ Keep for each run: the Windows build, the ZIP's SHA-256, the console text of set
 `%LOCALAPPDATA%\GlazeLauncher\launcher.log` and `%USERPROFILE%\.glzr\glazewm\errors.log`.
 
 ## Troubleshooting
+
+**Interrupted setup.** Check `%LOCALAPPDATA%\GlazeDesktop\operation.json` for the last phase,
+recorded changes and recovery paths. Setup keeps the prior journal as `operation.json.previous`.
+A file swap interrupted in progress or a failed restore blocks retries. Preserve all staged files,
+backups and the journal, compare them with the recorded destinations and recover a consistent
+installation before retrying. Manual recovery is still required. Registry changes, vendor installs
+and application data are outside the file rollback. See the [audit](../docs/audits/standalone-installer/findings.md)
+for remaining upgrade and fault-injection tests.
 
 - **Something doesn't work after setup:** run `diagnostics\Check-GlazeInstall.cmd` from the bundle folder. It says which
   file, prerequisite, app, entry or extension is missing or different, without changing anything. Then
@@ -476,8 +531,7 @@ These are the decisions behind the installer (they were in `docs/backlog.md` unt
   stops what it replaces, swaps it at the stable path, and restores the previous files if startup fails. Settings,
   usage, snapshots, timer state and local config stay out of the package and survive updates. Keep an upgrade test from
   the first supported release.
-- **Widget updates** ship the complete `dist/` and declare the compatible Zebar and collector versions. Changed widget
-  entries need their `zpack.json` template, whose paths setup resolves for the user. A UI that needs a new collector API
+- **Widget updates** ship the complete `dist/` and declare the compatible Zebar and collector versions. They include their `zpack.json` template, whose paths setup resolves for the user. A UI that needs a new collector API
   ships with that collector.
 - **Target configuration.** GlazeWM's workspace anchors, startup commands, launcher hotkey and ignore rules come from
   the template, and Zebar's startup pack from setup. Existing configs are backed up before setup changes them. Zebar
@@ -486,21 +540,107 @@ These are the decisions behind the installer (they were in `docs/backlog.md` unt
 
 ### Transfer the ZIP using Docker
 
-The `glaze-desktop-1.0.5` tag in the existing `curtwagner1984/to_upload` Docker Hub repository carries the
-release ZIP, `SHA256SUMS.txt`, and upstream source notices under `/ToCopy`. Use a Linux Docker engine on the
-connected office machine to pull and extract the ZIP. Install the extracted ZIP on the Windows target.
+The current **wizard test build** is `curtwagner1984/to_upload:glaze-desktop-1.0.9-wizard-test`.
+The 1.0.5 transfer remains available under its original tag. The image carries only the ZIP,
+`SHA256SUMS.txt` and `SOURCE-NOTICES.txt` under `/ToCopy`. Use a Linux Docker engine on the connected
+office PC and copy the files out of a stopped container. Run these commands from an empty directory.
 
 ```powershell
-$image = 'curtwagner1984/to_upload:glaze-desktop-1.0.5'
+$image = 'curtwagner1984/to_upload:glaze-desktop-1.0.9-wizard-test'
+$zip = 'GlazeDesktop-1.0.9-wizard-test-x64.zip'
+$expected = 'C2725360AD3931F42F650B7FF52FDFA7714A4B184B857DA2CEFB07FF11DE9A4A'
 docker pull --platform linux/amd64 $image
-$container = docker create --platform linux/amd64 $image /ToCopy/GlazeDesktop-1.0.5-x64.zip
-docker cp "${container}:/ToCopy/GlazeDesktop-1.0.5-x64.zip" .
-docker cp "${container}:/ToCopy/SHA256SUMS.txt" .
-docker rm $container
-Get-FileHash .\GlazeDesktop-1.0.5-x64.zip -Algorithm SHA256
+if ($LASTEXITCODE) { throw 'Docker pull failed.' }
+$container = docker create --platform linux/amd64 $image "/ToCopy/$zip"
+if ($LASTEXITCODE) { throw 'Cannot create the transfer container.' }
+try {
+    docker cp "${container}:/ToCopy/." .
+    if ($LASTEXITCODE) { throw 'Cannot extract installer files.' }
+} finally { docker rm $container }
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected ZIP hash.' }
 ```
 
+Published image digest `sha256:0d022e4a1e2e04ded68e4657a218708646ed54d8c6534068d7365dad13fe77c8`.
+Transfer the verified ZIP and notices. Extract it on a disposable Windows test machine and open
+`Setup.cmd`. The ZIP contains the signed browser package and VSIX. See the
+[office browser checklist](../docs/audits/standalone-installer/office-browser-check.md).
+
 ## VM acceptance
+
+### Graphical wizard run · 2026-12-19
+
+Tested the wizard against the ten-component 1.0.9 test payload on the disconnected Windows 10
+17763.107 evaluation VM at 1024 × 768. The elevated lab task ran the WPF entry point before
+installing prerequisites. Exercised the preset controls, review and separate certificate approval.
+The wizard installed all five available options and skipped absent browsers and VS Code.
+Both diagnostics passed in all four bar/index combinations. Turning off clipboard history required
+consent. Removing the bar cleared its dependencies, a subsequent plan succeeded and reinstall
+restored the 54 px gap. A concurrent removal was blocked by the shared lock. A missing editor
+gave partial status. An immediate retry hit a file lock, restored the prior desktop and prompted a
+bounded retry fix. The repeated sequence passed, including live file search.
+
+The test reused verified offline payloads with staged setup scripts. The final ZIP requires a fresh
+licensed end-to-end run, including elevation prompts, real browser and VS Code profiles, interrupted
+swaps and upgrade from older releases. The evaluation guest reports an expired license.
+
+### Offline desktop run · 2026-12-19
+
+The 1.0.9 test build installed from the full ZIP on the 17763.107 evaluation guest with no
+network adapters. The interactive task used the signed-in account elevated for the first install.
+Setup installed VC++, WebView2, GlazeWM and Zebar, offered its pinned certificate repair and verified
+the signature after approval. Setup took 110 seconds. Individual UAC dialogs were outside this run.
+
+All six processes returned on sign-in after a reboot. After two diagnostic fixes, 18 installation
+checks and 63 smoke checks passed as the ordinary user. The browser host check was skipped.
+Alt+2, Alt+1, Alt+Space, launching Notepad, clipboard lookup, live file indexing and CPU and clock
+popups worked. Default uninstall retained the vendor apps and user data. The corrected installer
+reinstalled in 17 seconds without elevation. Both checks passed again and the copied phrase was
+still searchable. A second uninstall with `-RemoveVendorApps` removed GlazeWM and Zebar too.
+The original clean checkpoint was restored and saved. The prior upgrade guest remained off.
+
+Local evidence is in `installer/out/lab/GlazeLab-f997f598355b42c4a5b6224ae2b677e8`. Use
+`installer/out/standalone-verified-test-1.0.9.zip` for follow-up tests. The corrected ZIP shares
+the payload of the original and all 602 files match the media used for the reinstall. The evaluation
+license was expired. Browser and VS Code installation, individual UAC prompts, upgrades and Windows 11
+still need separate runs.
+
+### Offline desktop probe
+
+Use [Test-OfflineVM.ps1](lab/Test-OfflineVM.ps1) on the Hyper-V host with a disposable, running
+Windows guest that has **zero virtual network adapters**. Sign in to the guest's console in Basic
+Session first. Use a guest-local administrator with UAC enabled. [PowerShell Direct](https://learn.microsoft.com/virtualization/hyper-v-on-windows/user-guide/powershell-direct)
+handles file transfers and task registration. The temporary task runs [DesktopProbe.ps1](lab/DesktopProbe.ps1)
+with the signed-in user's limited token in the Explorer session. It reports the Windows build,
+desktop size and installation record. With a trusted local release ZIP it also compares SHA-256
+before extraction and runs only `Install.cmd -PlanOnly`.
+
+```powershell
+$vm = Get-VM -Name Glaze-1809-Clean
+$credential = Get-Credential -UserName GlazeTest -Message 'Offline test guest'
+.\installer\lab\Test-OfflineVM.ps1 -VMId $vm.Id -Credential $credential
+# Repeat with -BundleZip <trusted release ZIP> to exercise setup planning.
+```
+
+The probe leaves a separate directory in the guest's `%LOCALAPPDATA%` and copies text reports into
+`installer/out/lab/GlazeLab-<id>` on the host. Keep reports local. Revert the disposable guest to its
+clean checkpoint between tests. The probe never restores checkpoints or runs an installation.
+A successful plan verifies packaging and desktop access. Use the [clean-machine test](#clean-machine-test)
+for actual installation, restart, upgrade, rollback and removal.
+
+**Home lab (2026-12-19).** `Glaze-1809-Clean` has four vCPUs, 4 GiB of memory, a 64 GiB dynamic
+disk, Secure Boot and no NIC. The standard checkpoint `Clean desktop - 17763.107 - before Glaze`
+includes a signed-in desktop. Automatic sign-in is off. Resume the saved VM with
+`Start-VM -Name Glaze-1809-Clean`. On the originating host under the same Windows account, use
+`$credential = Import-Clixml "$env:LOCALAPPDATA\GlazeDesktopLab\Glaze-1809-Clean\guest.xml"`
+in place of the credential prompt. Keep the encrypted guest credential outside Git and the bundle.
+The separate `Glaze-1809-Test` VM is for upgrades. Keep its existing disk and checkpoint intact.
+
+**Known limitation.** This fresh offline LTSC evaluation immediately displayed an expired license
+and reported zero grace minutes. Desktop probes worked. Use properly licensed media for long runs
+and release acceptance. The local widget and collector ZIP was a test fixture with development
+builds, not a release artifact.
+
+### Windows 10 media and previous runs
 
 The Windows 10 baseline media is the English x64 Enterprise LTSC 2019 evaluation ISO, build 17763.107, stored
 locally at `installer/out/vm-media/Windows-10-1809-LTSC-2019-eval-x64-en-US.iso`. SHA-256 is
@@ -563,7 +703,51 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ## Change log
 
+### 2026-12-19 · Office transfer
+- Published the [wizard test ZIP](#transfer-the-zip-using-docker) under a separate Docker Hub tag.
+  Verified the extracted ZIP hash and remote manifest digest. Office pull and licensed testing are pending.
+  Updated this runbook and the office handoff. The old tag and local ZIP are unchanged.
+
+### 2026-12-19 · Graphical setup and audit fixes
+- Added `Setup.cmd`, `Wizard.ps1` and `Wizard.xaml` to `New-Bundle.ps1`. The WPF wizard and CLI
+  use the same checks, choices and result in `Install.ps1`. CLI wrappers preserve download marks.
+- `Setup.psm1`, `Bundle.psm1`, `Install.ps1` and trust repair handle UTF-8, selective edits, separate
+  approvals, managed gaps, widget metadata, MSI ownership, locking, retry and recovery. Existing backup
+  suffixes remain. The operation journal records staged destinations and backups. No host config edits.
+- Updated diagnostics, `lab/DesktopProbe.ps1` and `Test-Setup.ps1`. See [VM acceptance](#vm-acceptance)
+  for test scope, remaining checks and manual recovery limitations.
+
 ### 2026-12-19
+- **[Offline VM run](#offline-desktop-run--2026-12-19).** `diagnostics/Smoke-Check.ps1` preserves empty
+  and single-row process arrays. `Bundle.psm1` provides a limited-access executable path fallback for
+  `Install.ps1` and `diagnostics/Check-GlazeInstall.ps1` when PowerShell cannot read a UIAccess process
+  path. `Test-Setup.ps1` covers the fallback. Original ZIP and logs retained locally. VM restored,
+  no live host install or config edits. Licensed acceptance and upgrade testing remain open.
+- **Browser 0.3.0.** `Build-Release.ps1` and `New-Bundle.ps1` accept a verified signed CRX.
+  `Bundle.psm1` and `Install.ps1` verify unpacked parity. `Plugins.psm1` updates the ID,
+  policy eligibility and old local feed migration. `Test-Setup.ps1` covers the changes.
+  The full test ZIP passed planning here and in the isolated 1809 guest. Applied both handoff
+  patches to clean clones and rebuilt the browser component with the identical signed CRX.
+  `Get-GitSource` treats a transferred extension outside Git as having no source revision.
+  The signing key and its tested local recovery copy stay outside both repos. No desktop
+  install. Existing Chrome profiles retain a temporary dual-origin host with a sibling
+  `.before-key-rotation-20261219-202407` backup. Managed install and updates need office tests.
+- **Office browser handoff.** Documented browser-specific policy requirements and separate update
+  verification here and in [the office checklist](../docs/audits/standalone-installer/office-browser-check.md).
+  Simulated the current planner with elevated AD, Entra, MDM and unmanaged inputs. Office policy,
+  original signing access and offline updates remain unverified. Documentation only. No keys,
+  registrations, live files or policies changed. No backup needed.
+- **Standalone installation audit.** [Findings, release matrix and wizard proposal](../docs/audits/standalone-installer/README.md)
+  cover data preservation, offline build inputs, metadata, lifecycle and testing. A test-only ZIP
+  with the four real prerequisites, current desktop and VSIX, without the browser extension, passed
+  host and clean 1809 guest planning. Reproduced a blocked update with simulated post-removal state.
+  Restored the guest to its saved clean checkpoint. No live install, configuration edit or host backup.
+  Browser signing, a complete build and actual installation tests remain open.
+- **Offline lab.** Added `lab/Test-OfflineVM.ps1` and `lab/DesktopProbe.ps1`. Verified PowerShell Direct,
+  ZIP transfer, SHA-256, a limited interactive task, setup planning and report retrieval on the clean
+  1809 desktop. Restored the checkpoint and repeated the probe using Windows PowerShell 5.1. Host
+  setup tests and the host plan also passed. The clean checkpoint is the rollback point. No host
+  configuration files or previous guest were replaced. Full installation and upgrade tests remain open.
 - **A4 in source.** Added the clipboard preflight to `Install.ps1`, `Setup.psm1` and `Test-Setup.ps1`.
   Windows PowerShell 5.1 tests and `Install.cmd -PlanOnly` passed using a newly built widget update for the plan.
   The old full 1.0.5 bundle lacks GlazeBrowserHost.exe. Interactive cancellation and an actual launcher update
