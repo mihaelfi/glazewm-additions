@@ -9,7 +9,7 @@ internal readonly record struct Pick(string ItemKey, string? GroupKey, ResultKin
 /// <summary>Where a pick was made, from the window: the query as typed, the scope, the rank it was shown at among the
 /// selectable rows (1 = first, 0 = unknown), how many results there were, and the typing trace
 /// (<see cref="TypingTrace"/>).</summary>
-internal readonly record struct PickContext(string Query, SearchScope Scope, int Rank, int Candidates, int? TopAt = null, int TopChanges = 0);
+internal readonly record struct PickContext(string Query, SearchScope Scope, int Rank, int Candidates, int? TopAt = null, int TopChanges = 0, PickEvidence? Evidence = null);
 
 /// <summary>
 /// What the user picked, kept in memory and stored in <c>%LOCALAPPDATA%\GlazeLauncher\ranking.db</c>
@@ -245,7 +245,7 @@ internal sealed class UsageStore : IDisposable
                     var local = now.ToLocalTime();
                     _pendingPicks.Add(new PickRow(now.Ticks, "", item, pick.Kind, at.Rank, at.Candidates, _lastPick?.Item,
                         _lastPick is { } previous ? (int)Math.Min(int.MaxValue, (now.Ticks - previous.Ticks) / TimeSpan.TicksPerSecond) : null,
-                        local.Hour, (int)local.DayOfWeek, (at.Query ?? "").Trim().Length, at.TopAt, at.TopChanges, learn));
+                        local.Hour, (int)local.DayOfWeek, (at.Query ?? "").Trim().Length, at.TopAt, at.TopChanges, learn, at.Evidence));
                     _lastPick = (item, now.Ticks);
                 }
                 else _lastPick = null;
@@ -510,11 +510,17 @@ internal sealed class UsageStore : IDisposable
         Boost(itemKey, groupKey, kind, workspace, view, hash, learn, _now());
 
     /// <summary><see cref="Boost(string, string?, ResultKind, string?, QueryView, long, bool)"/> at <paramref name="now"/>.</summary>
-    public double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash, bool learn, DateTime now)
+    public double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash, bool learn, DateTime now) =>
+        Boost(itemKey, groupKey, kind, workspace, view, hash, learn, now, out _);
+
+    // Both rules see the same usage snapshot, with no second database or workspace lookup.
+    internal double Boost(string itemKey, string? groupKey, ResultKind kind, string? workspace, QueryView view, long hash,
+        bool learn, DateTime now, out double legacy)
     {
         double s = Get(itemKey, now) + (groupKey is { Length: > 0 } g ? 0.5 * Get(g, now) : 0);
         double w = ForWorkspace(workspace, StableKey(itemKey, groupKey), now);
-        if (!learn) return Math.Min(s * 4, 12) + Math.Min(w * 8, 24);
+        legacy = Math.Min(s * 4, 12) + Math.Min(w * 8, 24);
+        if (!learn) return legacy;
         double kp = Typical(kind, now);
         double a = view.Weight(hash);
         return Math.Min(Ranking.MaxBoost, Ranking.ItemWeight * Ranking.Saturate(s / kp) + Ranking.WorkspaceWeight * Ranking.Saturate(w / kp)

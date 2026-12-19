@@ -187,6 +187,8 @@ public partial class SettingsWindow
     private void Jump(ListBoxItem item)
     {
         if (item.Tag is not Findable found) return;
+        // The statistics link opens the whole report. Refresh is only its focusable anchor.
+        if (found.Target == RefreshStatistics) { ShowPage("statistics"); PageScroll.ScrollToTop(); return; }
         Log.Info($"settings: search opened {found.Entry.Page} › {found.Entry.Id}");
         _jumping = true;
         try { SelectPage(found.Entry.Page); }

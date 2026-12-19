@@ -539,17 +539,34 @@ and actions around it.
   W7: pages from the launcher's own tab reading once it can tell a tab's profile · `idea` · M.
 ### Result order
 
+- **[Learning audit](audits/launcher-learning.md) (2026-12-19)** · `done`. Six paired synthetic replays,
+  Copilot regression cases and measurement checks. Keep personal usage data out of Git.
+- **Measure visible results and show Ranking statistics** · `done 2026-12-19`. Settings, regular search,
+  F1 and the text report show top-three results, unknown ranks, extra characters after settling and
+  displaced winners on longer text versus refreshes. Historical rows cannot supply the new comparisons.
+- **Compare learned and legacy order** · `done 2026-12-19`. Same provider output and picks, separate
+  holds, no display changes. Requires optional diagnostics. See the [audit](audits/launcher-learning.md).
+- **Ranking statistics at home** · `deployed 2026-12-19`. Verified the live diagnostics switch is on
+  and the log migrated intact. Check the paired results after ordinary use.
+- **Check ambiguous choices at work** · `verify`. With diagnostics enabled by the user, try the real
+  Edge tab and desktop app. Check the paired counts and displaced results in Ranking statistics before
+  trying any promotion changes. Split preferences should keep both destinations reachable.
+- **Distinguish action outcomes** · `idea`. Separate focus, launch and move. Compare workspace picker
+  launches with direct `@free` without learning the workspace filter as a query.
+- **Legacy diagnostic cleanup** · `idea` · S. Offer to clear old diagnostic text without erasing pins,
+  query preferences or usage. The current general erase action removes all of these.
+
 Stage 1 (learning what is picked for what is typed, the pick log and the report) was built 2026-12-09 (see Check by hand
 and launcher.md). The next stages wait for a few weeks of the pick log (`debug:ranking-report`):
 - **Stage 2: context** · `idea` · S–M. Time of day (a smoothed 24-hour histogram per item, weekdays and weekends apart,
   only after 8+ picks, up to +8) and sequence (what usually follows the last pick within 10 minutes, or the window in front
   when the launcher opened; up to +10), both full on an empty box and fading out by about 4 letters, so the home screen's
-  Recent becomes "suggested for now". Needs the log's hour, weekday and previous-pick columns (already recorded).
+  Recent becomes "suggested for now". Needs sufficient optional diagnostics, including hour, weekday and previous-pick columns.
 - **Stage 3: an on-device learned blend** · `idea` · M. About 12 signals per result (tier, use, typed-text score, recency,
   time of day, sequence, open window, source) weighted by a small model trained online on the user's picks; only after
   200+ picks, and only within ±30 of the Stage 1 score. Only if the report shows room left.
-- **Tuning from the log** · `idea` · S. Replay the log to tune the half-lives, the 1.5 credit and the latch count; a
-  hidden "ranking lab" settings page to look at the numbers.
+- **Tuning from the log** · `idea` · S. Replay the log to tune the half-lives, the 1.5 credit and the latch count; use
+  the Ranking statistics page to inspect aggregate outcomes. Prior logs cannot reconstruct full candidate lists.
 - **Files in dependency and build folders rank lower** · `done 2026-12-12` · S. `cot` made `node_modules\…\Cottage.js`
   the top hit above the Copilot window; such files now come after everything else (Search & ranking, on by default, with
   an editable folder list). Watch whether `bin`/`dist`/`build` hide a file you wanted (type the folder's name or turn it off).

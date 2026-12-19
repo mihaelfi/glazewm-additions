@@ -408,6 +408,9 @@ internal static class FeatureCatalog
             Intent = I("stop disable erase clear reset", "learning ranking history diagnostics", "private remember",
                 "search history|stop remembering|learn from picks|erase ranking|what i type"),
         },
+        F("settings.statistics", "View ranking statistics", "See how often your picks were in the top three and where results went as you typed",
+            FeatureCategory.Settings, "search stats report accuracy learning diagnostics disappearing results extra typing",
+            "Ctrl+, › Ranking statistics", "settings", new FeatureRoute.LauncherSetting("RefreshStatistics")),
         F("settings.width", "Change the launcher's width", "How wide the launcher is", FeatureCategory.Settings,
             "width size wide narrow bigger smaller launcher", "Ctrl+, › Appearance", "settings",
             new FeatureRoute.LauncherSetting("WidthBox")) with

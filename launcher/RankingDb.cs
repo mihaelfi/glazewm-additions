@@ -14,11 +14,11 @@ internal sealed record PairRow(string Query, long Item, ResultKind Kind, double 
 /// <param name="Rank">Where the pick was shown among the selectable rows, 1 = first; 0 when unknown.</param>
 /// <param name="Candidates">How many results the search had.</param>
 /// <param name="QueryLength">The full query's length, before it was cut to <see cref="Ranking.MaxQueryLength"/>.</param>
-/// <param name="TopAt">Characters typed when the pick became first and stayed first up to the pick; null if it never was.</param>
+/// <param name="TopAt">Characters typed when the pick became first and stayed first up to the pick; null if no sustained lead was recorded.</param>
 /// <param name="TopChanges">How often the first result changed while typing.</param>
 /// <param name="Learning">Whether "Learn from what I pick" was on.</param>
 internal sealed record PickRow(long Ticks, string Query, long Item, ResultKind Kind, int Rank, int Candidates, long? PreviousItem,
-    int? PreviousGapSeconds, int Hour, int Weekday, int QueryLength, int? TopAt, int TopChanges, bool Learning);
+    int? PreviousGapSeconds, int Hour, int Weekday, int QueryLength, int? TopAt, int TopChanges, bool Learning, PickEvidence? Evidence = null);
 
 /// <summary>What one flush writes.</summary>
 internal sealed class RankingChanges
@@ -43,7 +43,7 @@ internal sealed class RankingChanges
 /// </summary>
 internal sealed class RankingDb(string path) : IDisposable
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
     private readonly Lock _gate = new();
     private SqliteConnection? _db;
 
@@ -101,6 +101,23 @@ internal sealed class RankingDb(string path) : IDisposable
                       top_changes INTEGER NOT NULL,
                       learning INTEGER NOT NULL);
                     CREATE INDEX IF NOT EXISTS picks_ts ON picks(ts);
+                    """);
+                Exec("PRAGMA user_version = 1");
+                tx.Commit();
+            }
+            if (Scalar("PRAGMA user_version") < SchemaVersion)
+            {
+                using var tx = db.BeginTransaction();
+                Exec("""
+                    ALTER TABLE picks ADD COLUMN legacy_rank INTEGER;
+                    ALTER TABLE picks ADD COLUMN edit_near INTEGER;
+                    ALTER TABLE picks ADD COLUMN edit_lower INTEGER;
+                    ALTER TABLE picks ADD COLUMN edit_hidden INTEGER;
+                    ALTER TABLE picks ADD COLUMN edit_gone INTEGER;
+                    ALTER TABLE picks ADD COLUMN refresh_near INTEGER;
+                    ALTER TABLE picks ADD COLUMN refresh_lower INTEGER;
+                    ALTER TABLE picks ADD COLUMN refresh_hidden INTEGER;
+                    ALTER TABLE picks ADD COLUMN refresh_gone INTEGER;
                     """);
                 Exec($"PRAGMA user_version = {SchemaVersion}");
                 tx.Commit();
@@ -187,14 +204,18 @@ internal sealed class RankingDb(string path) : IDisposable
             using var cmd = Db.CreateCommand();
             cmd.CommandText = """
                 SELECT ts, query, item, kind, rank, candidates, prev_item, prev_gap_s, hour, weekday, query_len, top_at,
-                       top_changes, learning
+                       top_changes, learning, legacy_rank, edit_near, edit_lower, edit_hidden, edit_gone,
+                       refresh_near, refresh_lower, refresh_hidden, refresh_gone
                 FROM picks ORDER BY id
                 """;
             using var r = cmd.ExecuteReader();
             while (r.Read())
                 rows.Add(new PickRow(r.GetInt64(0), r.GetString(1), r.GetInt64(2), (ResultKind)r.GetInt32(3), r.GetInt32(4),
                     r.GetInt32(5), r.IsDBNull(6) ? null : r.GetInt64(6), r.IsDBNull(7) ? null : r.GetInt32(7), r.GetInt32(8),
-                    r.GetInt32(9), r.GetInt32(10), r.IsDBNull(11) ? null : r.GetInt32(11), r.GetInt32(12), r.GetInt32(13) != 0));
+                    r.GetInt32(9), r.GetInt32(10), r.IsDBNull(11) ? null : r.GetInt32(11), r.GetInt32(12), r.GetInt32(13) != 0,
+                    r.IsDBNull(14) ? null : new PickEvidence(r.GetInt32(14),
+                        new(r.GetInt32(15), r.GetInt32(16), r.GetInt32(17), r.GetInt32(18)),
+                        new(r.GetInt32(19), r.GetInt32(20), r.GetInt32(21), r.GetInt32(22)))));
             return rows;
         }
     }
@@ -309,15 +330,21 @@ internal sealed class RankingDb(string path) : IDisposable
             {
                 using var cmd = Command(tx, """
                     INSERT INTO picks(ts, query, item, kind, rank, candidates, prev_item, prev_gap_s, hour, weekday, query_len, top_at,
-                      top_changes, learning)
-                    VALUES($ts, $q, $i, $kind, $rank, $c, $prev, $gap, $hour, $wd, $len, $top, $changes, $learn)
+                      top_changes, learning, legacy_rank, edit_near, edit_lower, edit_hidden, edit_gone,
+                       refresh_near, refresh_lower, refresh_hidden, refresh_gone)
+                    VALUES($ts, $q, $i, $kind, $rank, $c, $prev, $gap, $hour, $wd, $len, $top, $changes, $learn,
+                      $legacy_rank, $edit_near, $edit_lower, $edit_hidden, $edit_gone, $refresh_near, $refresh_lower, $refresh_hidden, $refresh_gone)
                     """);
-                var ps = new[] { "$ts", "$q", "$i", "$kind", "$rank", "$c", "$prev", "$gap", "$hour", "$wd", "$len", "$top", "$changes", "$learn" }
+                var ps = new[] { "$ts", "$q", "$i", "$kind", "$rank", "$c", "$prev", "$gap", "$hour", "$wd", "$len", "$top", "$changes", "$learn",
+                    "$legacy_rank", "$edit_near", "$edit_lower", "$edit_hidden", "$edit_gone", "$refresh_near", "$refresh_lower", "$refresh_hidden", "$refresh_gone" }
                     .Select(name => cmd.Parameters.Add(name, name == "$q" ? SqliteType.Text : SqliteType.Integer)).ToArray();
                 foreach (var row in changes.Picks)
                 {
+                    var e = row.Evidence;
                     object?[] values = [row.Ticks, row.Query, row.Item, (int)row.Kind, row.Rank, row.Candidates, row.PreviousItem,
-                        row.PreviousGapSeconds, row.Hour, row.Weekday, row.QueryLength, row.TopAt, row.TopChanges, row.Learning ? 1 : 0];
+                        row.PreviousGapSeconds, row.Hour, row.Weekday, row.QueryLength, row.TopAt, row.TopChanges, row.Learning ? 1 : 0,
+                        e?.LegacyRank, e?.Edits.Near, e?.Edits.Lower, e?.Edits.Hidden, e?.Edits.Gone,
+                        e?.Refreshes.Near, e?.Refreshes.Lower, e?.Refreshes.Hidden, e?.Refreshes.Gone];
                     for (int n = 0; n < ps.Length; n++) ps[n].Value = values[n] ?? DBNull.Value;
                     cmd.ExecuteNonQuery();
                 }

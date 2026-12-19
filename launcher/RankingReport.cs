@@ -72,12 +72,22 @@ internal static class RankingReport
             ? $", {new DateTime(rows[0].Ticks, DateTimeKind.Utc).ToLocalTime():yyyy-MM-dd} to {new DateTime(rows[^1].Ticks, DateTimeKind.Utc).ToLocalTime():yyyy-MM-dd}"
             : ""));
         text.AppendLine("top-1 = picked at rank 1; MRR = mean of 1/rank; keys = characters typed when the pick became first for good;");
-        text.AppendLine("never first = typed picks that weren't first when picked; changes = how often the top changed while typing.");
+        text.AppendLine("No sustained first recorded = no final run at rank 1. Changes include refreshes.");
+        text.AppendLine();
+        var summary = RankingSummary.Create(rows);
+        foreach (var (name, counts) in new[] { ("Typed", summary.Typed), ("Empty query", summary.Empty) })
+            text.AppendLine($"{name} ({counts.Total})  top-1 {counts.FirstRate}  top-3 {counts.ThreeRate}  {counts.Breakdown}");
+        text.AppendLine($"Characters after settling in first place (includes pastes)  {summary.MeanExtra} across {summary.Settled} picks");
+        text.AppendLine($"Paired typed picks {summary.Paired}  higher with learning {summary.Higher}  same {summary.Same}  lower {summary.Lower}  outside previous list {summary.Outside}");
+        text.AppendLine($"Paired top-1  learned {summary.LearnedFirst}  previous {summary.LegacyFirst}");
+        text.AppendLine($"Paired top-3  learned {summary.LearnedThree}  previous {summary.LegacyThree}");
+        foreach (var (name, moves) in new[] { ("Longer query", summary.Edits), ("Refresh", summary.Refreshes) })
+            text.AppendLine($"{name} displaced first results  2–3 {moves.Near}  4+ {moves.Lower}  below cutoff {moves.Hidden}  absent {moves.Gone}");
         text.AppendLine();
         long week = (now - TimeSpan.FromDays(7)).Ticks;
         Line("All", rows);
         Line("Typed", rows.Where(r => r.QueryLength > 0));
-        Line("Home screen", rows.Where(r => r.QueryLength == 0));
+        Line("Empty query", rows.Where(r => r.QueryLength == 0));
         Line("Last 7 days", rows.Where(r => r.Ticks >= week));
         Line("Before that", rows.Where(r => r.Ticks < week));
         Line("Learning on", rows.Where(r => r.Learning));
@@ -91,7 +101,7 @@ internal static class RankingReport
         {
             if (Measure(subset) is not { } m) return;
             text.AppendLine($"{name,-14} {m.Picks,6} picks  top-1 {m.TopRate,6:P0}  mean rank {m.MeanRank,5:0.00}  MRR {m.Mrr,5:0.000}  "
-                + $"keys {(m.MeanKeystrokes is { } k ? k.ToString("0.0") : "-"),4}  never first {m.NeverFirstRate,5:P0}  changes {m.MeanTopChanges,4:0.0}");
+                + $"keys {(m.MeanKeystrokes is { } k ? k.ToString("0.0") : "-"),4}  no sustained first recorded {m.NeverFirstRate,5:P0}  changes {m.MeanTopChanges,4:0.0}");
         }
     }
 }

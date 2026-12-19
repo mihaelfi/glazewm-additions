@@ -500,6 +500,7 @@
               <Button x:Name="ResetRanking" Content="Reset learned ordering" Click="ResetRanking_Click"/>
               <Button x:Name="EraseRanking" Content="Erase ranking history…" Click="EraseRanking_Click" Margin="8,0,0,0"/>
             </WrapPanel>
+            <Button Content="View ranking statistics" Click="OpenStatistics_Click" Margin="0,6,0,0" HorizontalAlignment="Left"/>
             <Button x:Name="OldPins" Content="Review older truncated pins…" Click="OldPins_Click" Visibility="Collapsed" HorizontalAlignment="Left"/>
             <TextBlock x:Name="RankingStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
           </StackPanel>
@@ -533,6 +534,74 @@
           <TextBlock x:Name="WebSearchStatus" Style="{StaticResource Muted}" Margin="0,4,0,0"
                      Text="Bing by default. For DuckDuckGo: https://duckduckgo.com/?q={query}. An http or https address that contains {query}; anything else uses the default."/>
           <TextBlock x:Name="SearchStatus" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+        </StackPanel>
+
+        <StackPanel x:Name="StatisticsPage" Visibility="Collapsed">
+          <DockPanel>
+            <Button x:Name="RefreshStatistics" Content="Refresh" Click="RefreshStatistics_Click" DockPanel.Dock="Right"/>
+            <TextBlock Style="{StaticResource PageTitle}" Text="Ranking statistics"/>
+          </DockPanel>
+          <TextBlock x:Name="StatisticsStatus" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+          <StackPanel x:Name="StatisticsBody" Visibility="Collapsed">
+            <ContentControl Style="{StaticResource Section}" Content="TYPED SEARCHES"/>
+            <Border Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="12,8">
+                  <TextBlock Style="{StaticResource Muted}" Text="Picked first"/>
+                  <TextBlock FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Text="{Binding Typed.FirstRate}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="12,8">
+                  <TextBlock Style="{StaticResource Muted}" Text="Picked in top 3"/>
+                  <TextBlock FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Text="{Binding Typed.ThreeRate}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Margin="12,8">
+                  <TextBlock Style="{StaticResource Muted}" Text="Extra characters"/>
+                  <TextBlock FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Text="{Binding MeanExtra}"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="TypedBreakdown" Margin="0,8,0,3"/>
+            <TextBlock x:Name="ExtraCharacters" Style="{StaticResource Muted}"/>
+            <ContentControl Style="{StaticResource Section}" Content="SAME PICKS WITH AND WITHOUT LEARNING"/>
+            <TextBlock x:Name="ComparisonSummary"/>
+            <TextBlock x:Name="ComparisonDetail" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+            <StackPanel x:Name="LeaderChanges">
+              <ContentControl Style="{StaticResource Section}" Content="WHEN THE FIRST RESULT CHANGED"/>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="1.6*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width=".7*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Column="0" Style="{StaticResource Muted}" Text="Previous first result"/>
+                <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Text="2nd or 3rd"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource Muted}" Text="4th or lower"/>
+                <TextBlock Grid.Column="3" Style="{StaticResource Muted}" Text="Below cutoff"/>
+                <TextBlock Grid.Column="4" Style="{StaticResource Muted}" Text="Absent"/>
+                <TextBlock Grid.Row="1" Text="Longer query"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Edits.Near}"/>
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Edits.Lower}"/>
+                <TextBlock Grid.Row="1" Grid.Column="3" Text="{Binding Edits.Hidden}"/>
+                <TextBlock Grid.Row="1" Grid.Column="4" Text="{Binding Edits.Gone}"/>
+                <TextBlock Grid.Row="2" Text="Same text refreshed"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Refreshes.Near}"/>
+                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding Refreshes.Lower}"/>
+                <TextBlock Grid.Row="2" Grid.Column="3" Text="{Binding Refreshes.Hidden}"/>
+                <TextBlock Grid.Row="2" Grid.Column="4" Text="{Binding Refreshes.Gone}"/>
+              </Grid>
+              <TextBlock Style="{StaticResource Muted}" Margin="0,4,0,0"
+                         Text="Below cutoff means the launcher still had the result. Absent means it was missing from the candidates. One search can have several changes."/>
+            </StackPanel>
+            <ContentControl Style="{StaticResource Section}" Content="EMPTY SEARCHES"/>
+            <TextBlock x:Name="EmptyBreakdown"/>
+          </StackPanel>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,14,0,8"
+                     Text="Only recorded picks count. Canceled searches, private scopes and the workspace picker are excluded. Comparing orders leaves your results unchanged."/>
+          <Button Content="Ranking diagnostics settings" Click="OpenDiagnostics_Click" HorizontalAlignment="Left"/>
         </StackPanel>
 
         <!-- ======================= Windows and preview ======================= -->

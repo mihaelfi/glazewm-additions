@@ -313,6 +313,7 @@ public partial class MainWindow : Window
     public void HideLauncher(bool restoreFocus, string reason = "closed")
     {
         if (_hiding || !IsVisible) return;
+        _rankingSession.Reset();
         ShowResultNumbers(false);
         _hiding = true;
         Log.Info($"hidden ({reason})");

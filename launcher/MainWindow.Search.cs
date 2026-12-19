@@ -48,7 +48,8 @@ public partial class MainWindow
         else Refresh(keepSelection: false);
     }
 
-    private bool SupportsWorkspacePicker => !PrivateView && !Browsing && !InActionMode &&
+    private bool SupportsWorkspacePicker => !InActionMode && AllowsFreeWorkspace;
+    private bool AllowsFreeWorkspace => !PrivateView && !Browsing &&
         _scope is SearchScope.All or SearchScope.Apps or SearchScope.Windows or SearchScope.Tabs;
 
     private Query CurrentQuery => Query.Parse(QueryBox.Text, allowFree: SupportsWorkspacePicker);
@@ -78,7 +79,7 @@ public partial class MainWindow
     private string? _alternativeId;
     private string _topText = "";
     private SearchScope _topScope;
-    private readonly TypingTrace _trace = new();
+    private readonly RankingSession _rankingSession = new();
 
     /// <summary>Where <paramref name="item"/> was picked, for the learned order and the pick log: the query, the scope, its
     /// rank among the result rows and the typing trace. Null for rows that aren't search results (folder browsing, the
@@ -91,10 +92,9 @@ public partial class MainWindow
         if (index < 0) return null;
         int rank = 1;
         for (int i = 0; i < index; i++)
-            if (!rows[i].IsHeader && rows[i].ScopeLink is null && !rows[i].IsHint) rank++;
-        var text = Query.Parse(InActionMode ? _savedQuery : QueryBox.Text).Text;
-        var (topAt, changes) = _trace.For(text, item.Id);
-        return new PickContext(text, _scope, rank, _search.LastCandidates, topAt, changes);
+            if (NumberedResults.IsPick(rows[i])) rank++;
+        var text = Query.Parse(InActionMode ? _savedQuery : QueryBox.Text, allowFree: AllowsFreeWorkspace).Text;
+        return _rankingSession.Pick(text, _scope, item, rank, _search.LastCandidates);
     }
 
     private void Refresh(bool keepSelection)
@@ -124,8 +124,9 @@ public partial class MainWindow
         // In All prefer launching an app over moving a similarly named window, including partial names.
         // Explicit < and ^ keep the window or tab selected before the space and @.
         var searchScope = picker && _scope == SearchScope.All && subject.Length > 0 ? SearchScope.Apps : _scope;
+        if (PrivateView || picker) _rankingSession.Reset();
         var items = PrivateView ? _search.PublicCommands(query, _wm) : picker && subject.Length == 0
-            ? WorkspacePicker.Rows(_actions, _wm, null, filter) : _search.Search(query, _wm, searchScope, hold);
+            ? WorkspacePicker.Rows(_actions, _wm, null, filter) : _search.Search(query, _wm, searchScope, hold, picker ? null : _rankingSession);
         if (picker && subject.Length > 0)
         {
             var owner = items.FirstOrDefault(i => i.Id == (previous?.WorkspaceOwnerId ?? previous?.Id))
@@ -138,8 +139,6 @@ public partial class MainWindow
             else items = _search.Search(CurrentQuery, _wm, _scope);
         }
         (_topId, _alternativeId, _topText, _topScope) = (_search.LastTopId, _search.LastAlternativeId, query.Text, _scope);
-        if (query.Text.Length == 0) _trace.Reset();
-        _trace.Add(query.Text, _topId);
         foreach (var item in items) LoadIcon(item);
         ApplyRowError(items);
 

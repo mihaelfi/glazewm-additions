@@ -163,7 +163,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>settings.json changed (a hand edit, the launcher, or our own save): show it, unless a field is being typed in.</summary>
-    private void OnSettingsChanged(LauncherSettings _) => Dispatcher.BeginInvoke(() =>
+    private void OnSettingsChanged(LauncherSettings changed) => Dispatcher.BeginInvoke(() =>
     {
         if (!IsLoaded || IsTyping) return;
         LoadGeneral();
@@ -172,6 +172,7 @@ public partial class SettingsWindow : Window
         LoadClipboard();
         LoadPresent();
         LoadPlugins();
+        if (StatisticsPage.IsVisible) _ = LoadStatisticsAsync();
         LoadRules(null);
         LoadAliases();
     });
@@ -200,6 +201,7 @@ public partial class SettingsWindow : Window
             panel.Visibility = !searching && page == key ? Visibility.Visible : Visibility.Collapsed;
         ResultsPage.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
         if (searching) return;
+        if (key == "statistics") _ = LoadStatisticsAsync();
         if (key == "clipboard") ShowClipboardUsage();
         if (key == "aliases") { LoadAliases(); RecheckAliasesSoon(); }
         if (key == "index" && !_indexLoaded) _ = LoadIndexAsync();

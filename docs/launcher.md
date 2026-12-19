@@ -677,6 +677,20 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   - Ties go to the more used result, then the title. Off, the older boost applies: `min(4·S, 12) + min(8·W, 24)`, and
     no new query pairs or diagnostics are collected. Private browser results and those without a usable profile
     bypass ranking storage. Identified tabs use hashes of browser, profile and page (including fragments) or title.
+  - **Ranking statistics.** Search for `ranking stats` or `ranking report`, use F1 › Ranking statistics,
+    or open Settings › Ranking statistics. The page reads local totals on entry or Refresh. It never turns
+    on collection. Settings › Search & ranking contains the optional diagnostics switch and a link back.
+    The home installation has diagnostics enabled as of 2026-12-19. The default remains off.
+    The page and `debug:ranking-report` separate typed and empty searches. First and top-three rates exclude
+    unknown ranks. Extra characters count the text added after the chosen result took first place for good,
+    including pasted characters. Only first-place picks with a valid starting length contribute.
+  - **Comparing the same pick.** With learning and diagnostics enabled, the launcher ranks the same typed
+    candidates using both scoring rules. Each keeps its own previous winner and alternative. Both honor
+    pins, explicit sorts, duplicate merging and list limits. Providers run once and the learned order stays
+    on screen. Positions follow the Ctrl+number rules, extended beyond ten rows. When first place changes,
+    the old winner can remain in the top three, fall further down the list, stay below the display limit or
+    disappear from the candidates. Longer searches and same-text refreshes have separate counts.
+    See the [ranking audit](audits/launcher-learning.md) for controlled comparisons and limits.
   - **Why:** a result row's tooltip says why it's there ("Picked 9× for 'ch' · last 2 h ago", "First for 'ch': …",
     "Pinned first for 'ch'", "Opened 14× · last yesterday"); so does Ctrl+K › **Ranking ›**, which also has Forget for 'ch'
     (every learned text that lifts it there) and Forget usage (its use, its workspace rows and its texts; a second Enter).
@@ -1319,7 +1333,8 @@ described below.
   points inside one tier) or after three identical picks, says why on every row, and can be undone (Forget, Reset). Off:
   the older boost (`min(4·use, 12) + min(8·workspace use, 24)`) and pins still apply. New diagnostics stop.
 - `search.rankingDiagnostics` defaults to false and requires learning. It saves timing, length, hashed item IDs,
-  rank and transitions locally. New diagnostic rows omit the typed text. Maintenance limits the log to 90 days
+  rank and transitions locally. Schema v2 adds nullable integer fields for the alternative rank (zero means
+  outside the displayed list) and eight displaced-result counts. Older rows keep nulls. New diagnostic rows omit the typed text. Maintenance limits the log to 90 days
   and 50,000 rows. Learned query pairs have separate retention and can contain up to 12 readable characters.
 - `search.demoteBuildFolders` (default `true`) and `search.buildFolders` (folder names, any case; a missing list is the
   default above, `[]` demotes nothing): file index results inside one of those folders rank after everything else that
@@ -1680,7 +1695,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `RankingMath.cs` | `Ranking`: the constants (half-lives by kind, cap 30, latch 3, credit 1 / 1.5, the 3-point lead, log 90 days / 50,000 rows), `Decayed`, `Saturate`, `QueryWeightFor`, `QueryKey` (12 characters), which kinds are private (clipboard, calculator, env), `KindOf` a key, group keys, `ProfileTabKeys` (profile, page and site) and the salted FNV-1a `Hash` |
 | `RankingDb.cs` | `ranking.db` (SQLite, WAL, private ACL): `meta` (salt, `migratedFrom`), `scores`, `queries` (text, hashed item, score, picks, pinned), `picks` (the log); batched upserts in one transaction, `PruneLog`, `Checkpoint` (`wal_checkpoint(TRUNCATE)` after `PruneLog`, on `UsageStore.Save` and on `Dispose`) |
 | `RankingActions.cs` | Ctrl+K › Ranking ›: the why line, Pin first for / Unpin for the text, Forget for the text, Forget usage (KeepOpen, NoUsage, the same text searched again) |
-| `RankingReport.cs` | `TypingTrace` (when the pick became first and stayed first, how often the top changed) and `RankingReport` (`debug:ranking-report`: top-1 rate, mean rank, MRR, keystrokes to first, never first, top changes; overall, typed, home, last 7 days, learning on/off, by kind) |
+| `RankingSession.cs`, `RankingSummary.cs`, `RankingReport.cs`, `SettingsWindow.Statistics.cs` | In-memory prefix trace and comparison ranks, aggregate counts for Settings and `debug:ranking-report`, and the read-only page. The text report also groups picks by time, learning state and kind. |
 | `MainWindow.xaml(.cs)`, `MainWindow.*.cs` | UI, in partial files: showing, hiding and placement (`MainWindow.xaml.cs`), `.Search` (results, footer, icons), `.Browse`, `.Actions` (and `ActionRow`), `.Input` (keys, moving the selection, `NavigationKeys`), `.Motion` (the selection motion), `.Scopes`, `.Preview`, `.Debug` (the pipe's helpers). The window is chamfered: clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`; the "Refined Steel" palette is in `App.xaml` (`#0a111b` surfaces, `#69bbe9` accent). `ActionRow` is one row of the action list (levels, filter, confirm, shortcut lookup) |
 | `ResultRows.cs` | `ResultRows`: the result list's rows, bound once to `Results` and updated in place by `MainWindow.ShowRows` (search, folder browsing, Help): a slot with a new row object is a Replace, which keeps that slot's container and template tree; more or fewer rows are added or removed at the end; past 300 rows (a big folder) or when a row object moves to another slot, one Reset. Rows are matched by position, not id: the search builds new `ResultItem`s each keystroke (they carry the query's highlights). The update itself is `InPlaceRows<T>`, which the Ctrl+K action list (`MainWindow._actionRows`) uses too. `WhenPresentTemplateSelector`: a row part built only when the row has it (the profile badge) |
 | `SteelControls.cs` | Drawn elements for the look: `ChamferBorder` (cut-corner frame, 1 device-pixel edge), `KeyHints` (`"↵ Open   Ctrl+K actions"` as keycaps; layouts and drawings cached, so a repeated footer costs a lookup), `TrackedText` (letter-spaced uppercase labels) |
@@ -2018,6 +2033,13 @@ own words (P4); a meaning-based matcher is X1. The Check by hand list in the bac
 
 ## Known issues
 
+[Ranking statistics](audits/launcher-learning.md) · The live home page reports diagnostics on.
+Only eligible successful picks count. Unfinished
+searches, private results, browsing and workspace picker rows give no paired data. Observed ranks cannot
+tell us what a user would have picked under a different order. A result missing from the candidate set
+may still be open in the browser. Older logs have no paired ranks and can contain query text until pruned
+or erased. The office Copilot setup still needs a real check.
+
 The workspace picker and numbered results are live at home. Verify physical Ctrl and numpad input,
 AltGr, both shortcut settings, a real browser extension and monitor changes after deployment.
 
@@ -2167,6 +2189,18 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
+2026-12-19 · Before deploying ranking statistics, backed up the 13 runtime files under
+`%USERPROFILE%\.glzr\launcher\before-ranking-stats-20261219-180710\`. The settings backup is
+`%LOCALAPPDATA%\GlazeLauncher\settings.json.before-ranking-stats-20261219-180710` and the pre-migration
+ranking database is in `%LOCALAPPDATA%\GlazeLauncher\before-ranking-stats-20261219-180710\`.
+Removed the temporary clipboard backup after verifying all entries and image hashes.
+
+2026-12-19 · Ranking statistics ran against temporary databases and an isolated WPF host. No deployment,
+settings edits or live database migration. No live backup needed.
+
+2026-12-19 · Learning audit used read-only aggregates and isolated synthetic tests. No live files changed
+or needed backups. Personal counts stay outside the repository.
+
 2026-12-19 · The previous 13 runtime files are in `%USERPROFILE%\.glzr\launcher\before-workspaces-20261219-171137`.
 The settings backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-workspaces-20261219-171137`.
 After confirming all 49 clipboard entries and 36 images, removed the temporary clipboard copy.
@@ -2245,6 +2279,22 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-19
+- **Deployed ranking statistics at home and enabled local diagnostics.** Replaced GlazeLauncher.exe,
+  GlazeLauncher.dll and its PDB. All 13 runtime files match the tested Release publish. Only
+  `search.rankingDiagnostics` changed in settings.json. Verified database integrity and unchanged row
+  counts through the v1 to v2 migration. Restarted via GlazeWM and verified “Diagnostics on” in the
+  live Settings page without recording a test pick. The smoke check passed with its UI, test-window
+  and indexing probes skipped. Real paired results will accumulate with use.
+- **Ranking statistics and same-search comparisons.** `Search.cs`, `NumberedResults.cs`, `MainWindow`,
+  `UsageStore.cs`, `RankingDb.cs` and `RankingSession.cs` now track the first eligible row, count candidates
+  once and compare each eligible pick against the previous scoring rule. `RankingSummary.cs`,
+  `RankingReport.cs`, `SettingsWindow`, `SettingsIndex.cs` and `FeatureCatalog.cs` expose aggregates through
+  Settings, search, F1 and the text report. Verified migration, privacy, visibility and ranking in
+  `RankingStatisticsTests.cs` and `LearningAuditTests.cs`. Checked isolated WPF at 940×660 and 680×420.
+  All 2,016 Release tests passed. Diagnostics remain opt-in. Real office measurements remain open.
+- **Learning audit.** Added [results and follow-up order](audits/launcher-learning.md) and
+  `launcher.Tests/LearningAuditTests.cs`. Six paired replays compared learned and legacy ordering.
+  The office Copilot fixture retained both destinations. All 2,005 Release tests passed. The statistics work above follows up on the measurement gaps.
 - **Deployed the workspace picker and numbered results at home.** Updated GlazeLauncher.dll and its PDB,
   then started the existing supervisor through GlazeWM. All 13 files matched the tested Release publish.
   Verified the live `chrome @` picker and F1’s `what's new` list without launching apps or moving windows.
