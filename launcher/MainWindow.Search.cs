@@ -250,7 +250,7 @@ public partial class MainWindow
         try { return _search.ActionsFor(item, CurrentContext()); }
         catch (Exception e)
         {
-            Log.Error($"actions for {item.UsageKey}", e);
+            Log.Info($"actions for {item.Kind} failed ({e.GetType().Name})");
             return [];
         }
     }
@@ -286,6 +286,9 @@ public partial class MainWindow
     private void UpdateFooterText()
     {
         UpdateFooterParts();
+        if (_scope == SearchScope.Clipboard && !InHelp && !InActionMode && _confirm.Armed is null && _rowError is null
+            && _settings?.Current.Clipboard.KeepAfterRestart == false)
+            Footer.Text = "History clears on restart   " + Footer.Text;
         // Files: how the file results are sorted when not by relevance, and whether GlazeIndex's answer is incomplete.
         if (_scope == SearchScope.Files && !InActionMode && !Browsing && FileStatus?.Invoke(CurrentQuery.Text) is { } status)
             Footer.Text = status + "   " + Footer.Text;
@@ -382,7 +385,7 @@ public partial class MainWindow
                     foreach (var child in children())
                         if (!child.IsInert && child.Shortcut is { } inner) parts.Add($"{inner.Label} {child.Title}");
                 }
-                catch (Exception e) { Log.Error($"footer {action.Title}", e); }
+                catch (Exception e) { Log.Info($"footer failed ({e.GetType().Name})"); }
             }
         }
         if (actions[0].Shifted is { } shifted) parts.Add(ActionKits.ShiftHint(shifted));

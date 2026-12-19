@@ -128,7 +128,7 @@ public sealed class RankingTests : IDisposable
     /// the desktop "Copilot" on 12, and the case's extra candidates.</summary>
     private (SearchEngine Engine, WmSnapshot Wm) CopilotCase(int extra)
     {
-        var tabs = new List<BrowserTabSearchProvider.BrowserTab> { new(EdgeOn12, 4242, "1.1", "Copilot - chat", IsActive: true) };
+        var tabs = new List<BrowserTabSearchProvider.BrowserTab> { new(EdgeOn12, 4242, "1.1", "Copilot - chat", IsActive: true, Profile: new WindowProfile("Default", "Work", false)) };
         var windows = new List<WmWindow> { EdgeOn12, CopilotApp };
         var desktop = new List<(string Title, WmWindow Window)> { ("Copilot", CopilotApp) };
         var apps = new List<string>();

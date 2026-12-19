@@ -25,7 +25,7 @@ public sealed class ActionTests : IDisposable
     private (Actions Actions, UsageStore Usage) Counted()
     {
         var now = new DateTime(2026, 12, 12, 10, 0, 0, DateTimeKind.Utc);
-        var usage = new UsageStore(_dir.File("counted.json"), clock: () => now);
+        var usage = new UsageStore(_dir.File("counted.json"), clock: () => now) { Diagnostics = () => true };
         return (new Actions(new GlazeClient(), usage, new WindowIdentity()), usage);
     }
 

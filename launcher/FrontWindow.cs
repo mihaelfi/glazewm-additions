@@ -197,6 +197,7 @@ internal sealed class FrontWindowSource(Actions actions, Func<FrontWindowSetting
             BadgeHere = window?.WorkspaceName is not null && window.WorkspaceName == wm.FocusedWorkspace?.Name,
             Glyph = "\uE737",
             IconPath = front.ExePath,
+            NoHistory = BrowserProfile.For(front.ProcessName) is not null,
             UsageKey = "win:" + front.ProcessName,
             OpensActions = true,
             Preview = PreviewTargets.ForWindow(front.Handle),
@@ -240,6 +241,7 @@ internal sealed class FrontWindowSearchProvider(FrontWindowSource front, Actions
                 Subtitle = "This window · " + current.DisplayTitle,
                 Glyph = "\uE7C4",
                 IconPath = current.ExePath,
+                NoHistory = BrowserProfile.For(current.ProcessName) is not null,
                 UsageKey = "win:" + current.ProcessName,
                 Preview = PreviewTargets.ForWindow(current.Handle),
                 Actions = _ =>

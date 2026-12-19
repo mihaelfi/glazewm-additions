@@ -25,7 +25,7 @@ public sealed class SmartRankingTests : IDisposable
     /// <summary>A store on the test folder's files (disposed at the end, so its database closes).</summary>
     private UsageStore Store(string name = "usage.json")
     {
-        var store = new UsageStore(_dir.File(name), clock: () => _now);
+        var store = new UsageStore(_dir.File(name), clock: () => _now) { Diagnostics = () => true };
         _stores.Add(store);
         return store;
     }
@@ -184,12 +184,17 @@ public sealed class SmartRankingTests : IDisposable
     }
 
     [Fact]
-    public void Tab_keys_are_the_page_and_the_browser_and_site()
+    public void Tab_keys_isolate_profiles_and_routes_and_share_only_the_site()
     {
-        Assert.Equal(("tab:msedge|https://dev.example.com/x/y", "site:msedge|dev.example.com"),
-            Ranking.TabKeys("MSEdge", "https://dev.example.com/x/y#top", "T", "browser-tabs:msedge"));
-        Assert.Equal(("tab:chrome|github.com/a", "site:chrome|github.com"), Ranking.TabKeys("chrome", "github.com/a", "T", "g"));
-        Assert.Equal(("tab:chrome|Title", "browser-tabs:chrome"), Ranking.TabKeys("chrome", null, "Title", "browser-tabs:chrome"));
+        var page = Ranking.ProfileTabKeys("MSEdge", "Default", "https://dev.example.com/x#top", "T");
+        var other = Ranking.ProfileTabKeys("msedge", "Default", "dev.example.com/x#more", "T");
+        Assert.Equal(page, Ranking.ProfileTabKeys("msedge", "Default", "dev.example.com/x#top", "New title"));
+        Assert.NotEqual(page.Item, other.Item);
+        Assert.Equal(page.Group, other.Group);
+        Assert.NotEqual(page.Group, Ranking.ProfileTabKeys("msedge", "Work", "dev.example.com/x#top", "T").Group);
+        Assert.DoesNotContain("example", page.Item);
+        Assert.DoesNotContain("example", page.Group);
+        Assert.DoesNotContain("Title", Ranking.ProfileTabKeys("chrome", "Work", null, "Title").Item);
     }
 
     // ------------------------------------------------------------ learning off
@@ -578,14 +583,14 @@ public sealed class SmartRankingTests : IDisposable
     }
 
     [Fact]
-    public void A_logged_pick_has_a_hashed_key_a_short_query_and_the_previous_pick()
+    public void A_logged_pick_has_a_hashed_key_no_query_text_and_the_previous_pick()
     {
         _usage.Record(new Pick("app:first", null, ResultKind.App, null), new PickContext("abcdefghijklmnop", SearchScope.All, 3, 40, 2, 1));
         _now += TimeSpan.FromSeconds(90);
         _usage.Record(new Pick("app:second", null, ResultKind.App, null), new PickContext("", SearchScope.All, 1, 6));
 
         var (first, second) = (_usage.PendingPicks[0], _usage.PendingPicks[1]);
-        Assert.Equal(("abcdefghijkl", 16, 3, 40, (int?)2, 1), (first.Query, first.QueryLength, first.Rank, first.Candidates, first.TopAt, first.TopChanges));
+        Assert.Equal(("", 16, 3, 40, (int?)2, 1), (first.Query, first.QueryLength, first.Rank, first.Candidates, first.TopAt, first.TopChanges));
         Assert.Equal(_usage.HashOf("app:first"), first.Item);
         Assert.Null(first.PreviousItem);
         Assert.Equal(first.Item, second.PreviousItem);

@@ -605,7 +605,7 @@ capability the launcher doesn't know is left out silently, and a value that isn'
 
 | Capability | What the plugin does | What the launcher does with it |
 |---|---|---|
-| `identity` | Its items' `url` and `path` are exact (the page's full URL, the file's full local path), with a `profile` key on pages and `private: true` on private items. The profile key is opaque: a random value the plugin keeps per browser profile, not the profile's name. | Tells duplicate destinations apart (a page open in two profiles, a file open in two editors) and pairs a tab with a favorite or an editor tab with a file. In memory only; never logged or stored. |
+| `identity` | Its items' `url` and `path` are exact (the page's full URL, the file's full local path), with a `profile` key on pages and `private: true` on private items. The profile key is opaque: a random value the plugin keeps per browser profile, not the profile's name. | Tells duplicate destinations apart (a page open in two profiles, a file open in two editors) and pairs a tab with a favorite or an editor tab with a file. Raw profile keys stay in memory. Eligible tab ranking uses derived hashes as described below. |
 | `activeItem` | Sends `item/activated` when the user brings one of its listed items to the front. | Recent windows remember that exact tab or document with the window it was in front of, and bring it back on Enter (launcher.md › Recent windows). |
 | `focusAck` | Answers a focus request with how it ended: `{"outcome":"focused"}`, `"closed"` (the item is gone), `"refused"` (the app can't now; optional `message` for the user) or `"unknown"`. | `closed` and `refused` fail the action (nothing is counted as used; a closed item is hidden until the next list). Without the capability the field is ignored, as before. |
 | `project` | Says which folders its window has open: `project` in `initialize`, then `project/set` when they change. | Matches the window to a local checkout (review links: Focus local checkout, Back to review), and offers and checks those folders as project members (launcher.md › Projects). Fully qualified local paths only, at most 32. |
@@ -711,12 +711,13 @@ restarted under the rules in [Manifest folder](#manifest-folder-stdio-plugins).
   only (no string from a plugin message is ever part of a command line), passing only its stdin, stdout and stderr (the
   launcher's own handles aren't inheritable), and in a job object, so they end with the launcher, even when it's killed.
   Programs a plugin starts itself (an editor it opens) break away from the job and stay.
-- **The launcher keeps little:** pushed items live in memory only. `usage.json` stores the usage key
-  `plugin:<plugin id>:<search id>:<item id>` of items you ran (so frecency and aliases work); nothing else is written. The log
-  records connections, counts and errors, never titles or item contents.
-- **Capabilities keep the same rule:** identity details (`url`, `path`, `profile`), activations and project folders live in
-  memory only, per connection, and are never logged (the `plugins` pipe command logs only counts). Private items and
-  activations whose privacy isn't said are dropped.
+- **Local ranking.** Pushed lists live in memory. Ordinary picks can store
+  `plugin:<plugin id>:<search id>:<item id>` in `ranking.db`. Eligible browser tabs use hashes of browser,
+  profile and page or title, and a separate site hash. The raw profile key stays in memory. See
+  [learning controls](launcher.md#settings-file) for query prefixes, diagnostics and erase. Explicit aliases
+  and home pins are separate settings.
+- **Private results.** Private items and tabs without a usable profile bypass ranking storage. An explicitly
+  private item cannot be paired. Activations without privacy information are dropped.
 - A plugin should keep private data out of item ids and should honour `setEnabled` (stop watching when it's off).
 
 ## Manifest folder (stdio plugins)
@@ -987,6 +988,13 @@ launcher refreshes that copy at each start (`BrowserHost.cs`; a running copy is 
 manifest from an older build, which named `GlazeLauncher.exe` itself, to the copy; an older registration that still starts
 the launcher makes it do that and exit, and the extension reconnects to the new host. The extension itself is in the plugins
 repository (`browser/`, with `Register-Host.ps1`).
+
+## Change log
+
+### 2026-12-19
+- `PluginHost` and `PluginSearchProvider` exclude private pages from alias matching and ranking, and isolate eligible
+  tab preferences by profile. Protocol v1 is unchanged. Fake extension checked locally. Real office profiles remain
+  unverified. No deployed plugin changes or backups.
 
 ## Reserved for later
 

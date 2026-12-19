@@ -18,6 +18,8 @@ public sealed class FeatureMatcherTests
     [InlineData("open with", "file.handler")]
     [InlineData("open a new window", "app.new")]
     [InlineData("paste as plain text", "clipboard.plain")]
+    [InlineData("stop remembering what I type", "settings.learning")]
+    [InlineData("erase ranking history", "settings.learning")]
     public void Phrases_find_their_feature(string text, string expected) => Assert.Equal(expected, Top(text));
 
     [Theory]

@@ -11,8 +11,9 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 ## Using it
 
-The home PC runs the office release under the updated GlazeSupervisor. Its Alt+Space binding signals GlazeLauncher from
-GlazeWM, and the VS Code extension is installed at version 0.1.1.
+The home PC runs the 2026-12-17 office release (deployed 2026-12-19) under the matching GlazeSupervisor. Its Alt+Space
+binding signals GlazeLauncher from GlazeWM and runs `GlazeSupervisor.exe --ensure`. The VS Code extension is installed at
+version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
 
 - **Notification-area icon** opens Settings on click. The context menu opens the launcher, Settings, or Keyboard
   shortcuts, turns Present mode on or off, or quits GlazeLauncher.
@@ -21,6 +22,10 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   and what it did when that can be known: `GLAZEWM [Alt][L] also [Alt][→] Focus window right → Firefox`. The tray menu's
   "Present mode" (checked while on) and Settings › Present mode turn it on and off. While it's on, a small
   "● PRESENTING" chip sits at the top right of that screen, under the bar.
+  - **Launcher command.** Type `present` in All or `>present` in Commands. The result says
+    **Turn on Present mode** or **Turn off Present mode**. Enter requests that state. Ctrl+K → **Configure Present mode**
+    opens the switch without changing it. Try `demo`, `presentation`, `presenting`, `show keys` or `screencast`.
+    Both states share the alias, pin and usage key `cmd:Present mode`. F1 → `show keys` opens the setting.
   - **Lines:** at most four by default (`presentMode.maxLines`). The newest line is at the bottom; older ones roll up
     and dim like film credits. The same key again counts up its line (×2, ×3…), with a short pulse; holding a key down
     counts once. After 3 s without a key (`idleSeconds`, up to 60) the lines fade away, or never with "Keep the lines
@@ -150,13 +155,26 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   levels and checklist too).
   Ctrl alone: Ctrl+Shift+N, Ctrl+Shift+U, AltGr+U and the like do nothing new. Ctrl+K still opens the actions. No action
   and no other key used these chords; a plugin can't declare them (docs/plugins.md).
+- **Find a launcher setting.** Type `turn off preview`, `enable projects`,
+  `disable tab search`, `keep clipboard after restart`, `manage plugins` or `reduce motion` in All, Commands
+  (`>`) or F1. Enter on **Launcher settings › …** opens the page and highlights the control. Review and change
+  it there. This works even when the feature is off. Try `show hints again` to restore dismissed hints.
+  The Commands switch and its row count in All apply to these jumps. F1 and the Settings box work independently.
+  The `$` scope still finds Windows Settings and Control Panel.
+- **Browse switches in F1.** Type `turn off` or `disable` to see enabled settings first. Type
+  `turn on` or `enable` for disabled settings first. Each row explains the switch and shows its current state.
+  Keep typing to narrow the list, for example `turn off pre`. A named match stays first even if it already has
+  the requested state. Enter opens the control for review. The list includes 46 preferences, the current
+  Present mode switch and 16 additional providers. Clipboard history appears once.
 - **F1 is Help** (also the Help button, and the `help` command: `help`, `tips` or `shortcuts` in All or `>`; roadmap D3;
   `MainWindow.Help.cs`, `HelpSearch.cs`): a view over whatever is on screen, searched with everyday words ("move current
   window", "nickname", "zip", "timer", "launcher width"). It reads questions the way people ask them (roadmap S2,
   `FeatureMatcher.cs`): "send this program to another desktop", "move to monitor two", "bring that window here",
   "paste without formatting", "how do I keep a window above the others" find their feature first, in any word order and
   form, with question filler ignored, a number as a number, "here" against "another", and one typo in a word of five or
-  more letters ("transfre", "clipbaord"). Those come first; what the plain-word search finds besides follows them.
+  more letters ("transfre", "clipbaord"). A recognized settings request gets its own first row. The everyday
+  matches follow, then any remaining plain-word matches. `clear clipboard history` opens the existing command
+  choices with confirmation. If clipboard history is off, Help opens its switch.
   Its first row is **Keyboard shortcuts** (the `!` list); with an
   empty box it lists a few features for what was selected, then every feature by area (Windows, Workspaces, Search and
   results, Files and folders, Browser, Clipboard, Settings, The bar, Keys, Plugins), each with its example and key.
@@ -650,21 +668,27 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
     and one made for a shorter start of `t` counts half. A pick you had to move down to counts 1.5, one already first 1.
   - How often and how lately you used each result fades by kind: apps, commands, settings and favorites over 30 days,
     files and Explorer tabs over 14, windows and browser tabs over 2. A window counts by its title and a tab by its page,
-    with the whole app or site (`win:<exe>`, `site:<browser>|<host>`) behind it at half weight, since their titles keep
+    with the whole app or profile-specific site behind it at half weight, since their titles keep
     changing. The workspace you used it on still counts.
   - The boost is `min(30, 12·s(S/Kp) + 6·s(W/Kp) + 25·s(A/3))` with `s(x) = x/(1+x)`, where `S` is the result's use,
     `W` its use on this workspace, `A` the typed-text picks and `Kp` a normal amount of use for its kind (the median of
     the kind's 20 best), so a kind you use all the time (tabs) can't swamp one you use now and then (apps). It only acts
     inside a match tier (the tier is compared first), at most about 30 points of match and provider priority.
-  - **Latch:** picked 3 times for exactly the same text (and still fresh, about a month), a result comes first for that
+  - **Latch:** picked 3 times for the same stored query key (and still fresh, about a month), a result comes first for that
     text even above a better tier; `ca` still finds the rest as before. **Pin:** Ctrl+K › Ranking › Pin first for 'ch'
-    keeps it first for that text until unpinned (one pin per text; it beats a latch and works with learning off).
+    keeps it first until unpinned. For 12 or more UTF-16 units, the stored prefix also has a salted hash of the full
+    normalized text. Only an exact identity can force first place. Old 12-unit keys can give partial credit.
+    Search & ranking can review and retire those older pins. Pin again with the full query to restore a preference.
+    Explicit file date and size sorts take priority over pins, latches and usage. Ranking explains that exception.
+    A pin beats a latch and works with learning off. See the [release audit](audits/8b42967/README.md).
   - Ties go to the more used result, then the title. Off, the older boost applies: `min(4·S, 12) + min(8·W, 24)`, and
-    no typed text is learned.
+    no new query pairs or diagnostics are collected. Private browser results and those without a usable profile
+    bypass ranking storage. Identified tabs use hashes of browser, profile and page (including fragments) or title.
   - **Why:** a result row's tooltip says why it's there ("Picked 9× for 'ch' · last 2 h ago", "First for 'ch': …",
     "Pinned first for 'ch'", "Opened 14× · last yesterday"); so does Ctrl+K › **Ranking ›**, which also has Forget for 'ch'
     (every learned text that lifts it there) and Forget usage (its use, its workspace rows and its texts; a second Enter).
-    Settings › Search & ranking › Reset learned ordering forgets every learned text and pin; use stays.
+    Settings › Search & ranking › Reset learned ordering keeps manual pins, use and diagnostics.
+    Erase ranking history removes all four, including pre-upgrade pick logs. Home pins and aliases stay.
   - Clipboard entries, calculations and environment variables, and anything picked in their scopes, are never learned
     for typed text nor logged.
   **The top result doesn't jump** (`TopHold`, `SelectionHold.cs`): while you type on, the previous top result stays first
@@ -725,7 +749,8 @@ GlazeWM, and the VS Code extension is installed at version 0.1.1.
   tab), **missing** (Enter opens just that one), open in several places (› pick one), **unavailable** (the folder is
   gone, VS Code or the browser isn't installed, the profile no longer exists) or **unknown** (the extension that would
   tell isn't connected; not opened by Open missing, but Enter opens it on its own), then **Rename…** and **Delete
-  project** (Enter twice; it only leaves the list). Open missing closes the launcher and opens the missing members one
+  project** (Enter twice; it only leaves the list). Open missing can only open the members confirmed as missing.
+  A pending launch blocks repeats until observed open or 10 seconds after dispatch completes. It opens members one
   at a time, checking each again just before, 300 ms apart: folders as folders open (an Explorer tab with
   `folders.openIn = tab`), editor folders with `code`, pages in their browser and profile. A member that fails is named on
   Open missing the next time ("last time: 2 opened, 1 failed: …") and the run isn't counted as a use (R6); one that
@@ -1115,6 +1140,7 @@ is the launcher's behaviour from before the key existed.
   "search": {
     "openWindowsFirst": true,
     "learnFromPicks": true,
+    "rankingDiagnostics": false,
     "demoteBuildFolders": true,
     "featureSuggestions": false,
     "buildFolders": ["node_modules", "bin", "obj", ".git", ".vs", "packages", "dist", "build", "target", "__pycache__",
@@ -1276,7 +1302,10 @@ described below.
   picked for the typed text lifts it inside its tier, a pick made 3 times for the same text comes first for it, and a pick
   below the first row counts 1.5. On by default because it only reorders matches that are about equally good (at most 30
   points inside one tier) or after three identical picks, says why on every row, and can be undone (Forget, Reset). Off:
-  the older boost (`min(4·use, 12) + min(8·workspace use, 24)`); pins still apply, the pick log is still kept.
+  the older boost (`min(4·use, 12) + min(8·workspace use, 24)`) and pins still apply. New diagnostics stop.
+- `search.rankingDiagnostics` defaults to false and requires learning. It saves timing, length, hashed item IDs,
+  rank and transitions locally. New diagnostic rows omit the typed text. Maintenance limits the log to 90 days
+  and 50,000 rows. Learned query pairs have separate retention and can contain up to 12 readable characters.
 - `search.demoteBuildFolders` (default `true`) and `search.buildFolders` (folder names, any case; a missing list is the
   default above, `[]` demotes nothing): file index results inside one of those folders rank after everything else that
   matches (Using it, the order paragraph). Off: exactly the order before 2026-12-12. GlazeIndex's own `demoted` names
@@ -1405,8 +1434,7 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   Ranking: "Combine duplicates in All" (`search.combineDuplicates`, off), "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), "Rank
   files in dependency and build folders lower" (`search.demoteBuildFolders`) with its folder names (`search.buildFolders`;
   comma-separated, saved on leaving the field or Enter; Default puts the list back), a line on
-  Ctrl+K › Ranking, **Reset learned ordering** (click again within 4 s; forgets every learned text and pin, keeps use and
-  the pick log) and a count of what was learned. Help in All: "Suggest Help for questions" (`search.featureSuggestions`,
+  F1 questions about learning open the learning controls together when space permits. Ctrl+K › Ranking, **Reset learned ordering** (click again within 4 s, keeps manual pins), **Erase ranking history** and a count of what was learned. Help in All: "Suggest Help for questions" (`search.featureSuggestions`,
   off). Web search's address (`search.webSearchUrl`; saved on leaving
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
 - **Windows & preview:** The window in front: "Act on the window that was in front…" (`frontWindow.enabled`) and "Show it
@@ -1458,7 +1486,7 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   opens this page.
 - **Accessibility:** Screen reader: "Read results aloud with a screen reader" (`accessibility.announceResults`).
   Motion: "Reduce motion" (`accessibility.reduceMotion`). A note that F1 or `!` lists every key.
-- **Present mode** (`SettingsWindow.Present.cs`): "Present mode is on" (runtime only, the same as the tray menu's item;
+- **Present mode** (`SettingsWindow.Present.cs`): "Show keys on screen" (runtime only, the same as the tray menu's item;
   never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
   1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
   that isn't connected stays listed as "missing" with a note that focus is followed. Then Look: position (a Bottom / Top button), size (Small / Medium / Large), the idle seconds and the
@@ -1480,10 +1508,15 @@ in the list ends the search.
 - **What it searches:** `SettingsIndex.All`, one row per setting: its control (`x:Name`), the `settings.json` keys it writes
   (none for GlazeIndex's own settings, present mode's on/off and the Clear buttons), other words that find it (synonyms:
   "colour color hex", "narrator nvda") and a title for lists, which have no name of their own. Page, section, name and
-  description come from the window (the names `AccessibleNames` gives, the section header above the control), so no label
-  is written twice. The 17 provider rows and each plugin's row are added from their own tables. Built at the first search;
-  again when the plugin rows change.
-- **Matching** (`SettingsSearch.Find`, pure): every word of the query must be in the name, section, page title, keywords or
+  description come from the window. The 17 provider rows and each plugin's row are added from their own tables.
+  Built at the first search and again when the plugin rows change.
+- **Shared names** (`SettingLinks.cs`). Each descriptor has a short launcher label and optional alternatives.
+  A precomputed lookup matches names, dotted keys, configuration phrases and unambiguous partial names without
+  loading WPF. Explicit plugin requests such as `manage My Editor plugin` check local plugin names and IDs.
+  All and Commands offer at most one jump, outside Home, loose search and workspace targets. These navigation
+  rows carry no usage history. Ordinary search skips the full UI descriptions.
+- **Matching** (`SettingsSearch.Find`). The shared destination goes first when present. For other hits,
+  every word of the query must be in the name, section, page title, keywords or
   description, at a word start (words of 3 letters or more anywhere: "board" finds Keyboard). All words in the name rank
   first (by the launcher's `Fuzzy` quality), then all in the name, section, page and keywords, then hits that need the
   description.
@@ -1631,7 +1664,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `WindowElevation.cs` | Open another / Restart as administrator on windows (`Actions.Elevation`): `Decide` (which windows get the rows), `OpenAnother`, `Restart` (starts the helper, reports its exit code through `Notify`, shown by `TrayIcon.Notify`), `RestartRequest` (the helper's base64url JSON argument), `RestartHelper.Run` (the elevated side: close, wait, relaunch; `App.OnStartup` runs it for `--restart-elevated` before any instance check), `CommandLine`, and `Win32Elevation` (process queries with limited rights, `TokenElevation`, the command line through `NtQueryInformationProcess`, same-exe children through a Toolhelp snapshot, `WM_CLOSE`, ShellExecute `runas`) behind the `IElevationSystem` / `IRestartSystem` seams |
 | `IconCache.cs` | Windows Shell icons (`IShellItemImageFactory`, 48px, alpha kept) loaded on the STA thread. Known folders use `SHGetKnownFolderItem` first, and the cache warms folder icons before app icons at startup. Keeps the 1500 most recently used; a path without an icon is tried again after a minute; network paths (UNC, mapped drives: `NetworkPath.Is`) get no shell icon, so the row shows its glyph. |
 | `UsageStore.cs` | The learned order's memory: `Pick` and `PickContext` (what was picked, where), item, group and `ws:N\|key` scores with the kind's half-life, the query → choice pairs (`ForQuery` → `QueryView`: weights, latched, pinned; through `PairIndex`, the pairs by their first letter, and by their first two letters plus the one-letter pairs, in the pairs' own order so the sums equal a scan of every pair; built when needed, dropped on any add, remove or pin change; learning off only looks up the pin), `Boost` (one clock read per search), `Typical` (Kp), `Explain`, pin / unpin / forget / reset, at most `Ranking.MaxPairs` (5,000) pairs (the weakest unpinned go at load and save), the pick log rows, the background flush (1.5 s after a change), `Save` (flush and checkpoint) and the one-time import of `usage.json` (left as it was). Everything is in memory; only `Load` reads the database |
-| `RankingMath.cs` | `Ranking`: the constants (half-lives by kind, cap 30, latch 3, credit 1 / 1.5, the 3-point lead, log 90 days / 50,000 rows), `Decayed`, `Saturate`, `QueryWeightFor`, `QueryKey` (12 characters), which kinds are private (clipboard, calculator, env), `KindOf` a key, group keys, `TabKeys` (page and browser+site) and the salted FNV-1a `Hash` |
+| `RankingMath.cs` | `Ranking`: the constants (half-lives by kind, cap 30, latch 3, credit 1 / 1.5, the 3-point lead, log 90 days / 50,000 rows), `Decayed`, `Saturate`, `QueryWeightFor`, `QueryKey` (12 characters), which kinds are private (clipboard, calculator, env), `KindOf` a key, group keys, `ProfileTabKeys` (profile, page and site) and the salted FNV-1a `Hash` |
 | `RankingDb.cs` | `ranking.db` (SQLite, WAL, private ACL): `meta` (salt, `migratedFrom`), `scores`, `queries` (text, hashed item, score, picks, pinned), `picks` (the log); batched upserts in one transaction, `PruneLog`, `Checkpoint` (`wal_checkpoint(TRUNCATE)` after `PruneLog`, on `UsageStore.Save` and on `Dispose`) |
 | `RankingActions.cs` | Ctrl+K › Ranking ›: the why line, Pin first for / Unpin for the text, Forget for the text, Forget usage (KeepOpen, NoUsage, the same text searched again) |
 | `RankingReport.cs` | `TypingTrace` (when the pick became first and stayed first, how often the top changed) and `RankingReport` (`debug:ranking-report`: top-1 rate, mean rank, MRR, keystrokes to first, never first, top changes; overall, typed, home, last 7 days, learning on/off, by kind) |
@@ -1816,6 +1849,13 @@ Copy-Item ..\supervisor\target\release\GlazeSupervisor.exe $env:USERPROFILE\.glz
 Copy-Item target\release\GlazeBrowserHost.exe $env:USERPROFILE\.glzr\launcher -Force            # the launcher copies it on at start
 ```
 
+**Check `clipboard.keepAfterRestart` before `--quit`.** When it's `false` in `%LOCALAPPDATA%\GlazeLauncher\settings.json`,
+quitting or starting the launcher deletes the whole clipboard history and its images, pinned entries too. Tell the user
+before you restart it, and either turn the setting on first (with their OK) or accept the loss with them. A copy of the
+files alone doesn't help while it's off: the next start deletes the history again. With it on, back up `clipboard.db` and
+`clipboard-images\` after the quit and before the new version starts, and delete that copy once the update has run fine
+(it holds whatever was copied, unencrypted).
+
 Back up the installed folder first as `.glzr\launcher\before-<change>-<timestamp>\`. Then start the **supervisor** again
 (it starts the launcher). From an agent's shell, have GlazeWM start it, so it runs outside the Claude app's package:
 send `command shell-exec %USERPROFILE%/.glzr/launcher/GlazeSupervisor.exe` over GlazeWM IPC. Don't use `Stop-Process`
@@ -1856,7 +1896,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `SearchPerfTests.cs` | Time per keystroke in All over 5,000 favorites (name, URL, folder), 500 tabs, 300 apps and 100 clipboard entries with some frecency and 600 learned text → result pairs, every keystroke of typical 1–3 word queries with and without `*`, with "How to…" offers off and on (roadmap S3); prints the median and p95 (see How it works › Search speed); a generous bound so a busy machine doesn't fail it |
 | `ExplorerTabTests.cs` | Explorer tabs on in-memory tabs: `PathMatch` (ported from the older launcher), only GlazeWM-managed Explorer windows, tab strip names (folder name or full path), matching by name and by path, same-named tabs, home / scope / `@N`, loose matches only in a scope, network and `::` folders, actions and glance; in the engine: own section after Browser tabs, `^` and `<`, the switch (not refreshed when off, keeps the Tabs chip) and size 0; setting defaults and clamping |
 | `ExplorerFolderTests.cs` | `folders.openIn`: where a folder opens (a tab showing it on any workspace, this one first; a new tab's window on this workspace, a shown one, then any; no folder window → new window), the folder and known-folder actions in both modes (no Shift variant in `window`; Shift+↵ Open in new window in `tab`, the other keys unchanged), the footer's Shift hint, the setting's default, normalization and unknown keys |
-| `SmartRankingTests.cs` | The learned order with a fake clock: half-lives by kind (and the group's), the text weights and query key, credit by rank, picks for a text lifting it for that text and its neighbours, a better tier kept until the latch, the latch (3 picks, the strongest pair, fading), the cap of 30 inside a tier, Kp per kind, the group's half weight, tab keys, learning off (older boost, no text learned), pins (exact text, one per text, beat a latch, work with learning off), forget for a text and forget usage, reset, the why lines, Ctrl+K › Ranking, `TopHold` (≤ 3 points kept, a better tier or latch wins, hard after the arrows, in a scope and as the top hit), ties by usage; `ranking.db`: import of `usage.json` once (file untouched, faded rows dropped), a restart keeps pairs and pins; the pair index gives exactly what a scan of every pair gives (random pairs and texts, learning on and off, after pins, forgets and a reset); past 5,000 pairs the weakest go and pins stay, across a restart; save and close leave an empty `-wal`; the pick log (private kinds and scopes never logged, hashed keys, 12 characters, the previous pick, 90 days and 50,000 rows); `TypingTrace`; the report's metrics |
+| `SmartRankingTests.cs` | The learned order with a fake clock: half-lives by kind (and the group's), the text weights and query key, credit by rank, picks for a text lifting it for that text and its neighbours, a better tier kept until the latch, the latch (3 picks, the strongest pair, fading), the cap of 30 inside a tier, Kp per kind, the group's half weight, tab keys, learning off (older boost, no text learned), pins (exact text, one per text, beat a latch, work with learning off), forget for a text and forget usage, reset, the why lines, Ctrl+K › Ranking, `TopHold` (≤ 3 points kept, a better tier or latch wins, hard after the arrows, in a scope and as the top hit), ties by usage; `ranking.db`: import of `usage.json` once (file untouched, faded rows dropped), a restart keeps pairs and pins; the pair index gives exactly what a scan of every pair gives (random pairs and texts, learning on and off, after pins, forgets and a reset); past 5,000 pairs the weakest go and pins stay, across a restart; save and close leave an empty `-wal`; the pick log (private kinds and scopes never logged, hashed keys, query length, the previous pick, 90 days and 50,000 rows); `TypingTrace`; the report's metrics |
 | `RankingTests.cs` | `SearchEngine`: tier, then title before subtitle, then open windows (other workspace, then this one), then score (match + provider priority + usage boost), usage, title, ID; top hit and section order and sizes, "Show all" rows; loose matches flooding one section don't bury another's strong match, `*` adds 2 rows (not to a size-0 section); the "Try *…" suggestion's threshold (0–2 weak results for 2+ words, not 3, not a words-in-order match, not one word, not loose), always last; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier; Top matches: the Copilot tab and desktop app while typing `co`…`copilot` in the spec's three cases, pasted text, a refresh, a pin, the same leading word only, the section's total (R7) |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge; a console window goes to the plain shortcut of its exe, not Developer PowerShell or a tool shell; a Terminal window counts for Terminal and the shell its title names; terminal titles), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
 | `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope (also with `*`), several words in All and in `^` (`tfs base`, `tfs repos`, `*base tfs`, `* base tfs`, `*tfs bse`; reversed words need `*`), words split between title and URL with `*` and their highlights, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand); a browser process whose extension is connected (superseded) has no built-in rows |
@@ -1965,8 +2005,21 @@ own words (P4); a meaning-based matcher is X1. The Check by hand list in the bac
 
 ## Known issues
 
-The 2026-12-11 launcher build runs at home under the corrected supervisor. Both Chrome profiles run the unpacked
-browser extension and connect through the per-user relay. Remaining keyboard, mouse and screen reader checks are in the backlog.
+The [tray and Settings audit](audits/launcher-discovery.md) examples now have matching routes on the home PC.
+F1 lists switches with a known local state. Per-rule checkboxes, the external index's hidden-file option
+and individual plugins are outside the general switch list. Named plugin requests still work.
+Named plugin jumps were tested with simulated plugin statuses. Verify with a connected plugin.
+Unrecognized phrases can still produce weak Help matches. Use Ctrl+, for full Settings descriptions.
+The new Present mode command and settings jump were tested with a simulated command receiver. Check the badge,
+overlay, tray checkmark and switch together during a demo.
+
+The home launcher now includes fixes for the [audited office build](audits/8b42967/README.md). Synthetic cases reproduced private
+tab score storage, reset and logging gaps, long-query and profile collisions, date-sort overrides and project resume
+discrepancies. The [local desktop check](audits/8b42967/README.md#local-desktop-check) verified the tab/app
+pair and Help navigation on the new build. Office extension and two-profile checks remain open. Older ranking records cannot reliably identify private items.
+Erase ranking history clears the active database, leaving the old import file, external backups and existing logs
+alone. A persistent database failure can still lose pending edits on exit. Check the unsaved warning in Settings.
+See [fixes and acceptance checks](audits/8b42967/fixes.md) and the remaining live checks in the backlog.
 
 When two browser windows share an active tab title, the extension's window reference can be ambiguous. If no other
 window identifies that connection's profile, two connections for the same browser process show numbered badges.
@@ -1985,7 +2038,8 @@ change was checked with is in the git history of this file. The limits and behav
   position. A keystroke still costs about 20–60 ms to new rows and about 50 ms of CPU on the work PC,
   mostly WPF layout and software rendering of the visible rows.
 - **Everyday questions** (roadmap S1–S4, 2026-12-12): Help's vocabulary is hand-written from the benchmark's dev
-  phrasings, so it knows those exactly and 25 of 36 unseen ones (Tests › Feature-search benchmark lists what the rest
+  phrasings. The [58-feature rerun](audits/8b42967/evidence.md#help-quality) found 20/36 held-out questions first
+  and 25/36 in the first three (Tests › Feature-search benchmark lists what the rest
   need). "How to…" in All is off by default for that reason. It reads English only; other scripts are ignored, not
   matched. The typo rule needs five letters and one known word one edit away, so a typo in a short word or between two
   known words isn't read. Single words never get an offer; questions starting with a scope prefix (`?`, `.`, `<`…) go to
@@ -2090,12 +2144,26 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
+- Home deployment on 2026-12-19. The previous launcher files are in
+  `%USERPROFILE%\.glzr\launcher.before-discovery-20261219-154138`. The preferences backup is
+  `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-discovery-20261219-154138`. The temporary clipboard
+  copy was removed after verifying that entries, pins and image files survived the restart.
+
+The 2026-12-19 settings search and F1 switch checks used an isolated WPF host and fresh preferences. No live files needed backups.
+
+The 2026-12-19 Present mode command and discovery audit used a separate WPF host. No installed files changed or needed backups.
+
+The 8b42967 release audit and local desktop checks used isolated test data. The temporary Chrome profiles and test databases were removed. No live files were edited or backed up.
+
 Live files are backed up before each change (the rule in `PROJECT_STATE.md`). On the work PC the installed folder is
 copied aside as `<install>.before-<change>-<yyyyMMdd-HHmmss>` (one per deploy since 2026-11-30); at home, up to
 2026-12-05, as `.glzr\launcher\before-<change>-<timestamp>\`. Launcher settings copied for a live check are
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-<change>-<timestamp>` and were put back after it. Delete them once a
 change has run for a while; the git history of this file lists each one.
 
+- At home (2026-12-19), `.glzr\launcher\before-office-20261217-20261219-093834\` holds the launcher and supervisor before
+  the 2026-12-17 office release; `settings.json` and `usage.json` in `%LOCALAPPDATA%\GlazeLauncher\` have copies with the
+  same suffix.
 - On the work PC (2026-12-16), `<install>.before-clipboard-preview-20261216-160946` and
   `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-clipboard-preview-20261216-160946` before the selectable clipboard
   preview and the image view. Settings weren't changed.
@@ -2138,6 +2206,54 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-19
+- **Deployed the audit and discovery changes at home.** Published the Release x64 launcher, verified
+  the installed files and restarted through GlazeWM and the existing supervisor. Confirmed both
+  `turn off` and `turn on` on the running F1 screen, including state badges and descriptions.
+  Settings were byte-identical after the restart. All 1,943 launcher tests passed.
+- **F1 for incomplete requests.** `turn off` used to show only Remove something from Recent.
+  `SettingLinks.cs` and `SettingsIndex.cs` now list switches by state and filter partial names.
+  `MainWindow.Help.cs` and `App.Composition.cs` pass current state to `HelpSearch.cs`. Descriptions also
+  appear on configuration results in `SearchProviders.cs`. Added state and typing checks in
+  `SettingLinkTests.cs`. All 1,943 tests passed. Verified the switch badges and partial queries in a separate
+  window.
+- **Launcher settings from search and F1.** Added `SettingLinks.cs` and named controls in `SettingsIndex.cs`.
+  `SearchProviders.cs` and `App.Composition.cs` offer a settings jump. `HelpSearch.cs`, `ResultItem.cs` and
+  `MainWindow.Help.cs` route the selected Help row, including the separate clipboard confirmation workflow.
+  `SettingsWindow.Search.cs` and `SettingsWindow.Find.cs` share provider names and preferred destinations.
+  `SettingLinkTests.cs` covers routing and ordinary matches. All 1,936 tests passed.
+- **Present mode from All and Commands.** `SearchProviders.cs` and `App.Composition.cs` expose the current session
+  state and dispatch the displayed on/off request through `App.xaml.cs`. Added a Ctrl+K settings jump and updated
+  `FeatureCatalog.cs`, `SettingsIndex.cs`, `SettingsWindow.Find.cs` and `SettingsWindow.xaml`. Added coverage in
+  `ProviderTests.cs`, `SettingsIndexTests.cs` and `FeatureCatalogTests.cs`. [Discovery audit](audits/launcher-discovery.md)
+  covers the tray and all 15 settings pages. A live overlay check remains.
+- **Local desktop check and Settings visibility.** A separate WPF test host loaded the published launcher DLL,
+  GlazeWM windows, installed app names, live Chrome tabs and a fresh ranking database. Terminal and the test tab
+  stayed first and second in either order through 22 learned-query checks. F1 found learning but left Reset and
+  Erase offscreen. Grouped the controls in `SettingsWindow.xaml`, revealed them together in `SettingsWindow.Find.cs`
+  and narrowed the diagnostics keywords in `SettingsIndex.cs`. Verified at 940×660 and 680×420. All 1,881 tests
+  passed. See [test details](audits/8b42967/README.md#local-desktop-check). No restart, live edits or backups.
+- **Audit follow-up.** `Actions`, the tab/window providers and `RankingMath` isolate
+  private results and profile identities. `UsageStore`, `RankingDb`, Settings and the report separate optional
+  diagnostics, retries, reset and erase. `Search` respects explicit sorts. Both clipboard switches confirm deletion.
+  `ProjectService` limits each confirmation to its preview. `FeatureCatalog` and `FeatureMatcher` extend F1 vocabulary
+  and link to learning controls. Added `ReleaseAuditTests.cs` with synthetic profiles, plugin, sort and database failures.
+  All 1,881 launcher tests passed. The isolated tests used temporary profiles.
+- **[Office release audit](audits/8b42967/README.md).** Added the review, evidence, ten replay probes, this guide
+  and backlog follow-ups. The 1,864 launcher tests passed twice. The simulated extension kept both Copilot choices.
+  The original audit preceded the source changes above. The real office browser check remains open.
+- **Deployed the 2026-12-17 office release at home** (89 commits, launcher and supervisor). The Release build had zero
+  warnings and all 1,864 launcher and 6 supervisor tests passed. The first start imported 415 scores from `usage.json` into
+  `ranking.db`. The smoke check passed. The first open after the start logged `slow show: 282 ms` (219 ms of UI-thread CPU
+  and one full GC, on the second monitor), although the warm-up had run; see the backlog's Slow opens.
+- **The deploy's restart deleted the clipboard history:** `clipboard.keepAfterRestart` was `false` at home, and nobody warned
+  the user. The launcher didn't set that: the default is `true`, and an old `clipboard.persist: false` doesn't carry over
+  (`ClipboardHistoryTests`). The file had it since the 2026-12-09 deploy, whose entry below says retention was kept off.
+  Nothing could be recovered. It was turned on the same day at the user's request (`settings.json.before-keep-clipboard-…`
+  next to it). The user wants the history kept by default, so deploys must not turn it off; Build and deploy says to check.
+- **VS Code extension 0.2.0 installed**; its 27 tests and the browser extension's 26 passed. Open VS Code windows need a
+  reload, and Chrome's unpacked extension needs its Reload button, before the new capabilities are used.
 
 ### 2026-12-16
 - **Clipboard preview: select part of an entry, highlights, wrapping and a large image view** (the user: "did we did the
@@ -2501,6 +2617,10 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
   Chrome and Explorer tab rows in both All and Tabs and matched each Chrome profile's rendered badge to its local photo.
 
 ### 2026-12-09
+- **Installed the browser plugin for Chrome at home.** The separate plugins repository fast-forwarded
+  to `09f4104`. Its 23 browser and 25 VS Code tests passed. `browser/Register-Host.ps1 -Browser Chrome` registered the
+  current user's copy of `GlazeBrowserHost.exe` for the extension's pinned ID. Chrome loaded the unpacked extension
+  from the local plugins checkout, and the live launcher reported seven tab items through the relay.
 - **Deployed the office launcher, supervisor and browser host at home.** The launcher Release build had zero warnings,
   and 1,452 tests passed. The test project reported `xUnit1031` in `TabCaptureTests.cs`. The supervisor and browser host
   builds and their 4 and 7 tests passed. The upgraded settings keep clipboard retention across restarts off.

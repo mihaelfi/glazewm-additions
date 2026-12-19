@@ -126,7 +126,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// <summary>Pin to Home / Unpin from Home (Ctrl+K): the result keeps a row on top of the home screen, in pin order.</summary>
     private ResultAction? PinToHome(ResultItem item, ActionContext context)
     {
-        if (settings is null || item.IsHeader || item.ScopeLink is not null || item.IsHint || item.UsageKey.Length == 0) return null;
+        if (settings is null || item.NoHistory || item.IsHeader || item.ScopeLink is not null || item.IsHint || item.UsageKey.Length == 0) return null;
         bool pinned = Options.Home.Pinned.Any(p => p.Key == item.UsageKey);
         if (!pinned && (item.Kind is not { } kind || !Pinnable.Contains(kind) || Options.Home.Pinned.Count >= HomeSettings.MaxPinned)) return null;
         return PinAction(item.UsageKey, item.AliasTitle ?? item.Title, pinned, context.Query ?? "");
@@ -354,12 +354,13 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         void Add(ISearchProvider provider, ProviderResult result, bool hidden)
         {
             result.Item.Kind = provider.Kind;
+            result.Item.ExplicitSort = result.SortedAt is not null;
             if (result.Pinned) pinned.Add(result.Item);
             else if (home || result.Match.Found)
             {
                 double boost = 0;
                 int lead = 0;
-                if (!home)
+                if (!home && !result.Item.NoHistory && result.SortedAt is null)
                 {
                     var item = result.Item;
                     long hash = view.IsEmpty ? 0 : usage.HashOf(item.ItemKey);
@@ -576,7 +577,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         LastTopId = topId;
         LastCandidates = candidates;
         foreach (var item in rows)
-            if (!item.IsHeader && item.UsageKey.Length > 0 && !(item.Kind is { } kind && Ranking.IsPrivate(kind)))
+            if (!item.NoHistory && !item.IsHeader && item.UsageKey.Length > 0 && !(item.Kind is { } kind && Ranking.IsPrivate(kind)))
                 item.Explain = () => item.WithRankNote(usage.Explain(item.ItemKey, item.GroupKey, text, learn));
         return rows;
     }
@@ -585,7 +586,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// Rows a source sorted on purpose (<see cref="ProviderResult.SortedAt"/>: GlazeIndex by size or date) keep that order:
     /// those of one kind all take the best of their ranking keys (tier, title start, open window, score) and differ only by
     /// their place, without usage. So among themselves they stay in the source's order, the group sits where its best row
-    /// would, and the comparator stays one consistent order. A row pinned or latched for the query keeps its own keys.
+    /// would, and the comparator stays one consistent order. Explicit ordering takes precedence over usage, pins and latches.
     /// </summary>
     private static void KeepSourceOrder(List<Ranked> keyed)
     {
@@ -729,7 +730,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         foreach (var (open, other) in pairs)
         {
             var (a, b) = (results[open], results[other]);
-            if (a.Result.Pinned || b.Result.Pinned) continue;
+            if (a.Result.Pinned || b.Result.Pinned || a.Result.Item.NoHistory || b.Result.Item.NoHistory ||
+                a.Result.SortedAt is not null || b.Result.SortedAt is not null) continue;
             var item = a.Result.Item;
             var extra = b.Result.Item;
             item.CombinedWith = extra;
@@ -757,7 +759,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// (<see cref="TopHold.Keeps"/>); null to let the challenger lead.</summary>
     private static Ranked? Held(List<Ranked> keyed, Ranked challenger, TopHold hold)
     {
-        if (hold.Id is not { } id || challenger.Result.Item.Is(id)) return null;
+        if (hold.Id is not { } id || challenger.Result.Item.Is(id) || challenger.Result.SortedAt is not null) return null;
         foreach (var entry in keyed)
         {
             if (!entry.Result.Item.Is(id)) continue;

@@ -214,13 +214,16 @@ A small popup that lists windows to focus one; it never moves, closes or changes
   - an ended (or reused) process says so and offers the same;
   - windows GlazeWM doesn't manage are counted ("1 more not managed by GlazeWM"); if they're all it has, it says they
     can't be focused from here;
+  - if an exact list is already showing and verification fails on Enter, the picker stays open. Enter retries.
+    Only a fresh positive handle match can focus that process's window.
   - GPU rows (no start time) and an older collector (404) list the app's windows by name and say so.
 - **The list:** the filter field has focus; typing narrows by title, app, process or workspace (every word must match),
   ↑ ↓ PageUp PageDown move, Enter or a click focuses. Esc clears the filter, then closes. The chip left of the field
   ("Workspace 12 ×", "chrome.exe ×") or Backspace in an empty field shows every window, each with its workspace.
   Rows show the app's glyph (or initials), title, app, and minimized / floating / fullscreen / focused.
 - **Enter checks first:** a fresh `queryWorkspaces`; the window must still exist and, from a workspace, still be on it
-  ("Microsoft Edge moved to workspace 13."); from a process's own windows the collector is asked again. Then
+  ("Microsoft Edge moved to workspace 13."); from a process's own windows the collector is asked again. An unavailable
+  reply during this second check currently allows focus. See [A9](audits/8b42967/fixes.md#a9-process-picker). Then
   `focus --container-id <id>` (no quotes) and the picker closes.
 - **States:** loading, GlazeWM not answering, a workspace that isn't open any more, an empty workspace (with Show all
   windows), no match for the filter. The count and these messages are in a `role="status"` line for screen readers; the
@@ -479,6 +482,7 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+- **Process verification.** [A9](audits/8b42967/fixes.md#a9-process-picker) has a simulated collector outage test. Check retry in a running picker during a collector outage. A live wrong-window focus has not been observed.
 - **Battery (2026-12-15):** deployed on 2026-12-15 (`dist\` and the collector); the live collector's `battery.percent`
   matched `GetSystemPowerStatus` and the root\wmi capacity (32%, discharging). Windows gave no time-left estimate on this
   laptop then, so the tooltip shows none. The card itself after a Zebar restart, a sleep and resume, plugging in and
@@ -564,6 +568,11 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+- Home deployment on 2026-12-19. The previous widgets are in `dist.before-discovery-20261219-154138` in the installed pack.
+
+- The 8b42967 audit and source fixes made no live changes and needed no backup.
+- At home, `dist.before-office-20261217-20261219-093834` holds the widget output before the 2026-12-17 office release. The
+  collector, its settings and the installed `zpack.json` have copies with the same suffix.
 - `dist.before-battery-20261215-181620` holds the widget output before the battery fix. The collector and settings were
   backed up next to their originals with the same suffix (`settings.before-battery-20261215-181620.json`).
 - `dist.before-bar-workflows-20261212-182504` holds the widget output before W9–W11. The collector, settings and the
@@ -600,6 +609,19 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
   checked; the change log below says what each change was.
 
 ## Change log
+
+### 2026-12-19
+- **Deployed A9 at home.** Verified the production files and swapped the complete `dist` folder. Restarted
+  Zebar through GlazeWM. The same collector kept running. Confirmed both local listeners on ports 6124
+  and 6128. The installed manifest and settings stayed in place.
+- **Process selection.** `windows-panel.tsx` checks the target across awaits and `window-list.ts` requires proof of ownership
+  before focusing an exact process selection. Added an outage test in `window-list.test.ts`. All 46 tests and the
+  production build passed. Live retry still needs a check.
+- [Release audit](audits/8b42967/README.md) recorded the process verification gap here and in the backlog.
+  All 45 widget and 56 collector tests passed. Both bars passed placement checks. Live picker testing is pending.
+- **Deployed the 2026-12-17 office widgets and collector at home** (W9–W11 and the battery card). All 45 widget tests
+  passed and the build succeeded. The installed `zpack.json` gained the `windows` widget, keeping its absolute paths. Zebar
+  restarted with a bar on both monitors. The window picker wasn't opened by hand.
 
 ### 2026-12-15 (battery card out of sync)
 - **Bug:** the battery card said 80%, discharging, for hours while Windows said 38%. Zebar 3.3.1's battery provider

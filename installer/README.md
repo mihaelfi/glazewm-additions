@@ -25,6 +25,12 @@ runs it, and the same folder updates, reconfigures and removes the installation.
 
 `Install.cmd -PlanOnly` checks the whole bundle and prints what setup would do, without changing anything.
 
+Before a planned launcher restart or full removal, setup checks the running launcher's clipboard settings.
+Session-only history, disabling history or unreadable settings trigger a warning. Enter postpones the operation.
+`-PlanOnly` prints the warning without asking. With `-Defaults` or `-Force`, setup stops unless the operator explicitly
+accepts the risk with `-AllowClipboardLoss`. Setup never changes retention to avoid the warning. A manual restart
+outside setup still needs a separate retention check.
+
 ## What setup asks
 
 | Question | `-Defaults` | Notes |
@@ -478,6 +484,22 @@ These are the decisions behind the installer (they were in `docs/backlog.md` unt
   3.3.1 compares a requested shell path with the permission as an exact string, so setup writes one detected Explorer
   path into `dist/shell-paths.json` and both popup permissions (a staged install on drive D passed).
 
+### Transfer the ZIP using Docker
+
+The `glaze-desktop-1.0.5` tag in the existing `curtwagner1984/to_upload` Docker Hub repository carries the
+release ZIP, `SHA256SUMS.txt`, and upstream source notices under `/ToCopy`. Use a Linux Docker engine on the
+connected office machine to pull and extract the ZIP. Install the extracted ZIP on the Windows target.
+
+```powershell
+$image = 'curtwagner1984/to_upload:glaze-desktop-1.0.5'
+docker pull --platform linux/amd64 $image
+$container = docker create --platform linux/amd64 $image /ToCopy/GlazeDesktop-1.0.5-x64.zip
+docker cp "${container}:/ToCopy/GlazeDesktop-1.0.5-x64.zip" .
+docker cp "${container}:/ToCopy/SHA256SUMS.txt" .
+docker rm $container
+Get-FileHash .\GlazeDesktop-1.0.5-x64.zip -Algorithm SHA256
+```
+
 ## VM acceptance
 
 The Windows 10 baseline media is the English x64 Enterprise LTSC 2019 evaluation ISO, build 17763.107, stored
@@ -541,6 +563,15 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ## Change log
 
+### 2026-12-19
+- **A4 in source.** Added the clipboard preflight to `Install.ps1`, `Setup.psm1` and `Test-Setup.ps1`.
+  Windows PowerShell 5.1 tests and `Install.cmd -PlanOnly` passed using a newly built widget update for the plan.
+  The old full 1.0.5 bundle lacks GlazeBrowserHost.exe. Interactive cancellation and an actual launcher update
+  remain VM checks. No installation, live edits or backups.
+- **The 2026-12-17 office release was deployed at home by hand**, using `Setup.psm1` for the Alt+Space line and the Start
+  menu shortcut. `Test-Setup.ps1` passed in Windows PowerShell 5.1. `Smoke-Check.ps1` passed every check; Edge's browser
+  host was skipped because it isn't registered. `Install.cmd -PlanOnly` wasn't run, since no bundle was built.
+
 ### 2026-12-16 (Start menu shortcut)
 - **Setup writes the Start menu shortcut `GlazeLauncher.lnk`** (`Setup.psm1`: `Get-LauncherShortcutPath`,
   `Set-LauncherShortcut`, `Get-LauncherShortcut`; `Install.ps1`: the `-PlanOnly` line and a post-install step on every run
@@ -572,6 +603,14 @@ Check that profiles, timer and user settings survive and that a failed startup r
   'webview2'"): `New-Bundle.ps1` reused `$full` as the loop variable for the build-path list. Fixed (`$fullPath`);
   checked by making a widgets + collector update bundle and running `Install.cmd -PlanOnly` on it. Full bundles were
   not affected. The new `windows` widget entry in `zebar-cpu/zpack.json` passed `Test-Setup.ps1`'s widget entry check.
+
+### 2026-12-09
+- **Ran the live smoke check at home after deploying the release.** The diagnostic recognizes supervised startup log
+  lines and reports browser host registration as optional. All 63 checks passed. The browser host check was skipped
+  on the home PC because the extension is not registered there.
+- **Merged the office installer updates at home.** `Test-Setup.ps1` passed in Windows PowerShell 5.1. The clean offline
+  VM checks are pending. Preserved the home Docker transfer notes and backed up the two locally edited source docs
+  before fast-forwarding.
 
 ### 2026-12-08 (smoke check and more automated checks)
 - **`diagnostics\Smoke-Check.cmd`** (`Smoke-Check.ps1`): a live check of a running installation, see [Smoke check](#smoke-check).
@@ -691,6 +730,9 @@ Check that profiles, timer and user settings survive and that a failed startup r
   could not be confirmed from logs on the air-gapped PC. Ship it as release 1.0.6; a live update there is pending.
 
 ### 2026-12-05
+- Published `curtwagner1984/to_upload:glaze-desktop-1.0.5` using the existing `/ToCopy` layout. Copying the ZIP
+  out of a stopped container produced the release ZIP's SHA-256. Docker Hub returned the published image
+  digest. The office pull is pending.
 - Updated `Install.ps1` and `Setup.psm1` for 1.0.5. Resident launch avoids inheriting console handles,
   GlazeWM CLI checks have a timeout, and the installer prints the current wait step. The host console-detachment
   fixture and bundle plan passed. The user reported success on the Hyper-V Windows 10 1809 retry. Clean-checkpoint

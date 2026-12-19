@@ -49,8 +49,19 @@ public partial class SettingsWindow
         ClipboardUsage.Text = string.Join(" · ", parts);
     }
 
+    private bool ConfirmClipboardChange(CheckBox box)
+    {
+        if (box.IsChecked == true || MessageBox.Show(this,
+                "Turning off clipboard history deletes all its entries and images now. Continue?",
+                "Delete clipboard history", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            return true;
+        box.IsChecked = true;
+        return false;
+    }
+
     private void ClipboardOn_Click(object sender, RoutedEventArgs e)
     {
+        if (!ConfirmClipboardChange(ClipboardOn)) return;
         SaveToggle(ClipboardOn, (s, on) => s.Search.Providers.Set(ProviderSwitches.ClipboardKey, on), ClipboardStatus, clearOnSave: true);
         if (ClipboardOn.IsChecked != true) ClipboardStatus.Text = "Off: the history is deleted.";
     }

@@ -27,6 +27,7 @@ internal sealed class RecentItemRows(PluginHost host, FocusHistory history)
             Glyph = row.Item.Icon?.Glyph ?? Glyphs.Web,
             IconPath = row.Item.Icon?.Path ?? row.Item.Path,
             SourceIconPath = declaration.Icon?.Path,
+            NoHistory = true,
             UsageKey = $"{PluginSearchProvider.KeyPrefix}{item.PluginId}:{item.Search}:{item.Item}",
             Preview = PreviewTargets.ForWindow(window),
             Actions = ctx => Actions(item, row, window, ctx),

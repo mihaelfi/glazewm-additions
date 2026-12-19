@@ -184,7 +184,23 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
 
     // ---- resume ----
 
+    // UI-thread state shared by individual and batch actions. A successful launch
+    // can take several seconds to appear in the next window or extension snapshot.
+    private readonly Dictionary<string, long> _opening = new(StringComparer.Ordinal);
+
     public MemberStatus Status(ProjectMember member, ActionContext ctx)
+    {
+        var status = ReadStatus(member, ctx);
+        if (!_opening.TryGetValue(member.Key, out var until)) return status;
+        if (until != long.MaxValue && (status.State is MemberState.Open or MemberState.Ambiguous || until <= Environment.TickCount64))
+        {
+            _opening.Remove(member.Key);
+            return status;
+        }
+        return new(member, MemberState.Unavailable, "opening… check again in a few seconds", []);
+    }
+
+    private MemberStatus ReadStatus(ProjectMember member, ActionContext ctx)
     {
         switch (member.Kind)
         {
@@ -229,14 +245,14 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
         var rows = new List<ResultAction>();
         string? last = _lastRun.TryGetValue(id, out var run) ? "last time: " + run : null;
         if (missing.Count == 0)
-            rows.Add(Inert("Nothing missing", last ?? (statuses.Any(s => s.State == MemberState.Unknown)
+            rows.Add(Inert("Nothing missing", last ?? (statuses.Any(s => s.State is MemberState.Unknown or MemberState.Unavailable)
                 ? "what can be checked is open; the rest can't be told" : "everything is open")) with { Id = "project.openMissing" });
         else
             rows.Add(new ResultAction(missing.Count == 1 ? "Open missing (1)" : $"Open missing ({missing.Count})", Glyphs.OpenNew,
-                () => OpenMissing(id), Flags: ActionFlags.Confirm,
+                () => OpenMissing(id, missing.Select(s => s.Member.Key).ToHashSet(StringComparer.Ordinal)), Flags: ActionFlags.Confirm,
                 ConfirmTitle: missing.Count == 1 ? "Press ↵ again to open 1 item" : $"Press ↵ again to open {missing.Count} items",
                 Detail: last ?? string.Join(", ", missing.Select(s => s.Member.Label)), Glance: "Open missing", Id: "project.openMissing"));
-        foreach (var status in statuses) rows.Add(MemberRow(status));
+        foreach (var status in statuses) rows.Add(MemberRow(id, status));
         rows.Add(new ResultAction("Rename…", RenameGlyph, null, Input: text => RenameInput(project, text), InputPlaceholder: "New name",
             Detail: project.Name, Id: "project.rename"));
         rows.Add(new ResultAction("Delete project", Glyphs.Remove, () =>
@@ -250,7 +266,7 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
         return rows;
     }
 
-    private ResultAction MemberRow(MemberStatus status)
+    private ResultAction MemberRow(string id, MemberStatus status)
     {
         var member = status.Member;
         var glyph = member.Kind switch
@@ -272,7 +288,7 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
             case MemberState.Missing:
             case MemberState.Unknown:
                 // An unknown one isn't opened by Open missing, but can be opened on its own.
-                return new ResultAction(member.Label, glyph, () => Open(member), Detail: detail, Glance: "Open it", Id: "project.member");
+                return new ResultAction(member.Label, glyph, () => OpenOne(id, member), Detail: detail, Glance: "Open it", Id: "project.member");
             default:
                 return new ResultAction(member.Label, glyph, null, Flags: ActionFlags.Disabled, Detail: detail, Id: "project.member");
         }
@@ -295,6 +311,29 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
         ];
     }
 
+    private async Task OpenOne(string id, ProjectMember member)
+    {
+        if (!Enabled || store.Find(id)?.Members.Any(m => m.Key == member.Key) != true ||
+            Status(member, new ActionContext(world.Now, null)).State is not (MemberState.Missing or MemberState.Unknown))
+            throw new ActionFailedException("This item changed. Check the project again.");
+        await Dispatch(member);
+    }
+
+    private async Task Dispatch(ProjectMember member)
+    {
+        _opening[member.Key] = long.MaxValue;
+        try
+        {
+            await Open(member);
+            _opening[member.Key] = Environment.TickCount64 + 10_000;
+        }
+        catch
+        {
+            _opening.Remove(member.Key);
+            throw;
+        }
+    }
+
     private Task Open(ProjectMember member) => member.Kind switch
     {
         ProjectMember.FolderKind => opener.OpenFolder(member.Path!),
@@ -305,21 +344,24 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
     /// <summary>Opens the members that are missing now, one at a time (checked again just before), with a short pause
     /// between them. Unknown and unavailable ones are left alone. Any failure marks the run as not working (R6: no use is
     /// counted); the result is shown on Open missing next time and logged.</summary>
-    public async Task OpenMissing(string id)
+    public async Task OpenMissing(string id, IReadOnlySet<string>? confirmed = null)
     {
         if (store.Find(id) is not { } project) throw new ActionFailedException("This project was deleted");
         int opened = 0;
         var failed = new List<string>();
+        confirmed ??= project.Members.Where(m => Status(m, new ActionContext(world.Now, null)).State == MemberState.Missing)
+            .Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
         bool first = true;
-        foreach (var member in project.Members)
+        foreach (var member in project.Members.Where(m => confirmed.Contains(m.Key)).ToArray())
         {
-            var status = Status(member, new ActionContext(world.Now, null));
-            if (status.State != MemberState.Missing) continue;
             if (!first) await Task.Delay(_pause);
+            if (!Enabled || store.Find(id) is not { } current) break;
+            if (!current.Members.Any(m => m.Key == member.Key) ||
+                Status(member, new ActionContext(world.Now, null)).State != MemberState.Missing) continue;
             first = false;
             try
             {
-                await Open(member);
+                await Dispatch(member);
                 opened++;
             }
             catch (Exception e)
@@ -331,7 +373,7 @@ internal sealed class ProjectService(Func<bool> enabled, ProjectStore store, IPr
         var report = failed.Count == 0 ? $"{opened} opened" : $"{opened} opened, {failed.Count} failed: {string.Join(", ", failed)}";
         _lastRun[id] = report;
         Log.Info($"projects: open missing: {opened} opened, {failed.Count} failed");
-        if (failed.Count > 0) ActionOutcome.Fail();
+        if (failed.Count > 0 || opened == 0) ActionOutcome.Fail();
     }
 }
 

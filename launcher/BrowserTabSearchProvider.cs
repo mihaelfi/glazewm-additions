@@ -57,7 +57,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         await _reader.RefreshAsync(snapshot, readAddress);
         // Look the site icons up now (on their own thread), so most are ready by the time something is typed.
         if (options.SiteIcons && siteIcons is not null)
-            foreach (var tab in _reader.Tabs)
+            foreach (var tab in _reader.Tabs.Where(t => !t.IsPrivate))
                 if (BrowserProfile.For(tab.Host.ProcessName, Browsers) is { } browser) siteIcons.Request(browser, tab.Url, tab.Title);
         if (options.InferUrls && tabUrls is not null) LoadUrls(_reader.Tabs);
         else _inferred = NoGuesses;
@@ -110,7 +110,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             // The page alias key: the saved target for this page when there is one (so Aliases › lists it), else its URL.
             string? aliasKey = null;
             AliasHit pageHit = default;
-            if (page is not null)
+            if (!tab.IsPrivate && page is not null)
             {
                 var normalized = UrlMatch.Normalize(page);
                 aliasKey = saved.GetValueOrDefault(normalized) ?? PageKey(page);
@@ -158,7 +158,10 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             if (subtitleMatch is not null && context.Hides(match, bySubtitle: true) || !context.IsHome && !match.Found) continue;
 
             var browserKey = "browser-tabs:" + host.ProcessName.ToLowerInvariant();
-            var (rankKey, groupKey) = Ranking.TabKeys(host.ProcessName, page, tab.Title, browserKey);
+            var profileId = tab.Profile?.Directory;
+            var transient = tab.IsPrivate || string.IsNullOrWhiteSpace(profileId);
+            var (rankKey, groupKey) = transient ? (null, null) :
+                Ranking.ProfileTabKeys(host.ProcessName, profileId!, guess is null ? page : null, tab.Title);
             yield return new ProviderResult(new ResultItem
             {
                 Id = $"tab:{host.Id}:{tab.RuntimeId}",
@@ -168,15 +171,16 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 ProfileBadge = profileName is null ? null : new(profileName, tab.Profile?.Avatar),
                 Badge = "ws " + context.Wm.LabelFor(host.WorkspaceName),
                 UsageKey = browserKey,
+                NoHistory = transient,
                 RankKey = rankKey,
                 GroupKey = groupKey,
                 MatchedAlias = alias,
-                AliasKey = aliasKey,
+                AliasKey = tab.IsPrivate ? null : aliasKey,
                 // The tab glyph says "tab" at a glance (the row's own icon); the browser is the badge on its corner.
                 SourceIconPath = identity.ExePath(host),
                 Glyph = "\uE774",
                 // With site icons, the page's own icon replaces the glyph once found; the browser stays the badge.
-                PreferredIcon = icons is not null && browserProfile is not null
+                PreferredIcon = !tab.IsPrivate && icons is not null && browserProfile is not null
                     ? new ResultIcon(() => icons.Cached(browserProfile, tab.Url, tab.Title),
                         loaded => icons.Request(browserProfile, tab.Url, tab.Title, loaded))
                     : null,
@@ -251,7 +255,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
         if (context.Query.WorkspaceToken is not null) yield break;
         // Tabs of a browser whose extension took over aren't rows here: what the extension lists counts instead.
         var replaced = superseded?.Invoke();
-        var open = _reader.Tabs.Where(t => t.IsActive && t.Url is { Length: > 0 } && !(replaced is { Count: > 0 } && replaced.Contains((int)t.ProcessId)))
+        var open = _reader.Tabs.Where(t => !t.IsPrivate && t.IsActive && t.Url is { Length: > 0 } && !(replaced is { Count: > 0 } && replaced.Contains((int)t.ProcessId)))
             .Select(t => UrlMatch.Normalize(t.Url!))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var page in supersedingPages?.Invoke() ?? []) open.Add(UrlMatch.Normalize(page));

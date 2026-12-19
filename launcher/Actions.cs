@@ -70,7 +70,7 @@ internal sealed class Actions
     public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
         if (action.Run is null) return;
-        Log.Info($"action '{action.Title}' on {item.UsageKey}");
+        Log.Info($"action {item.Kind}");
         if (await Attempt(item, action) == RunOutcome.Succeeded) Commit(item, action, wm, where);
     }
 
@@ -85,16 +85,16 @@ internal sealed class Actions
         }
         catch (OperationCanceledException)
         {
-            Log.Info($"action '{action.Title}' on {item.UsageKey}: cancelled");
+            Log.Info($"action {item.Kind}: cancelled");
             return RunOutcome.Cancelled;
         }
         catch (Exception e)
         {
-            Log.Error($"action '{action.Title}' on {item.UsageKey}", e);
+            Log.Info($"action {item.Kind} failed ({e.GetType().Name})");
             return RunOutcome.Failed;
         }
-        if (outcome.Declined) { Log.Info($"action '{action.Title}' on {item.UsageKey}: declined, not counted"); return RunOutcome.Cancelled; }
-        if (outcome.Failed) { Log.Info($"action '{action.Title}' on {item.UsageKey}: didn't work, not counted"); return RunOutcome.Failed; }
+        if (outcome.Declined) { Log.Info($"action {item.Kind}: declined, not counted"); return RunOutcome.Cancelled; }
+        if (outcome.Failed) { Log.Info($"action {item.Kind}: didn't work, not counted"); return RunOutcome.Failed; }
         return RunOutcome.Succeeded;
     }
 
@@ -103,13 +103,13 @@ internal sealed class Actions
     public async Task<string?> RunWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
         if (action.Run is null) return null;
-        Log.Info($"action '{action.Title}' on {item.UsageKey}");
+        Log.Info($"action {item.Kind}");
         var outcome = ActionOutcome.Begin();
         try { await action.Run(); }
         catch (ActionFailedException e) { return e.Message; }
         catch (Exception e)
         {
-            Log.Error($"action '{action.Title}' on {item.UsageKey}", e);
+            Log.Info($"action {item.Kind} failed ({e.GetType().Name})");
             return "That didn't work (see launcher.log)";
         }
         return outcome.Failed ? "That didn't work (see launcher.log)" : null;
@@ -119,6 +119,7 @@ internal sealed class Actions
     /// combined into this one counts for that row (<see cref="ResultAction.CreditTo"/>).</summary>
     public void Commit(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
     {
+        if (item.NoHistory || action.CreditTo?.NoHistory == true) return;
         if (action.Run is null || action.Flags.HasFlag(ActionFlags.NoUsage)) return;
         Record(action.CreditTo ?? item, action, wm, where);
     }
@@ -185,7 +186,7 @@ internal sealed class Actions
 
     public void Launch(AppEntry app)
     {
-        Log.Info($"launch {app.Name} ({app.Id})");
+        Log.Info("launch app");
         OpenShellItem(app.IconPath);
     }
 
@@ -200,14 +201,14 @@ internal sealed class Actions
     /// </summary>
     public Task RunAsAdmin(AppEntry app) => Task.Run(() =>
     {
-        Log.Info($"run as administrator {app.Name} ({app.Id})");
+        Log.Info("run app as administrator");
         int error = TryRunAs(app.IconPath);
         if (error != 0 && error != ErrorCancelled && !app.IsPackaged && app.TargetPath is { } target && Path.IsPathFullyQualified(target))
         {
-            Log.Info($"run as administrator: AppsFolder item refused (error {error}); trying {target}");
+            Log.Info($"run as administrator: AppsFolder item refused (error {error}); trying fallback");
             error = TryRunAs(target);
         }
-        if (error == ErrorCancelled) { Log.Info($"run as administrator {app.Name}: UAC prompt cancelled"); ActionOutcome.Decline(); }
+        if (error == ErrorCancelled) { Log.Info("run app as administrator: UAC prompt cancelled"); ActionOutcome.Decline(); }
         else if (error != 0) throw new System.ComponentModel.Win32Exception(error);
     });
 
@@ -262,7 +263,7 @@ internal sealed class Actions
     /// <summary>Opens a file or folder with its default program (a folder in Explorer).</summary>
     public static void OpenPath(string path)
     {
-        Log.Info($"open {path}");
+        Log.Info("open shell item");
         Process.Start(new ProcessStartInfo(path)
         {
             UseShellExecute = true,
@@ -273,9 +274,9 @@ internal sealed class Actions
     /// <summary>Starts an executable or script file elevated, in its own folder. A declined prompt is not an error.</summary>
     public static Task RunFileAsAdmin(string path) => Task.Run(() =>
     {
-        Log.Info($"run as administrator {path}");
+        Log.Info("run item as administrator");
         int error = TryRunAs(path, "", Path.GetDirectoryName(path));
-        if (error == ErrorCancelled) { Log.Info($"run as administrator {path}: UAC prompt cancelled"); ActionOutcome.Decline(); }
+        if (error == ErrorCancelled) { Log.Info("run item as administrator: UAC prompt cancelled"); ActionOutcome.Decline(); }
         else if (error != 0) throw new System.ComponentModel.Win32Exception(error);
     });
 
@@ -292,7 +293,7 @@ internal sealed class Actions
                 admin ? $"-NoExit -Command \"Set-Location -LiteralPath '{folder.Replace("'", "''")}'\"" : "-NoExit"),
             _ => ("cmd.exe", admin ? $"/k cd /d \"{folder}\"" : ""),
         };
-        Log.Info($"open {kind} in {folder}{(admin ? " as administrator" : "")}");
+        Log.Info($"open {kind}{(admin ? " as administrator" : "")}");
         if (!admin)
         {
             Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = true, WorkingDirectory = folder })?.Dispose();

@@ -18,6 +18,7 @@ internal sealed class SearchSettings
     /// next time, inside its match tier (a pick made 3 times for the same text puts it first for that text), and a pick the
     /// user had to move down to counts more. Off: the older frecency boost only. Pins work either way.</summary>
     public bool LearnFromPicks { get; set; } = true;
+    public bool RankingDiagnostics { get; set; }
 
     /// <summary>File index results inside a dependency or build folder (<see cref="BuildFolders"/>) come after everything
     /// else that matches, so <c>node_modules\…\Cottage.js</c> never beats an app or window for <c>cot</c>

@@ -95,7 +95,7 @@ internal static class FeatureCatalog
             "bring here fetch pull get over window app other workspace", "Ctrl+Enter on a window that's elsewhere", "chord.alternate",
             new FeatureRoute.Scope(SearchScope.Windows), "window.bringHere", FeatureRisk.ChangesLayout, Wm) with
         {
-            Intent = I("bring get move", "window app browser", "here", "bring here|to me|onto this"),
+            Intent = I("bring get move pull fetch", "window app browser", "here", "bring here|to me|onto this|where i am|pull here"),
         },
         F("window.switch", "Switch to an open window", "Find any open window, tab or Explorer tab by its name", FeatureCategory.Windows,
             "switch go focus find open window alt tab running", "< then a name", "scope.<", new FeatureRoute.Scope(SearchScope.Windows),
@@ -141,7 +141,7 @@ internal static class FeatureCatalog
                 : (FeatureState.Available, null)) with
         {
             Intent = I("return go get", "window app", "recent previous last earlier before back",
-                "go back to|was using|was working|before the call|previous window|last window|recent window|where i was"),
+                "go back to|was using|was working|before the call|previous window|last window|recent window|where i was|take me back|was doing"),
         },
 
         F("project.save", "Save a project to come back to", "Keep the folders, VS Code folders and pages open now under a name",
@@ -157,8 +157,8 @@ internal static class FeatureCatalog
             "Project: name › Open missing", null, new FeatureRoute.Scope(SearchScope.Commands, "project"), "project.openMissing",
             availability: c => Needs(c.Projects, "Turn on Projects in Settings › Windows & preview")) with
         {
-            Intent = I("resume restore reopen continue open", "project session folder page tab", "saved missing again",
-                "resume project|restore session|reopen project|open missing|pick up where|continue project"),
+            Intent = I("resume restore reopen continue open", "project session folder page tab", "saved missing again back",
+                "resume project|restore session|reopen project|open missing|pick up where|continue project|project windows|project back"),
         },
         // ---- workspaces ----
         F("workspace.go", "Go to a workspace", "Type @ and its number", FeatureCategory.Workspaces,
@@ -295,8 +295,8 @@ internal static class FeatureCatalog
             "# then Search inside this folder", "syntax.front", new FeatureRoute.FrontActions("explorer.searchIn"), "explorer.searchIn",
             availability: Front) with
         {
-            Intent = I("search find locate", "file", "inside within below subfolder",
-                "search inside this folder|search this folder|find in this folder|search in the current folder|files in this folder|search explorer folder"),
+            Intent = I("search find locate", "file", "inside within below subfolder only",
+                "search inside this folder|search this folder|find in this folder|search in the current folder|files in this folder|search explorer folder|folder i have open|current directory|folder open"),
         },
         F("file.location", "Open a file's or app's location", "Show the file, or the app's program, selected in Explorer", FeatureCategory.Files,
             "location folder explorer show where containing reveal installed program exe executable", "Ctrl+Shift+E", "chord.location",
@@ -328,7 +328,7 @@ internal static class FeatureCatalog
             "tab browser chrome edge page website explorer", "^ then a name", "scope.^", new FeatureRoute.Scope(SearchScope.Tabs),
             "tab.switch", availability: Scope(SearchScope.Tabs, "Tabs")) with
         {
-            Intent = I("find switch show", "tab site browser explorer", "open", "browser tab|open site|explorer tab|find tab"),
+            Intent = I("find switch show", "tab site explorer", "open lost browser", "browser tab|open site|explorer tab|find tab|browser page|page go"),
         },
         F("tab.favorite", "Find a browser favorite", "Bookmarks in the folders you choose", FeatureCategory.Browser,
             "favorite bookmark link saved", "^ then a name", "scope.^", new FeatureRoute.LauncherSetting("FavoriteFolderList")) with
@@ -354,7 +354,7 @@ internal static class FeatureCatalog
             "clipboard copied paste history earlier", "\" then a word", "scope.\"", new FeatureRoute.Scope(SearchScope.Clipboard),
             risk: FeatureRisk.Private, availability: Scope(SearchScope.Clipboard, "Clipboard history")) with
         {
-            Intent = I("find recover", "clipboard copy history image text", "earlier previous before", "clipboard history|copy earlier|copy text"),
+            Intent = I("find recover", "clipboard copy history image text", "earlier previous before ago", "clipboard history|copy earlier|copy text|text i copied|copied a minute"),
         },
         F("clipboard.plain", "Paste without formatting", "Paste a clipboard entry as plain text", FeatureCategory.Clipboard,
             "paste plain text formatting unformatted", "Ctrl+Shift+V", "chord.plainPaste", new FeatureRoute.Scope(SearchScope.Clipboard),
@@ -385,11 +385,18 @@ internal static class FeatureCatalog
         {
             Intent = I("change open", "launcher setting key", "", "launcher setting|launcher key|setting for launcher"),
         },
+        F("settings.learning", "Control what search remembers", "Turn learning and diagnostics on or off, reset learned order or erase ranking history",
+            FeatureCategory.Settings, "privacy remember picks history delete forget reset personalization learning diagnostics", "Ctrl+, › Search & ranking", "settings",
+            new FeatureRoute.LauncherSetting("LearnFromPicks")) with
+        {
+            Intent = I("stop disable erase clear reset", "learning ranking history diagnostics", "private remember",
+                "search history|stop remembering|learn from picks|erase ranking|what i type"),
+        },
         F("settings.width", "Change the launcher's width", "How wide the launcher is", FeatureCategory.Settings,
             "width size wide narrow bigger smaller launcher", "Ctrl+, › Appearance", "settings",
             new FeatureRoute.LauncherSetting("WidthBox")) with
         {
-            Intent = I("change", "width launcher size", "wide narrow", "launcher width"),
+            Intent = I("change resize", "width launcher size", "wide narrow wider narrower", "launcher width|search box"),
         },
         F("settings.consistent", "Make shortcuts mean the same everywhere", "One meaning per key on every result",
             FeatureCategory.Settings, "consistent shortcuts keys ctrl+enter same", "Ctrl+, › Keys", "settings",
@@ -404,7 +411,7 @@ internal static class FeatureCatalog
             Intent = I("open change find", "setting controlpanel system", "window monitor", "window setting|system setting|monitor setting|controlpanel"),
         },
         F("settings.present", "Show your keys during a demo", "Present mode shows the keys you press on screen", FeatureCategory.Settings,
-            "present demo presentation screencast keys show overlay", "tray menu › Present mode", null,
+            "present demo presentation screencast keys show overlay", ">present to toggle · Ctrl+K to configure | >show keys", null,
             new FeatureRoute.LauncherSetting("PresentOn")) with
         {
             Intent = I("show", "present demo mouse click", "key press", "press key|present mode|mouse click|during present"),
@@ -455,8 +462,8 @@ internal static class FeatureCatalog
             new FeatureRoute.Instructions(["Click CPU, RAM, GPU, Storage or Network on the bar",
                 "Hover a process row (or Tab to it) and click Show windows: its windows (or its app's) are listed; Enter focuses one"])) with
         {
-            Intent = I("find show see focus", "process window app cpu", "busy heavy slow which belong",
-                "windows of a process|busy process|which window is using|process window|find the window of"),
+            Intent = I("find show see focus", "process window app cpu", "busy heavy slow which belong using",
+                "windows of a process|busy process|which window is using|process window|find the window of|window using|using cpu"),
         },
 
         // ---- keys ----

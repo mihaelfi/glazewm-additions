@@ -229,6 +229,13 @@ internal static class FeatureWords
                 continue;
             }
             string? previous = k > 0 ? raw[k - 1].Lower : null;
+            if (lower == "where" && k + 2 < raw.Count && raw[k + 1].Lower == "i" && raw[k + 2].Lower == "am")
+            {
+                var end = raw[k + 2];
+                words.Add(new Word(Here, start, end.Start + end.Length - start, false, false));
+                k += 2;
+                continue;
+            }
             // "to me", "onto this": toward here.
             if ((lower == "me" && previous == "to") || (lower == "this" && previous == "onto"))
             {

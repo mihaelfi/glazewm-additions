@@ -175,6 +175,18 @@ public sealed class SettingsIndexTests
     private static IReadOnlyList<SettingHit> Find(string query) => SettingsSearch.Find(Entries, query);
 
     [Fact]
+    public void Present_command_names_jump_to_the_switch_before_incidental_title_matches()
+    {
+        var setting = SettingsIndex.All.Single(s => s.Control == "PresentOn");
+        var toggle = new SettingEntry(setting.Control, "present", "", setting.Title!, "", setting.Keywords, setting.ExactNames);
+        var hints = new SettingEntry("HomeHints", "home", "", "One hint for keys you want to show", "");
+        var size = new SettingEntry("PresentSize", "present", "", "Present mode size", "");
+        foreach (var name in CommandSearchProvider.PresentCommand.Words!)
+            Assert.Equal(toggle, SettingsSearch.Find([hints, size, toggle], name).First().Entry);
+        Assert.Equal(size, SettingsSearch.Find([hints, size, toggle], "present mode size").First().Entry);
+    }
+
+    [Fact]
     public void A_title_match_is_highlighted_and_needs_no_more()
     {
         var hit = Assert.Single(Find("hotk"));

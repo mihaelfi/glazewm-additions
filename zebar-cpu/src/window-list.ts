@@ -95,6 +95,16 @@ export const storedTarget = () => parseTarget(readStored(storageKeys.windowPicke
  * How a process's windows were found: `exact` from its own windows (PID and creation time checked by the collector),
  * `app` by its executable's name (a worker, an older collector or no creation time).
  */
+type Ownership = { status: 'ok'; handles: readonly number[] } | { status: 'gone' | 'unavailable' };
+
+/** Revalidate an exact process selection. A failed lookup must never widen the selection. */
+export function processChoiceProblem(answer: Ownership, handle: number, name: string): string | undefined {
+  if (answer.status === 'gone') return `${name} has ended.`;
+  if (answer.status !== 'ok') return 'Couldn’t verify this process. Press Enter to retry.';
+  if (!answer.handles.includes(handle)) return `That window isn’t ${name}’s any more.`;
+  return undefined;
+}
+
 export type ProcessMatch = { kind: 'exact'; handles: ReadonlySet<number> } | { kind: 'app' };
 
 /** The rows a target lists, before the text filter. */
@@ -132,7 +142,7 @@ export interface ProcessView {
  */
 export function processView(
   target: Extract<PickerTarget, { kind: 'process' }>,
-  answer: { status: 'ok'; handles: readonly number[] } | { status: 'gone' | 'unavailable' } | 'app',
+  answer: Ownership | 'app',
   rows: readonly WindowRow[],
 ): ProcessView {
   const who = `${target.name} (PID ${target.pid})`;

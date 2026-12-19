@@ -12,29 +12,6 @@ public partial class SettingsWindow
 {
     // ==================================== Search ====================================
 
-    /// <summary>One row per provider switch: name and what it finds. Its rows in All (or the section it shares) and its prefix
-    /// come from <see cref="Sections"/>.</summary>
-    private static readonly (string Key, string Title, string Detail)[] ProviderRows =
-    [
-        (ProviderSwitches.AppsKey, "Apps", "Start menu and Store apps"),
-        (ProviderSwitches.WindowsKey, "Open windows", "Windows GlazeWM manages, by title or program"),
-        (ProviderSwitches.TabsKey, "Browser tabs", "Open Chrome and Edge tabs"),
-        (ProviderSwitches.FavoritesKey, "Browser favorites", "Bookmarks in the folders named on the Browser & tabs page, from Edge and Chrome"),
-        (ProviderSwitches.ExplorerTabsKey, "Explorer tabs", "Open File Explorer tabs, by folder name or path"),
-        (ProviderSwitches.FoldersKey, "Known folders", "Home, Desktop, Downloads, Documents, Pictures, Music, Videos"),
-        (ProviderSwitches.FilesKey, "Files and folders", "From the file index (GlazeIndex), and Windows' recently opened items"),
-        (ProviderSwitches.ShortcutsKey, "Shortcut folders", "Everything in the folders listed on the Files & folders page: shortcuts, links and files"),
-        (ProviderSwitches.PathsKey, "Typed paths", "C:\\Win, \\\\server\\share, ~\\Docs, .\\ (from the Explorer folder in front): the path and the items that complete it; ~ notes searches inside a folder"),
-        (ProviderSwitches.EnvKey, "Environment variables", "%user, %appd, %temp: user, system and session variables and folders such as Startup and SendTo; a path value opens, others copy. Secret-looking names are hidden. 0 rows = only after %"),
-        (ProviderSwitches.CommandsKey, "Commands", "GlazeWM and launcher commands"),
-        (ProviderSwitches.WindowsActionsKey, "Windows actions", "Lock, sleep, shut down, restart, sign out, screen off, the Recycle Bin, UEFI firmware settings"),
-        (ProviderSwitches.SettingsPagesKey, "Windows Settings", "Settings pages and Control Panel tools for this Windows version (Display, Wi-Fi, Device Manager, environment variables…)"),
-        (ProviderSwitches.CalculatorKey, "Calculator", "Math: 2^10, sqrt(2), 200 + 15%, 0xff in bin, 1.5GB in MB; Enter copies the result. Rows in All: 1 = a result on top when you type math, 0 = only after ="),
-        (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !"),
-        (ProviderSwitches.WebSearchKey, "Web search", "?? then words: Enter searches the web in your default browser, with the address below. Nothing is sent until Enter"),
-        (ProviderSwitches.ClipboardKey, "Clipboard history", "Text, images and files you copy (more on the Clipboard page); Enter pastes into the window you were in. Off deletes the history. 0 rows = only after \""),
-    ];
-
     private readonly Dictionary<string, CheckBox> _providerBoxes = [];
     private readonly Dictionary<string, TextBox> _sizeBoxes = [];
 
@@ -45,9 +22,9 @@ public partial class SettingsWindow
         for (int c = 1; c < header.Length; c++)
             AddCell(new TextBlock { Text = header[c], Style = (Style)FindResource("Label"), Margin = new Thickness(16, 0, 0, 4) }, 0, c);
 
-        for (int i = 0; i < ProviderRows.Length; i++)
+        for (int i = 0; i < SettingsIndex.ProviderRows.Length; i++)
         {
-            var (key, title, detail) = ProviderRows[i];
+            var (key, title, detail) = SettingsIndex.ProviderRows[i];
             var section = Sections.ForSwitch(key);
             var chip = Scopes.Chip(section.Scope);
             // The first switch behind a section owns its size; the others share it (Known folders with Files).
@@ -288,6 +265,7 @@ public partial class SettingsWindow
     private void Provider_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox { Tag: string key } box) return;
+        if (key == ProviderSwitches.ClipboardKey && !ConfirmClipboardChange(box)) return;
         bool on = box.IsChecked == true;
         if (!_settings.Update(s => s.Search.Providers.Set(key, on)))
         {

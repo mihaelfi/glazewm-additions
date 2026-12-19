@@ -12,3 +12,5 @@
 /zebar-cpu/node_modules/
 /zebar-cpu/dist/
 /installer/out/
+# Local transfer archives, nested checkouts and pre-import notes.
+/from office/

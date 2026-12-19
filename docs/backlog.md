@@ -17,8 +17,8 @@ keyboard, mouse, apps or screens. Most of it can only be checked on the home PC 
 VS Code, a laptop battery). Each area doc's **Known issues** says exactly what is unchecked. Delete a line once it's
 checked; turn a failure into a `bug` in its area.
 
-Releases up to 2026-12-04 passed their builds, automated tests and startup checks at home. Everything below still needs a
-look with the real keyboard, mouse, apps or screens. Every `verify` item in this file lives here.
+The 2026-12-17 office release is deployed at home (2026-12-19). The builds, 2,025 automated tests, the installer test script
+and the smoke check passed. Chrome's extension connected (0.1.0 until it's reloaded). The hands-on items below remain open.
 
 **Run the smoke check first:** `installer\diagnostics\Smoke-Check.cmd` (from a bundle) or
 `powershell -File installer\diagnostics\Smoke-Check.ps1` (from a checkout), about 15 s, read-only for your windows and
@@ -170,7 +170,8 @@ and the calculator's pinned row on ordinary names.
   and Enter. Without a screen reader: F1 and F1 again, General › Reduce motion on and off, nothing else changed on screen.
 
 - **Browser host from its own copy (2026-12-07)** · `verify`. Checked live on the work PC in Edge (the launcher's copy, the
-  manifest moved, the extension reconnecting through the new host; see launcher.md). Still to check: Chrome; a launcher update while a browser holds the old copy (renamed aside, the next
+  manifest moved, the extension reconnecting through the new host) and at home in Chrome (the native relay connected and
+  published tabs). Still to check: a launcher update while a browser holds the old copy (renamed aside, the next
   connection runs the new one, the old one deleted at a later start); the installer's registration on a clean PC and an
   update over an install whose manifest named `GlazeLauncher.exe`; `Register-Host.ps1 -Unregister` while Edge runs.
 - **Apps hidden to the tray (2026-12-07)** · `verify`. Deployed; checked live through the pipe with throwaway windows
@@ -233,7 +234,7 @@ and the calculator's pinned row on ordinary names.
   monitors; a GlazeWM restart while it's on; a meeting screen share; whether security software reacts to the hooks.
   The display choice: pick the shared display, then unplug and replug it (follows focus while missing), docking, mixed
   scaling; "Keep the lines until the next key" and a long fade (up to 60 s) during a real demo.
-  Follow-up ideas: an optional hotkey if tray-only proves slow during demos; showing chords with the mouse
+  Follow-up ideas: an optional hotkey if `>present` proves slow during demos; showing chords with the mouse
   (Alt+drag) next to the ripple.
 - **Fuzzy search (2026-12-07)** · `verify`. With the real keyboard: `tfs base`, `tfs repos`, `*base tfs`, `^*base tfs`
   and a `*` query split between a favorite's name and its URL; the highlights (each word, title and URL), the `loose`
@@ -278,7 +279,8 @@ and the calculator's pinned row on ordinary names.
 - **Settings window** with the real mouse and keyboard: General (Change… for the hotkey, a key another program holds),
   Search & ranking (provider switches, section sizes), Files & folders (shortcut folders), Browser & tabs (favorites
   folders), Open with, Aliases, File index and Plugins pages.
-- **Settings pages and search (2026-12-09)** · `verify`. The 15 pages with the mouse; the search box: Ctrl+F from any
+- **Settings pages and search (2026-12-09)** · `verify`. The smoke check saw all 15 pages, and Settings search found
+  the clipboard restart setting at home. Check the 15 pages with the mouse; the search box: Ctrl+F from any
   page (and while a hotkey field waits: it must not steal the key), typing, ↓ into the list and ↑ back, Enter and a click
   opening the setting focused and marked, Esc clearing then closing; with Narrator or NVDA (the box's name, the count read
   out, the hit rows and page headings); the rail scrolling at the window's smallest height.
@@ -408,6 +410,8 @@ and the calculator's pinned row on ordinary names.
   created after the start in search, GlazeIndex's unprivileged journal read on 1809, is in the smoke check). Force a failed start once
   to see the rollback. The 1.0.8 bundle (2026-12-08, real prerequisites) passed every check short of installing; the 1.0.5
   retry worked on the existing 1809 VM; a clean checkpoint was never run.
+- **Office Docker transfer** · `verify`. The 1.0.5 Docker carrier passed local ZIP extraction and its Hub tag was
+  verified. The office pull is pending. See the [Docker transfer notes](../installer/README.md#transfer-the-zip-using-docker).
 - **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
   - `Uninstall.cmd -Component Bar`, then `Index`, then everything: files gone, user data kept, GlazeWM's config moved
     aside, the sign-in entry removed.
@@ -445,6 +449,36 @@ and the calculator's pinned row on ordinary names.
 
 ## Launcher
 
+**[Tray and Settings discovery](audits/launcher-discovery.md)** · 2026-12-19 · Audit complete.
+
+- **Present mode command** · deployed at home. All and Commands show the requested state, Ctrl+K configures it.
+  Check the overlay, tray and Settings together during a demo.
+- **Launcher settings in ordinary search** · deployed at home. All and Commands offer one configuration
+  result using the 99 indexed controls, 17 providers and named plugins. Verify with a connected plugin.
+- **Help route mismatches** · fixed for the audited queries. F1 opens the relevant switch even for disabled features.
+  Clipboard clearing goes to the existing confirmation workflow. Collect more phrases from new users.
+- **Incomplete F1 queries** · deployed at home, 2026-12-19. `turn off` lists switches with enabled ones
+  first, `turn on` reverses that priority. Verified both directions in the installed launcher.
+- **Frequent reversible actions** · proposed. Evaluate showing hints again, window previews and the focus border.
+  Keep bulk or destructive changes behind review and confirmation.
+
+**[Office release 8b42967 audit](audits/8b42967/README.md)** · 2026-12-19 · Launcher and widgets deployed at home. Installer verified in plan-only mode.
+The original [replay cases](audits/8b42967/evidence.md#replay) describe the earlier office release.
+`launcher.Tests/ReleaseAuditTests.cs` exercises the new behavior with synthetic data.
+
+- [A1 Private results](audits/8b42967/fixes.md#a1-private-results) · implemented. Check real browser identity and private tabs on the office PC.
+- [A2 Durable changes](audits/8b42967/fixes.md#a2-durable-changes) · implemented. Simulated repeated failures, replacement pin, retry and reopen.
+- [A3 Learning controls](audits/8b42967/fixes.md#a3-learning-controls) · implemented. Optional diagnostics, pin-preserving reset and separate erase.
+- [A4 Clipboard retention](audits/8b42967/fixes.md#a4-clipboard-retention) · implemented. Check interactive cancellation in a disposable VM.
+- [A5 Query identity](audits/8b42967/fixes.md#a5-query-identity) · implemented. Full-query pins and latches, older prefix review.
+- [A6 File sort](audits/8b42967/fixes.md#a6-file-sort) · implemented. Explicit sorts take precedence, with a ranking explanation.
+- [A7 Tab identity](audits/8b42967/fixes.md#a7-tab-identity) · implemented. [Home check](audits/8b42967/README.md#local-desktop-check)
+  passed for Terminal vs a Chrome tab and a known-profile tab pin. Still check two office profiles with the same Copilot URL.
+- [A8 Project resume](audits/8b42967/fixes.md#a8-project-resume) · implemented. Check slow launches with real Explorer and VS Code.
+- [A10 Discovery](audits/8b42967/fixes.md#a10-discovery) · first vocabulary pass implemented. The F1 learning route
+  now reveals Reset and Erase with the switches. Verified on the home desktop at both window sizes. Collect fresh questions before another pass.
+  The original held-out top three remains 25/36. Keep offers off by default until 33/36. Then trial one optional Ctrl+K suggestion.
+
 Architecture note: many of the ideas below are "do something else with this result". Build those on the **result
 actions** mechanism (Ctrl+K, `ResultActions.cs`) instead of adding a new key combination per feature, and keep each
 source of results as its own provider. The launcher should stay a thin core (query, ranking, UI, actions) with providers
@@ -460,9 +494,8 @@ and actions around it.
 
 ### Navigation, scopes and settings
 
-- **Settings from the launcher** · `idea` · S. Typing a setting's name in the launcher (`>` commands or All) offers
-  "Open setting: Focus border colour", which opens the settings window on it (`settings:<text>` already searches;
-  the rows would come from `SettingsIndex.All`). Found while splitting the settings pages, 2026-12-09.
+- **Settings from the launcher** · `verify` · 2026-12-19. Try `focus border colour` in All, Commands and F1.
+  Deployed at home. See [Tray and Settings discovery](audits/launcher-discovery.md).
 - **Settings window, Workspaces page** · `idea` · S. A read-only overview (the user's choice): each monitor with its
   group and workspaces, a Sync now button, and the settle watch on/off (needs a setting in `WorkspaceManager`).
 - **Search page: editable scope prefixes** · `idea` · M. Change a built-in prefix (`?` to something else). Makes
@@ -627,6 +660,8 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
     the History guess (`TabUrls`) could make more badges certain.
 - **Clipboard history follow-ups** (images, pins, excluded apps, ranged clears and the size limit were built on
   2026-12-07, and rich text and the preview pane the same day; see `launcher.md`):
+  - **Restart warning** · implemented in source 2026-12-19 (A4). Test with temporary history on a VM. Manual
+    deployments still need a retention check before quitting the launcher.
   - **Safe HTML in the clipboard preview** · `idea` · M. An entry with only HTML (browsers, VS Code) previews as plain
     text. A small converter from a safe subset of HTML (bold, italic, links as text, lists, headings, tables, `pre`,
     colours) to a WPF `FlowDocument` would show it formatted without a browser engine; never scripts or remote images.
@@ -804,6 +839,9 @@ Follow-ups from the 2026-12-07 review (each `idea`):
   the tray icon over UI Automation of the notification area.
 
 ## Zebar: theme and layout
+
+- [A9 Process picker](audits/8b42967/fixes.md#a9-process-picker) · deployed at home 2026-12-19. Simulated
+  unavailable, ended, wrong handle and verified outcomes pass. Check retry in the live picker during an outage.
 - **Bar workflows W9–W11** (roadmap, `codex/launcher-design`) · `done 2026-12-12`, see Check by hand › Bar workflows ·
   M. The shown workspace stays in view on a narrow bar; a right-click on a workspace or Show windows on a process row
   opens the window picker (`zebar.md`, Window picker). Follow-ups, each `idea`:

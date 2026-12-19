@@ -141,7 +141,7 @@ public partial class MainWindow
                 ? new ActionLevel(submenu.Title, () => [], submenu)
                 : new ActionLevel(submenu.Title, submenu.Children!).Load();
         }
-        catch (Exception e) { Log.Error($"submenu {submenu.Title}", e); return; }
+        catch (Exception e) { Log.Info($"submenu failed ({e.GetType().Name})"); return; }
         _levels.Add(level);
         SetQueryText("");
         RenderActions();
@@ -219,7 +219,7 @@ public partial class MainWindow
             try { built = input.Input!(QueryBox.Text); }
             catch (Exception e)
             {
-                Log.Error($"input {input.Title}", e);
+                Log.Info($"input failed ({e.GetType().Name})");
                 built = [];
             }
             rows = built.Select((action, i) => new ActionRow(action, i == 0 && !action.IsInert, null)).ToList();
@@ -240,7 +240,7 @@ public partial class MainWindow
                 if (action.Input is not null || action.Children is not { } children) continue;
                 IReadOnlyList<ResultAction> inner;
                 try { inner = children(); }
-                catch (Exception e) { Log.Error($"submenu {action.Title}", e); continue; }
+                catch (Exception e) { Log.Info($"submenu failed ({e.GetType().Name})"); continue; }
                 for (int j = 0; j < inner.Count; j++)
                 {
                     var child = inner[j];
@@ -340,7 +340,7 @@ public partial class MainWindow
             if (IsVisible) AfterKeepOpen(action);
             return;
         }
-        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), $"ran '{action.Title}'");
+        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), "ran action");
         await _actions.Run(item, action, wm, where);
     }
 
@@ -366,14 +366,14 @@ public partial class MainWindow
             return;
         }
         if (!same) return;
-        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), $"ran '{action.Title}'");
+        HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), "ran action");
         if (action.Then is { } then)
         {
             var outcome = ActionOutcome.Begin();
             try { await then(); }
             catch (Exception e)
             {
-                Log.Error($"after '{action.Title}'", e);
+                Log.Info($"after failed ({e.GetType().Name})");
                 return;
             }
             if (outcome.Failed || outcome.Declined) return;

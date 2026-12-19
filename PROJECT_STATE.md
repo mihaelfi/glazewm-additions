@@ -4,7 +4,7 @@ Shared state for anyone (person or agent) working in this folder. This file is l
 agent session, so it holds only the overview, the rules and the gotchas that apply everywhere.
 Details for each part live in `docs/` and are read only when you work on that part.
 
-Last updated: 2026-12-16
+Last updated: 2026-12-19
 
 ## Goal
 

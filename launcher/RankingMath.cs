@@ -57,7 +57,7 @@ internal static class Ranking
         return typed.StartsWith(stored, StringComparison.Ordinal) ? 0.5 : 0;
     }
 
-    /// <summary>The text a pick is remembered under: lower case, trimmed, its first <see cref="MaxQueryLength"/> characters.</summary>
+    /// <summary>The readable prefix only (never use it alone as a pin or latch identity): lower case, trimmed, its first <see cref="MaxQueryLength"/> characters.</summary>
     public static string QueryKey(string? text)
     {
         var t = (text ?? "").Trim().ToLowerInvariant();
@@ -115,19 +115,19 @@ internal static class Ranking
     /// <summary>Half-life for a stored key: <see cref="GroupHalfLifeDays"/> for a group, else by kind.</summary>
     public static double HalfLifeFor(string key, ResultKind kind) => IsGroupKey(key) ? GroupHalfLifeDays : HalfLifeDays(kind);
 
-    /// <summary>A browser tab's item key (its page without the #fragment, else its title) and group key (the browser and the
-    /// site; without an address, the browser's <paramref name="fallbackGroup"/>).</summary>
-    public static (string Item, string Group) TabKeys(string browser, string? url, string title, string fallbackGroup)
+    // The profile identifier may be case-sensitive. Keep route fragments and treat
+    // addresses read without a scheme like the browser's https address.
+    public static (string? Item, string? Group) ProfileTabKeys(string browser, string profile, string? url, string title)
     {
-        browser = browser.ToLowerInvariant();
-        if (url is not { Length: > 0 }) return ($"tab:{browser}|{title}", fallbackGroup);
-        int hash = url.IndexOf('#');
-        var page = hash >= 0 ? url[..hash] : url;
-        var withScheme = page.Contains("://", StringComparison.Ordinal) ? page : "https://" + page;
-        return Uri.TryCreate(withScheme, UriKind.Absolute, out var uri) && uri.Host.Length > 0
-            ? ($"tab:{browser}|{page}", $"site:{browser}|{uri.Host.ToLowerInvariant()}")
-            : ($"tab:{browser}|{page}", fallbackGroup);
+        string owner = browser.ToLowerInvariant() + "|" + profile.Length + ":" + profile + "|";
+        string? address = string.IsNullOrWhiteSpace(url) ? null : url.Contains("://", StringComparison.Ordinal) ? url : "https://" + url;
+        string page = address is null ? "title:" + title : "url:" + address;
+        string site = Uri.TryCreate(address, UriKind.Absolute, out var uri) ? uri.Host : "";
+        return ("tab:" + Opaque(owner + page), "site:" + Opaque(owner + site));
     }
+
+    internal static string Opaque(string value) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
 
     /// <summary>FNV-1a 64 over the salt then the key's UTF-16 units: item keys in the query memory and the pick log are
     /// stored as this, not as text. It hides paths and titles from a casual look at the file; it isn't a security

@@ -6,6 +6,7 @@ param(
     [string] $BundleDirectory,
     [switch] $Defaults,
     [switch] $PlanOnly,
+    [switch] $AllowClipboardLoss,
     [switch] $ReplaceGlazeConfig,
     # Asks the wizard's questions again on an installed PC, with the saved answers as defaults, and applies the changes.
     [switch] $Reconfigure,
@@ -269,6 +270,16 @@ function Test-Glaze {
     } catch { return $false }
 }
 
+function Confirm-LauncherStop([bool] $TurningOff) {
+    if (!(Get-AppProcess $launcherExe)) { return $true }
+    $warning = Get-ClipboardRestartWarning $launcherSettings $TurningOff
+    if (!$warning) { return $true }
+    Write-Warning $warning
+    if ($PlanOnly -or $AllowClipboardLoss) { return $true }
+    if ($Defaults -or $Force) { throw 'Setup stopped before changing anything. Use -AllowClipboardLoss to accept losing clipboard history.' }
+    return "$(Read-Host 'Continue and risk losing clipboard history? [y/N]')".Trim() -in @('y', 'yes')
+}
+
 function Stop-Launcher {
     if ((Get-AppProcess $launcherExe) -or (Get-AppProcess $supervisorExe)) {
         $null = Invoke-SetupCommand $launcherExe '--quit' 5000
@@ -424,6 +435,7 @@ function Invoke-Uninstall {
         Write-Host 'User data stays (add -RemoveUserData to remove it too):'
         foreach ($path in $kept) { Write-Host "  - $path" }
     }
+    if ($all -and !(Confirm-LauncherStop $false)) { Write-Host 'Nothing was removed.'; return }
     if ($PlanOnly) { return }
 
     $null = Assert-SetupIdentity
@@ -724,6 +736,11 @@ if ($Reconfigure) {
     }
     if ($barOff) { Write-Host "  The bar's files stay; Install.cmd -Uninstall -Component Bar removes them." }
 }
+$changePreferences = !$first -and $Reconfigure -and ((& $changed 'index') -or (& $changed 'clipboard') -or (& $changed 'browserTabs'))
+if (('launcher' -in $activeIds -or $changePreferences) -and !(Confirm-LauncherStop ($changePreferences -and !$options.clipboard))) {
+    Write-Host 'Setup postponed. Nothing was installed.'
+    return
+}
 if ($PlanOnly) { return }
 
 # ---- install ----
@@ -778,7 +795,7 @@ try {
         $changes += $change
     } elseif ($first) {
         Write-Warning 'Existing launcher preferences take precedence over the wizard preferences.'
-    } elseif ($Reconfigure -and ((& $changed 'index') -or (& $changed 'clipboard') -or (& $changed 'browserTabs'))) {
+    } elseif ($changePreferences) {
         $change = New-ChangeStage $launcherSettings $runId
         $current = if (Test-Path -LiteralPath $launcherSettings) { Get-Content -LiteralPath $launcherSettings -Raw | ConvertFrom-Json } else { $null }
         Write-SetupJson $change.Stage (Update-LauncherPreferences $current $options)

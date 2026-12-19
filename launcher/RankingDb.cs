@@ -29,11 +29,12 @@ internal sealed class RankingChanges
     public List<(string Query, long Item)> DeletedPairs { get; } = [];
     /// <summary>Delete every pair before writing <see cref="Pairs"/> (Reset learned ordering).</summary>
     public bool ClearPairs { get; set; }
+    public bool ClearHistory { get; set; }
     public List<PickRow> Picks { get; } = [];
     public Dictionary<string, string> Meta { get; } = new(StringComparer.Ordinal);
 
     public bool IsEmpty => Scores.Count == 0 && DeletedScores.Count == 0 && Pairs.Count == 0 && DeletedPairs.Count == 0
-        && !ClearPairs && Picks.Count == 0 && Meta.Count == 0;
+        && !ClearPairs && !ClearHistory && Picks.Count == 0 && Meta.Count == 0;
 }
 
 /// <summary>
@@ -232,6 +233,12 @@ internal sealed class RankingDb(string path) : IDisposable
         lock (_gate)
         {
             using var tx = Db.BeginTransaction();
+            if (changes.ClearHistory)
+            {
+                // Keep migration and salt metadata so a restart can't import the old usage file again.
+                using var clear = Command(tx, "DELETE FROM picks; DELETE FROM scores; DELETE FROM queries;");
+                clear.ExecuteNonQuery();
+            }
             foreach (var (key, value) in changes.Meta)
             {
                 using var cmd = Command(tx, "INSERT INTO meta(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value");

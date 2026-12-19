@@ -12,6 +12,18 @@ function Assert($Passed, $Message) {
 $root = Join-Path ([IO.Path]::GetTempPath()) ('glazedesk-test-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($root)
 
+$prefs = Join-Path $root 'clipboard-settings.json'
+Assert (!(Get-ClipboardRestartWarning $prefs $false)) 'Default settings keep history'
+Set-Content -LiteralPath $prefs -Value '{"clipboard":{"keepAfterRestart":false}}'
+Assert ((Get-ClipboardRestartWarning $prefs $false) -like '*discard*') 'Session-only restart needs confirmation'
+Set-Content -LiteralPath $prefs -Value '{"clipboard":{"keepAfterRestart":true}}'
+Assert (!(Get-ClipboardRestartWarning $prefs $false)) 'Kept history survives restart'
+Assert ((Get-ClipboardRestartWarning $prefs $true) -like '*discard*') 'Turning off needs confirmation'
+Set-Content -LiteralPath $prefs -Value '{"search":{"providers":{"clipboard":false}},"clipboard":{"keepAfterRestart":false}}'
+Assert (!(Get-ClipboardRestartWarning $prefs $false)) 'Disabled history has nothing to lose'
+Set-Content -LiteralPath $prefs -Value '{'
+Assert ((Get-ClipboardRestartWarning $prefs $false) -like '*verify*') 'Unreadable settings need confirmation'
+
 # Setup must return while a resident process is up, and the child must not attach to the setup console.
 $fixture = Join-Path $root 'test detached console.exe'
 Add-Type -OutputAssembly $fixture -OutputType ConsoleApplication -TypeDefinition @'

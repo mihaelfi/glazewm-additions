@@ -86,7 +86,9 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             if (context.IsHome)
             {
                 // Its own scope lists everything in the plugin's order; the home screen in All only what was used before.
-                var item = Item(row, key, context, config, null, null, subtitle, profile: profile);
+                var owner = config.Search.Scope == "tabs" ? PluginWindows.Resolve(row.Item.Window, context.Wm) : null;
+                var item = Item(row, key, context, config, null, owner, subtitle, profile: profile);
+                if (!context.ListAll && item.NoHistory) continue;
                 if (context.ListAll)
                     results.Add(new ProviderResult(item, default, HomeSection: config.Search.Title, HomeRank: rows.Count - i));
                 else results.Add(new ProviderResult(item, default));
@@ -105,10 +107,14 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             int? subtitleMatch = null;
             var displayed = context.BetterSubtitle(row.Item.Title, subtitle, match);
             if (displayed.Found) { match = displayed; subtitleMatch = 0; keyword = null; }
-            match = context.WithAlias(key, match, out var alias);
+            var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
+            bool privateRow = row.Item.Private || config.Search.Scope == "tabs" && window is not null &&
+                _host.Services.ProfileForWindow?.Invoke(window)?.IsPrivate == true;
+            string? alias = null;
+            if (!privateRow) match = context.WithAlias(key, match, out alias);
             // A saved page alias (url:…) finds the tab showing that page, as it does the built-in tab rows.
             string? pageAlias = null;
-            if (alias is null && config.Search.Scope == "tabs" && PageAlias(context, row.Item.Url) is { } page && page.Hit.Match.CompareTo(match) > 0)
+            if (!privateRow && alias is null && config.Search.Scope == "tabs" && PageAlias(context, row.Item.Url) is { } page && page.Hit.Match.CompareTo(match) > 0)
             {
                 match = page.Hit.Match;
                 alias = page.Hit.Alias;
@@ -118,7 +124,6 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             // The browser's tabs keep a title matched letter by letter in All, as the built-in tab rows and windows do.
             bool tabs = config.Search.Scope == "tabs";
             if (!match.Found || (tabs ? subtitleMatch is not null && context.Hides(match, bySubtitle: true) : context.Hides(match, subtitleMatch is not null))) continue;
-            var window = PluginWindows.Resolve(row.Item.Window, context.Wm);
             results.Add(new ProviderResult(Item(row, key, context, config, alias, window, subtitle, subtitleMatch, keyword,
                 profile: profile, aliasKey: pageAlias), match, window));
         }
@@ -308,8 +313,14 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         var search = config.Search.Id;
         var services = _host.Services;
         // A tab from the browser extension: learned by its page and site, as the built-in tab rows are (its id changes).
-        var (rankKey, groupKey) = config.Search.Scope == "tabs" && item.Url is { Length: > 0 } url
-            ? Ranking.TabKeys(row.Instance.Declaration.Instance ?? PluginId, url, item.Title, key)
+        bool browserTab = config.Search.Scope == "tabs";
+        var known = browserTab && window is not null ? services.ProfileForWindow?.Invoke(window) : null;
+        bool isPrivate = item.Private || known?.IsPrivate == true;
+        // Prefer the extension's stable identifier even after the UI Automation cache warms up.
+        var profileId = item.Profile ?? known?.Directory;
+        bool transient = isPrivate || browserTab && string.IsNullOrWhiteSpace(profileId);
+        var (rankKey, groupKey) = browserTab && !transient
+            ? Ranking.ProfileTabKeys(window?.ProcessName ?? row.Instance.Declaration.Instance ?? PluginId, profileId!, item.Url, item.Title)
             : ((string?)null, (string?)null);
         return new ResultItem
         {
@@ -324,15 +335,16 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             SourceIconPath = pluginIcon?.Path,
             ProfileBadge = profile,
             UsageKey = key,
+            NoHistory = transient,
             RankKey = rankKey,
             GroupKey = groupKey,
             MatchedAlias = alias,
-            AliasKey = aliasKey ?? key,
+            AliasKey = isPrivate ? null : aliasKey ?? key,
             FixedTitleMatches = fixedMatches,
             BrowsePath = item.IsFolder == true && item.Path is { } folder ? folder : null,
             Preview = PreviewTargets.ForPlugin(window, item.Window, Picture(row, search, window), item.Preview?.Front == true),
             Actions = ctx => PluginActions.Build(_host, row, search, ctx, context.Query.Text, services),
-            Destination = Destination(row, window, services),
+            Destination = isPrivate ? null : Destination(row, window, services),
             // A tab or editor tab is open in its window; a recent file isn't.
             IsOpenDestination = window is not null,
             DestinationSource = window is null ? row.Instance.Declaration.Name : config.Search.Scope == "tabs" ? "tab" : "editor tab",

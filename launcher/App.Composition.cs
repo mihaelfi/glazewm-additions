@@ -25,6 +25,11 @@ public partial class App
         _settings.Watch();
         var learningSettings = _settings;
         _usage.Learning = () => learningSettings.Current.Search.LearnFromPicks;
+        _usage.Diagnostics = () => learningSettings.Current.Search.RankingDiagnostics;
+        _settings.Changed += s =>
+        {
+            if (!s.Search.LearnFromPicks || !s.Search.RankingDiagnostics) _usage.BreakSequence();
+        };
         WorkspaceGroups.LeftToRight = _settings.Current.WorkspaceOrder == WorkspaceGroups.LeftToRightOrder;
         ActionKits.PreferredShell = () => _settings.Current.Shell.Default;
         _settings.Changed += s => Dispatcher.BeginInvoke(() => OnWorkspaceOrderChanged(s));
@@ -163,13 +168,14 @@ public partial class App
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),
-                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows, history, new RecentItemRows(plugins, history)),
+                new WindowSearchProvider(identity, actions, shellIndex, aliases, hiddenWindows, history, new RecentItemRows(plugins, history), browserTabs.CachedProfile),
                 tabProvider,
                 favorites,
                 explorerTabRows,
                 new FolderSearchProvider(shellIndex),
                 shortcuts,
-                new CommandSearchProvider(actions, keyCatalog, () => settingsStore.Current.WindowActions.RecentWindows),
+                new CommandSearchProvider(actions, keyCatalog, () => settingsStore.Current.WindowActions.RecentWindows,
+                    () => _present?.IsOn == true, plugins.Statuses),
                 new ProjectSearchProvider(projects),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), _usage.Save),
@@ -219,6 +225,7 @@ public partial class App
         _ = shortcutIndex.StartAsync();
         openWith.CandidatesChanged += _window.RefreshActionInput;
         _window.SettingsRequested += () => OpenSettings(null);
+        _window.PluginStatuses = plugins.Statuses;
         _window.SettingRequested += control => Execute(control is null ? "settings" : "setting:" + control);
         var hwnd = _window.Prepare();
         HwndSource.FromHwnd(hwnd)!.AddHook(WndProc);
@@ -302,18 +309,20 @@ public partial class App
     }
 
     /// <summary>
-    /// Present mode (<see cref="PresentMode"/>): off until the tray menu or the settings window turns it on. It follows the
+    /// Present mode (<see cref="PresentMode"/>): off until the launcher command, tray or settings turns it on. It follows the
     /// launcher window (its own keys count while it's open) and the results it runs (what Enter did).
     /// </summary>
     private void StartPresentMode(GlazeClient glaze, SettingsStore settings, MainWindow window)
     {
         var present = _present = new PresentMode(glaze, settings, () => _hotkey?.Text, Dispatcher);
+        window.Presenting = () => present.IsOn;
         window.IsVisibleChanged += (_, e) => present.LauncherVisibilityChanged((bool)e.NewValue);
         window.ResultRun += present.LauncherRan;
         present.Changed += () =>
         {
             _tray?.Refresh();
             _settingsWindow?.RefreshPresentMode();
+            window.RefreshResults();
         };
     }
 

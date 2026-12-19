@@ -45,7 +45,7 @@ To update it: `GlazeIndex.exe --stop`, copy the new exe over the old one, then l
 
 The home PC runs the per-user build. The old Windows service is stopped and disabled. GlazeIndex imported its settings,
 and C:, D:, and E: are ready and return search results.
-The 2026-12-11 build is running at home. The live index and launcher find files by a pasted partial path, including one
+The faster-search build (2026-12-16) is running at home since 2026-12-19. The live index and launcher find files by a pasted partial path, including one
 with a leading slash.
 
 | What | Where |
@@ -370,6 +370,7 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 
 ## Backups
 
+- At home, `GlazeIndex.exe.before-office-20261217-20261219-093834` holds the executable before the faster search.
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-index-perf-20261216-112451`: the work PC's exe before the
   faster search (2026-12-16).
 - `%LOCALAPPDATA%\Programs\GlazeIndex\GlazeIndex.exe.before-roadmap-fixes-20261212-105104`: the work PC's exe before
@@ -391,6 +392,10 @@ The decisions below are from 2026-11-28, when it was a service; the ones about t
 ## Change log
 
 Newest first.
+
+### 2026-12-19
+- **Deployed the faster search at home.** All 54 tests passed. C:, D: and E: loaded their old snapshots and were ready, and
+  a new test file appeared in the index and the launcher and left again. Search times weren't measured at home.
 
 ### 2026-12-16
 - **Faster search, same results** (performance check 2026-12-14, fix 5). The check found live searches 1.7–2.5× the

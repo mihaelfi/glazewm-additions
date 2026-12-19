@@ -26,6 +26,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public bool BadgeHere { get; init; }
     public string Glyph { get; init; } = "";
     public required string UsageKey { get; init; }
+    /// <summary>Visible and actionable, but never associated with persistent preferences or diagnostics.</summary>
+    public bool NoHistory { get; init; }
+    public bool ExplicitSort { get; set; }
     /// <summary>The key the learned order counts this exact item under, when it isn't <see cref="UsageKey"/> (a window by
     /// its title, a tab by its address: their usage keys stand for the whole app or browser).</summary>
     public string? RankKey { get; init; }
@@ -57,7 +60,7 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// everything else that matches (<see cref="BuildFolderRule"/>); null for every other result.</summary>
     public string? RankedLowerIn { get; init; }
     /// <summary><paramref name="why"/> (the learned part of <see cref="Why"/>) with the build-folder note added.</summary>
-    public string? WithRankNote(string? why) => RankedLowerIn is not { } folder ? why
+    public string? WithRankNote(string? why) => ExplicitSort ? "Sorted by your search. Usage and pins do not change this order." : RankedLowerIn is not { } folder ? why
         : (why is null ? "" : why + " · ") + $"In a {folder} folder: ranked lower";
     /// <summary>The key the result's aliases are saved under (<see cref="AliasKinds"/>); null when it can't have aliases.
     /// <see cref="SearchEngine.ActionsFor"/> adds "Add alias…" and "Aliases ›" for it.</summary>
@@ -88,6 +91,9 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// <summary>A "How to…" row (roadmap S3, <see cref="FeatureOffers"/>): the catalog feature it points at. Enter or a click
     /// opens Help on it with the typed text; it runs and prepares nothing.</summary>
     public string? FeatureOffer { get; init; }
+
+    /// <summary>The route behind a Help row, including settings found only for this query.</summary>
+    public FeatureDefinition? HelpFeature { get; init; }
     /// <summary>An automatic hint row ("Try *…" or "How to…"): never counted as a result, and a real result arriving late
     /// takes the selection from it (<see cref="SelectionHold"/>).</summary>
     public bool IsHint => LooseSuggestion || FeatureOffer is not null;

@@ -483,10 +483,23 @@
             <TextBlock TextWrapping="Wrap"
                        Text="Open windows first: among equally good matches, a window that's already open (on another workspace first) comes before apps and commands"/>
           </CheckBox>
-          <CheckBox x:Name="LearnFromPicks" Click="LearnFromPicks_Click">
-            <TextBlock TextWrapping="Wrap"
-                       Text="Learn from what I pick: what you pick for what you type comes first next time among equally good matches; picked 3 times for the same text, it comes first for that text. Off: only how often and how lately you used it"/>
-          </CheckBox>
+          <StackPanel x:Name="LearningControls" Margin="0,0,0,8">
+            <CheckBox x:Name="LearnFromPicks" Click="LearnFromPicks_Click">
+              <TextBlock TextWrapping="Wrap"
+                         Text="Learn from what I pick. Save up to 12 typed characters locally. After 3 picks, prefer that result for the same search. Turning this off stops learning and diagnostics. Usage and pins stay."/>
+            </CheckBox>
+            <CheckBox x:Name="RankingDiagnostics" Click="RankingDiagnostics_Click" IsEnabled="{Binding IsChecked, ElementName=LearnFromPicks}">
+              <TextBlock TextWrapping="Wrap" Text="Keep local ranking diagnostics for up to 90 days (50,000 picks). Records timing, result identifiers and position without search text. Requires learning."/>
+            </CheckBox>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,6"
+                       Text="Ctrl+K › Ranking explains individual results. Reset clears learned searches. Erase also clears ranking pins, usage, diagnostics and older logged searches. Both keep home pins and aliases."/>
+            <WrapPanel Orientation="Horizontal">
+              <Button x:Name="ResetRanking" Content="Reset learned ordering" Click="ResetRanking_Click"/>
+              <Button x:Name="EraseRanking" Content="Erase ranking history…" Click="EraseRanking_Click" Margin="8,0,0,0"/>
+            </WrapPanel>
+            <Button x:Name="OldPins" Content="Review older truncated pins…" Click="OldPins_Click" Visibility="Collapsed" HorizontalAlignment="Left"/>
+            <TextBlock x:Name="RankingStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+          </StackPanel>
           <CheckBox x:Name="CombineDuplicates" Click="CombineDuplicates_Click" Margin="0,0,0,8">
             <TextBlock TextWrapping="Wrap"
                        Text="Combine duplicates in All: an open tab and the favorite for the same page (same browser profile), or a file open in an editor tab and the same file from file search, show as one row. Enter switches to the open one; Ctrl+K also has the other's actions. Only exact matches; scopes and aliases show both as before. Off by default"/>
@@ -502,12 +515,6 @@
                      AutomationProperties.Name="Dependency and build folder names, separated by commas"/>
           </DockPanel>
           <TextBlock x:Name="BuildFoldersStatus" Style="{StaticResource Muted}" Margin="24,4,0,6"/>
-          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,6"
-                     Text="Ctrl+K › Ranking on a result says why it's there, and pins it first for the typed text or forgets what was learned about it. Reset forgets what was learned for typed text and every pin; how often you open things (the home screen's Recent) stays."/>
-          <StackPanel Orientation="Horizontal">
-            <Button x:Name="ResetRanking" Content="Reset learned ordering" Click="ResetRanking_Click"/>
-          </StackPanel>
-          <TextBlock x:Name="RankingStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
           <ContentControl Style="{StaticResource Section}" Content="HELP IN ALL"/>
           <CheckBox x:Name="FeatureSuggestions" Click="FeatureSuggestions_Click">
             <TextBlock TextWrapping="Wrap"
@@ -805,7 +812,7 @@
           <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
                      Text="For demos: each GlazeWM and launcher key you press shows in large type on the screen you're on, with what it does, like Alt+H (also Alt+←): Focus window left → Firefox. Keys pressed again in a row count up (×2, ×3). Only keys from GlazeWM's config, the launcher's own keys (inside the launcher only while it's open) and, if you want, common Windows shortcuts show. Typing never shows, isn't kept and isn't logged."/>
           <CheckBox x:Name="PresentOn" Click="PresentOn_Click" Margin="0,12,0,0">
-            <TextBlock TextWrapping="Wrap" Text="Present mode is on. It starts off every time the launcher starts; the tray icon's menu turns it on and off too. While it's on, a PRESENTING badge shows at the top right."/>
+            <TextBlock TextWrapping="Wrap" Text="Show keys on screen. Type &gt;present in the launcher or use the tray menu to turn Present mode on or off. Look for the PRESENTING badge at the top right. Present mode starts off each time the launcher starts."/>
           </CheckBox>
 
           <ContentControl Style="{StaticResource Section}" Content="DISPLAY"/>

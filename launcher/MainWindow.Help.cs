@@ -22,6 +22,8 @@ public partial class MainWindow
 
     /// <summary>The launcher's settings window on one control (Help's route to a setting).</summary>
     public event Action<string?>? SettingRequested;
+    internal Func<IReadOnlyList<PluginStatus>>? PluginStatuses { get; set; }
+    internal Func<bool>? Presenting { get; set; }
 
     /// <summary>The "help" command, or the pipe: opens Help (showing the launcher if needed).</summary>
     internal void ShowHelp()
@@ -90,7 +92,8 @@ public partial class MainWindow
     private void RenderHelp()
     {
         if (_help is not { } frame) return;
-        var rows = HelpSearch.Rows(_helpFeatures, HelpContext(), QueryBox.Text, frame.Selected?.Kind);
+        var rows = HelpSearch.Rows(_helpFeatures, HelpContext(), QueryBox.Text, frame.Selected?.Kind, PluginStatuses,
+            _settings?.Current, Presenting?.Invoke());
         ShowRows(rows);
         int first = ResultItem.FirstSelectable(rows);
         if (first >= 0)
@@ -102,9 +105,7 @@ public partial class MainWindow
     }
 
     /// <summary>The help row's feature, or null (the Keyboard shortcuts row, a header).</summary>
-    private FeatureDefinition? SelectedFeature() =>
-        Results.SelectedItem is ResultItem { Id: var id } && id.StartsWith(HelpSearch.RowPrefix, StringComparison.Ordinal)
-            ? _helpFeatures.FirstOrDefault(f => f.Id == id[HelpSearch.RowPrefix.Length..]) : null;
+    private FeatureDefinition? SelectedFeature() => (Results.SelectedItem as ResultItem)?.HelpFeature;
 
     private void UpdateHelpFooter()
     {

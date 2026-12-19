@@ -64,6 +64,7 @@ public partial class SettingsWindow
         HomePinsClear.IsEnabled = s.Home.Pinned.Count > 0;
         OpenWindowsFirst.IsChecked = s.Search.OpenWindowsFirst;
         LearnFromPicks.IsChecked = s.Search.LearnFromPicks;
+        RankingDiagnostics.IsChecked = s.Search.RankingDiagnostics;
         DemoteBuildFolders.IsChecked = s.Search.DemoteBuildFolders;
         FeatureSuggestions.IsChecked = s.Search.FeatureSuggestions;
         CombineDuplicates.IsChecked = s.Search.CombineDuplicates;
@@ -320,6 +321,19 @@ public partial class SettingsWindow
     private void LearnFromPicks_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(LearnFromPicks, (s, on) => s.Search.LearnFromPicks = on);
 
+    private void RankingDiagnostics_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(RankingDiagnostics, (s, on) => s.Search.RankingDiagnostics = on);
+
+    private void EraseRanking_Click(object sender, RoutedEventArgs e)
+    {
+        DisarmResetRanking();
+        if (_usage is null || MessageBox.Show(this,
+            "Erase local usage, Recent scores, learned searches, ranking pins and diagnostics? Home pins and aliases stay.",
+            "Erase ranking history", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _usage.ClearHistory();
+        ShowRankingStatus();
+    }
+
     private void FeatureSuggestions_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(FeatureSuggestions, (s, on) => s.Search.FeatureSuggestions = on);
 
@@ -361,8 +375,7 @@ public partial class SettingsWindow
 
     private System.Windows.Threading.DispatcherTimer? _resetRankingTimer;
 
-    /// <summary>"Reset learned ordering": the first click arms the button, a second within 4 s forgets every query pair and
-    /// pin (the frecency behind the home screen's Recent rows and the pick log stay).</summary>
+    /// <summary>"Reset learned ordering": the first click arms the button, a second within 4 s resets learned choices and keeps manual pins.</summary>
     private void ResetRanking_Click(object sender, RoutedEventArgs e)
     {
         if (_usage is null) return;
@@ -376,7 +389,7 @@ public partial class SettingsWindow
             return;
         }
         DisarmResetRanking();
-        _usage.ResetLearned();
+        _usage.ResetLearned(preservePins: true);
         ShowRankingStatus();
     }
 
@@ -387,9 +400,23 @@ public partial class SettingsWindow
         ResetRanking.Content = "Reset learned ordering";
     }
 
+    private void OldPins_Click(object sender, RoutedEventArgs e)
+    {
+        if (_usage is null || _usage.AmbiguousPins() is not { Length: > 0 } prefixes) return;
+        var list = string.Join("\n", prefixes.Take(12).Select(p => p + "…"));
+        if (prefixes.Length > 12) list += $"\n… and {prefixes.Length - 12} more";
+        if (MessageBox.Show(this, $"Older versions saved only the start of these searches. Their pins no longer force first place. " +
+            $"Pin the full search again to restore it.\n\n{list}\n\nRemove all {prefixes.Length} old pin records?",
+            "Review older pins", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _usage.RetireAmbiguousPins();
+        ShowRankingStatus();
+    }
+
     private void ShowRankingStatus()
     {
         if (_usage is null) { RankingStatus.Text = ""; return; }
+        OldPins.Visibility = _usage.AmbiguousPins().Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_usage.SaveFailed) { RankingStatus.Text = "Ranking changes are unsaved. Check available disk space and permissions."; return; }
         var (pairs, pins) = _usage.LearnedCounts;
         RankingStatus.Text = pairs == 0 ? "Nothing learned for typed text yet."
             : $"Learned {pairs} text → result pairs" + (pins > 0 ? $", {pins} pinned." : ".");

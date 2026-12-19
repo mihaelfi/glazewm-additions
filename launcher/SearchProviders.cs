@@ -205,7 +205,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
 /// <paramref name="history"/>: with Recent windows on, <c>&lt;</c> alone starts with the windows used before this one;
 /// <paramref name="recentItems"/> builds the rows of their exact tabs and documents (W4).</summary>
 internal sealed class WindowSearchProvider(WindowIdentity identity, Actions actions, ShellIndex? index = null, AliasBook? aliases = null,
-    HiddenWindows? hidden = null, FocusHistory? history = null, RecentItemRows? recentItems = null)
+    HiddenWindows? hidden = null, FocusHistory? history = null, RecentItemRows? recentItems = null, Func<WmWindow, WindowProfile>? browserProfile = null)
     : ISearchProvider, IAliasTargets
 {
     private const string SubtitlePrefix = "Window · ";
@@ -311,6 +311,9 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
         string? alias, string? id = null, Func<ActionContext, IReadOnlyList<ResultAction>>? rowActions = null)
     {
         bool isHidden = window.State == HiddenWindows.HiddenState;
+        var browser = BrowserProfile.For(window.ProcessName) is not null;
+        var profile = browser ? browserProfile?.Invoke(window) : null;
+        bool transient = browser && (profile?.IsPrivate != false || string.IsNullOrWhiteSpace(profile.Directory));
         var title = string.IsNullOrWhiteSpace(window.Title) ? window.ProcessName : window.Title;
         return new ResultItem
         {
@@ -325,10 +328,12 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
             BadgeHere = !isHidden && window.WorkspaceName is not null && window.WorkspaceName == context.Wm.FocusedWorkspace?.Name,
             UsageKey = "win:" + window.ProcessName,
             // The window itself by its title; its app's score (the usage key) helps every window of the app.
-            RankKey = $"win:{window.ProcessName}|{title}",
+            NoHistory = transient,
+            RankKey = browser ? transient ? null : $"win:{window.ProcessName}|" + Ranking.Opaque(profile!.Directory + "|" + title)
+                : $"win:{window.ProcessName}|{title}",
             GroupKey = "win:" + window.ProcessName,
             MatchedAlias = alias,
-            AliasKey = target?.Key,
+            AliasKey = transient ? null : target?.Key,
             AliasTitle = target?.Title,
             IconPath = identity.ExePath(window),
             // A hidden window has nothing for DWM to show.
@@ -438,8 +443,16 @@ internal sealed class WorkspaceSearchProvider(Actions actions) : ISearchProvider
 
 /// <param name="keys">GlazeWM's keybindings (shared with the Keys scope): a GlazeWM command shows the key that runs it.</param>
 /// <param name="recentWindows">Whether Recent windows is on: its command is listed only then.</param>
-internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? keys = null, Func<bool>? recentWindows = null) : ISearchProvider, IAliasTargets
+/// <param name="presenting">Current session state, read when building the row so its label and action agree.</param>
+internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? keys = null, Func<bool>? recentWindows = null,
+    Func<bool>? presenting = null, Func<IReadOnlyList<PluginStatus>>? plugins = null) : ISearchProvider, IAliasTargets
 {
+    // This title determines the stable usage and alias key. Only the visible title changes.
+    internal static readonly LauncherCommand PresentCommand = new("Present mode",
+        "Launcher · show shortcuts and mouse clicks during a demo · Ctrl+K to configure", "\uE7F4", null, "present",
+        ["present", "present mode", "presentation", "presentation mode", "presenting", "presenting mode",
+         "demo", "show keys", "show keystrokes", "screencast"]);
+
     /// <summary>Opens Open windows (<c>&lt;</c>) with its Recent windows section; listed only while that's on.</summary>
     public static readonly LauncherCommand RecentWindowsCommand = new("Return to recent windows",
         "Launcher · the windows you used before this one, in Open windows", "\uE81C", null, "recentWindows",
@@ -458,6 +471,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
         new("Launcher settings", "Launcher · Ctrl+,", "", null, "settings"),
         new("Help", "Launcher · F1 · what the launcher can do, searchable", "", null, "help", ["help", "tips", "shortcuts", "?"]),
         new("Aliases", "Launcher settings · every alias and its target", "\uE8EC", null, "aliases"),
+        PresentCommand,
         new("Re-index apps", "Launcher", "", null, "reindex"),
         new("Quit launcher", "Launcher", "", null, "quit"),
         RecentWindowsCommand,
@@ -473,24 +487,50 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
     {
         if (context.Query.WorkspaceToken is not null) yield break;
 
+        // A navigation result, never a toggle or a learned command. Clipboard clears already have confirmed commands.
+        if (!context.IsHome && !context.Query.Loose && context.Scope is SearchScope.All or SearchScope.Commands
+            && SettingLinks.Find(context.Query.Text, plugins) is { Control: not "ClipboardClearHour" } link)
+        {
+            var command = new LauncherCommand(link.Title, link.Description ?? "Open this setting to review or change it",
+                "\uE713", null, link.Id);
+            yield return new ProviderResult(new ResultItem
+            {
+                Id = link.Id, Title = link.Title, Subtitle = command.Subtitle, Glyph = command.Glyph,
+                NoHistory = true, UsageKey = "",
+                Actions = _ => [new ResultAction("Open the setting", command.Glyph, () => actions.RunCommand(command),
+                    Flags: ActionFlags.NoUsage, Id: "setting.open")],
+            }, new TextMatch(context.Terms.MultiWord ? MatchQuality.Strong : MatchQuality.WordStart, 800));
+        }
+
         foreach (var command in Commands)
         {
             if (ReferenceEquals(command, RecentWindowsCommand) && recentWindows?.Invoke() != true) continue;
-            var byName = context.Match(command.Title);
+            var display = command;
+            if (ReferenceEquals(command, PresentCommand))
+            {
+                // Use the requested end state even if the tray changes while this menu is open.
+                bool on = presenting?.Invoke() == true;
+                display = command with { Title = on ? "Turn off Present mode" : "Turn on Present mode",
+                    Internal = on ? "present:off" : "present:on" };
+            }
+            var byName = context.Match(display.Title);
             if (command.Words?.Contains(context.Query.Text) == true) byName = new TextMatch(MatchQuality.Exact, 1000);
+            else if (ReferenceEquals(command, PresentCommand) && context.Query.Text.Length >= 3 && byName.Quality < MatchQuality.WordStart
+                && command.Words?.Any(word => word.StartsWith(context.Query.Text, StringComparison.Ordinal)) == true)
+                byName = new TextMatch(MatchQuality.WordStart, 800);
             var match = context.WithAlias(command.UsageKey, byName, out var alias);
             if (context.IsHome ? !context.ListAll && !context.Recents.ContainsKey(command.UsageKey) : !match.Found) continue;
 
             yield return new ProviderResult(new ResultItem
             {
                 Id = command.UsageKey,
-                Title = command.Title,
+                Title = display.Title,
                 Subtitle = KeysFor(command) is { } bound ? $"{command.Subtitle} · {bound}" : command.Subtitle,
                 Glyph = command.Glyph,
                 UsageKey = command.UsageKey,
                 MatchedAlias = alias,
                 AliasKey = command.UsageKey,
-                Actions = _ => CommandActions(command),
+                Actions = _ => CommandActions(display),
             }, match);
         }
     }
@@ -498,6 +538,14 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
     /// <summary>Run, and for a GlazeWM command Copy command, as the Keys scope's rows have.</summary>
     private IReadOnlyList<ResultAction> CommandActions(LauncherCommand command)
     {
+        if (command.Internal is "present:on" or "present:off")
+            return
+            [
+                new ResultAction(command.Title, command.Glyph, () => actions.RunCommand(command), Id: "command.run"),
+                new ResultAction("Configure Present mode", "\uE713",
+                    () => actions.RunCommand(command with { Internal = "setting:PresentOn" }),
+                    Flags: ActionFlags.NoUsage, Id: "present.configure"),
+            ];
         // Help and Recent windows stay in the launcher: they open over the results instead of closing them.
         var run = command.Internal is "help" or "recentWindows"
             ? new ResultAction(command.Internal == "help" ? "Open Help" : "Show recent windows", command.Glyph, () => actions.RunCommand(command),

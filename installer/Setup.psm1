@@ -2,6 +2,31 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\Bundle.psm1" -Force
 
+# Return a warning only when stopping the running launcher could discard history.
+# Defaults match SearchProviders and ClipboardSettings. Never read clipboard contents.
+function Get-ClipboardRestartWarning([string] $SettingsPath, [bool] $TurningOff) {
+    try {
+        $settings = if (Test-Path -LiteralPath $SettingsPath) {
+            Get-Content -LiteralPath $SettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        } else { [pscustomobject] @{} }
+        $enabled = $true
+        $keep = $true
+        if ($settings.PSObject.Properties['search'] -and $settings.search.PSObject.Properties['providers'] -and
+            $settings.search.providers.PSObject.Properties['clipboard']) {
+            $enabled = $settings.search.providers.clipboard
+        }
+        if ($settings.PSObject.Properties['clipboard'] -and $settings.clipboard.PSObject.Properties['keepAfterRestart']) {
+            $keep = $settings.clipboard.keepAfterRestart
+        }
+        if ($enabled -isnot [bool] -or $keep -isnot [bool]) { throw 'Invalid clipboard settings' }
+        if ($enabled -and ($TurningOff -or !$keep)) {
+            return 'The launcher will discard clipboard history. Save any entries you need before continuing.'
+        }
+    } catch {
+        return 'Setup could not verify clipboard retention. Restarting the launcher may discard clipboard history.'
+    }
+}
+
 function Start-SetupAppDetached([string] $Path) {
     if (!('GlazeSetupProcess' -as [type])) {
         Add-Type -TypeDefinition @'

@@ -263,7 +263,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     }
 
     /// <param name="sort">How GlazeIndex sorted the hits: by size or date, each row carries its place
-    /// (<see cref="ProviderResult.SortedAt"/>), except one an alias found (the alias decides its place).</param>
+    /// (<see cref="ProviderResult.SortedAt"/>).</param>
     /// <param name="buildFolders">Marks a hit inside a dependency or build folder to rank last (not one an alias found).</param>
     private static ProviderResult ToResult(IndexHit hit, SearchContext context, string sort = FileQuery.ByScore, int at = 0,
         BuildFolderRule? buildFolders = null)
@@ -286,7 +286,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         }
         return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, subtitle, matches: matches, alias: alias,
                 rankedLowerIn: alias is null ? buildFolders?.FolderOf(hit.Path) : null), match,
-            SortedAt: sort != FileQuery.ByScore && alias is null ? at : null);
+            SortedAt: sort != FileQuery.ByScore ? at : null);
     }
 
     /// <summary>The query's words appear in <paramref name="path"/> in the typed order. Filters (<c>*.zip</c>, <c>ext:</c>,

@@ -381,7 +381,7 @@ public partial class App : Application
             case "help": _window?.ShowHelp(); break;
             // Return to recent windows (Commands): Open windows with its Recent windows section.
             case "recentWindows": _window?.ShowScope(SearchScope.Windows); break;
-            // Present mode on or off (also present:on / present:off, pipe only, for scripts and tests).
+            // The search result requests the displayed end state. The tray and CLI can also toggle.
             case "present": _present?.Toggle(); break;
             case "present:on" or "present:off": _present?.SetOn(command.EndsWith("on")); break;
             case var pk when pk.StartsWith("present:key:", StringComparison.Ordinal): _present?.DebugPress(pk[12..]); break;

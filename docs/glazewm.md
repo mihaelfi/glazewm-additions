@@ -164,6 +164,8 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Backups
 
+- `.glzr\glazewm\config.yaml.before-office-20261217-20261219-093834` (home): before Alt+Space's `--ensure` moved to
+  `GlazeSupervisor.exe` (only that line changed).
 - `.glzr\glazewm\config.yaml.before-alt-space-20261215-202819` (work PC): before Alt+Space's `--ensure` moved from
   `GlazeLauncher.exe` to `GlazeSupervisor.exe` (only that line changed).
 - `.glzr\glazewm\config.yaml.before-launcher-border-20261205-144956`: before GlazeWM's own borders were turned off.
@@ -181,6 +183,10 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-19
+- **Home's Alt+Space runs `GlazeSupervisor.exe --ensure`** instead of `GlazeLauncher.exe --ensure`, changed with setup's
+  own `Update-GlazeConfig`. The config reloaded, and the smoke check found the binding.
 
 ### 2026-12-15
 - **Alt+Space no longer starts a launcher process per press:** the binding's last command is

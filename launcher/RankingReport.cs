@@ -52,7 +52,7 @@ internal static class RankingReport
     {
         var ranked = rows.Where(r => r.Rank > 0).ToList();
         if (ranked.Count == 0) return null;
-        var typed = ranked.Where(r => r.Query.Length > 0).ToList();
+        var typed = ranked.Where(r => r.QueryLength > 0).ToList();
         var reached = typed.Where(r => r.TopAt is not null).ToList();
         return new Metrics(
             ranked.Count,
@@ -76,8 +76,8 @@ internal static class RankingReport
         text.AppendLine();
         long week = (now - TimeSpan.FromDays(7)).Ticks;
         Line("All", rows);
-        Line("Typed", rows.Where(r => r.Query.Length > 0));
-        Line("Home screen", rows.Where(r => r.Query.Length == 0));
+        Line("Typed", rows.Where(r => r.QueryLength > 0));
+        Line("Home screen", rows.Where(r => r.QueryLength == 0));
         Line("Last 7 days", rows.Where(r => r.Ticks >= week));
         Line("Before that", rows.Where(r => r.Ticks < week));
         Line("Learning on", rows.Where(r => r.Learning));

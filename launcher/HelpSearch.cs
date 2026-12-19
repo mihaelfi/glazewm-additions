@@ -34,7 +34,9 @@ internal static class HelpSearch
         _ => ["window.move", "workspace.launch", "file.extension", "search.alias"],
     };
 
-    public static List<ResultItem> Rows(IReadOnlyList<FeatureDefinition> features, FeatureContext context, string text, ResultKind? selected)
+    public static List<ResultItem> Rows(IReadOnlyList<FeatureDefinition> features, FeatureContext context, string text,
+        ResultKind? selected, Func<IReadOnlyList<PluginStatus>>? plugins = null, LauncherSettings? settings = null,
+        bool? presenting = null)
     {
         var rows = new List<ResultItem>();
         var typed = text.Trim();
@@ -50,15 +52,56 @@ internal static class HelpSearch
             return rows;
         }
 
+        var direct = SettingLinks.Find(typed, plugins);
+        foreach (var (choice, on) in SettingLinks.BrowseSwitches(typed, direct, settings, presenting))
+        {
+            var feature = SettingFeature(features, context, choice);
+            rows.Add(new ResultItem
+            {
+                Id = RowPrefix + feature.Id, HelpFeature = feature, Title = choice.Label,
+                Subtitle = choice.Description ?? feature.Summary, Glyph = Areas[FeatureCategory.Settings].Glyph,
+                // Shortcut keycaps and the state badge occupy the same column.
+                Badge = on switch { true => "On", false => "Off", null => "" },
+                UsageKey = "", Actions = _ => [],
+            });
+        }
+        // With a list of switches, incidental words like "off" in "remove from Recent" add noise.
+        if (rows.Count > 0) return rows;
+
         // Everyday words first (roadmap S2: verbs, objects, phrases), then what the plain-word search finds besides.
         var (found, keys) = WordSearch(features, typed);
-        if (keys) rows.Add(KeysRow());
         var listed = new HashSet<string>(StringComparer.Ordinal);
+        if (direct is { } link)
+        {
+            var feature = SettingFeature(features, context, link);
+            listed.Add(feature.Id);
+            rows.Add(Row(feature, context));
+        }
+        if (keys) rows.Add(KeysRow());
         foreach (var match in FeatureMatcher.For(features).Match(typed, selected, typos: true).Ranked)
             if (listed.Add(match.Feature.Id)) rows.Add(Row(match.Feature, context));
         foreach (var feature in found)
             if (listed.Add(feature.Id)) rows.Add(Row(feature, context));
         return rows;
+    }
+
+    private static FeatureDefinition SettingFeature(IReadOnlyList<FeatureDefinition> features, FeatureContext context, SettingLink link)
+    {
+        // Keep the launcher settings feature identity when the question narrows it to the opening shortcut.
+        if (link.Control == "HotkeyBox" && features.FirstOrDefault(f => f.Id == "settings.launcher") is { } launcher)
+            return launcher with { Title = link.Title, Route = new FeatureRoute.LauncherSetting(link.Control) };
+        if (link.Control == "ClipboardClearHour")
+        {
+            if (context.Scopes.Contains(SearchScope.Clipboard) && context.Scopes.Contains(SearchScope.Commands))
+                return new("clipboard.clear", ClipboardCommandProvider.Title, "Choose a time range and confirm before clearing",
+                    FeatureCategory.Clipboard, [], [">clear clipboard history"], null,
+                    new FeatureRoute.Scope(SearchScope.Commands, ClipboardCommandProvider.Title));
+            if (!context.Scopes.Contains(SearchScope.Clipboard))
+                link = new SettingLink("ClipboardOn", "Clipboard history is off");
+        }
+        return features.FirstOrDefault(f => f.Route is FeatureRoute.LauncherSetting setting && setting.Control == link.Control)
+            ?? new FeatureDefinition("settings." + link.Control, link.Title, "Open this setting to review or change it",
+                FeatureCategory.Settings, [], ["Ctrl+,"], "settings", new FeatureRoute.LauncherSetting(link.Control));
     }
 
     /// <summary>
@@ -109,6 +152,7 @@ internal static class HelpSearch
         return new ResultItem
         {
             Id = RowPrefix + feature.Id,
+            HelpFeature = feature,
             Title = feature.Title,
             Subtitle = subtitle,
             Glyph = Areas[feature.Category].Glyph,

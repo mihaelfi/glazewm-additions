@@ -795,7 +795,7 @@ internal sealed partial class PluginHost : IDisposable
                         if (!instance.Rpc.IsClosed && instance.Declaration.Supersedes?.Contains(builtin) == true)
                             foreach (var list in instance.Lists.Values)
                                 foreach (var item in list)
-                                    if (PluginSearchProvider.WebPage(item.Url) is { } page) pages.Add(page);
+                                    if (!item.Private && PluginSearchProvider.WebPage(item.Url) is { } page) pages.Add(page);
         return pages;
     }
 

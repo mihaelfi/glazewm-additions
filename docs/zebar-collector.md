@@ -245,6 +245,8 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
+- At home, the executable and settings before the 2026-12-17 office release end in
+  `.before-office-20261217-20261219-093834` (2026-12-19).
 - The battery reading matched Windows live on a one-battery laptop; two batteries, a charge limit (`notCharging`) and
   the time left / to full still need a look (backlog, Check by hand).
 - The 2026-12-15 collector (battery) runs since the deploy that day; its executable and settings backups end in
@@ -265,6 +267,10 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 - Live collector backups are listed in [Zebar](zebar.md#backups).
 
 ## Change log
+
+### 2026-12-19
+- **Deployed the 2026-12-17 office collector at home.** All 56 tests passed, and the smoke check verified every endpoint
+  it covers. `/process/windows` is not one of them.
 
 ### 2026-12-15 (battery)
 - **The bar's battery came from Zebar's provider, which froze after sleep** (it showed 80% for hours while Windows said

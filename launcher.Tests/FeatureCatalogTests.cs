@@ -213,6 +213,19 @@ public sealed class FeatureCatalogTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("present mode")]
+    [InlineData("show keys")]
+    [InlineData("screencast")]
+    public void Help_teaches_the_present_command_but_only_opens_the_setting(string text)
+    {
+        var row = Help(text).First();
+        Assert.Equal("help:settings.present", row.Id);
+        Assert.Contains(">present", row.Subtitle);
+        var feature = FeatureCatalog.BuiltIn.Single(f => f.Id == "settings.present");
+        Assert.Equal(new FeatureRoute.LauncherSetting("PresentOn"), feature.Route);
+    }
+
     [Fact]
     public void Plugin_scopes_join_the_catalog_from_their_chip_only()
     {

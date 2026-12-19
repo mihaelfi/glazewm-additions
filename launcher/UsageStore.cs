@@ -55,7 +55,14 @@ internal sealed class UsageStore : IDisposable
     private readonly HashSet<string> _dirtyScores = new(StringComparer.Ordinal);
     private readonly HashSet<(string Query, long Item)> _dirtyPairs = [];
     private readonly List<PickRow> _pendingPicks = [];
-    private bool _clearPairs;
+    private bool _clearPairs, _clearHistory;
+    private readonly Lock _writer = new();
+    private int _failures;
+    private bool _closing;
+    public bool SaveFailed => Volatile.Read(ref _failures) != 0;
+    public event Action? SaveStatusChanged;
+    public Func<bool> Diagnostics { get; set; } = static () => false;
+    public void BreakSequence() { lock (_gate) _lastPick = null; }
     private bool _loaded;
     private long _salt = Random.Shared.NextInt64();
     private (long Item, long Ticks)? _lastPick;
@@ -78,7 +85,7 @@ internal sealed class UsageStore : IDisposable
     }
 
     /// <summary>"Learn from what I pick" (<c>search.learnFromPicks</c>): query pairs and rank-based credit. Off, picks
-    /// count 1 each as before; the log is still kept.</summary>
+    /// count 1 each as before. Optional diagnostics require learning too.</summary>
     public Func<bool> Learning { get; set; } = static () => true;
 
     public string DatabasePath => _db.DatabasePath;
@@ -127,7 +134,7 @@ internal sealed class UsageStore : IDisposable
                 }
                 foreach (var id in CapPairs(now)) changes.DeletedPairs.Add(id);
                 PairsChanged();
-                _lastPick = _db.LastPick();
+                _lastPick = null; // Sequences never cross sessions.
                 _typical = null;
                 _loaded = true;
             }
@@ -139,6 +146,8 @@ internal sealed class UsageStore : IDisposable
         }
         catch (Exception e)
         {
+            _loaded = false;
+            Interlocked.Increment(ref _failures);
             Log.Error("usage load (ranking.db); learning in memory only", e);
             _db.Dispose();
         }
@@ -202,7 +211,7 @@ internal sealed class UsageStore : IDisposable
 
     /// <summary>
     /// A pick: adds to the item's, its group's and its workspace row's scores (more when it wasn't shown first, while
-    /// learning), to the pair for the typed text (while learning), and writes a line to the pick log. Picks of a clipboard
+    /// learning), to the pair for the typed text (while learning), and optionally records a diagnostic event without the text. Picks of a clipboard
     /// entry, a calculation or an environment variable, or made in their scopes, are neither learned for the text nor logged.
     /// </summary>
     public void Record(Pick pick, PickContext? where)
@@ -211,7 +220,7 @@ internal sealed class UsageStore : IDisposable
         var now = _now();
         bool learn = Learning();
         double credit = learn && where is { Rank: > 1 } ? Ranking.LowerCredit : Ranking.TopCredit;
-        bool open = where is { } w && !Ranking.IsPrivate(pick.Kind) && !Ranking.IsPrivate(w.Scope);
+        bool open = learn && where is { } w && !Ranking.IsPrivate(pick.Kind) && !Ranking.IsPrivate(w.Scope);
         lock (_gate)
         {
             Bump(pick.ItemKey, pick.Kind, Ranking.HalfLifeFor(pick.ItemKey, pick.Kind), credit, now, pick.GroupKey);
@@ -222,8 +231,8 @@ internal sealed class UsageStore : IDisposable
             long item = Ranking.Hash(_salt, pick.ItemKey);
             if (open && where is { } at)
             {
-                var query = Ranking.QueryKey(at.Query);
-                if (learn && query.Length > 0)
+                var query = ExactKey(at.Query);
+                if (query.Length > 0)
                 {
                     var pair = PairFor(query, item, pick.Kind);
                     pair.Score = Ranking.Decayed(pair.Score, pair.Last, now, Ranking.QueryHalfLifeDays) + credit;
@@ -231,12 +240,17 @@ internal sealed class UsageStore : IDisposable
                     pair.Picks++;
                     _dirtyPairs.Add((query, item));
                 }
-                var local = now.ToLocalTime();
-                _pendingPicks.Add(new PickRow(now.Ticks, query, item, pick.Kind, at.Rank, at.Candidates, _lastPick?.Item,
-                    _lastPick is { } previous ? (int)Math.Min(int.MaxValue, (now.Ticks - previous.Ticks) / TimeSpan.TicksPerSecond) : null,
-                    local.Hour, (int)local.DayOfWeek, (at.Query ?? "").Trim().Length, at.TopAt, at.TopChanges, learn));
-                _lastPick = (item, now.Ticks);
+                if (Diagnostics())
+                {
+                    var local = now.ToLocalTime();
+                    _pendingPicks.Add(new PickRow(now.Ticks, "", item, pick.Kind, at.Rank, at.Candidates, _lastPick?.Item,
+                        _lastPick is { } previous ? (int)Math.Min(int.MaxValue, (now.Ticks - previous.Ticks) / TimeSpan.TicksPerSecond) : null,
+                        local.Hour, (int)local.DayOfWeek, (at.Query ?? "").Trim().Length, at.TopAt, at.TopChanges, learn));
+                    _lastPick = (item, now.Ticks);
+                }
+                else _lastPick = null;
             }
+            else _lastPick = null;
             _typical = null;
         }
         ScheduleSave();
@@ -391,6 +405,24 @@ internal sealed class UsageStore : IDisposable
         get { lock (_gate) return (_pairs.Count, _pairs.Values.Count(p => p.Pinned)); }
     }
 
+    // Old versions stored exactly 12 UTF-16 units for many different queries.
+    // They cannot safely win. Let the owner inspect and retire these pins explicitly.
+    public string[] AmbiguousPins()
+    {
+        lock (_gate) return _pairs.Values.Where(p => p.Pinned && p.Query.Length == Ranking.MaxQueryLength)
+            .Select(p => p.Query).Distinct().Order().ToArray();
+    }
+
+    public void RetireAmbiguousPins()
+    {
+        lock (_gate)
+        {
+            foreach (var p in _pairs.Values.Where(p => p.Pinned && p.Query.Length == Ranking.MaxQueryLength).ToArray())
+                RemovePair(p);
+        }
+        ScheduleSave();
+    }
+
     /// <summary>Most-used keys for a workspace (falling back to global), best first.</summary>
     public IEnumerable<(string Key, double Score)> Top(string? workspace, int count)
     {
@@ -421,9 +453,24 @@ internal sealed class UsageStore : IDisposable
     /// text, still ≥ <see cref="Ranking.LatchMinScore"/>, the strongest such pair) and the pinned one. Not learning: only
     /// the pin.
     /// </summary>
-    public QueryView ForQuery(string text, bool learn)
+    public QueryView ForQuery(string text, bool learn) => Lookup(ExactKey(text), learn);
+
+    // Previous releases used a plain 12-character prefix as an exact identity. Keep those
+    // rows only as weak prefix evidence. New keys disambiguate without storing the rest.
+    private string ExactKey(string text)
     {
-        var t = Ranking.QueryKey(text);
+        string normalized = text.Trim().ToLowerInvariant();
+        if (normalized.Length < Ranking.MaxQueryLength) return normalized;
+        var prefix = normalized[..Ranking.MaxQueryLength];
+        if (char.IsHighSurrogate(prefix[^1])) prefix = prefix[..^1] + "\uFFFD";
+        return prefix + "\u001f" + HashOf(normalized).ToString("X16");
+    }
+
+    private static string DisplayKey(string key) =>
+        key.Length > Ranking.MaxQueryLength ? key[..Ranking.MaxQueryLength] + "…" : key;
+
+    private QueryView Lookup(string t, bool learn)
+    {
         if (t.Length == 0) return QueryView.Empty;
         var now = _now();
         Dictionary<long, double>? scores = null;
@@ -515,23 +562,23 @@ internal sealed class UsageStore : IDisposable
     public string? Explain(string itemKey, string? groupKey, string text, bool learn)
     {
         var now = _now();
-        var t = Ranking.QueryKey(text);
+        var t = ExactKey(text);
         long item = HashOf(itemKey);
-        long? latched = learn && t.Length > 0 ? ForQuery(t, true).Latched : null;
+        long? latched = learn && t.Length > 0 ? Lookup(t, true).Latched : null;
         lock (_gate)
         {
             if (t.Length > 0)
             {
                 Pair? exact = _pairs.GetValueOrDefault((t, item));
-                if (exact is { Pinned: true }) return $"Pinned first for '{t}'";
+                if (exact is { Pinned: true }) return $"Pinned first for '{DisplayKey(t)}'";
                 if (learn)
                 {
                     if (exact is not null && latched == item)
-                        return $"First for '{t}': picked {exact.Picks}× · last {Ago(exact.Last, now)}";
-                    if (exact is not null) return $"Picked {exact.Picks}× for '{t}' · last {Ago(exact.Last, now)}";
+                        return $"First for '{DisplayKey(t)}': picked {exact.Picks}× · last {Ago(exact.Last, now)}";
+                    if (exact is not null) return $"Picked {exact.Picks}× for '{DisplayKey(t)}' · last {Ago(exact.Last, now)}";
                     var related = PairsFor(t).Where(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0)
                         .OrderByDescending(p => p.Picks).ThenByDescending(p => p.Last).FirstOrDefault();
-                    if (related is not null) return $"Picked {related.Picks}× for '{related.Query}' · last {Ago(related.Last, now)}";
+                    if (related is not null) return $"Picked {related.Picks}× for '{DisplayKey(related.Query)}' · last {Ago(related.Last, now)}";
                 }
             }
             if (_entries.GetValueOrDefault(itemKey) is { } e && Decayed(e, now) >= Ranking.ForgetBelow)
@@ -554,14 +601,14 @@ internal sealed class UsageStore : IDisposable
 
     public bool IsPinned(string text, string itemKey)
     {
-        var t = Ranking.QueryKey(text);
+        var t = ExactKey(text);
         lock (_gate) return t.Length > 0 && _pairs.GetValueOrDefault((t, HashOf(itemKey))) is { Pinned: true };
     }
 
     /// <summary>Whether any pair lifts the item while <paramref name="text"/> is typed (what "Forget for" removes).</summary>
     public bool HasQueryMemory(string text, string itemKey)
     {
-        var t = Ranking.QueryKey(text);
+        var t = ExactKey(text);
         long item = HashOf(itemKey);
         lock (_gate) return t.Length > 0 && PairsFor(t).Any(p => p.Item == item && Ranking.QueryWeightFor(t, p.Query) > 0);
     }
@@ -575,7 +622,7 @@ internal sealed class UsageStore : IDisposable
     /// <summary>Puts the item first for exactly this text until unpinned; another pin for the same text replaces it.</summary>
     public void Pin(string text, string itemKey, ResultKind kind)
     {
-        var t = Ranking.QueryKey(text);
+        var t = ExactKey(text);
         if (t.Length == 0) return;
         long item = HashOf(itemKey);
         lock (_gate)
@@ -594,7 +641,7 @@ internal sealed class UsageStore : IDisposable
 
     public void Unpin(string text, string itemKey)
     {
-        var t = Ranking.QueryKey(text);
+        var t = ExactKey(text);
         lock (_gate)
         {
             if (_pairs.GetValueOrDefault((t, HashOf(itemKey))) is not { Pinned: true } pair) return;
@@ -609,7 +656,7 @@ internal sealed class UsageStore : IDisposable
     /// it starts, shorter ones that start it), its pin included.</summary>
     public void ForgetForQuery(string text, string itemKey)
     {
-        var t = Ranking.QueryKey(text);
+        var t = ExactKey(text);
         if (t.Length == 0) return;
         long item = HashOf(itemKey);
         lock (_gate)
@@ -655,18 +702,42 @@ internal sealed class UsageStore : IDisposable
         ScheduleSave();
     }
 
-    /// <summary>"Reset learned ordering": every query pair and pin. Item scores (the home screen's Recent) and the log stay.</summary>
-    public void ResetLearned()
+    /// <summary>Clear learned query pairs, optionally keeping explicit pins. Item scores (the home screen's Recent) and the log stay.</summary>
+    public void ResetLearned(bool preservePins = false)
     {
         lock (_gate)
         {
+            var pins = preservePins ? _pairs.Values.Where(p => p.Pinned).ToArray() : [];
             _pairs.Clear();
             _dirtyPairs.Clear();
             _clearPairs = true;
+            foreach (var pin in pins)
+            {
+                PairFor(pin.Query, pin.Item, pin.Kind).Pinned = true;
+                _dirtyPairs.Add((pin.Query, pin.Item));
+            }
             PairsChanged();
         }
         ScheduleSave();
         Log.Info("usage: learned ordering reset");
+    }
+
+    // Explicit separate command. Drop pending writes as well as persisted data.
+    public void ClearHistory()
+    {
+        lock (_gate)
+        {
+            _entries.Clear();
+            _pairs.Clear();
+            _dirtyScores.Clear();
+            _dirtyPairs.Clear();
+            _pendingPicks.Clear();
+            _lastPick = null;
+            _typical = null;
+            _clearHistory = _clearPairs = true;
+            PairsChanged();
+        }
+        ScheduleSave();
     }
 
     private void RemoveScore(string key)
@@ -704,15 +775,24 @@ internal sealed class UsageStore : IDisposable
     /// <summary>Writes what changed and closes the database.</summary>
     public void Dispose()
     {
-        _saveTimer?.Dispose();
-        Flush();
-        _loaded = false;
-        _db.Dispose();
+        lock (_writer)
+        {
+            _closing = true;
+            _saveTimer?.Dispose();
+            FlushCore();
+            _loaded = false;
+            _db.Dispose();
+        }
     }
 
     private static ScoreRow Row(string key, Entry e) => new(key, e.Kind, e.HalfLife, e.Score, e.Last, e.Picks, e.Group);
 
     private void Flush()
+    {
+        lock (_writer) FlushCore();
+    }
+
+    private void FlushCore()
     {
         if (!_loaded || !_db.IsOpen) return;
         var now = _now();
@@ -724,6 +804,8 @@ internal sealed class UsageStore : IDisposable
                 if (_entries.TryGetValue(key, out var e) && Decayed(e, now) >= Ranking.ForgetBelow) changes.Scores.Add(Row(key, e));
                 else changes.DeletedScores.Add(key);
             }
+            changes.ClearHistory = _clearHistory;
+            _clearHistory = false;
             changes.ClearPairs = _clearPairs;
             changes.DeletedPairs.AddRange(CapPairs(now));
             foreach (var id in _dirtyPairs)
@@ -741,13 +823,43 @@ internal sealed class UsageStore : IDisposable
         try
         {
             _db.Write(changes);
+        }
+        catch (Exception e)
+        {
+            // Requeue identities, never old values. A concurrent reset or erase wins over this batch.
+            lock (_gate)
+            {
+                if (!_clearHistory)
+                {
+                    _clearHistory |= changes.ClearHistory;
+                    foreach (var row in changes.Scores) _dirtyScores.Add(row.Key);
+                    _dirtyScores.UnionWith(changes.DeletedScores);
+                    if (!_clearPairs)
+                    {
+                        _clearPairs |= changes.ClearPairs;
+                        foreach (var row in changes.Pairs) _dirtyPairs.Add((row.Query, row.Item));
+                        _dirtyPairs.UnionWith(changes.DeletedPairs);
+                    }
+                    _pendingPicks.InsertRange(0, changes.Picks);
+                }
+            }
+            int failures = Interlocked.Increment(ref _failures);
+            if (failures == 1) SaveStatusChanged?.Invoke();
+            if (!_closing && failures <= 4) _saveTimer?.Change(1500 << (failures - 1), Timeout.Infinite);
+            Log.Error("usage save (ranking.db)", e);
+            return;
+        }
+        if (Interlocked.Exchange(ref _failures, 0) != 0) SaveStatusChanged?.Invoke();
+        // A prune failure must never replay a committed pick.
+        try
+        {
             if (now - _lastPrune > TimeSpan.FromDays(1))
             {
                 _db.PruneLog(now);
                 _lastPrune = now;
             }
         }
-        catch (Exception e) { Log.Error("usage save (ranking.db)", e); }
+        catch (Exception e) { Log.Error("usage maintenance (ranking.db)", e); }
     }
 
     /// <summary>The whole pick log, oldest first (for the report), after writing what's pending.</summary>

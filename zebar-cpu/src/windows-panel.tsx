@@ -8,7 +8,7 @@ import { processWindows, type ProcessWindows } from './collector';
 import { storageKeys } from './local-store';
 import { PanelHeader } from './panel-header';
 import {
-  checkChoice, filterRows, processView, rowLabel, storedTarget, targetRows, targetTitle, windowRows,
+  checkChoice, filterRows, processChoiceProblem, processView, rowLabel, storedTarget, targetRows, targetTitle, windowRows,
   type PickerTarget, type WindowRow,
 } from './window-list';
 import { watchWorkspaces } from './workspace-apps';
@@ -109,23 +109,27 @@ function WindowsPanel() {
     setChoosing(true);
     setNotice(undefined);
     try {
+      const current = target();
+      const exact = view()?.match.kind === 'exact';
       const fresh = await client.queryWorkspaces().then(found => found.workspaces, () => null);
+      if (target() !== current) return;
       if (!fresh) {
         setNotice('GlazeWM isn’t answering, so nothing was focused.');
         return;
       }
       setWorkspaces(fresh);
-      const check = checkChoice(windowRows(fresh), row, target());
+      const check = checkChoice(windowRows(fresh), row, current);
       if (!check.ok) {
         setNotice(check.reason);
         return;
       }
-      const current = target();
-      if (current.kind === 'process' && current.started !== undefined && view()?.match.kind === 'exact') {
+      if (current.kind === 'process' && current.started !== undefined && exact) {
         const owned = await processWindows(current.pid, current.started);
-        if (owned.status === 'gone' || (owned.status === 'ok' && !owned.handles.includes(row.handle))) {
-          setAnswer(owned);
-          setNotice(owned.status === 'gone' ? `${current.name} has ended.` : `That window isn’t ${current.name}’s any more.`);
+        if (target() !== current) return;
+        const problem = processChoiceProblem(owned, row.handle, current.name);
+        if (problem) {
+          if (owned.status !== 'unavailable') setAnswer(owned);
+          setNotice(problem);
           return;
         }
       }

@@ -26,7 +26,7 @@ public sealed class ProviderTests : IDisposable
     {
         Assert.Equal([
             "Toggle tiling direction", "Toggle floating", "Toggle fullscreen", "Redraw windows", "Reload GlazeWM config",
-            "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Help", "Aliases", "Re-index apps", "Quit launcher",
+            "Pause / resume GlazeWM", "Sync workspaces to monitors", "Launcher settings", "Help", "Aliases", "Present mode", "Re-index apps", "Quit launcher",
             "Return to recent windows",   // listed only while Recent windows is on (FocusHistoryTests)
         ], CommandSearchProvider.Commands.Select(c => c.Title));
         Assert.Equal("cmd:Launcher settings", CommandSearchProvider.Commands[7].UsageKey);
@@ -40,9 +40,67 @@ public sealed class ProviderTests : IDisposable
         Assert.Equal(["Reload GlazeWM config"], provider.Search(Context("reload")).Select(r => r.Item.Title));
         Assert.Empty(provider.Search(Context("reload @3")));
         Assert.Empty(provider.Search(Context("")));                                 // home: only recent ones
-        Assert.Equal(12, provider.Search(Context("", scope: SearchScope.Commands)).Count());
+        Assert.Equal(13, provider.Search(Context("", scope: SearchScope.Commands)).Count());
         var recents = new Dictionary<string, double> { ["cmd:Quit launcher"] = 1 };
         Assert.Equal(["Quit launcher"], provider.Search(Context("", recents: recents)).Select(r => r.Item.Title));
+    }
+
+    [Theory]
+    [InlineData("present")]
+    [InlineData("Present mode")]
+    [InlineData("presentation")]
+    [InlineData("presenting mode")]
+    [InlineData("demo")]
+    [InlineData("show keys")]
+    [InlineData("screencast")]
+    public void Present_mode_is_discoverable_in_all_and_commands(string query)
+    {
+        var provider = new CommandSearchProvider(_actions);
+        foreach (var scope in new[] { SearchScope.All, SearchScope.Commands })
+        {
+            var hit = Assert.Single(provider.Search(Context(query, scope: scope)), r => r.Item.Id == "cmd:Present mode");
+            Assert.Equal(MatchQuality.Exact, hit.Match.Quality);
+            for (int length = 3; length < query.Length; length++)
+                Assert.Contains(provider.Search(Context(query[..length], scope: scope)), r => r.Item.Id == hit.Item.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Present_mode_uses_the_advertised_state_and_configure_never_toggles(bool consistent)
+    {
+        using var settings = TestData.Settings(_dir);
+        using var usage = TestData.Usage(_dir);
+        settings.Current.Actions.Consistent = consistent;
+        bool on = false;
+        var sent = new List<string>();
+        _actions.InternalCommand += sent.Add;
+        var provider = new CommandSearchProvider(_actions, presenting: () => on);
+        var engine = new SearchEngine([provider], usage, _aliases, settings);
+        var wm = TestData.Snapshot();
+        var context = new ActionContext(wm, null);
+        ResultItem Row() => engine.Search(Query.Parse("present"), wm).First(r => !r.IsHeader);
+        var start = Row();
+        Assert.Equal("Turn on Present mode", start.Title);
+        var menu = engine.ActionsFor(start, context);
+        Assert.Equal(start.Title, menu[0].Title);
+        Assert.Equal("Configure Present mode", menu[1].Title);
+        Assert.True(menu[1].Flags.HasFlag(ActionFlags.NoUsage));
+        Assert.Empty(sent);
+        on = true; // a tray change between drawing and executing must not invert the action
+        await menu[0].Run!();
+        await menu[1].Run!();
+        var stop = Row();
+        Assert.Equal("Turn off Present mode", stop.Title);
+        Assert.Equal((start.Id, start.UsageKey, start.AliasKey), (stop.Id, stop.UsageKey, stop.AliasKey));
+        Assert.Equal("Present mode", provider.DescribeAlias(stop.UsageKey));
+        await engine.ActionsFor(stop, context)[0].Run!();
+        Assert.Equal(["present:on", "setting:PresentOn", "present:off"], sent);
+        Assert.Equal(stop.Title, Assert.Single(provider.Search(Context("", recents:
+            new Dictionary<string, double> { [start.UsageKey] = 1 }))).Item.Title);
+        settings.Current.Search.Providers.Commands = false;
+        Assert.DoesNotContain(engine.Search(Query.Parse("present"), wm), r => r.Id == start.Id);
     }
 
     [Fact]

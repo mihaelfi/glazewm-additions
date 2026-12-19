@@ -89,7 +89,7 @@ public partial class SettingsWindow
     {
         var findables = _findables ??= BuildFindables();
         var byEntry = findables.ToDictionary(f => f.Entry);
-        var hits = SettingsSearch.Find(findables.Select(f => f.Entry), query);
+        var hits = SettingsSearch.Find(findables.Select(f => f.Entry), query, _plugins is null ? null : _plugins.Statuses);
         ResultList.Items.Clear();
         string? page = null;
         foreach (var hit in hits)
@@ -174,7 +174,12 @@ public partial class SettingsWindow
     {
         _pageRequested = true;
         _findables ??= BuildFindables();
-        if (_findables.FirstOrDefault(f => f.Entry.Id == control) is not { } found) { ShowPage(control); return; }
+        if (_findables.FirstOrDefault(f => f.Entry.Id == control) is not { } found)
+        {
+            // A plugin can disconnect between the search and Enter.
+            ShowPage(control.StartsWith("plugin:", StringComparison.Ordinal) ? "plugins" : control);
+            return;
+        }
         Jump(new ListBoxItem { Tag = found });
     }
 
@@ -189,8 +194,12 @@ public partial class SettingsWindow
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             var shown = found.Target.IsVisible ? found.Target : found.Header ?? found.Target;
-            shown.BringIntoView();
             Focus(found.Target.IsVisible ? found.Target : null, shown);
+            // F1 links to learning for reset and erase questions too. Reveal the whole group
+            // when it fits, keeping the requested control in view on smaller screens.
+            var reveal = LearningControls.IsAncestorOf(shown) && LearningControls.ActualHeight <= PageScroll.ViewportHeight
+                ? LearningControls : shown;
+            reveal.BringIntoView();
             Mark(shown);
         });
     }
@@ -258,9 +267,10 @@ public partial class SettingsWindow
             var title = setting.Title ?? (string.IsNullOrEmpty(name) ? section : name);
             var detail = AutomationProperties.GetHelpText(element);
             if (string.IsNullOrEmpty(detail)) detail = element is ContentControl { Content: string text } && text != title ? text : note;
-            list.Add(new Findable(new SettingEntry(setting.Control, page.Key, section, title, detail ?? "", setting.Keywords), element, header));
+            list.Add(new Findable(new SettingEntry(setting.Control, page.Key, section, title, detail ?? "", setting.Keywords,
+                setting.ExactNames), element, header));
         }
-        foreach (var (key, title, detail) in ProviderRows)
+        foreach (var (key, title, detail) in SettingsIndex.ProviderRows)
         {
             if (!_providerBoxes.TryGetValue(key, out var box)) continue;
             list.Add(new Findable(new SettingEntry($"provider:{key}", "search", "Providers", title, detail,

@@ -63,10 +63,13 @@ public partial class SettingsWindow : Window
         Action keysHotkeyStatus = () => Dispatcher.BeginInvoke(() => KeysHotkeyStatus.Text = _keysHotkey.Status);
         _hotkey.StatusChanged += hotkeyStatus;
         _keysHotkey.StatusChanged += keysHotkeyStatus;
+        Action rankingStatus = () => Dispatcher.BeginInvoke(ShowRankingStatus);
+        if (_usage is not null) _usage.SaveStatusChanged += rankingStatus;
         Action clipboardUsage = () => Dispatcher.BeginInvoke(ShowClipboardUsage);
         if (_clipboard is not null) _clipboard.Changed += clipboardUsage;
         Closed += (_, _) =>
         {
+            if (_usage is not null) _usage.SaveStatusChanged -= rankingStatus;
             if (_clipboard is not null) _clipboard.Changed -= clipboardUsage;
             _settings.Changed -= OnSettingsChanged;
             _hotkey.StatusChanged -= hotkeyStatus;

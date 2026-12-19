@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Workspace } from 'glazewm';
 import {
-  checkChoice, filterRows, parseTarget, processView, rowLabel, sameProcessName, targetRows, targetTitle, windowRows, type WindowRow,
+  checkChoice, filterRows, parseTarget, processChoiceProblem, processView, rowLabel, sameProcessName, targetRows, targetTitle, windowRows, type WindowRow,
 } from '../src/window-list';
 import { appsInWorkspace, describeWorkspace } from '../src/workspace-apps';
+
+test('an exact process selection requires fresh proof of ownership at Enter', () => {
+  assert.match(processChoiceProblem({ status: 'unavailable' }, 11, 'Edge')!, /retry/);
+  assert.match(processChoiceProblem({ status: 'gone' }, 11, 'Edge')!, /ended/);
+  assert.match(processChoiceProblem({ status: 'ok', handles: [22] }, 11, 'Edge')!, /any more/);
+  assert.equal(processChoiceProblem({ status: 'ok', handles: [11] }, 11, 'Edge'), undefined);
+});
 
 let serial = 0;
 const win = (processName: string, title: string, extra: Record<string, unknown> = {}) => ({
