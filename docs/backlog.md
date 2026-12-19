@@ -10,6 +10,9 @@ small group) per session. When you finish one, set its status and add the change
 Finished work leaves this file: its record is the area doc's change log. Work that is built but not yet checked by hand
 stays in **Check by hand** below until it's checked; follow-up ideas stay under their area.
 
+The [project guide](workstreams.md) maps conversation topics to the relevant code, tests and decisions.
+The shared guide and handoff example were completed on 2026-12-19.
+
 ## Check by hand
 
 Built and covered by unit tests, the launcher's pipe commands or headless mockups, but not yet checked with the real

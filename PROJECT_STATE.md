@@ -16,6 +16,9 @@ workspace-aware launcher (**GlazeLauncher**, WPF / .NET 10) opens on Alt+Space, 
 
 ## Which doc to read
 
+The [project guide by conversation topic](docs/workstreams.md) maps the seven workstreams to code,
+tests and prior decisions. Use it when switching topics or handing work to another chat.
+
 | Working on | Read |
 |---|---|
 | GlazeWM config and keybindings | [`docs/glazewm.md`](docs/glazewm.md) |
@@ -106,6 +109,7 @@ The repository is public, so keep personal paths and data out of new commits.
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
 
 ### 2026-12-19
+- Added [a topic guide](docs/workstreams.md) for sharing context across Codex and Claude chats.
 - Optional Present mode captions span GlazeLauncher, Zebar and its collector. Update all three for
   workspace, window and timer captions. See [the collector endpoints](docs/zebar-collector.md#endpoints).
 
