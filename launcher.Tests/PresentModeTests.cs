@@ -76,16 +76,12 @@ public class PresentModeTests
     }
 
     [Fact]
-    public void Keys_inside_the_launcher_count_only_while_it_is_open()
+    public void Launcher_chords_are_resolved_by_the_window_not_guessed_by_the_hook()
     {
-        var catalog = Catalog(windows: false);
-
-        Assert.Null(catalog.Match(C(KeyMods.Ctrl, VK_K), Open()));
-        Assert.Equal("Actions for the selected result", catalog.Match(C(KeyMods.Ctrl, VK_K), Open(launcher: true))?.Title);
-        var enter = catalog.Match(C(KeyMods.None, PresentKeys.VK_RETURN), Open(launcher: true));
-        Assert.Equal(PresentOutcome.LauncherRun, enter?.Entry.Outcome);
-        Assert.Equal("Send to workspace 3 (Shift: stay here)", catalog.Match(C(KeyMods.Ctrl, VK_3), Open(launcher: true))?.Title);
-        Assert.NotNull(catalog.Match(C(KeyMods.None, PresentKeys.VK_DOWN), Open(launcher: true)));
+        var catalog = Catalog();
+        foreach (var chord in new[] { C(KeyMods.Ctrl, VK_K), C(KeyMods.Ctrl, VK_C), C(KeyMods.Ctrl, VK_3),
+            C(KeyMods.None, PresentKeys.VK_RETURN), C(KeyMods.None, PresentKeys.VK_ESCAPE), C(KeyMods.None, PresentKeys.VK_DOWN) })
+            Assert.Null(catalog.Match(chord, Open(launcher: true)));
     }
 
     [Fact]
@@ -360,28 +356,52 @@ public class PresentModeTests
     }
 
     [Fact]
-    public void A_launcher_run_is_the_outcome_of_its_Enter_only()
+    public void A_repeat_discards_the_previous_outcome_and_keeps_the_count()
     {
-        var outcomes = new OutcomeTracker();
-        outcomes.Expect(1, PresentOutcome.Workspace, Snap("11", 100), 0);
-        Assert.Null(outcomes.OnLauncherRun("Firefox", 10));
-        outcomes.Expect(2, PresentOutcome.LauncherRun, Snap("11", 100), 0);
-        Assert.Equal((2, "Firefox"), outcomes.OnLauncherRun("Firefox", 100));
-        outcomes.Expect(3, PresentOutcome.LauncherRun, Snap("11", 100), 0);
-        Assert.Null(outcomes.OnLauncherRun(null, 50)); // a private result: nothing to show
+        var queue = new LineQueue(3);
+        var hit = PresentMode.Caption("Switch tab", C(KeyMods.None, PresentKeys.VK_RETURN));
+        queue.Push(hit, 0).Line.Outcome = "Done";
+        var repeat = queue.Push(PresentMode.Caption("Switch tab", hit.Pressed), 100);
+        Assert.True(repeat.Repeated);
+        Assert.Equal(2, repeat.Line.Count);
+        Assert.Null(repeat.Line.Outcome);
+        Assert.False(queue.Push(PresentMode.Caption("Open file", hit.Pressed), 110).Repeated);
     }
 
     [Theory]
-    [InlineData("app:C:\\Apps\\Firefox.lnk", "Firefox", "Firefox")]
-    [InlineData("cmd:Lock", "Lock", "Lock")]
-    [InlineData("win:firefox", "Secret mail subject — Firefox", "Firefox")]
-    [InlineData("clip:42", "my password", null)]
-    [InlineData("path:C:\\Users\\me\\salary.xlsx", "salary.xlsx", null)]
-    [InlineData("tab:1", "Private tab", null)]
-    public void Only_safe_result_names_are_shown_after_Enter(string usageKey, string title, string? expected)
+    [InlineData("shell-exec program.exe --meeting private", "Run external command")]
+    [InlineData("focus --workspace private", "Run window manager command")]
+    [InlineData("wm-enable-binding-mode --name private", "Run window manager command")]
+    [InlineData("focus --direction left", "Focus window left")]
+    public void Private_config_arguments_and_modes_never_become_cards(string command, string expected)
     {
-        var item = new ResultItem { Id = "x", Title = title, UsageKey = usageKey, Actions = _ => [] };
-        Assert.Equal(expected, PresentMode.SafeName(item));
+        var catalog = new PresentCatalog([new KeyEntry([["Alt", "X"]], "private", "private", "private mode", [command])], [], []);
+        var hit = catalog.Match(C(KeyMods.Alt, 'X'), Open(mode: "private"));
+        Assert.Equal(expected, hit!.Title);
+        Assert.Null(hit.Entry.Mode);
+    }
+
+    [Fact]
+    public void Large_cards_fit_the_logical_work_area()
+    {
+        Assert.Equal(6, PresentOverlay.Fit(8, 720, 92.5, 72));
+        Assert.Equal(1, PresentOverlay.Fit(8, 100, 92.5, 72));
+        Assert.Equal(4, PresentOverlay.Fit(4, 1440, 74, 24));
+    }
+
+    [Theory]
+    [InlineData("cmd:project:private", "project.member", "Open project member")]
+    [InlineData("app:private", "app.open", "Open application")]
+    [InlineData("cmd:private", "command.run", "Run command")]
+    [InlineData("win:private", "window.focus", "Focus window")]
+    [InlineData("clip:private", "clipboard.copySelection", "Copy selection")]
+    [InlineData("path:private", "path.copy", "Copy path")]
+    [InlineData("tab:private", "tab.switch", "Switch tab")]
+    [InlineData("key:private", "private", "Run selected action")]
+    public void Actions_only_use_safe_captions(string usageKey, string id, string expected)
+    {
+        var item = new ResultItem { Id = "private", Title = "private", UsageKey = usageKey, Actions = _ => [] };
+        Assert.Equal(expected, PresentCaptions.Action(item, new ResultAction("private", "", null, Id: id)));
     }
 
     [Fact]

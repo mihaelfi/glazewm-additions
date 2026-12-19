@@ -84,6 +84,8 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public string? CompletePath { get; init; }
     /// <summary>A section header in the mixed results: not selectable, no actions.</summary>
     public bool IsHeader { get; init; }
+    public bool WorkspaceChoice { get; init; }
+    public string? WorkspaceOwnerId { get; init; }
     /// <summary>A "Show all …" row: Enter switches to this scope.</summary>
     public SearchScope? ScopeLink { get; init; }
     /// <summary>The "Try *… for a looser search" row: Enter or a click makes the query loose (<see cref="Query.WithLoose"/>).</summary>
@@ -240,6 +242,18 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public Visibility AliasVisibility => MatchedAlias is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility GlyphVisibility => Icon is null && Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private string _numberLabel = "";
+    public string NumberLabel
+    {
+        get => _numberLabel;
+        set
+        {
+            if (_numberLabel == value) return;
+            _numberLabel = value;
+            PropertyChanged?.Invoke(this, new(nameof(NumberLabel)));
+        }
+    }
 
     private string _enterHint = "";
     /// <summary>What Enter does ("↵ Switch to ws 31"), set by the window on the selected row only, so unselected rows

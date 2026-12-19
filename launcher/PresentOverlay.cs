@@ -180,20 +180,20 @@ internal sealed class PresentCard : FrameworkElement
     private string? OutcomeText => Line.Outcome is { } o ? "→ " + o : null;
 
     /// <summary>The card's width without trimming the title.</summary>
-    private double NaturalWidth(out double titleWidth)
+    private double NaturalWidth(out double titleWidth, bool also = true, bool outcome = true)
     {
         double s = Scale, w = Pad * s;
         w += TagWidth(Line.Source) + Gap * s;
         if (ModeTag is { } mode) w += TagWidth(mode) + Gap * s;
         if (Line.Keys.Count > 0) w += ComboWidth(Line.Keys, true) + Gap * s;
-        if (Line.Also.Count > 0)
+        if (also && Line.Also.Count > 0)
         {
             w += T("also", Ui, 13, Faint).WidthIncludingTrailingWhitespace + 6 * s;
             w += Line.Also.Sum(c => ComboWidth(c, false)) + (Line.Also.Count - 1) * 8 * s + Gap * s;
         }
         titleWidth = T(Line.Title, Ui, 22, Text).WidthIncludingTrailingWhitespace;
         w += titleWidth;
-        if (OutcomeText is { } o) w += 12 * s + T(o, Ui, 18, Match).WidthIncludingTrailingWhitespace;
+        if (outcome && OutcomeText is { } o) w += 12 * s + T(o, Ui, 18, Match).WidthIncludingTrailingWhitespace;
         if (Line.Count > 1) w += Gap * s + T("×" + Line.Count, Mono, 20, FocusText).WidthIncludingTrailingWhitespace + 20 * s;
         return w + Pad * s;
     }
@@ -209,6 +209,10 @@ internal sealed class PresentCard : FrameworkElement
         double s = Scale, px = 1 / VisualTreeHelper.GetDpi(this).DpiScaleX;
         double natural = NaturalWidth(out double titleWidth);
         double width = RenderSize.Width, h = CardHeight, cy = h / 2;
+        bool showAlso = natural <= width;
+        if (!showAlso) natural = NaturalWidth(out titleWidth, also: false);
+        bool showOutcome = natural <= width;
+        if (!showOutcome) natural = NaturalWidth(out titleWidth, also: false, outcome: false);
         double titleRoom = Math.Max(40 * s, titleWidth - Math.Max(0, natural - width));
         bool newest = _age == 0;
 
@@ -226,7 +230,7 @@ internal sealed class PresentCard : FrameworkElement
         x = DrawTag(dc, Line.Source, x, cy, ChipFace, ChipEdge, ChipText, px) + Gap * s;
         if (ModeTag is { } mode) x = DrawTag(dc, mode, x, cy, FocusFace, Accent, FocusText, px) + Gap * s;
         if (Line.Keys.Count > 0) x = DrawCombo(dc, Line.Keys, x, cy, true, newest, px) + Gap * s;
-        if (Line.Also.Count > 0)
+        if (showAlso && Line.Also.Count > 0)
         {
             var also = T("also", Ui, 13, Faint);
             dc.DrawText(also, new Point(x, cy - also.Height / 2));
@@ -240,7 +244,7 @@ internal sealed class PresentCard : FrameworkElement
         title.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(title, new Point(x, cy - title.Height / 2 - 1 * s));
         x += Math.Min(titleWidth, titleRoom);
-        if (OutcomeText is { } outcome)
+        if (showOutcome && OutcomeText is { } outcome)
         {
             x += 12 * s;
             var text = T(outcome, Ui, 18, Match);
@@ -309,6 +313,10 @@ internal sealed class PresentOverlay : ClickThroughWindow
     private double _scale = 1;
     private int _maxLines = PresentModeSettings.DefaultMaxLines;
     private bool _top;
+    private string _alignment = "center";
+    public int EffectiveLines { get; private set; }
+    internal static int Fit(int requested, double workHeight, double step, double bottom) =>
+        Math.Clamp((int)Math.Floor((workHeight - BarClearance - bottom) / step), 1, requested);
     private bool _fading;
 
     public PresentOverlay(Func<bool>? motion = null) : base("GlazeLauncher present mode")
@@ -324,6 +332,7 @@ internal sealed class PresentOverlay : ClickThroughWindow
         bool changed = _scale != settings.Scale || _maxLines != settings.MaxLines || _top != (settings.Position == PresentModeSettings.Top);
         _scale = settings.Scale;
         _maxLines = settings.MaxLines;
+        _alignment = settings.Alignment;
         _top = settings.Position == PresentModeSettings.Top;
         if (changed) Clear();
     }
@@ -340,7 +349,8 @@ internal sealed class PresentOverlay : ClickThroughWindow
         // A work area down to the screen's edge means the taskbar hides itself (or is elsewhere): leave room for it to
         // pop up without covering the newest line.
         double bottomMargin = EdgeMargin + (work.Bottom >= monitor.Y + monitor.Height ? AutoHideTaskbar : 0);
-        double heightDip = _maxLines * Step + 2 * Breathing;
+        EffectiveLines = Fit(_maxLines, work.Height / scale, Step, bottomMargin);
+        double heightDip = EffectiveLines * Step + 2 * Breathing;
         int width = (int)Math.Round(work.Width - 2 * SidePad * scale);
         int height = (int)Math.Round(heightDip * scale);
         int x = work.Left + (int)Math.Round(SidePad * scale);
@@ -388,6 +398,7 @@ internal sealed class PresentOverlay : ClickThroughWindow
         if (_cards.LastOrDefault() is not { } card || card.Line != line) return;
         card.InvalidateMeasure();
         card.InvalidateVisual();
+        card.BeginAnimation(Canvas.LeftProperty, null);
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Canvas.SetLeft(card, LeftOf(card));
         if (_motion())
@@ -400,6 +411,7 @@ internal sealed class PresentOverlay : ClickThroughWindow
     {
         if (_cards.FirstOrDefault(c => c.Line == line) is not { } card) return;
         card.InvalidateMeasure();
+        card.InvalidateVisual();
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         bool motion = _motion();
         if (motion) Animate(card, Canvas.LeftProperty, LeftOf(card), Slide);
@@ -446,7 +458,7 @@ internal sealed class PresentOverlay : ClickThroughWindow
 
     private double MaxCardWidth => Math.Max(200, ActualWidth - 2 * 8);
 
-    private double LeftOf(PresentCard card) => Math.Round((ActualWidth - card.DesiredSize.Width) / 2);
+    private double LeftOf(PresentCard card) => Math.Round((ActualWidth - card.DesiredSize.Width) * (_alignment switch { "left" => 0, "right" => 1, _ => 0.5 }));
 
     /// <summary>Row <c>i</c> (0 = oldest) of <c>n</c>: bottom position stacks up from the band's bottom; top position
     /// stacks down from the band's top. Either way the newest line is the lowest.</summary>
@@ -521,8 +533,16 @@ internal sealed class PresentBadge : ClickThroughWindow
         if (!IsVisible) Show();
     }
 
+    public void Status(string text)
+    {
+        var visual = (BadgeVisual)Content;
+        visual.Label = text;
+        visual.InvalidateVisual();
+    }
+
     private sealed class BadgeVisual : FrameworkElement
     {
+        public string Label = "PRESENTING";
         protected override void OnRender(DrawingContext dc)
         {
             double px = 1 / VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -533,7 +553,7 @@ internal sealed class PresentBadge : ClickThroughWindow
             var centre = new Point(11, r.Height / 2 + px / 2);
             dc.DrawEllipse(red, null, centre, 4, 4);
             dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0x6B, 0x6B)), 2), centre, 6.5, 6.5);
-            var text = new FormattedText("P\u2009R\u2009E\u2009S\u2009E\u2009N\u2009T\u2009I\u2009N\u2009G", CultureInfo.CurrentUICulture,
+            var text = new FormattedText(Label, CultureInfo.CurrentUICulture,
                 FlowDirection.LeftToRight, Palette.UiSemiBold, 9.5, new SolidColorBrush(Color.FromRgb(0xBA, 0xC9, 0xD8)), null,
                 TextFormattingMode.Ideal, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(text, new Point(21, (ActualHeight - text.Height) / 2));

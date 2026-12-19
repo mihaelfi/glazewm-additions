@@ -24,6 +24,7 @@ public partial class SettingsWindow
         SwitchToEnglish.IsChecked = s.SwitchToEnglish;
         IndexAutoStart.IsChecked = s.FileIndex.AutoStart;
         EmacsKeys.IsChecked = s.Navigation.EmacsKeys;
+        NumberedResults.IsChecked = s.Navigation.NumberedResults;
         WordStartActionFilter.IsChecked = s.Navigation.WordStartActionFilter;
         ConsistentActions.IsChecked = s.Actions.Consistent;
         AnnounceResults.IsChecked = s.Accessibility.AnnounceResults;
@@ -279,6 +280,9 @@ public partial class SettingsWindow
     private void EmacsKeys_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(EmacsKeys, (s, on) => s.Navigation.EmacsKeys = on);
 
+    private void NumberedResults_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(NumberedResults, (s, on) => s.Navigation.NumberedResults = on);
+
     private void WordStartActionFilter_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WordStartActionFilter, (s, on) => s.Navigation.WordStartActionFilter = on);
 
@@ -448,7 +452,7 @@ public partial class SettingsWindow
 
     private void HomeHintsReset_Click(object sender, RoutedEventArgs e)
     {
-        if (!_settings.Update(s => s.Home.SeenHints.Clear())) HomeStatus.Text = NotSaved;
+        if (!_settings.Update(s => { s.Home.SeenHints.Clear(); s.Home.HintDays.Clear(); })) HomeStatus.Text = NotSaved;
     }
 
     private void HomePinsClear_Click(object sender, RoutedEventArgs e)

@@ -122,7 +122,13 @@ public partial class MainWindow
     /// <summary>Switches scope; <paramref name="text"/> replaces the query (what followed a typed prefix).</summary>
     private void SetScope(SearchScope scope, string? text = null)
     {
-        _scope = scope;
+        if (Presenter is { Active: true })
+        {
+            var hint = Enum.IsDefined(scope) ? _chipInfos.FirstOrDefault(c => c.Scope == scope)?.Prefix : null;
+            Explain(scope == SearchScope.All ? "Search everything" :
+                Enum.IsDefined(scope) ? $"Search {scope}" : "Search plugin", prefix: hint?.ToString());
+        }
+        _scope = PrivateView && scope != SearchScope.Commands ? SearchScope.All : scope;
         // The cheat sheet found (F1, !, the tip's own Enter): the home screen's tip has done its job.
         if (scope == SearchScope.Keys) KeysTipUsed();
         if (text is not null) SetQueryText(text);
@@ -149,7 +155,7 @@ public partial class MainWindow
     /// scope that went away while shown falls back to All.</summary>
     private void ApplyScopes()
     {
-        var available = _search.AvailableScopes();
+        IReadOnlyList<SearchScope> available = PrivateView ? [SearchScope.All, SearchScope.Commands] : _search.AvailableScopes();
         bool rebuilt = !_search.ScopeList().SequenceEqual(_chipInfos);
         if (!rebuilt && available.SequenceEqual(_available)) return;
         _available = available;

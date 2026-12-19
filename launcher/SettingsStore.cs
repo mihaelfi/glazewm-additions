@@ -222,6 +222,8 @@ internal sealed class SettingsStore : IDisposable
         home.Pinned = (home.Pinned ?? []).Where(p => p is not null && !string.IsNullOrWhiteSpace(p.Key))
             .DistinctBy(p => p.Key, StringComparer.Ordinal).Take(HomeSettings.MaxPinned).ToList();
         foreach (var pin in home.Pinned) pin.Title ??= "";
+        home.HintDays = (home.HintDays ?? []).Where(p => GlazeLauncher.Hints.All.ContainsKey(p.Key) && p.Value > 0)
+            .ToDictionary(p => p.Key, p => p.Value);
         home.SeenHints = (home.SeenHints ?? []).Where(GlazeLauncher.Hints.All.ContainsKey).Distinct().ToList();
         var search = s.Search ??= new();
         search.Providers ??= new();

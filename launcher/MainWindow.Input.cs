@@ -16,11 +16,14 @@ public partial class MainWindow
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl) ShowResultNumbers(true);
+        if (e.IsRepeat && ResultNumbersOn && KeyChord.From(e.Key, Keyboard.Modifiers).Key is >= Key.D0 and <= Key.D9
+            && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { e.Handled = true; return; }
         if (HandleKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
     }
 
     /// <summary>Launcher keys; returns false for keys the search box should get.</summary>
-    private bool HandleKey(Key key, ModifierKeys mods)
+    private bool HandleKeyCore(Key key, ModifierKeys mods)
     {
         bool shift = mods.HasFlag(ModifierKeys.Shift);
         bool ctrl = mods.HasFlag(ModifierKeys.Control);
@@ -28,9 +31,13 @@ public partial class MainWindow
         // The large image view takes every key while it's open (Esc closes it, back to the same row).
         if (ImageViewOpen)
         {
+            if (key == Key.Escape) Explain("Close image");
             ImageViewKey(key, mods);
             return true;
         }
+
+        // AltGr+digits can type characters such as @. Never route them through Ctrl+digit.
+        if (ctrl && mods.HasFlag(ModifierKeys.Alt) && KeyChord.From(key, mods).Key is >= Key.D0 and <= Key.D9) return false;
 
         // A pending confirmation only survives a second Enter.
         if ((_armed is not null || _confirm.Armed is not null) && key is not (Key.Enter or Key.LeftShift or Key.RightShift))
@@ -39,36 +46,42 @@ public partial class MainWindow
             _armed = null;
             _confirm.Cancel();
             UpdateFooter();
-            if (key == Key.Escape) return true;
+            if (key == Key.Escape) { Explain("Cancel confirmation"); return true; }
         }
 
         // What the key does comes from the one key table (LauncherKeys), which the Keys list and the footer also read.
         var state = new KeyState(InActionMode, Browsing, QueryBox.Text.Length == 0,
             QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length, _scope != SearchScope.All,
-            _settings?.Current.Navigation.EmacsKeys ?? true, ImageRowSelected);
+            _settings?.Current.Navigation.EmacsKeys ?? true, ImageRowSelected, ResultNumbersOn);
         if (InHelp) return HandleHelpKey(key, mods, state);
         switch (LauncherKeys.Match(key, mods, state))
         {
             case KeyCommand.Escape:
+                Explain(InActionMode && _levels.Count > 1 ? "Back to previous menu" :
+                    InActionMode || Browsing ? "Back to search" : "Close launcher");
                 if (InActionMode) Back();
                 else if (Browsing) CloseBrowse(restore: true);
                 else HideLauncher(restoreFocus: true, "Esc");
                 return true;
             case KeyCommand.Settings:
+                Explain("Open launcher settings");
                 SettingsRequested?.Invoke();
                 return true;
             case KeyCommand.Help:
                 ToggleHelp();
                 return true;
             case KeyCommand.BrowseSort or KeyCommand.BrowseSortReverse:
+                Explain(shift ? "Reverse sort" : "Change sort order");
                 if (shift) _browser.ReverseSort();
                 else _browser.NextSort();
                 Refresh(keepSelection: true);
                 return true;
             case KeyCommand.BrowseUp:
+                Explain("Go to parent folder");
                 BrowseUp();
                 return true;
             case KeyCommand.BrowseWiden:
+                Explain("Widen search");
                 WidenBrowse();
                 return true;
             case KeyCommand.SelectNext: Move(1, wrap: true); return true;
@@ -98,11 +111,15 @@ public partial class MainWindow
                     else if (Results.SelectedItem is ResultItem { FeatureOffer: { } feature }) ShowOfferInHelp(feature);
                     else OpenActions();
                 }
-                else if (ActionList.SelectedItem is ActionRow { Action.IsSubmenu: true } row) OpenSubmenu(row.Action);
+                else if (ActionList.SelectedItem is ActionRow { Action.IsSubmenu: true } row) { Explain("Open submenu"); OpenSubmenu(row.Action); }
                 else return false;
                 return true;
             case KeyCommand.ActionsBack:
+                Explain(_levels.Count > 1 ? "Back to previous menu" : "Back to search");
                 Back();
+                return true;
+            case KeyCommand.RunResult:
+                RunNumberedResult(KeyChord.From(key, mods).Key - Key.D0, shift);
                 return true;
             case KeyCommand.RunRow:
                 RunNumberedRow(KeyChord.From(key, mods).Key - Key.D0, shift);
@@ -121,7 +138,7 @@ public partial class MainWindow
     /// <c>home.keysTip</c> turns off. Saves only when it was on.</summary>
     internal void KeysTipUsed()
     {
-        if (_settings is not { Current.Home.KeysTip: true } settings) return;
+        if (PrivateView || _settings is not { Current.Home.KeysTip: true } settings) return;
         if (settings.Update(s => s.Home.KeysTip = false)) Log.Info("home: the keys tip was used; hiding it");
     }
 
@@ -137,6 +154,35 @@ public partial class MainWindow
         _ = Execute(owner, action, row);
     }
 
+    private bool ResultNumbersOn => !InHelp && !InActionMode && !ImageViewOpen && !PrivateView
+        && (_settings?.Current.Navigation.NumberedResults ?? true);
+    private readonly List<ResultItem> _numbered = [];
+
+    private void ShowResultNumbers(bool show)
+    {
+        foreach (var old in _numbered) old.NumberLabel = "";
+        _numbered.Clear();
+        if (!show || !ResultNumbersOn) return;
+        foreach (var row in NumberedResults.Picks(_rows))
+        {
+            _numbered.Add(row);
+            row.NumberLabel = (_numbered.Count % 10).ToString();
+        }
+    }
+
+    private void RunNumberedResult(int digit, bool shift)
+    {
+        int index = digit == 0 ? 9 : digit - 1;
+        var item = NumberedResults.Picks(_rows).ElementAtOrDefault(index);
+        if (item is null) return;
+        Results.SelectedItem = item;
+        _selection.UserMoved();
+        Results.ScrollIntoView(item);
+        UpdateFooter();
+        HintUsed(Hints.Numbers);
+        HandleEnter(shift ? ModifierKeys.Shift : ModifierKeys.None);
+    }
+
     /// <summary>Moves the selection. With <paramref name="wrap"/> (↑ ↓ Tab), stepping past either end goes to the other
     /// end; Page Up / Page Down stop at the ends.</summary>
     private void Move(int delta, bool wrap = false)
@@ -144,6 +190,7 @@ public partial class MainWindow
         var list = InActionMode ? ActionList : Results;
         int count = list.Items.Count;
         if (count == 0) return;
+        Explain(delta switch { 1 => "Next result", -1 => "Previous result", 8 => "Page down", _ => "Page up" });
         int next = list.SelectedIndex + delta;
         next = wrap ? ((next % count) + count) % count : Math.Clamp(next, 0, count - 1);
         // Section headers can't be selected: keep going the same way (or back, at a clamped end).

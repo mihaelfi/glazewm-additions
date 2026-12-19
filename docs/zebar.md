@@ -119,6 +119,11 @@ The bar and every popup share one steel palette and one graph language (chosen f
 
 ## Bar layout (`src/bar.tsx`)
 
+**Optional Present mode captions.** After a workspace click or window picker command completes,
+`presentAction` in `collector.ts` posts a fixed event to the shared collector. A successful timer start
+signals directly from the collector. Enable **Show Zebar actions** in GlazeLauncher › Present mode.
+No extra polling, title, process ID or workspace name is involved. An older collector can ignore the calls.
+
 Left: a brand mark (four dots), then the workspace buttons. Default order on the right:
 paused indicator and binding-mode buttons (shown only when active) → battery →
 **storage card** → **RAM** (sparkline + % ) → **CPU** (heatmap + %) → **GPU** (green sparkline + %) → tiling-direction toggle (↔/↕) →
@@ -482,6 +487,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Known issues and unverified
 
+Check the three Present mode captions with matching builds on a real bar. A focus caption means
+the GlazeWM command returned successfully. It does not verify the final foreground window.
+
 - **Process verification.** [A9](audits/8b42967/fixes.md#a9-process-picker) has a simulated collector outage test. Check retry in a running picker during a collector outage. A live wrong-window focus has not been observed.
 - **Battery (2026-12-15):** deployed on 2026-12-15 (`dist\` and the collector); the live collector's `battery.percent`
   matched `GetSystemPowerStatus` and the root\wmi capacity (32%, discharging). Windows gave no time-left estimate on this
@@ -568,6 +576,9 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 
 ## Backups
 
+2026-12-19 · Present mode backups in the installed pack are `dist.before-present-20261219-163150`
+and copies of the collector executable, settings.json and timer.json ending in `.before-present-20261219-163150`.
+
 - Home deployment on 2026-12-19. The previous widgets are in `dist.before-discovery-20261219-154138` in the installed pack.
 
 - The 8b42967 audit and source fixes made no live changes and needed no backup.
@@ -611,6 +622,12 @@ Don't mistake this for a widget bug. The native desktop tool does not expose the
 ## Change log
 
 ### 2026-12-19
+- **Deployed Present mode at home.** Swapped the complete dist folder and collector, then restarted Zebar
+  through GlazeWM. All 309 widget files matched the build. Verified both monitor bars, collector responses
+  and preservation of the manifest and settings. Only the screen profile's lastUsed timestamp changed.
+- **Present mode.** `src/bar.tsx`, `src/windows-panel.tsx` and `src/collector.ts` send optional workspace
+  and window signals through `native/server.rs`, which also handles timer starts. All 46 widget tests and
+  the production build passed. Check live captions during a demo.
 - **Deployed A9 at home.** Verified the production files and swapped the complete `dist` folder. Restarted
   Zebar through GlazeWM. The same collector kept running. Confirmed both local listeners on ports 6124
   and 6128. The installed manifest and settings stayed in place.

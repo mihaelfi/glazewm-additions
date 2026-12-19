@@ -17,6 +17,65 @@ public sealed class ProviderTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
+    [Theory]
+    [InlineData("stop presenting", "off")]
+    [InlineData("turn off presenting", "off")]
+    [InlineData("hide keys", "off")]
+    [InlineData("show keys on screen", "on")]
+    [InlineData("start presenting", "on")]
+    [InlineData("show keystrokes", "on")]
+    public async Task Explicit_presentation_requests_cannot_reverse_direction(string text, string target)
+    {
+        using var settings = TestData.Settings(_dir);
+        using var usage = TestData.Usage(_dir);
+        var sent = new List<string>();
+        _actions.InternalCommand += sent.Add;
+        var wm = TestData.Snapshot();
+        foreach (bool on in new[] { true, false })
+        {
+            var provider = new CommandSearchProvider(_actions, presenting: () => on);
+            var engine = new SearchEngine([provider], usage, _aliases, settings);
+            foreach (var rows in new[] { engine.Search(Query.Parse(text), wm), engine.PublicCommands(Query.Parse(text), wm) })
+            {
+                var row = rows.First(r => !r.IsHeader);
+                Assert.Equal("cmd:Present mode", row.Id);
+                await row.Actions(new ActionContext(wm, null))[0].Run!();
+                Assert.Equal("present:" + target, Assert.Single(sent));
+                sent.Clear();
+            }
+            var help = HelpSearch.Rows(FeatureCatalog.BuiltIn, FeatureContext.Everything, text, null, presenting: on);
+            Assert.Equal(new FeatureRoute.LauncherSetting("PresentOn"), help[0].HelpFeature?.Route);
+            Assert.Equal(on ? "On" : "Off", help[0].Badge);
+        }
+    }
+
+    [Theory]
+    [InlineData("pause presentation", false, "pause")]
+    [InlineData("resume presenting", true, "resume")]
+    [InlineData("clear keys", false, "clear")]
+    [InlineData("replay last shortcut", false, "replay")]
+    [InlineData("preview keys", false, "preview")]
+    public void Speaker_commands_carry_no_history(string text, bool paused, string verb)
+    {
+        var provider = new CommandSearchProvider(_actions, presenting: () => true, paused: () => paused);
+        var first = provider.Search(Context(text)).First().Item;
+        Assert.Equal("present:" + verb, first.Id);
+        Assert.True(first.NoHistory);
+    }
+
+    [Fact]
+    public void Private_view_uses_only_built_in_commands()
+    {
+        using var usage = TestData.Usage(_dir);
+        var provider = new CommandSearchProvider(_actions, recentWindows: () => true,
+            plugins: () => throw new InvalidOperationException("Must not enumerate plugins"));
+        var engine = new SearchEngine([provider], usage, _aliases, dynamicProviders: () => throw new InvalidOperationException());
+        var rows = engine.PublicCommands(Query.Parse(""), TestData.Snapshot());
+        Assert.NotEmpty(rows);
+        Assert.All(rows, row => Assert.True(row.NoHistory));
+        Assert.DoesNotContain(rows, row => row.Id == CommandSearchProvider.RecentWindowsCommand.UsageKey);
+    }
+
     private static SearchContext Context(string query, WmSnapshot? wm = null, SearchScope scope = SearchScope.All,
         IReadOnlyDictionary<string, double>? recents = null) =>
         new(Query.Parse(query).ToLower(), wm ?? TestData.Snapshot(), recents ?? NoRecents, AliasBook.NoHits, scope);

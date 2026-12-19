@@ -11,48 +11,42 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 ## Using it
 
-The home PC runs the 2026-12-17 office release (deployed 2026-12-19) under the matching GlazeSupervisor. Its Alt+Space
+The home PC runs the 2026-12-19 workspace picker build under the office release’s GlazeSupervisor. Its Alt+Space
 binding signals GlazeLauncher from GlazeWM and runs `GlazeSupervisor.exe --ensure`. The VS Code extension is installed at
 version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
 
 - **Notification-area icon** opens Settings on click. The context menu opens the launcher, Settings, or Keyboard
   shortcuts, turns Present mode on or off, or quits GlazeLauncher.
-- **Present mode** (for demos; off at every start, on for the current run only): each recognised key you press shows in
-  large type on the screen you're on. It shows keycaps, the command's other keys, its description, where it comes from,
-  and what it did when that can be known: `GLAZEWM [Alt][L] also [Alt][→] Focus window right → Firefox`. The tray menu's
-  "Present mode" (checked while on) and Settings › Present mode turn it on and off. While it's on, a small
-  "● PRESENTING" chip sits at the top right of that screen, under the bar.
-  - **Launcher command.** Type `present` in All or `>present` in Commands. The result says
-    **Turn on Present mode** or **Turn off Present mode**. Enter requests that state. Ctrl+K → **Configure Present mode**
-    opens the switch without changing it. Try `demo`, `presentation`, `presenting`, `show keys` or `screencast`.
-    Both states share the alias, pin and usage key `cmd:Present mode`. F1 → `show keys` opens the setting.
-  - **Lines:** at most four by default (`presentMode.maxLines`). The newest line is at the bottom; older ones roll up
-    and dim like film credits. The same key again counts up its line (×2, ×3…), with a short pulse; holding a key down
-    counts once. After 3 s without a key (`idleSeconds`, up to 60) the lines fade away, or never with "Keep the lines
-    until the next key" (`keepUntilNextKey`; newer keys still roll the oldest out). They show at the bottom centre by
-    default, or at the top centre under the bar (`position`). With Windows' animations off or `accessibility.reduceMotion`
-    on (`Motion.cs`), lines appear, move and go without sliding, the repeat doesn't pulse and click rings stay still for
-    their 0.45 s; each animation still lasts as long, so the idle fade's clean-up runs when it did.
-  - **Display** (`display`): the screen you're working on (the default), the primary display, or one display you pick in
-    Settings › Present mode, for meetings where you share a single screen. The badge goes there too, and then only clicks
-    on that display get a ring. A picked display that isn't connected falls back to following focus (the page says so)
-    until it's back. Displays are matched by their device path, so the same monitor on another port has to be picked again.
-  - **Which keys show:** GlazeWM's keybindings from its real config (re-read when it changes) while GlazeWM runs. While
-    a binding mode is on (`resize`), only that mode's keys show, with a `RESIZE MODE` tag, as in GlazeWM. Then come the
-    launcher's own keys (its hotkeys, Alt+0–9, Alt+Shift+0–9, Ctrl+Alt+R), then the keys inside the launcher while it's
-    open (Enter, Esc, ↑↓, Tab, PgUp/PgDn, Ctrl chords; not Bksp, ← or →), then common Windows shortcuts (Ctrl+C, Alt+Tab,
-    Win+E, Win+Shift+S…; `windowsShortcuts`).
-  - **Never shown, kept or logged:** typing (letters, digits and punctuation without Ctrl, Alt or Win), keys none of
-    these lists know, and synthetic keys from other programs (AutoHotkey, remote tools, the launcher's own paste).
-  - **Outcome** (`outcome`), best effort within 0.5 s of the key, never delaying its line: `→ workspace 13`,
-    `→ Firefox` (the app's name, never its window title), `→ Firefox → workspace 12`. After Enter in the launcher, the
-    result's name only for apps, windows (the app), commands, keys and workspaces. Never clipboard text, files, folders,
-    tabs, favorites or plugin rows.
-  - **Click ripple** (`clickRipple`): a short ring where you click: blue for the left button, amber for the right, grey
-    for the middle.
-  - **Limits:** keys typed into a program running as administrator don't show (UIPI). Sharing a single window in a
-    meeting doesn't show the overlay; share the screen. It uses Windows' low-level keyboard and mouse hooks, only while
-    it's on.
+- **Present mode** starts off every time. Search for `present` or `demo` in All or Commands to toggle it.
+  `start presenting`, `show keys on screen` and `show keystrokes` request On. `stop presenting`, `hide keys` and
+  `turn off presenting` request Off even when already off. The stable alias, pin and usage key is `cmd:Present mode`.
+  **Ctrl+K** on this result opens configuration and the available speaker controls. F1 opens the corresponding
+  setting for review. Try `show mouse clicks`, `bigger keys`, `choose presentation screen` or `pause presentation`.
+  - **Before sharing**, use Settings › Present mode › Preview. Four seconds of sample cards show the effective
+    line count, size and placement without starting input capture. Share the chosen display to include the overlay.
+    A single shared window may exclude it. Compact uses one small line for two seconds. Teaching uses three large
+    lines for six seconds and shows shortcut hints when you click launcher controls. Both presets turn off Keep.
+  - **Pause** removes input hooks, clears cards and ripples, and leaves a PAUSED badge. Resume starts fresh.
+    Use the tray, Settings, the optional pause shortcut or `pause presenting` and `resume presenting`.
+    `clear keys` discards the cards without stopping. `replay last shortcut` repeats one safe card from memory.
+    Stop clears all presentation state immediately. A refused keyboard hook turns the session off. A refused
+    mouse hook leaves a KEYS ONLY badge. Pause and resume to retry.
+  - **Privacy**. The overlay uses fixed captions. It omits raw commands, custom mode names, project names, file
+    paths, URLs, clipboard values, window titles and plugin text. Normal typing has no caption. An accepted action
+    can teach a prefix like `#` or show Space for View image. The separate **Private launcher view** limits the
+    launcher to built-in commands, setting links and Help, including while paused. It skips history, personal
+    results, plugin providers and previews. The typed query, Settings, the bar and other apps remain visible.
+  - **Display**. Follow focus, choose Primary or pin a specific device. Recognized shortcuts can come from
+    any monitor. Click rings stay on the chosen screen. Missing devices normally fall back to focus. With
+    **Require presentation display**, losing the pinned device pauses capture. Reconnect or choose another
+    display and resume manually. A different port can change a monitor's device ID.
+  - **Cards**. GlazeWM and global launcher shortcuts use the configured keys. Optional Windows shortcuts
+    apply outside the launcher. Inside it, the handler reports what actually ran. A repeat increments ×N and
+    replaces its old outcome. Window-manager outcomes use the next snapshot within half a second. Plugin
+    replies are matched to their invocation. Card count is capped by available height. With reduced motion
+    the stack moves without sliding and click rings stay still. Elevated windows may suppress key events.
+  - **Zebar captions** are opt-in. With the matching bar and collector, switching workspace, choosing a
+    window and starting a timer can show a caption. No titles, process IDs, labels or timer values are sent.
 - **Alt+Space** toggles it (the `hotkey` setting; Settings › General changes it, or search for it with Ctrl+F there). It opens centred on the monitor GlazeWM has focused, a fifth of the way down. Esc, or clicking elsewhere, closes it.
   It fits that monitor's work area (`LauncherFit.cs`): `windowWidth` is the most it gets, and on a small screen it takes
   at most half the work area's width (not under 560 DIP while there's room) and 65 % of its height, the list scrolling
@@ -62,7 +56,7 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
 - **Tray icon:** while the launcher runs it has an icon in the notification area (a steel tile with a lens; the tooltip
   names the hotkey), so you can see it's running and reach it without knowing the hotkey. A left click (or Enter on the
   focused icon) opens **Settings**. A right click opens a menu: Open launcher, Settings… (the default), Keyboard
-  shortcuts (the Keys cheat sheet), Present mode (checked while on; the tooltip then ends with "· presenting") and Quit
+  shortcuts (the Keys cheat sheet), Present mode (checked while on, with the session status in the tooltip), speaker controls and Quit
   GlazeLauncher. Quit stops the supervisor too (exit code 0), so the workspace
   keys stop until GlazeWM starts it again. Windows 11 puts a new icon in the overflow (^) at first; drag it onto the
   taskbar to keep it in view. No icon means the launcher isn't running; see [Is it running?](#is-it-running).
@@ -164,7 +158,7 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
 - **Browse switches in F1.** Type `turn off` or `disable` to see enabled settings first. Type
   `turn on` or `enable` for disabled settings first. Each row explains the switch and shows its current state.
   Keep typing to narrow the list, for example `turn off pre`. A named match stays first even if it already has
-  the requested state. Enter opens the control for review. The list includes 46 preferences, the current
+  the requested state. Enter opens the control for review. The list includes 50 preferences, the current
   Present mode switch and 16 additional providers. Clipboard history appears once.
 - **F1 is Help** (also the Help button, and the `help` command: `help`, `tips` or `shortcuts` in All or `>`; roadmap D3;
   `MainWindow.Help.cs`, `HelpSearch.cs`): a view over whatever is on screen, searched with everyday words ("move current
@@ -205,13 +199,12 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   chords results' actions use are named once in `Chords` (Ctrl+↵ second action, Ctrl+Shift+↵ administrator, Ctrl+W close,
   Ctrl+Delete remove…). GlazeWM's own keys are all Alt or Alt+Shift (the installer's config; a hand-edited one may add
   Alt+Ctrl+Shift), so none of the launcher's Ctrl chords clash.
-- **One hint at a time** (`home.hints`, `home.seenHints`; `Hints.cs`; roadmap D4): at the end of the footer, where
-  there's room (it's the first part left out when there isn't), never with a confirmation or an error, one line for
-  something the footer's keys don't show: on a Recent row "Ctrl+Del takes it off Recent", on something that opens a
-  window "@3 after the text opens it on workspace 3", on a file "Ctrl+C copies its path or address", with nothing found
-  "?? first searches the web", else "F1 Help…". Each retires for good the first time its feature is used (Ctrl+Del on a
-  home row, `@N`, Ctrl+C, `??`, F1). Settings › Home screen: the switch and "Show the hints again". `home.hints` unset
-  follows `home.keysTip`, so an install that already dismissed the first-run tip gets no hints until they're turned on.
+- **One hint at a time** (`Hints.cs`). The footer teaches `@free` on app results and in
+  Open windows and Tabs. Hold Ctrl to see result numbers. The first-run tip is independent, so F1 and Ctrl+K
+  no longer switch off other hints. An explicit off setting still wins. Settings › Home screen can reset hints.
+  Each shortcut retires after use and becomes eligible for a reminder one day every 45 days of inactivity.
+- **F1 › What’s new** lists untried features above Suggested. Search `what's new` to see all four again,
+  or `what's new number` to narrow the list. Enter prepares the search or opens a setting.
 - **First-run tip** (`home.keysTip`, on until used; `KeysTip.cs`): a row on top of the home screen, "Tip: F1 is Help (every
   key, and what the launcher can do), Ctrl+K acts on a result". It never takes the first selection, so Enter still runs the first recent item; ↑ reaches
   it and Enter opens Keys. F1, Ctrl+K, the Keys scope, or Ctrl+K › Hide this tip turn the setting off; Settings › Home
@@ -276,14 +269,14 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
 - **The window in front (`#`; `FrontWindow.cs`, design agreed with the user 2026-12-07):** the launcher remembers the
   window that was in front when it opened (not the desktop, the taskbars, Start or its own windows). `#` typed first in All
   opens that window's action list directly (the Ctrl+K list, the crumb showing its icon and title; the rest of the text is
-  the filter): `#` ↵ opens Move to workspace ›, `#3` ↵ moves it to workspace 13 (the filter searches the submenu),
+  the filter): `#` ↵ opens Move to workspace ›, `#3` ↵ moves it to workspace 13 (or type `#@3`),
   `#float`, `#top`, `#close`. Esc (or ← with an empty filter) goes back to All with an empty box. With nothing in front the
   list has one muted row saying so. **Alt+Shift+0–9 with the launcher open** moves that window (and closes the launcher),
   as the key does when the launcher is closed; before, it found the launcher in front and only switched workspace.
   **`@N` alone** shows a second pinned row, "Move notepad to workspace 13", under "Go to workspace 13" (Enter on the box is
   unchanged; ↓ ↵ moves it, Shift+↵ stays), unless the window is already there. **Home row** (`frontWindow.homeRow`, off by
   default): a "This window" row pinned at the top of the home screen (its title, `This window · notepad`, its workspace
-  chip, `· 3 selected` for Explorer); Enter opens its actions, Ctrl+1–9 moves it. `frontWindow.enabled` (on) switches the
+  chip, `· 3 selected` for Explorer); Enter opens its actions, then `@` lists destinations. `frontWindow.enabled` (on) switches the
   first three off; the home footer then drops `# this window`. Its actions are under Result actions.
   **Search inside this folder** (roadmap W1): over an Explorer window on a local folder, the `#` list has this row after
   the selection's rows. Enter runs nothing: it opens the launcher's folder browsing at that folder (the crumb shows it,
@@ -881,7 +874,25 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   more, type to filter) and the deeper matches are capped at 40. Needs GlazeIndex; without it the list says so.
   **Ctrl+F** (or the ✕ on the crumb, whose tooltip is the full path) leaves the folder and searches the same text in Files,
   everywhere (2026-12-12). Explorer's `#` list starts browsing at its folder (Search inside this folder, above).
-- **Send to a workspace:** add `@N` to the query, or press **Ctrl+1…9** on a result. One digit means slot N in the group of
+- **Workspace picker**. Type `@` in All to choose a workspace to visit. Type `chrome @`
+  to pick where to launch Chrome, `<chrome @` to move a running window or `^github @` to move a tab’s
+  **whole host window**. Only managed windows can move. A tab provided by an extension needs a known host
+  and window actions enabled. `#@` targets the window in front before the launcher opened. Add a slot
+  (`#3` or `#@3`), a full number (`#@23`), or `free` (`#@free`, `<chrome @free`, `^github @free`).
+  Ctrl+K then `@` also lists destinations on compatible results. Shift+Enter stays here for moves and launches.
+- **Numbered results**. Hold Ctrl to replace the first ten result icons with 1–9 and 0.
+  Ctrl+digit uses Enter on that row, Ctrl+Shift+digit uses Shift+Enter. Headers, tips and section links
+  take no numbers. Confirmation still applies. Help and private view are excluded. In Settings, turn off
+  **Numbered results** to get workspace shortcuts back. Ctrl+K always numbers its own rows.
+- **Open on a free workspace**. Type `chrome @free` or `@free chrome` in All or Apps. Just `@free`
+  lists applications. Alternatively, select an **Application** result, press **Ctrl+K**, and type `free`. F1 searches
+  like `empty workspace` prepare the Apps search. The chip or menu shows the destination before launch.
+  **Enter** follows the launch and **Shift+Enter** stays here. For a running app this requests a new window.
+  Ordinary Enter, Ctrl+Enter and numeric targets keep their existing behavior.
+  The launcher starts after the displayed slot on the invoking monitor and wraps through 9, 0, 1. It skips
+  displayed workspaces, managed windows (including minimized ones) and launches pending for up to 15 seconds.
+  A full monitor or offline GlazeWM disables the action. A changed destination requires a fresh choice.
+- **Send to a workspace:** add `@N` to the query, or use **Ctrl+1…9** with Numbered results off. One digit means slot N in the group of
   the monitor you were on when you opened the launcher (`@3` → `13` on the primary monitor, `23` on the next one), the same
   rule as Alt+N; two digits (`@23`) are taken literally. The launcher also opens on that monitor. By default your view follows the window; hold **Shift** to stay where you are
   (Hyprland's "silent"). The chip at the right of the search box shows the target (`→ ws 13`).
@@ -959,7 +970,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 - **Ctrl+1…9 and Ctrl+0 run the first ten rows** of the list as shown (filtered or not), numbered on the left; with Shift
   they run the row's Shift variant. A submenu row opens, and End task is only armed (↵ confirms). Inside the list this
   replaces the result-list shortcuts on digits, so Ctrl+N labels aren't shown on rows; in a workspace submenu row N is still
-  workspace N. On the result list Ctrl+1…9 still sends to a workspace.
+  workspace N. On the result list Ctrl+1…9 picks results by default.
 - **The other shortcuts shown on rows work inside the list too**, whichever row is highlighted: Ctrl+↵ runs the level's
   Ctrl+↵ action (Bring to this workspace on a window, not the highlighted Switch to window), Ctrl+Shift+↵ its own action or
   Ctrl+↵'s Shift variant, Ctrl+W closes (`ResultAction.ForEnterInList`, `TryShortcut`). A chord no action has, plain ↵ and
@@ -968,10 +979,10 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 
 | Result | Actions (shortcut) |
 |---|---|
-| App | Switch to its window / Switch to its next window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) |
-| Window | Switch to window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (Ctrl+1–9 and Ctrl+0, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · while GlazeWM runs, as the `#` list has them: Move to monitor › (2+ monitors), Toggle floating, Toggle fullscreen, Minimize, Keep on top / Stop keeping on top · Copy title (Ctrl+C) · Copy exe path · Close window (Ctrl+W) · End task |
+| App | Switch to its window / Switch to its next window, or Open (↵) · Open new window (Ctrl+↵, when open) · Open on workspace › (`@`, +Shift stay) · Bring to this workspace (when a window is elsewhere) · Move to workspace › (when open) · Run as administrator (Ctrl+Shift+↵; programs and desktop Store apps, a muted row for UWP apps) · Open file location (Win32 apps only) · Open [new window] on a free workspace (`@free`, +Shift stay) |
+| Window | Switch to window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (`@`, +Shift stay) · Open file location · Open another as administrator · Restart as administrator (↵ twice) · while GlazeWM runs, as the `#` list has them: Move to monitor › (2+ monitors), Toggle floating, Toggle fullscreen, Minimize, Keep on top / Stop keeping on top · Copy title (Ctrl+C) · Copy exe path · Close window (Ctrl+W) · End task |
 | With `@N` in the query | App: Open on workspace N (↵, Shift+↵ stay); window: Move to workspace N (↵, Shift+↵ stay); browser or Explorer tab: Move window to workspace N (↵, selects the tab there; Shift+↵ stay); file, `.exe`, shortcut, known or indexed folder, typed path, environment variable with a path, favorite (a new browser window) and Windows Settings page: Open on workspace N (↵ switches there first; Shift+↵ opens it here and sends its new window there). Commands, keys, the calculator, the clipboard, web search and plugin items don't take `@N`; with nothing else matching, the footer says which kinds do |
-| The window in front (`#`, the home row) | Move to workspace › (↵ on the unfiltered list opens it; Ctrl+1–9 on the home row, +Shift stay) · Explorer only: its selection (Copy selected path / Copy N selected paths, one per line; one file: Open with ›, Run as administrator Ctrl+Shift+↵ for programs; Open selected in VS Code) and its folder (Open shell here › with Terminal Ctrl+↵, Copy folder path, Duplicate this folder, Open folder in VS Code) · Move to monitor › (with 2+ monitors: the workspace shown there; Shift+↵ stay) · Toggle floating · Toggle fullscreen · Minimize · Keep on top / Stop keeping on top · Copy title · Copy exe path · Open file location · Open another / Restart as administrator · Close window (Ctrl+W) · End task. A window GlazeWM doesn't manage (or GlazeWM not running) gets only Copy title, Copy exe path, Open file location, the administrator rows, Close (`WM_CLOSE`) and End task |
+| The window in front (`#`, the home row) | Move to workspace › (`#@`, +Shift stay) · Explorer only: its selection (Copy selected path / Copy N selected paths, one per line; one file: Open with ›, Run as administrator Ctrl+Shift+↵ for programs; Open selected in VS Code) and its folder (Open shell here › with Terminal Ctrl+↵, Copy folder path, Duplicate this folder, Open folder in VS Code) · Move to monitor › (with 2+ monitors: the workspace shown there; Shift+↵ stay) · Toggle floating · Toggle fullscreen · Minimize · Keep on top / Stop keeping on top · Copy title · Copy exe path · Open file location · Open another / Restart as administrator · Close window (Ctrl+W) · End task. A window GlazeWM doesn't manage (or GlazeWM not running) gets only Copy title, Copy exe path, Open file location, the administrator rows, Close (`WM_CLOSE`) and End task |
 | Known folder (Downloads, Documents…) | Open (↵, in File Explorer; with `folders.openIn = tab` Shift+↵ Open in new window) · for a real path: Open folder with › · Open shell here › (Terminal Ctrl+↵, as administrator Ctrl+Shift+↵; not on a network share) · Open file location · Copy path · aliases |
 | Command | Run (↵) |
 | Windows action | Its action (↵; ↵ twice for Shut down, Restart, Sign out, Sleep, Hibernate, Empty Recycle Bin) · aliases |
@@ -1011,7 +1022,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   (`Scopes.ActionsHint`). In the action list one hint says how to go back: `Esc ← back` with an empty box, `Esc back`
   while it has text (← moves the caret then).
 - **Shortcuts work without opening the list:** a Ctrl chord is looked up in the selected result's actions and their
-  submenus, so Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
+  submenus. With Numbered results off, Ctrl+3 runs "Move to workspace 13". Shift added to a shortcut runs the action's "stay here" variant.
   A Ctrl+Enter or Shift+Enter that matches nothing falls back to the default (as before).
 - **Open on workspace N for anything that opens a window** (`SearchEngine.ActionsFor` with `ResultItem.LaunchTarget`,
   `ActionKits.OpenOnWorkspace`/`OpenTarget`, `Actions.OpenOn`, `Associations.cs`): a result that opens a path or address
@@ -1024,13 +1035,13 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 - **Move / Open on workspace ›** lists the slots on all connected monitors, including empty workspaces. The monitor
   you're on comes first, in slot order 1–9 and then 0. Rows show what is on each workspace (`chrome, Signal`, `empty`,
   `current`) and can be filtered by workspace label. Enter follows the window, and Shift+Enter stays on this workspace.
-  From the results, Ctrl+digits still use the current monitor: Open on workspace for apps, Move to workspace for windows.
+  With Numbered results off, Ctrl+digits use the current monitor for Open on workspace for apps, Move to workspace for windows.
 - On an **App** result with several open windows, **Move to workspace** moves the window Enter would focus.
   **Bring to this workspace** uses that window if it is elsewhere, or the first open window elsewhere in the snapshot.
   The two action rows show the chosen window's title. To move a particular window, select its **Window** result.
 - On a **browser or Explorer tab**, **Bring window to this workspace** and **Move window to workspace ›** move the
   entire containing window, follow it, and select the tab from the result. The picker includes all connected monitors;
-  Ctrl+1–9 run it from the results as on a window, and Shift moves the window without following.
+  Use `@N` from the results as on a window. Shift moves the window without following.
   Enter on the tab result still switches to the tab in place, and Explorer keeps Ctrl+Enter for its shell action.
 - **Close window** asks the window to close (GlazeWM `close`, or `WM_CLOSE` without GlazeWM), so the app may ask to save.
 - **End task** kills the window's process. It has no shortcut: the first Enter in the list turns the row into "Press ↵
@@ -1166,7 +1177,8 @@ is the launcher's behaviour from before the key existed.
     "richText": true, "pastePlainByDefault": false, "excludedApps": ["KeePass", "KeePassXC", "1Password", "Bitwarden"] },
   "focusBorder": { "enabled": true, "color": "", "width": 3, "cornerRadius": 8 },
   "presentMode": { "position": "bottom", "size": "medium", "display": "focus", "displayName": "", "idleSeconds": 3,
-    "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true },
+    "keepUntilNextKey": false, "maxLines": 4, "windowsShortcuts": true, "clickRipple": true, "outcome": true,
+    "alignment": "center", "teaching": false, "strictDisplay": false, "privateView": false, "barActions": false, "pauseKey": "" },
   "windowActions": { "runAsAdmin": true, "restartTimeoutSeconds": 60 },
   "frontWindow": { "enabled": true, "homeRow": false },
   "preview": { "enabled": true, "width": 360, "position": "auto", "clipboard": true, "tabCaptures": true },
@@ -1184,7 +1196,9 @@ described below.
   when it was picked, for the settings page while it's missing. `position`: `bottom` (the default) or `top`. `size`:
   `small`, `medium` (the default) or `large`. `idleSeconds`: 1–60 (default 3). `keepUntilNextKey`: `false` by default; `true`
   never fades key lines (a lone "Present mode on" still fades). `maxLines`: 1–8 (default 4). `windowsShortcuts`, `clickRipple` and `outcome`: on by default. Unknown values fall back to the defaults;
-  numbers are clamped. A change applies at once (the lines showing are cleared).
+  numbers are clamped. `alignment` is `left`, `center` (default) or `right`. `teaching`, `privateView`, `strictDisplay`
+  and `barActions` default to false. `pauseKey` is empty by default. Ctrl+Shift+F9, F10 or F11 can be reserved
+  for a running session. Unrelated preference changes preserve existing cards.
 
 - `focusBorder` (`FocusBorder.cs`): the focused-window border (see Using it). `enabled` (default `true`, on
   Windows 10 and 11 alike; GlazeWM's own borders are off in its config). `color`:
@@ -1206,14 +1220,15 @@ described below.
   it can't be the launcher hotkey. Trimmed on load; `null` means `""`. Registered, retried and re-applied on hand edits
   like `hotkey`; an unusable value registers nothing (logged, and shown on the Keys page).
 - `navigation.emacsKeys` (default `true`): Ctrl+J / Ctrl+N move the selection down and Ctrl+P / Ctrl+U up (see Using it).
+  `navigation.numberedResults` (default `true`) assigns Ctrl+digits to numbered results. Disable for workspace shortcuts.
   `navigation.wordStartActionFilter` (default `true`): the Ctrl+K filter keeps word starts first (see Result actions).
 - `actions.consistent` (default `false`): one meaning per chord on every kind of result and one Ctrl+K order (see Result
   actions, "Consistent shortcuts"). Off: each kind keeps its own Ctrl+↵ and order, as before.
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
 - `home.pinned` (default `[]`): results pinned to the home screen, in order, each `{ "key": "<usage key>", "title": "…" }`
   (the title shows while the result isn't there); up to 20, a repeated key dropped.
-- `home.hints` (default unset: follows `home.keysTip`) and `home.seenHints` (default `[]`, the hints already retired:
-  `remove`, `onWorkspace`, `copy`, `webSearch`, `help`): the one-line hints (Using it).
+- `home.hints` (default on), `home.seenHints` (used hint IDs) and `home.hintDays` (last use by day number).
+  The hint history records no search text. Show the hints again clears both collections.
 - `home.hiddenRecent` (default `[]`): paths taken off the home screen with Remove from Recent; Recently opened leaves them
   out (up to 500, oldest dropped first). Settings › Home screen › Show them again empties it.
 - `search.providers.webSearch` (default `true`) and `search.webSearchUrl` (default Bing): web search after `??`. An
@@ -1486,12 +1501,9 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   opens this page.
 - **Accessibility:** Screen reader: "Read results aloud with a screen reader" (`accessibility.announceResults`).
   Motion: "Reduce motion" (`accessibility.reduceMotion`). A note that F1 or `!` lists every key.
-- **Present mode** (`SettingsWindow.Present.cs`): "Show keys on screen" (runtime only, the same as the tray menu's item;
-  never saved), then Display: Follow focus, Primary display, and each connected display ("Display 2 · HP E27 G5 ·
-  1920×1080 · 100 %", with "On the left" / "In the middle" / "On the right" under it to tell twins apart); a picked display
-  that isn't connected stays listed as "missing" with a note that focus is followed. Then Look: position (a Bottom / Top button), size (Small / Medium / Large), the idle seconds and the
-  line limit (numbers, saved on leaving the field or Enter, clamped), "Keep the lines until the next key"; What shows: Windows shortcuts, the outcome, the click
-  ripple; and a note on the limits.
+- **Present mode** (`SettingsWindow.Present.cs`) groups the session switch, health, preview, speaker controls,
+  presets, teaching, private view, Zebar captions and display selection. Look sets size, alignment, anchor,
+  timeout and lines. What shows controls Windows keys, outcomes and click rings. See Using it above.
 
 Numbers save when the field loses focus or on Enter, clamped to their range.
 
@@ -1585,14 +1597,15 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `PreviewText.cs`, `PreviewTextView.cs` | The clipboard preview's selectable text. `PreviewText` (pure, tested): the source's lines with their own breaks, a line's highlighted and plain runs, a (line, offset) point as a source offset, the selected text, the word and line at an offset. `PreviewHighlights` (pure, tested): the search words' ranges by the clipboard search's rules, at most 400, merged. `PreviewTextView`: a read-only `RichTextBox` that is never focusable (WPF's own mouse selection returns when it can't take focus), a paragraph per line, its own mouse selection (`GetPositionFromPoint`, mouse capture, auto-scroll at the edges) and its own selection painting (an adorner with a rectangle per visual line: WPF paints a selection only in a box that has had keyboard focus), thin dark scroll bars, no-break spaces shown as spaces so lines wrap; an RTF page uses the same view (highlights applied with `TextRange.ApplyPropertyValue`, reloaded when the words change). `PreviewWindow.SelectedText(id)` feeds the clipboard provider's `PreviewSelection`. |
 | `ImageViewWindow.cs`, `ImageZoom.cs`, `MainWindow.ImageView.cs` | The large image view. `ImageZoom` (pure, tested): scale in DIPs per image pixel, fit (at most 1:1), 1:1 from the DPI, zoom around a point, pan bounded by the image's edges, centred on an axis where it's smaller than the view. `ImageViewWindow`: layered (`AllowsTransparency`), topmost, owned, `WS_EX_NOACTIVATE`, over the monitor's work area; `HandleKey` while open (`MainWindow.HandleKey` hands it every key first); nearest-neighbour scaling from 2× actual size. `MainWindow.OpenImageView` reads the full image off the UI thread (`ClipboardPreviewTarget.Full`, at most 8,192 px wide), announces it through the live region and closes it when the launcher hides. |
 | `TabCaptures.cs` | Screenshots of browser tabs for background tabs' previews. `TabCaptures`: by window handle and tab runtime ID, with the title (shown only while it's the same), JPEG bytes and time; `AfterRead` (each tab read: drop pictures of tabs and windows gone, queue every window's front tab unless captured with that title in the last 30 s), `FocusLeft` (GlazeWM's `focus_changed` left a browser window: its front tab read with `BrowserTabReader.TabsOf`, then captured), `Store` (2 h max age, then least recently used beyond 40 pictures or 8 MB), `PictureFor` (a `PreviewPicture` keyed by the capture, whose `Fetch` returns the bytes from memory), `Clear`; private windows never; one below-normal thread of its own. `PrintWindowCapturer`: `PrintWindow(PW_RENDERFULLCONTENT)` into a 32-bit DIB, refused when minimized or blank (`IsBlank`), cropped to `DWMWA_EXTENDED_FRAME_BOUNDS`, scaled to 720 px wide, JPEG quality 80 (`Encode`; about 35 ms and 30 KB for a 1900×1000 window). Wired in `App.Composition.cs` (`preview.enabled` and `tabCaptures`; off clears). The picture display (`PreviewTarget.Picture`, `PreviewWindow.ShowPicture`) is shared with the browser extension's pictures. |
-| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and says "· presenting" while present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices; `Notify` shows a notification (a warning, or information for the restart notice). `GlazeLauncher.ico` (the exe's `ApplicationIcon`, which the Start menu shortcut shows) holds the same drawing at 16–256 px, written once from `RenderPng` (2026-12-16); draw it again if the mark changes |
-| `PresentKeys.cs` | Present mode's key catalog (pure, tested). `Chord` (Ctrl / Alt / Shift / Win + a virtual key), keycap label ↔ VK (the inverse of `KeyCatalog.KeyLabel`), `PresentKeys.Parse` (`0–9` ranges give one chord per digit). `PresentCatalog` indexes GlazeWM's rows (`KeyCatalogCache`: normal keys and each binding mode's), the launcher's (`KeyCatalog.LauncherKeys`: global, workspace and inside keys) and `WindowsShortcuts` by chord; `Match` applies the order (the active mode's keys replace GlazeWM's normal ones, as GlazeWM's `active_keybinding_configs` does; then the launcher's global keys, its workspace keys and GlazeWM's keys while connected, the inside keys while the launcher is open, the Windows list) and drops typing (`IsTyping`) and the launcher's editing keys (`IsEditing`). `OutcomeOf` reads what a GlazeWM command is expected to change; `FillDigit` writes the digit into a range's title |
+| `TrayIcon.cs` | The notification-area icon: `Shell_NotifyIcon` (`NOTIFYICON_VERSION_4`) on a hidden 0×0 tool window of its own (`HwndSource` "GlazeLauncher tray"), a native popup menu (`TrackPopupMenuEx`), and the icon drawn with WPF at the taskbar's small-icon size (`GetSystemMetricsForDpi` at the taskbar window's DPI) and handed to Windows as a PNG icon (`CreateIconFromResourceEx`). Added again on `TaskbarCreated` (Explorer restarted, or it started before the taskbar) and redrawn on a display or DPI change; the tooltip follows the hotkey (`HotkeyService.StatusChanged`) and shows the session status while Present mode is on; the menu's Present mode item is checked then. `App.OnTrayCommand` runs the choices; `Notify` shows a notification (a warning, or information for the restart notice). `GlazeLauncher.ico` (the exe's `ApplicationIcon`, which the Start menu shortcut shows) holds the same drawing at 16–256 px, written once from `RenderPng` (2026-12-16); draw it again if the mark changes |
+| `PresentKeys.cs` | Global chord matching and the allowlist for GlazeWM command captions. The private Keys view still has full details. |
 | `PresentInput.cs` | `KeyTracker` (pure, tested): key events → chord presses; drops synthetic keys, modifier-only presses and auto-repeat (a held key's key-down within 1.1 s of its last one; a longer gap means a missed key-up), and modifiers `GetAsyncKeyState` says are up. `InputHooks`: `WH_KEYBOARD_LL` and (for the ripple) `WH_MOUSE_LL` on one thread of their own with a message loop; each hook procedure only `PostThreadMessage`s the event to that thread and returns `CallNextHookEx`, so matching runs after the key has gone on. `Reinstall` puts them in front of hooks installed since (GlazeWM's, after a GlazeWM restart: its hook swallows the keys it binds). Nothing about keys is logged |
-| `PresentLines.cs` | `LineQueue` (pure, tested): the lines, newest last, at most `maxLines`; the same entry and keys as the newest line count up; `Notice` lines ("Present mode on"); `IsIdle`. `OutcomeTracker` (pure, tested): after a key with an expected change, the next GlazeWM snapshot within 0.5 s is compared with the one at the key (focused workspace, focused window, where the focused window is); only the newest key's outcome is looked for; app names only |
+| `PresentLines.cs` | The bounded queue clears previous outcomes on repeat. The snapshot tracker detects numeric workspace and focus changes. |
 | `PresentOverlay.cs` | `ClickThroughWindow`: a transparent WPF window (`AllowsTransparency`) made click-through and never activated (`WS_EX_TRANSPARENT \| LAYERED \| TOOLWINDOW \| NOACTIVATE`, `WM_NCHITTEST` → transparent, `WM_MOUSEACTIVATE` → no), placed in physical pixels and raised above other topmost windows with each line. `PresentCard`: one line drawn in `OnRender` (Refined Steel colours, `ChamferBorder.Shape` keycaps with a heavier bottom edge, the newest with the selected-row gradient and accent bar; older ones dim their content). `PresentOverlay`: a band across the monitor's work area (bottom: 24 DIP up, plus 48 when the work area reaches the screen's edge, for an auto-hiding taskbar; top: 44 DIP down, under the bar), the roll (a new card rises 16 DIP in 180 ms, the others slide 220 ms, one past the limit slides out), the ×N pulse and the idle fade (400 ms). `PresentBadge`: the PRESENTING chip. `ClickRipples`: four small reused windows |
 | `Motion.cs` | `Motion.On` (Windows' "Show animations" and `accessibility.reduceMotion`) for the launcher and present mode; `Motion.To` / `Hold`: with motion off, an animation that jumps to its end but keeps its length, so `Completed` handlers run as before |
 | `Displays.cs` | The connected displays (`EnumDisplayMonitors` for bounds, scale and primary; `QueryDisplayConfig` / `DisplayConfigGetDeviceInfo` for each monitor's device path and EDID name), `DisplayInfo.Label`, `Position` (left / middle / right), `Resolve` (`presentMode.display` → a display, or follow focus; a missing one is reported, never guessed from the model) and `RippleShows` |
-| `PresentMode.cs` | The controller (`App.StartPresentMode`): `SetOn` / `Toggle` (never saved), starts and stops the hooks, matches on the hook thread (only hits go to the UI thread), places the overlay and the badge on the chosen display (`Displays.Resolve`; listed again 1.2 s after `monitor_*` events or Windows' `DisplaySettingsChanged`) or the monitor you're on (`WorkspaceGroups.TargetMonitor`, or the foreground window's monitor without GlazeWM), the idle timer, GlazeWM's binding modes (`ActiveMode`, not `glazeSignalMode`), connection and config changes (catalog rebuilt off the UI thread), `SnapshotRefreshed` for outcomes, and `MainWindow.ResultRun` for Enter (`SafeName`). The launcher counts as open for 400 ms after it hides, so the Enter or Esc that closed it still matches |
+| `MainWindow.Presentation.cs` | Converts accepted launcher gestures and action IDs to fixed captions. Only the selected operation supplies the caption. |
+| `PresentMode.cs` | Session state, input availability, pause key, synthetic preview, last-card replay, display loss, Zebar signals and the latest action reply. |
 | `WorkspaceManager.cs` | Workspace groups, the monitor you're on, Alt+N / Alt+Shift+N, and syncing workspaces to monitors (see Workspace manager). Writes the config GlazeWM reads (`KeyCatalog.ConfigPath`: `GLAZEWM_CONFIG_PATH` when set); only a reload GlazeWM refuses reverts it, one it doesn't answer keeps the file and the sync retries in 2 s; Ctrl+Alt+R goes ahead when Windows and GlazeWM never agree on the monitor count |
 | `GlazeClient.cs` | WebSocket client for GlazeWM IPC `ws://127.0.0.1:6123`: `sub --events …`, `query monitors`, `command [--id X] …`. On any event it re-queries the tree (80 ms debounce), forwards `window_managed`, and raises `EventReceived` and `ConnectionChanged`. `focus_changed` also raises `FocusChanged` with the focused window's handle straight from the event (0 for a workspace), for the focus border. `binding_modes_changed` raises `BindingModesChanged` with the active mode names (no re-query); `App` toggles the launcher when `IsSignal` finds `glazeSignalMode` among them. `WmSnapshot.TargetMonitor` is the monitor a one-digit `@N` refers to. `WmWindow` keeps id, handle, title, process, workspace and focus, not the window state; `WindowStateAsync` queries one window's state on demand |
 | `SignalGate.cs` | One toggle per key press from GlazeWM's binding-mode signal: ignores a signal that arrived while the open or close it caused was running (`Changed` says when it finished), signals within 250 ms of the launcher actually showing or hiding, and auto-repeat while open or after a signal closed it (no key-up in the launcher and no gap longer than the `KeyboardDelay` repeat delay plus 150 ms since the previous signal, or since the show or hide when later) |
@@ -1772,7 +1785,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
   `debug:signal` is a GlazeWM binding-mode signal stamped as it arrives on the pipe thread (it isn't logged as a
   command): together they replay presses during a slow open through `SignalGate`. `debug:showtiming` logs the latest
   open's and close's step times. `debug:rescue:<hex handle>[,…]` runs the window rescue on those handles.
-  Present mode: `present:on`, `present:off`, `present:key:<chord>` (`present:key:alt+h`: the chord through the same
+  Present mode: `present:on`, `present:off`, `present:pause`, `present:resume`, `present:clear`, `present:replay`, `present:preview`, `present:key:<chord>` (`present:key:alt+h`: the chord through the same
   matching as a real key, because synthetic keys are dropped) and `present:click:<x>,<y>` (a click ripple at a screen pixel).
   `installer\diagnostics\Smoke-Check.ps1` drives these commands against the running launcher and reads the rows back
   over UI Automation (the names screen readers hear); see [installer/README.md](../installer/README.md#smoke-check).
@@ -1926,7 +1939,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `WindowElevationTests.cs` | Open another / Restart as administrator with the Win32 side faked (no UAC, nothing started or closed): which windows get the rows (elevated, own, explorer, UWP, unreadable, unknown elevation, packaged desktop app through AppsFolder, no visible window), the confirm text and window count, the switch off leaving the list as before, Ctrl+Shift+Enter unchanged, the subtitle cache; Open another's start and a declined or failed prompt; Restart's helper request (process and children, arguments, timeout), a declined prompt closing nothing, the notifications; the helper's order (close, wait for all, start), an app that doesn't close or a lingering child (no relaunch), an app already gone, a failed start and a bad request; the request round trip; cutting the program off a command line |
 | `FocusBorderTests.cs` | The focus border: the ring and its hole, cut at the monitor edge, negative coordinates, none for fullscreen, maximized or empty windows; the width at 100/125/150 %; the four strips and their sources, a strip off the monitor hidden, the radius capped at half the window; painting: square corners solid, rounded corners empty outside the curve, opaque on the edge, empty in the hole, partly covered on the curve (anti-aliased) and mirrored left to right, a see-through colour premultiplied; the radius at 150 %; `auto` on only before build 22000; colours as ARGB both ways (`#rrggbb`, `#rrggbbaa`) and the settings → GlazeWM → default order; the settings defaults and hand-edit cleanup; the handle from GlazeWM's `focus_changed` event; GlazeWM's border colour from its config (missing key, broken YAML, missing file) |
 | `TrayIconTests.cs` | The tray icon's drawing: a PNG of the requested size (16, 20, 24, 32 px) with transparent cut corners and an opaque middle, and Windows accepting it as an icon |
-| `PresentModeTests.cs` | Present mode on a fake GlazeWM catalog with the launcher's real keys: a GlazeWM key with its other keys and expected change, GlazeWM and workspace keys only while connected, a binding mode's keys replacing GlazeWM's normal ones (an unknown mode too), inside keys only while the launcher is open, the Windows list switch, digit ranges, label ↔ VK; privacy: typing, Shift+letters, unknown chords and the editing keys show nothing, a mode's letters only while it's on, and the source has no key logging; `KeyTracker` (modifiers, auto-repeat, a missed key-up, synthetic keys, a stale modifier, the tick count wrapping); `LineQueue` (×N, another key of the same entry, the roll, idle and clear, notices); `OutcomeTracker` (workspace, focus (app name, never the title), move, late and older lines ignored, launcher runs); `SafeName`; the launcher's 400 ms grace (none before it ever showed); `ActiveMode`; `OutcomeOf`; displays (follow focus, primary, by device path, a missing one and an unplugged twin fall back to focus, labels and positions, ripples only on the chosen display); the idle options (`keepUntilNextKey`, a lone notice still fades, kept lines still roll out); settings cleanup (`idleSeconds` up to 60, `display`) and no saved on/off; `Motion`: with motion off an animation jumps to its end but lasts as long (the fade's clean-up), the click ring held still, `accessibility.reduceMotion` |
+| `PresentModeTests.cs` | Global matching, mode handling, privacy markers, safe actions, line limits, repeated outcomes, display choice and input filtering. |
 | `HotkeyTests.cs` | Hotkey text: canonical form, what's refused (no modifier, Shift only, workspace keys), `RegisterHotKey` flags; the default registers as Alt+Space always did; the Keys hotkey off by default (nothing registered), the two keys can't be the same, Clear only for the optional key (and it empties an unusable value), the specs' settings; a hand edit swapping the two keys (the one test that registers real keys, Ctrl+Alt+Shift+F23/F24), and still no duplicate |
 | `SearchOptionsTests.cs` | The General and Search settings: defaults, clamping, unknown nested keys; the engine with a default settings file equals no settings; providers off (not searched, not refreshed), size 0, custom sizes and home limits, `openWindowsFirst` off, which scope chips stay, the home footer legend; each provider's refresh reported alone (a slow or failing one holds back nothing); every switch and section size has its own table row, every size clamped; the section order (cleaned on load, the default not written, missing sections back in their default place, new plugin searches last, a saved order moving built-in and plugin sections but not the top hit) |
 | `SettingsTests.cs` | Defaults, defaults written when missing, comments and nulls, `workspaceOrder`, unknown keys kept, broken JSON, Open with rule cleanup and `NormalizeExtension`; a save that fails changes nothing (and is retried first), `Changed` always carries the current settings in order |
@@ -2005,12 +2018,22 @@ own words (P4); a meaning-based matcher is X1. The Check by hand list in the bac
 
 ## Known issues
 
+The workspace picker and numbered results are live at home. Verify physical Ctrl and numpad input,
+AltGr, both shortcut settings, a real browser extension and monitor changes after deployment.
+
+Some single-instance apps reuse an existing window on launch. `@free` routes newly managed windows only.
+Check real multi-monitor launches, slow starts and single-instance behavior after deployment.
+
+The [Present mode replay](audits/present-mode-replay.md) records the earlier build. Check the revised captions
+with an actual plugin refusal, physical AltGr and mouse input, mixed DPI, display hotplug, GlazeWM reconnect
+and meeting capture. Unknown actions get generic labels. Private view protects launcher results only.
+
 The [tray and Settings audit](audits/launcher-discovery.md) examples now have matching routes on the home PC.
 F1 lists switches with a known local state. Per-rule checkboxes, the external index's hidden-file option
 and individual plugins are outside the general switch list. Named plugin requests still work.
 Named plugin jumps were tested with simulated plugin statuses. Verify with a connected plugin.
 Unrecognized phrases can still produce weak Help matches. Use Ctrl+, for full Settings descriptions.
-The new Present mode command and settings jump were tested with a simulated command receiver. Check the badge,
+Present mode search was verified live with capture off. Check the settings jump, badge,
 overlay, tray checkmark and switch together during a demo.
 
 The home launcher now includes fixes for the [audited office build](audits/8b42967/README.md). Synthetic cases reproduced private
@@ -2144,6 +2167,20 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
+2026-12-19 · The previous 13 runtime files are in `%USERPROFILE%\.glzr\launcher\before-workspaces-20261219-171137`.
+The settings backup is `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-workspaces-20261219-171137`.
+After confirming all 49 clipboard entries and 36 images, removed the temporary clipboard copy.
+
+2026-12-19 · Picker, number and discovery checks used temporary settings and simulated windows. No live changes.
+
+2026-12-19 · The free workspace checks used a local publish and isolated WPF host. No live files changed.
+
+2026-12-19 · The launcher folder contains `before-present-20261219-163150` with the previous runtime files.
+The launcher settings backup ends in `.before-present-20261219-163150`. Verified retention of all clipboard
+entries and images after restart and removed the temporary unencrypted clipboard copy.
+
+The 2026-12-19 Present mode review used a separate WPF host without starting input hooks. No live changes or backups.
+
 - Home deployment on 2026-12-19. The previous launcher files are in
   `%USERPROFILE%\.glzr\launcher.before-discovery-20261219-154138`. The preferences backup is
   `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-discovery-20261219-154138`. The temporary clipboard
@@ -2208,6 +2245,37 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-19
+- **Deployed the workspace picker and numbered results at home.** Updated GlazeLauncher.dll and its PDB,
+  then started the existing supervisor through GlazeWM. All 13 files matched the tested Release publish.
+  Verified the live `chrome @` picker and F1’s `what's new` list without launching apps or moving windows.
+  The smoke check passed with its UI, test window and indexing probes skipped. Edge has no registered browser
+  host here. Check physical input and real moves separately.
+- **Workspace picker and discovery**. `WorkspacePicker.cs`, `FreeWorkspaces.cs`, `MainWindow.*`,
+  `Search.cs`, `ActionKits.cs`, `PluginSearchProvider.cs` and result models support `@`, `#@` and free moves.
+  `NumberedResults.cs`, `LauncherKeys.cs`, settings and XAML add Ctrl+digit activation and a compatibility switch.
+  `Hints.cs`, `FeatureCatalog.cs` and `HelpSearch.cs` add independent reminders and F1’s What’s new section.
+  Added `WorkspaceDiscoveryTests.cs` and updated feature and plugin tests. Fixed a stale error surviving reopen.
+  All 1,997 Release tests passed. An isolated WPF host covered bare and app pickers, `#3`, `#@3`, `#@free`,
+  free moves, follow and stay, a changed preview, F1, Ctrl+2 and its workspace compatibility setting.
+  Physical input checks are outstanding.
+- **Open on a free workspace**. Added `@free` and an application Ctrl+K action in `Matching.cs`,
+  `Search*.cs`, `ActionKits.cs`, `ActionContract.cs` and `MainWindow.*`. `FreeWorkspaces.cs` and `Actions.cs`
+  select and recheck the destination, reserve it during launch and support Shift to stay. Added F1 examples
+  and Present mode captions in `FeatureCatalog.cs`, `LauncherKeys.cs` and `MainWindow.Presentation.cs`.
+  Covered by `FreeWorkspaceTests.cs`, `ActionTests.cs` and a WPF check with simulated GlazeWM and app launches.
+  Physical monitor checks remain open.
+- **Deployed Present mode at home.** Updated GlazeLauncher.exe, DLL and symbols and restarted through GlazeWM
+  and the existing supervisor. All 13 published files matched the Release build. Verified `present`, `preview keys`
+  and `hide keys` in the running launcher with the mode off. The live smoke check passed with UI, test window
+  and index file probes skipped. Physical input, actual captions and sharing still need a demo.
+- **Present mode implementation.** `Present*.cs`, `MainWindow.*`, actions and providers now separate safe captions
+  from personal details, use actual handlers, correlate plugin outcomes and cap the visible stack. Updated the
+  tray, App wiring, search, F1, Settings and tests. Added pause, clear, replay, preview, private view, presets,
+  display safeguards and optional Zebar notifications. Verified with the Release suite and a separate WPF host
+  using fake input. Physical checks remain open.
+- **Present mode audit.** Added [findings](audits/present-mode.md) and [replay cases](audits/present-mode-replay.md).
+  The 132 selected tests passed. The replay exposed additional cases for the next implementation pass.
+  No runtime changes.
 - **Deployed the audit and discovery changes at home.** Published the Release x64 launcher, verified
   the installed files and restarted through GlazeWM and the existing supervisor. Confirmed both
   `turn off` and `turn on` on the running F1 screen, including state badges and descriptions.

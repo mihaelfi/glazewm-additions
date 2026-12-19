@@ -63,7 +63,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
     IEnumerable<ProviderResult> ISearchProvider.Search(SearchContext context)
     {
         var config = Volatile.Read(ref _config);
-        if (context.Query.WorkspaceToken is not null) return [];
+        if (context.Query.WorkspaceToken is not null &&
+            (config.Search.Scope != "tabs" || config.Search.Mode != PluginSearchMode.Push)) return [];
         bool own = context.Scope == config.Scope.Scope;
         if (!context.IsHome || own) _host.Touch(PluginId);
         return config.Search.Mode == PluginSearchMode.Push ? SearchPushed(context, config) : SearchQuery(context, config, own);
@@ -79,6 +80,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         for (int i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
+            if (context.Query.WorkspaceToken is not null && (row.Type.Extends != PluginBase.Url ||
+                !row.Type.WindowActions || PluginWindows.Resolve(row.Item.Window, context.Wm) is null)) continue;
             var key = UsageKey(row.Item);
             if (context.IsHome && !context.ListAll && !context.Recents.ContainsKey(key)) continue;
             var profile = profiles?.GetValueOrDefault(row.Instance.Order);
@@ -457,6 +460,9 @@ internal static class PluginActions
                 focus = await host.InvokeAsync(row, searchId, action.Id, shift, query);
             },
             Shortcut: action.Shortcut, Flags: flags,
+            // A trusted local identifier for the default tab focus action. Never expose plugin text to the overlay.
+            Id: searchId == "tabs" && action.FocusWindow && action.Id == (row.Type.Default ?? row.Type.Actions.FirstOrDefault()?.Id)
+                ? "plugin.switchTab" : null,
             ConfirmTitle: action.Confirm ? action.ConfirmTitle ?? ConfirmText.Again(action.Title.ToLowerInvariant()) : null,
             Glance: action.Glance, Detail: action.Detail,
             Then: () => focus is not null || action.FocusWindow ? FocusAsync(focus ?? row.Item.Window, ctx, services) : Task.CompletedTask);
@@ -550,7 +556,7 @@ internal static class PluginActions
                 () => actions.MoveWindow(window, here, follow: true), Detail: detail, UsageWorkspace: here, Id: "tab.bringHere"));
         yield return ("url.moveTo", new ResultAction("Move window to workspace", Glyphs.Move, null, Hint: "Ctrl+1‒9", Detail: detail, Id: "tab.moveTo",
             Children: () => ActionKits.WorkspaceSlots(ctx.Wm, "Move window to workspace", window.WorkspaceName,
-                (target, follow) => actions.MoveWindow(window, target, follow))));
+                (target, follow) => actions.MoveWindow(window, target, follow))) { MoveSource = window });
     }
 
     private static string? WindowActionId(ResultAction action) => action.Id switch

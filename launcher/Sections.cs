@@ -25,7 +25,7 @@ internal static class Scopes
     /// favorites; Files (<c>?</c>) files, folders, the shortcut folders' contents and typed paths.</summary>
     public static readonly IReadOnlyList<ScopeChip> List =
     [
-        new(SearchScope.All, "All", null, "Apps, windows, files…   * any order   @3 → ws 3", "", []),
+        new(SearchScope.All, "All", null, "Apps, windows, files…   * any order   @ workspaces", "", []),
         new(SearchScope.Apps, "Apps", '.', "Search apps…", "apps", [ResultKind.App], LooseHint: true),
         new(SearchScope.Windows, "Open windows", '<', "Search open windows and tabs…", "windows and tabs",
             [ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab], LooseHint: true, Empty: "No windows open (GlazeWM lists them)"),

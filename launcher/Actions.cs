@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace GlazeLauncher;
 
 /// <summary>The things result actions do: launch, focus, move, close, or run a command.</summary>
-internal sealed class Actions
+internal sealed partial class Actions
 {
     private static readonly TimeSpan PendingTimeout = TimeSpan.FromSeconds(15);
 
@@ -67,11 +67,13 @@ internal sealed class Actions
     /// <summary>Runs one of a result's actions, then records the pick (<paramref name="where"/>: the query, scope and rank it
     /// was picked at, for the learned order and the pick log) only when it worked: an action that throws, or that was
     /// declined or found its target gone (<see cref="ActionOutcome"/>), teaches nothing.</summary>
-    public async Task Run(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
+    public async Task<RunOutcome> Run(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where = null)
     {
-        if (action.Run is null) return;
+        if (action.Run is null) return RunOutcome.Cancelled;
         Log.Info($"action {item.Kind}");
-        if (await Attempt(item, action) == RunOutcome.Succeeded) Commit(item, action, wm, where);
+        var result = await Attempt(item, action);
+        if (result == RunOutcome.Succeeded) Commit(item, action, wm, where);
+        return result;
     }
 
     internal enum RunOutcome { Succeeded, Cancelled, Failed }
@@ -157,15 +159,37 @@ internal sealed class Actions
     private static long WorkspaceNumber(string? name) => long.TryParse(name, out long n) ? n : long.MaxValue;
 
     /// <summary>Starts the app and sends its next new window to a workspace.</summary>
-    public async Task LaunchOn(AppEntry app, string workspace, bool follow)
+    public async Task LaunchOn(AppEntry app, string workspace, bool follow, bool requireFree = false)
     {
+        var before = _glaze.Snapshot;
+        var existing = requireFree ? before.Windows.Select(w => w.Handle).ToHashSet() : null;
         bool IsApp(WmWindow w) =>
-            app.MatchIds.Overlaps(_identity.For(w)) || (TerminalShells.For(w)?.Ids is { } shell && app.MatchIds.Overlaps(shell));
-        lock (_pending) _pending.Add(new PendingLaunch(IsApp, app.Name, workspace, follow, DateTime.UtcNow + PendingTimeout));
-        // Following: switch first so the window opens in place; the pending move is a fallback for
-        // apps that take long to start, or if focus wandered off in the meantime.
-        if (follow && _glaze.IsConnected) await TryCommand($"focus --workspace {workspace}");
-        Launch(app);
+            (existing is null || !existing.Contains(w.Handle)) &&
+            (app.MatchIds.Overlaps(_identity.For(w)) || (TerminalShells.For(w)?.Ids is { } shell && app.MatchIds.Overlaps(shell)));
+        var pending = new PendingLaunch(IsApp, app.Name, workspace, follow, DateTime.UtcNow + PendingTimeout);
+        lock (_pending)
+        {
+            if (requireFree && (!_glaze.IsConnected || !FreeWorkspaces.Available(before, workspace) || Reserved(workspace)))
+                throw new ActionFailedException("The workspace is no longer free");
+            _pending.RemoveAll(p => p.Deadline < DateTime.UtcNow);
+            _pending.Add(pending);
+        }
+        try
+        {
+            // Following: switch first. The pending move also handles slow starts and focus changes.
+            if (follow && _glaze.IsConnected)
+            {
+                bool focused = await TryCommand($"focus --workspace {workspace}");
+                if (requireFree && !focused) throw new ActionFailedException("Could not switch to the free workspace");
+            }
+            if (requireFree && !_glaze.IsConnected) throw new ActionFailedException("GlazeWM disconnected");
+            Launch(app);
+        }
+        catch
+        {
+            lock (_pending) _pending.Remove(pending);
+            throw;
+        }
     }
 
     /// <summary>
@@ -184,10 +208,12 @@ internal sealed class Actions
         await open();
     }
 
+    internal Action<string> OpenApplication { get; init; } = OpenShellItem;
+
     public void Launch(AppEntry app)
     {
         Log.Info("launch app");
-        OpenShellItem(app.IconPath);
+        OpenApplication(app.IconPath);
     }
 
     internal const int ErrorCancelled = 1223; // ERROR_CANCELLED: the UAC prompt was declined

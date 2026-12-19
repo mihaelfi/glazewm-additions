@@ -25,13 +25,14 @@ internal enum KeyCommand
     Right,
     ActionsBack,
     RunRow,
+    RunResult,
     ViewImage,
 }
 
 /// <summary>The launcher's state a key depends on. <paramref name="ImageRow"/>: the selected result is a clipboard
 /// image.</summary>
 internal readonly record struct KeyState(bool InActions, bool Browsing, bool QueryEmpty, bool CaretAtEnd, bool InScope, bool EmacsKeys,
-    bool ImageRow = false);
+    bool ImageRow = false, bool NumberedResults = false);
 
 /// <summary>One key (or chord) and the command it runs when <paramref name="When"/> holds. <paramref name="AnyMods"/>: the
 /// modifiers don't matter (↑, Enter, Esc); otherwise Ctrl and Shift must be exactly <paramref name="Mods"/>, and Alt is
@@ -170,6 +171,12 @@ internal static class LauncherKeys
     public static readonly LauncherKey ActionsBack = new("actions.back", "Back out of the action list (in an empty box)",
         [Any(Key.Left, KeyCommand.ActionsBack, s => s.InActions && s.QueryEmpty)], Shown: ["←"], Footer: "← back");
 
+    public static readonly LauncherKey RunResult = new("results.number", "Hold Ctrl to number results, then press a digit (when Numbered results is on)",
+        [.. Enumerable.Range(0, 10).SelectMany(d => new[] { Key.D0 + d, Key.NumPad0 + d })
+            .SelectMany(key => new[] { ModifierKeys.Control, ModifierKeys.Control | ModifierKeys.Shift }
+                .Select(mods => new KeyBinding(key, mods, KeyCommand.RunResult, s => s.NumberedResults && !s.InActions, NoAlt: true)))],
+        Shown: ["Ctrl+1–9", "Ctrl+0"]);
+
     /// <summary>Ctrl+1…9 / Ctrl+0 inside the action list (number-pad digits too, with or without Shift).</summary>
     public static readonly LauncherKey RunRow = new("actions.row", "In the actions: run row N (Shift: its Shift variant)",
         [.. Enumerable.Range(0, 10).SelectMany(d => new[]
@@ -193,7 +200,7 @@ internal static class LauncherKeys
     /// <summary>The order <c>HandleKey</c> tries them in (the first match wins).</summary>
     internal static readonly LauncherKey[] Handled =
         [EmacsDown, EmacsUp, Escape, Settings, Help, BrowseSort, BrowseUp, BrowseWiden, Select, Scope, Tab, BackToAll, Page, Run, Actions, Right,
-            ActionsBack, RunRow, ViewImage];
+            ActionsBack, RunRow, RunResult, ViewImage];
 
     /// <summary>What <paramref name="key"/> does in <paramref name="state"/>; <see cref="KeyCommand.None"/> when the
     /// table has nothing (a Ctrl chord then goes to the selected result's actions; anything else to the search box).</summary>
@@ -214,7 +221,7 @@ internal static class LauncherKeys
         Shown: [Words(Chords.Alternate)]);
     public static readonly LauncherKey Stay = new("chord.stay", "Stay on this workspace, or open in a new window", [], Shown: ["Shift+Enter"]);
     public static readonly LauncherKey Admin = new("chord.admin", "Run as administrator", [], Shown: [Words(Chords.Admin)]);
-    public static readonly LauncherKey Workspace = new("chord.workspace", "Send to workspace N (Shift: stay here)", [], Shown: ["Ctrl+0–9"]);
+    public static readonly LauncherKey Workspace = new("chord.workspace", "Send to workspace N when Numbered results is off (Shift stays here)", [], Shown: ["Ctrl+0–9"]);
     public static readonly LauncherKey Close = new("chord.close", "Close the selected window", [], Shown: [Words(Chords.Close)]);
     public static readonly LauncherKey Remove = new("chord.remove", "Remove it from a list: a clipboard entry, or a home screen row from Recent", [], Shown: ["Ctrl+Del"]);
     public static readonly LauncherKey CopyMain = new("chord.copy", "Copy the result's path, address or value (no text selected in the box)", [],
@@ -232,7 +239,9 @@ internal static class LauncherKeys
     public static readonly LauncherKey Loose = new("syntax.loose",
         "Loose search: any word order, looser matching (type * first, also after a scope's prefix)", [], Shown: [Query.LoosePrefix.ToString()]);
     public static readonly LauncherKey FrontWindow = new("syntax.front",
-        "Actions for the window that was in front (type # first; #3 ↵ moves it to workspace 3)", [], Shown: [FrontWindowSource.Prefix.ToString()]);
+        "Actions for the window that was in front (type # first, #@ to choose, #3 or #@3 to move, #@free for empty)", [], Shown: [FrontWindowSource.Prefix.ToString()]);
+    public static readonly LauncherKey FreeWorkspace = new("syntax.free",
+        "Open an app or a new window on a free workspace on this monitor (Shift to stay here)", [], Shown: ["@free"]);
     public static readonly LauncherKey OnWorkspace = new("syntax.workspace",
         "Open the result on workspace N, or move a window there (type @3 after the text)", [], Shown: ["@N"]);
     public static readonly LauncherKey WebSearch = new("syntax.web", "Search the web for the text (type ?? first)", [], Shown: ["??"]);
@@ -249,6 +258,7 @@ internal static class LauncherKeys
         yield return Stay;
         yield return Admin;
         yield return Actions;
+        yield return RunResult;
         yield return Workspace;
         yield return RunRow;
         yield return Checklist;
@@ -274,6 +284,7 @@ internal static class LauncherKeys
         yield return Loose;
         yield return FrontWindow;
         yield return OnWorkspace;
+        yield return FreeWorkspace;
         yield return WebSearch;
         yield return Path;
         yield return BackToAll;

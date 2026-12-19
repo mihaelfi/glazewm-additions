@@ -61,6 +61,7 @@ public partial class MainWindow
     /// <summary>→ on a folder: list its items in place of the results; the search box filters them.</summary>
     private void OpenFolder(string path)
     {
+        Explain("Browse folder");
         if (!Browsing)
         {
             _browseSavedQuery = QueryBox.Text;
@@ -77,6 +78,7 @@ public partial class MainWindow
     /// which doesn't index the network). The % scope's paths go back to All, where typed paths are.</summary>
     private void CompletePath(string path)
     {
+        Explain("Complete folder path");
         if (!Browsing && _scope is not (SearchScope.All or SearchScope.Files) && _available.Contains(SearchScope.All))
         {
             SetScope(SearchScope.All, path);

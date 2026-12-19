@@ -319,7 +319,7 @@ public sealed class ActionTests : IDisposable
     {
         var list = ActionKits.App(_actions, App(), [], Context());
 
-        Assert.Equal(["Open", "Open on workspace", "Run as administrator", "Open file location"], Titles(list));
+        Assert.Equal(["Open", "Open on workspace", "Run as administrator", "Open file location", "Open on a free workspace"], Titles(list));
         Assert.Equal("Open on ws 11", list[0].Glance);
         Assert.Equal("Ctrl+1‒9", list[1].Hint);
         Assert.True(list[1].IsSubmenu);
@@ -333,7 +333,7 @@ public sealed class ActionTests : IDisposable
         var two = ActionKits.App(_actions, App(), [TestData.Window("e", "editor"), TestData.Window("f", "editor")], Context());
 
         Assert.Equal(["Switch to its window", "Open new window", "Open on workspace", "Bring to this workspace",
-            "Move to workspace", "Run as administrator", "Open file location"], Titles(one));
+            "Move to workspace", "Run as administrator", "Open file location", "Open new window on a free workspace"], Titles(one));
         Assert.Equal("Switch to ws 12", one[0].Glance);
         Assert.Null(one[0].Shortcut);
         Assert.Equal(KeyChord.CtrlEnter, one[1].Shortcut);

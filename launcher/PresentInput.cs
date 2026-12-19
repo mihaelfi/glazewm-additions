@@ -77,6 +77,16 @@ internal sealed class KeyTracker
 /// <summary>A mouse button pressed down, at screen pixel (X, Y).</summary>
 internal enum MouseButton { Left, Right, Middle }
 
+internal interface IPresentInput
+{
+    bool Mouse { get; set; }
+    bool MouseAvailable { get; }
+    event Action<bool>? Reinstalled;
+    bool Start();
+    void Stop();
+    void Reinstall();
+}
+
 /// <summary>
 /// Present mode's low-level keyboard (<c>WH_KEYBOARD_LL</c>) and mouse (<c>WH_MOUSE_LL</c>) hooks, on one thread of their
 /// own with a message loop, installed only while present mode is on. A hook procedure only posts the event to that
@@ -84,7 +94,7 @@ internal enum MouseButton { Left, Right, Middle }
 /// after the key has already gone on to its window: present mode never adds input lag, and Windows never drops the hook
 /// for being slow. Key events are never logged.
 /// </summary>
-internal sealed class InputHooks : IDisposable
+internal sealed class InputHooks : IDisposable, IPresentInput
 {
     private const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     private const int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
@@ -101,7 +111,7 @@ internal sealed class InputHooks : IDisposable
     private Thread? _thread;
     private uint _threadId;
     private IntPtr _keyboardHook, _mouseHook;
-    private volatile bool _mouse;
+    private volatile bool _mouse, _stopping;
 
     /// <param name="onChord">A recognised press (on the hook thread; keep it quick).</param>
     /// <param name="onClick">A mouse button went down (on the hook thread), while <see cref="Mouse"/> is on.</param>
@@ -113,6 +123,8 @@ internal sealed class InputHooks : IDisposable
         _mouseProc = MouseProc;
     }
 
+    public event Action<bool>? Reinstalled;
+    public bool MouseAvailable => _mouseHook != IntPtr.Zero;
     public bool Running => _thread is not null;
 
     /// <summary>Whether the mouse hook is wanted (the click ripple). Changing it reinstalls the hooks.</summary>
@@ -132,13 +144,14 @@ internal sealed class InputHooks : IDisposable
     {
         if (_thread is not null) return true;
         bool ok = false;
+        _stopping = false;
         _started.Reset();
         _thread = new Thread(() =>
         {
             _threadId = Native.GetCurrentThreadId();
             ok = Install();
             _started.Set();
-            if (!ok) return;
+            if (!ok || _stopping) { Uninstall(); return; }
             while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
             {
                 try { Handle(msg); }
@@ -148,7 +161,7 @@ internal sealed class InputHooks : IDisposable
         })
         { IsBackground = true, Name = "present-mode input" };
         _thread.Start();
-        _started.Wait(TimeSpan.FromSeconds(5));
+        if (!_started.Wait(TimeSpan.FromSeconds(5))) { Stop(); return false; }
         if (!ok)
         {
             _thread.Join(1000);
@@ -162,6 +175,7 @@ internal sealed class InputHooks : IDisposable
     {
         var thread = _thread;
         if (thread is null) return;
+        _stopping = true;
         PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         thread.Join(2000);
         _thread = null;
@@ -225,7 +239,7 @@ internal sealed class InputHooks : IDisposable
                 break;
             case WM_APP_REINSTALL:
                 Uninstall();
-                Install();
+                Reinstalled?.Invoke(Install());
                 break;
         }
     }

@@ -49,11 +49,13 @@ internal static class ActionKits
     /// <summary>Actions for an application. <paramref name="running"/> are its open windows; <paramref name="hidden"/> the
     /// ones its app hid (tray apps), offered only when none is open.</summary>
     public static IReadOnlyList<ResultAction> App(Actions actions, AppEntry app, IReadOnlyList<WmWindow> running, ActionContext ctx,
-        IReadOnlyList<WmWindow>? hidden = null)
+        IReadOnlyList<WmWindow>? hidden = null, bool freeWorkspace = false)
     {
-        var list = new List<ResultAction>(5);
+        var list = new List<ResultAction>(6);
         var here = ctx.Wm.FocusedWorkspace?.Name;
-        if (ctx.TargetWorkspace is { } target)
+        var free = actions.OpenOnFree(app, ctx.Wm, running.Count > 0 || hidden is { Count: > 0 });
+        if (freeWorkspace) list.Add(free);
+        else if (ctx.TargetWorkspace is { } target)
         {
             var label = ctx.Wm.LabelFor(target);
             list.Add(new ResultAction($"Open on workspace {label}", Glyphs.Move, () => actions.LaunchOn(app, target, follow: true),
@@ -114,6 +116,8 @@ internal static class ActionKits
         if (app.TargetPath is { } path && Actions.CanShowInExplorer(path))
             list.Add(new ResultAction("Open file location", Glyphs.Location, () => { Actions.ShowInExplorer(path); return Task.CompletedTask; },
                 Detail: path, Flags: ActionFlags.NoUsage, Id: "app.location"));
+        // Preserve the existing numbered rows in the default menu, including Run as administrator.
+        if (!freeWorkspace) list.Add(free);
         return list;
     }
 
@@ -142,7 +146,7 @@ internal static class ActionKits
 
         list.Add(new ResultAction("Move to workspace", Glyphs.Move, null, Hint: "Ctrl+1‒9", Id: "window.moveTo",
             Children: () => WorkspaceSlots(ctx.Wm, "Move to workspace", window.WorkspaceName,
-                (ws, follow) => actions.MoveWindow(window, ws, follow))));
+                (ws, follow) => actions.MoveWindow(window, ws, follow))) { MoveSource = window });
 
         if (exePath is not null && Actions.CanShowInExplorer(exePath))
             list.Add(new ResultAction("Open file location", Glyphs.Location, () => { Actions.ShowInExplorer(exePath); return Task.CompletedTask; },
@@ -246,7 +250,7 @@ internal static class ActionKits
         if (window is not null)
             list.Add(new ResultAction("Move to workspace", Glyphs.Move, null, Hint: "Ctrl+1‒9", Id: "window.moveTo",
                 Children: () => WorkspaceSlots(wm, "Move to workspace", window.WorkspaceName,
-                    (ws, follow) => actions.MoveWindow(window, ws, follow))));
+                    (ws, follow) => actions.MoveWindow(window, ws, follow))) { MoveSource = window });
 
         if (front.Explorer is { } explorer) list.AddRange(ExplorerFront(explorer));
         // A review page and its local checkout, both ways (W6; only with the user's review links).
@@ -488,7 +492,7 @@ internal static class ActionKits
                 Detail: detail, UsageWorkspace: bringHere, Id: "tab.bringHere"));
         // Ctrl+1‒9 move its window as on a window result (and select the tab there); Shift stays here.
         list.Add(new ResultAction(moveTitle, Glyphs.Move, null, Detail: detail, Hint: "Ctrl+1‒9", Id: "tab.moveTo",
-            Children: () => WorkspaceSlots(ctx.Wm, moveTitle, host.WorkspaceName, MoveTo)));
+            Children: () => WorkspaceSlots(ctx.Wm, moveTitle, host.WorkspaceName, MoveTo)) { MoveSource = host });
         if (url is not null)
             list.Add(new ResultAction(inferredUrl ? "Copy URL (guessed from History)" : "Copy URL", Glyphs.Copy,
                 () => { Actions.CopyText(url); return Task.CompletedTask; }, Detail: url, Flags: ActionFlags.NoUsage, Id: "tab.copyUrl"));

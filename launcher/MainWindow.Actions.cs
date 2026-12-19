@@ -46,6 +46,7 @@ public partial class MainWindow
         if (InActionMode) return;
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
+        Explain("Open actions", new KeyChord(Key.K, ModifierKeys.Control));
         KeysTipUsed();
         // The search box becomes the filter, so the "@N" context is captured now for rebuilding the list.
         OpenActionsFor(item, CurrentContext(), QueryBox.Text, "");
@@ -55,6 +56,8 @@ public partial class MainWindow
     /// text. Back (Esc, or ← with an empty filter) returns to All with an empty box.</summary>
     private void OpenFrontActions(string filter, string savedQuery = "")
     {
+        if (PrivateView) return;
+        Explain("This window actions", prefix: "#");
         var item = _front?.Item(_wm) ?? FrontWindowSource.NoneItem();
         LoadIcon(item);
         OpenActionsFor(item, new ActionContext(_wm, null), savedQuery, filter);
@@ -90,7 +93,7 @@ public partial class MainWindow
         _actionItem = item;
         _savedQuery = savedQuery;
         _levels.Clear();
-        _levels.Add(new ActionLevel(item.Title, () => _search.ActionsFor(item, context)).Load());
+        _levels.Add(new ActionLevel(item.Title, () => PrivateView ? item.Actions(context) : _search.ActionsFor(item, context)).Load());
 
         Results.Visibility = Visibility.Collapsed;
         ActionList.Visibility = Visibility.Visible;
@@ -224,6 +227,11 @@ public partial class MainWindow
             }
             rows = built.Select((action, i) => new ActionRow(action, i == 0 && !action.IsInert, null)).ToList();
         }
+        else if (top && WorkspacePicker.FilterActions(_actions, _wm, level.Actions,
+            _actionItem?.Id.StartsWith("front:", StringComparison.Ordinal) == true, filter) is { } targets)
+        {
+            rows = targets.Select(a => new ActionRow(a, false, null)).ToList();
+        }
         else if (filter.Length == 0)
         {
             rows = level.Actions.Select((action, i) => new ActionRow(action, top && i == 0, null)).ToList();
@@ -289,6 +297,8 @@ public partial class MainWindow
         }
         var parts = new List<string> { row.Action.IsSubmenu ? "↵ or → open" : "↵ run" };
         if (row.Action.Shifted is { } shifted) parts.Add("Shift+↵ " + shifted.Title);
+        if (_levels.Count == 1 && QueryBox.Text.Length == 0 && WorkspacePicker.MoveMenu(_levels[0].Actions) is not null)
+            parts.Insert(1, "@ workspaces   @free next empty");
         if (ActionList.Items.Count > 1) parts.Add(LauncherKeys.RowHint);
         // ← only goes back with an empty box; in a text-entry level it moves the caret otherwise.
         parts.Add(QueryBox.Text.Length == 0 ? LauncherKeys.BothBackHint : LauncherKeys.BackHint);
@@ -302,12 +312,14 @@ public partial class MainWindow
         if (action.IsInert) return;
         if (action.BrowseFolder is { } folder)
         {
+            Explain("Browse folder");
             BrowseFromActions(action, folder);
             return;
         }
         if (action.IsSubmenu)
         {
             if (!InActionMode) return;
+            Explain(PresentCaptions.Action(item, action), action.Shortcut);
             OpenSubmenu(action);
             return;
         }
@@ -319,6 +331,7 @@ public partial class MainWindow
             {
                 if (_armed is not null) _armed.IsArmed = false;
                 _armed = row;
+                Explain("Press again to confirm");
                 row.IsArmed = true;
                 UpdateFooter();
                 return;
@@ -327,28 +340,43 @@ public partial class MainWindow
 
         var wm = _wm;
         var where = PickFor(item);
-        HintUsed(Hints.RetiredBy(action, viaShortcut: false));
-        ResultRun?.Invoke(item, action);
+        var hint = Hints.RetiredBy(action, viaShortcut: false);
+        long invocation = 0;
+        if (Presenter is { Active: true } && !item.Id.StartsWith("present:", StringComparison.Ordinal)
+            && (item.Id != CommandSearchProvider.PresentCommand.UsageKey || action.Id == "present.configure"))
+        {
+            var title = PresentCaptions.Action(item, action);
+            if (InActionMode && _trigger is { Vk: >= '0' and <= '9' } digit)
+                title = $"Action {(digit.Vk == '0' ? 10 : digit.Vk - '0')} · {title}";
+            invocation = Explain(title, action.Shortcut ?? new KeyChord(Key.Enter, ModifierKeys.None),
+                waiting: action.Flags.HasFlag(ActionFlags.WaitForReply));
+        }
         if (action.Flags.HasFlag(ActionFlags.WaitForReply))
         {
-            await ExecuteWaiting(item, action, wm, where);
+            bool success = await ExecuteWaiting(item, action, wm, where);
+            if (success) HintUsed(hint);
+            Presenter?.Complete(invocation, success);
             return;
         }
         if (action.Flags.HasFlag(ActionFlags.KeepOpen))
         {
-            await _actions.Run(item, action, wm, where);
+            var result = await _actions.Run(item, action, wm, where);
+            if (result == Actions.RunOutcome.Succeeded) HintUsed(hint);
+            Presenter?.ReportFailure(invocation, result);
             if (IsVisible) AfterKeepOpen(action);
             return;
         }
         HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), "ran action");
-        await _actions.Run(item, action, wm, where);
+        var outcome = await _actions.Run(item, action, wm, where);
+        if (outcome == Actions.RunOutcome.Succeeded) HintUsed(hint);
+        Presenter?.ReportFailure(invocation, outcome);
     }
 
-    /// <summary>A plugin's action: the launcher stays open until the plugin answers (at most 1.5 s, see PluginHost). Then it
+    /// <summary>The launcher stays open while a plugin replies or a local action checks its target. Then it
     /// closes and runs <see cref="ResultAction.Then"/> (focus the plugin's window), or stays open; a failure is shown on
     /// the row for a few seconds. Closing the launcher meanwhile (Esc) stops waiting. The pick is recorded once it all
     /// worked: not for a failure, a wait the user closed, or a follow-up that failed.</summary>
-    private async Task ExecuteWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
+    private async Task<bool> ExecuteWaiting(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where)
     {
         item.EnterHint = "working…";
         long version = _openVersion;
@@ -357,15 +385,15 @@ public partial class MainWindow
         if (error is not null)
         {
             if (same) ShowRowError(item.Id, error);
-            return;
+            return false;
         }
         if (action.Flags.HasFlag(ActionFlags.KeepOpen))
         {
             _actions.Commit(item, action, wm, where);
             if (same) AfterKeepOpen(action);
-            return;
+            return true;
         }
-        if (!same) return;
+        if (!same) return false;
         HideLauncher(restoreFocus: action.Flags.HasFlag(ActionFlags.RestoreFocus), "ran action");
         if (action.Then is { } then)
         {
@@ -374,11 +402,12 @@ public partial class MainWindow
             catch (Exception e)
             {
                 Log.Info($"after failed ({e.GetType().Name})");
-                return;
+                return false;
             }
-            if (outcome.Failed || outcome.Declined) return;
+            if (outcome.Failed || outcome.Declined) return false;
         }
         _actions.Commit(item, action, wm, where);
+        return true;
     }
 
     private (string Id, string Text)? _rowError;
@@ -487,12 +516,19 @@ public partial class MainWindow
         if (Results.SelectedItem is ResultItem { OpensActions: true } && modifiers == ModifierKeys.None) { OpenActions(); return; }
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
+        // An expiring reservation can change the next free slot between the preview and Enter.
+        if (actions[0].Id is "app.free" or "window.free" && _footerActions?.FirstOrDefault() is { Id: "app.free" or "window.free" } shownFree
+            && shownFree.UsageWorkspace != actions[0].UsageWorkspace)
+        {
+            ShowRowError(item.Id, "Free workspace changed. Check the new destination.");
+            return;
+        }
         var chord = KeyChord.From(Key.Enter, modifiers);
         var chosen = chord.Modifiers == ModifierKeys.None ? null : ResultAction.Find(actions, chord, allowConfirm: false);
         chosen ??= chord.Modifiers.HasFlag(ModifierKeys.Shift) && actions[0].Shifted is { } stay ? stay : actions[0];
         // An action that needs confirming: the first Enter arms the row, the second runs it.
         if (chosen.IsInert) return;
-        if (!_confirm.Press(item, chosen)) { UpdateFooter(); return; }
+        if (!_confirm.Press(item, chosen)) { Explain("Press again to confirm"); UpdateFooter(); return; }
         _ = Execute(item, chosen, null, confirmed: true);
     }
 
@@ -531,7 +567,7 @@ internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matc
     public bool IsInert => action.IsInert;
 
     public string ShortcutLabel => action.IsSubmenu
-        ? (action.Hint is { } hint ? hint + "  ›" : "›")
+        ? (action.Hint is { } hint ? (hint == "Ctrl+1‒9" ? "@" : hint) + "  ›" : "›")
         : action.IsInert ? ""
         // Ctrl+digit labels are left out: in this list Ctrl+N runs row N, shown by the number on the left.
         : Join(action.Shortcut is { } chord && !IsCtrlDigit(chord) ? chord.Label : null, action.AlsoShortcut?.Label)
@@ -550,7 +586,7 @@ internal sealed class ActionRow(ResultAction action, bool isDefault, int[]? matc
 
     /// <summary>What a screen reader reads for this row (<see cref="Spoken.Action"/>).</summary>
     public string AccessibleName => Spoken.Action(TitleText.Text, IsArmed ? "" : Detail,
-        action.IsSubmenu ? action.Hint ?? "" : ShortcutLabel, action.IsSubmenu, IsInert);
+        action.IsSubmenu ? action.Hint == "Ctrl+1‒9" ? "@" : action.Hint ?? "" : ShortcutLabel, action.IsSubmenu, IsInert);
 
     public bool IsArmed
     {

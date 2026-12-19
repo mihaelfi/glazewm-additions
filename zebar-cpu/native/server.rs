@@ -142,9 +142,11 @@ enum Endpoint {
     StartTimer,
     ClearTimer,
     ProcessWindows,
+    PresentWorkspace,
+    PresentWindow,
 }
 
-const ENDPOINTS: [(&str, Endpoint); 12] = [
+const ENDPOINTS: [(&str, Endpoint); 14] = [
     ("/history", Endpoint::History),
     ("/cpu/processes", Endpoint::CpuProcesses),
     ("/memory/processes", Endpoint::MemoryProcesses),
@@ -157,6 +159,8 @@ const ENDPOINTS: [(&str, Endpoint); 12] = [
     ("/timer/start", Endpoint::StartTimer),
     ("/timer/clear", Endpoint::ClearTimer),
     ("/process/windows", Endpoint::ProcessWindows),
+    ("/present/workspace", Endpoint::PresentWorkspace),
+    ("/present/window", Endpoint::PresentWindow),
 ];
 
 impl Endpoint {
@@ -164,6 +168,32 @@ impl Endpoint {
         ENDPOINTS.iter().find(|(known, _)| *known == path).map(|(_, endpoint)| *endpoint)
     }
 }
+
+/// Best effort. The launcher creates these session-local events only when captions are enabled.
+/// Never open a handle named by a request. Tests must not signal a real presentation.
+#[cfg(not(test))]
+fn present(endpoint: Endpoint) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+    use windows::core::w;
+
+    let name = match endpoint {
+        Endpoint::PresentWorkspace => w!("Local\\GlazeLauncher.Bar.Workspace"),
+        Endpoint::PresentWindow => w!("Local\\GlazeLauncher.Bar.Window"),
+        Endpoint::StartTimer => w!("Local\\GlazeLauncher.Bar.Timer"),
+        _ => return,
+    };
+    // SAFETY: static UTF-16 names, valid handle closed once after SetEvent.
+    unsafe {
+        if let Ok(handle) = OpenEventW(EVENT_MODIFY_STATE, false, name) {
+            let _ = SetEvent(handle);
+            let _ = CloseHandle(handle);
+        }
+    }
+}
+
+#[cfg(test)]
+fn present(_: Endpoint) {}
 
 pub fn route(
     method: &str,
@@ -228,7 +258,14 @@ pub fn route(
             if let Err(status) = result {
                 return Ok(Reply::error(status));
             }
+            if endpoint == Endpoint::StartTimer {
+                present(endpoint);
+            }
             serde_json::to_vec(&state.timer.active)?
+        }
+        Endpoint::PresentWorkspace | Endpoint::PresentWindow => {
+            present(endpoint);
+            b"null".to_vec()
         }
         Endpoint::ProcessWindows => {
             // `?pid=…&started=…` (Unix ms, from a process row). 400 for a malformed request, 410 when that process
@@ -405,6 +442,15 @@ mod tests {
 
     fn json(reply: &Reply) -> Value {
         serde_json::from_slice(reply.body.as_deref().expect("a JSON body")).unwrap()
+    }
+
+    #[test]
+    fn presentation_signals_are_closed_and_payload_free() {
+        let mut fixture = fixture();
+        for path in ["/present/workspace", "/present/window"] {
+            assert_eq!(json(&post(&mut fixture, path, "private")), Value::Null);
+        }
+        assert_eq!(post(&mut fixture, "/present/private", ""), Reply::bare(404));
     }
 
     #[test]

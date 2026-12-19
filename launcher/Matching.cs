@@ -7,11 +7,15 @@ namespace GlazeLauncher;
 /// The <c>*</c> isn't part of <paramref name="Text"/>.</summary>
 internal readonly record struct Query(string Text, string? WorkspaceToken, bool Loose = false)
 {
+    // A separate flag keeps the literal word "free" out of GlazeWM workspace names and commands.
+    public bool FreeWorkspace { get; init; }
+
     private static readonly Regex Target = new(@"(?:^|\s)@(\d{1,2})(?=\s|$)", RegexOptions.Compiled);
+    private static readonly Regex FreeTarget = new(@"(?:^|\s)@free(?=\s|$)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public const char LoosePrefix = '*';
 
-    private static readonly Regex LeadingTarget = new(@"^\s*@\d{1,2}\s+", RegexOptions.Compiled);
+    private static readonly Regex LeadingTarget = new(@"^\s*@(?:\d{1,2}|free)\s+", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The search box's text made loose: <c>*</c> before the words (after a leading "@N "). Unchanged when it
     /// already is. The scope prefix is never in the box (it became the chip), so it stays.</summary>
@@ -22,13 +26,21 @@ internal readonly record struct Query(string Text, string? WorkspaceToken, bool 
         return target.Success ? target.Value + LoosePrefix + raw[target.Length..].TrimStart() : LoosePrefix + raw.TrimStart();
     }
 
-    public static Query Parse(string raw)
+    public static Query Parse(string raw) => Parse(raw, allowFree: true);
+
+    public static Query Parse(string raw, bool allowFree)
     {
         var m = Target.Match(raw);
+        bool free = false;
+        if (allowFree && !m.Success && raw.Contains('@'))
+        {
+            m = FreeTarget.Match(raw);
+            free = m.Success;
+        }
         var text = m.Success ? (raw[..m.Index] + " " + raw[(m.Index + m.Length)..]).Trim() : raw.Trim();
         bool loose = text.Length > 0 && text[0] == LoosePrefix && !text.StartsWith("*.", StringComparison.Ordinal);
         if (loose) text = text[1..].TrimStart();
-        return new Query(text, m.Success ? m.Groups[1].Value : null, loose);
+        return new Query(text, !free && m.Success ? m.Groups[1].Value : null, loose) { FreeWorkspace = free };
     }
 }
 

@@ -318,10 +318,11 @@ internal sealed class ClipboardSearchProvider(ClipboardHistory history, Clipboar
     {
         const ActionFlags Flags = ActionFlags.NoUsage | ActionFlags.RestoreFocus;
         ResultAction Copy(string title, bool plain, string? hint) => new(title, CopyGlyph,
-            () => { paster.Copy(c => SetClipboard(c, entry, plain)); return Task.CompletedTask; }, Hint: hint, Flags: Flags);
+            () => { paster.Copy(c => SetClipboard(c, entry, plain)); return Task.CompletedTask; }, Hint: hint, Flags: Flags,
+            Id: plain ? "clipboard.copyPlain" : "clipboard.copy");
         ResultAction Paste(string title, bool plain, ResultAction copy, KeyChord? shortcut, string? glance) => new(title, PasteGlyph,
             () => paster.PasteAsync(c => SetClipboard(c, entry, plain), previousWindow()), Shortcut: shortcut, Shifted: copy,
-            Flags: Flags, Glance: glance);
+            Flags: Flags, Glance: glance, Id: plain ? "clipboard.pastePlain" : "clipboard.paste");
 
         List<ResultAction> pastes;
         if (!entry.IsRich)

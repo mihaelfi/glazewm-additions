@@ -36,13 +36,25 @@ internal static class HelpSearch
 
     public static List<ResultItem> Rows(IReadOnlyList<FeatureDefinition> features, FeatureContext context, string text,
         ResultKind? selected, Func<IReadOnlyList<PluginStatus>>? plugins = null, LauncherSettings? settings = null,
-        bool? presenting = null)
+        bool? presenting = null, string? presentationStatus = null)
     {
         var rows = new List<ResultItem>();
         var typed = text.Trim();
-        if (typed.Length == 0)
+        var words = typed.ToLowerInvariant().Replace("’", "").Replace("'", "");
+        bool news = words is "whats new" or "what is new" or "new features" || words.StartsWith("whats new ", StringComparison.Ordinal);
+        if (typed.Length == 0 || news)
         {
-            rows.Add(KeysRow());
+            if (!news) rows.Add(KeysRow());
+            var query = words.StartsWith("whats new ", StringComparison.Ordinal) ? words[10..].Trim() : "";
+            if (settings is not null || news)
+            {
+                var ids = new[] { Hints.Free, Hints.MoveFree, Hints.Picker, Hints.Numbers }
+                    .Where(id => news || !settings!.Home.SeenHints.Contains(id)).Select(id => Hints.All[id].Feature).ToHashSet();
+                var latest = features.Where(f => ids.Contains(f.Id) && (news || f.StateIn(context).State != FeatureState.Disabled)).ToList();
+                if (query.Length > 0) latest = WordSearch(latest, query).Features;
+                if (latest.Count > 0) rows.AddRange([ResultItem.Header("What’s new"), .. latest.Select(f => Row(f, context))]);
+                if (news) return rows;
+            }
             var byId = features.ToDictionary(f => f.Id);
             var suggested = SuggestedFor(selected).Select(id => byId.GetValueOrDefault(id)).OfType<FeatureDefinition>()
                 .Where(f => f.StateIn(context).State != FeatureState.Disabled).Take(4).ToList();
@@ -61,7 +73,8 @@ internal static class HelpSearch
                 Id = RowPrefix + feature.Id, HelpFeature = feature, Title = choice.Label,
                 Subtitle = choice.Description ?? feature.Summary, Glyph = Areas[FeatureCategory.Settings].Glyph,
                 // Shortcut keycaps and the state badge occupy the same column.
-                Badge = on switch { true => "On", false => "Off", null => "" },
+                Badge = choice.Control == "PresentOn" && presentationStatus is not null ? presentationStatus :
+                    on switch { true => "On", false => "Off", null => "" },
                 UsageKey = "", Actions = _ => [],
             });
         }
@@ -74,6 +87,10 @@ internal static class HelpSearch
         if (direct is { } link)
         {
             var feature = SettingFeature(features, context, link);
+            // Retain the Present feature identity for direct requests, with the more specific destination.
+            if (link.Control == "PresentRipple" && features.FirstOrDefault(f => f.Id == "settings.present") is { } present)
+                feature = present with { Title = link.Title, Summary = "Highlight mouse clicks during a demo",
+                    Route = new FeatureRoute.LauncherSetting(link.Control) };
             listed.Add(feature.Id);
             rows.Add(Row(feature, context));
         }

@@ -235,6 +235,18 @@ public sealed class PluginTests : IDisposable
         // The extension lists only url.copy as built-ins; the window's actions still come (they're not "built-ins" of url).
         var moves = PluginActions.WindowBuiltins(tab, item, new ActionContext(wm, null), services).Select(a => a.Action.Id).ToList();
         Assert.Equal(["tab.bringHere", "tab.moveTo"], moves);
+        using var usage = TestData.Usage(_dir);
+        using var preferences = TestData.Settings(_dir);
+        var engine = new SearchEngine([], usage, TestData.Aliases(preferences), preferences) { Launcher = services.Actions };
+        var row = new ResultItem
+        {
+            Id = "docs", Title = "Docs", UsageKey = "tab:docs", Kind = ResultKind.Tab,
+            Actions = ctx => PluginActions.WindowBuiltins(tab, item, ctx, services).Select(pair => pair.Action).ToList(),
+        };
+        var target = engine.ActionsFor(row, new(wm, "13"))[0];
+        Assert.Equal("tab.moveToTarget", target.Id);
+        Assert.Equal("13", target.Shifted?.UsageWorkspace);
+        Assert.Equal("window.free", engine.ActionsFor(row, new(wm, null) { FreeWorkspace = true })[0].Id);
         Assert.Empty(PluginActions.WindowBuiltins(d.Types[1], item, new ActionContext(wm, null), services));
         Assert.Empty(PluginActions.WindowBuiltins(tab, item with { Window = null }, new ActionContext(wm, null), services));
     }

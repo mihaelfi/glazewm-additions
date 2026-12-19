@@ -94,7 +94,9 @@ internal static class SettingLinks
     public static IEnumerable<(SettingLink Link, bool? On)> BrowseSwitches(string query, SettingLink? direct,
         LauncherSettings? settings, bool? presenting)
     {
-        if (query.Length is < 6 or > 160) return [];
+        if (query.Length is < 3 or > 160) return [];
+        if (CommandSearchProvider.PresentCommand.Words!.Contains(Normalize(query)))
+            return [(Names["Present mode"], presenting)];
         string text = Normalize(query);
         foreach (var verb in Requests)
         {

@@ -9,12 +9,60 @@ public partial class SettingsWindow
     private PresentMode? _present;
 
     /// <summary>Present mode turned on or off elsewhere (the tray menu).</summary>
-    internal void RefreshPresentMode() => Dispatcher.BeginInvoke(() => PresentOn.IsChecked = _present?.IsOn == true);
+    internal void RefreshPresentMode() => Dispatcher.BeginInvoke(() =>
+    {
+        RefreshSpeaker();
+        LoadPresentDisplays(_settings.Current.PresentMode);
+    });
+
+    private void RefreshSpeaker()
+    {
+        PresentOn.IsChecked = _present?.IsOn == true;
+        PresentPause.IsEnabled = _present?.IsOn == true;
+        PresentPause.Content = _present?.Paused == true ? "Resume" : "Pause";
+        PresentClear.IsEnabled = PresentReplay.IsEnabled = _present?.Active == true;
+        PresentHealth.Text = _present?.Status + _present?.ShortcutStatus;
+    }
+
+    private void PresentPause_Click(object sender, RoutedEventArgs e) => _present?.Pause(!_present.Paused);
+    private void PresentClear_Click(object sender, RoutedEventArgs e) => _present?.Clear();
+    private void PresentReplay_Click(object sender, RoutedEventArgs e) => _present?.Replay();
+    private void PresentPreview_Click(object sender, RoutedEventArgs e) => PresentSample.Text = _present?.Preview();
+    private void PresentTeaching_Click(object sender, RoutedEventArgs e) => SavePresent(p => p.Teaching = PresentTeaching.IsChecked == true);
+    private void PresentBar_Click(object sender, RoutedEventArgs e) => SavePresent(p => p.BarActions = PresentBar.IsChecked == true);
+    private void PresentStrict_Click(object sender, RoutedEventArgs e) => SavePresent(p => p.StrictDisplay = PresentStrict.IsChecked == true);
+    private void PresentPrivate_Click(object sender, RoutedEventArgs e) => SavePresent(p => p.PrivateView = PresentPrivate.IsChecked == true);
+    private void PresentAlignment_Click(object sender, RoutedEventArgs e) => SavePresent(p =>
+        p.Alignment = p.Alignment switch { "left" => "center", "center" => "right", _ => "left" });
+    private void PresentPauseKey_Click(object sender, RoutedEventArgs e) => SavePresent(p =>
+        p.PauseKey = p.PauseKey switch { "" => "Ctrl+Shift+F9", "Ctrl+Shift+F9" => "Ctrl+Shift+F10", "Ctrl+Shift+F10" => "Ctrl+Shift+F11", _ => "" });
+    private void PresentCompact_Click(object sender, RoutedEventArgs e) => SavePresent(p =>
+    {
+        p.Size = PresentModeSettings.Small;
+        p.MaxLines = 1;
+        p.IdleSeconds = 2;
+        p.KeepUntilNextKey = p.Teaching = false;
+    });
+    private void PresentLesson_Click(object sender, RoutedEventArgs e) => SavePresent(p =>
+    {
+        p.Size = PresentModeSettings.Large;
+        p.MaxLines = 3;
+        p.IdleSeconds = 6;
+        p.KeepUntilNextKey = false;
+        p.Teaching = true;
+    });
 
     private void LoadPresent()
     {
         var p = _settings.Current.PresentMode;
-        PresentOn.IsChecked = _present?.IsOn == true;
+        RefreshSpeaker();
+        PresentSample.Text = "";
+        PresentTeaching.IsChecked = p.Teaching;
+        PresentStrict.IsChecked = p.StrictDisplay;
+        PresentBar.IsChecked = p.BarActions;
+        PresentPrivate.IsChecked = p.PrivateView;
+        PresentAlignment.Content = "Align " + p.Alignment;
+        PresentPauseKey.Content = "Pause key · " + (p.PauseKey == "" ? "Off" : p.PauseKey);
         PresentOn.IsEnabled = _present is not null;
         PresentPosition.Content = p.Position == PresentModeSettings.Top ? "Top" : "Bottom";
         PresentSize.Content = p.Size switch { PresentModeSettings.Small => "Small", PresentModeSettings.Large => "Large", _ => "Medium" };
@@ -49,7 +97,7 @@ public partial class SettingsWindow
         PresentDisplays.SelectedItem = rows.FirstOrDefault(r => Equals(r.Value, selected));
         _loadingDisplays = false;
         PresentDisplayNote.Text = missing
-            ? "That display isn't connected, so present mode follows focus until it's back."
+            ? p.StrictDisplay ? "Reconnect this display or choose another before resuming." : "That display isn't connected, so present mode follows focus until it's back."
             : displays.Count == 0 ? "Windows didn't list the displays; present mode follows focus." : "";
     }
 

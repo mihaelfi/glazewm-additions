@@ -70,6 +70,10 @@ public partial class MainWindow : Window
 
         Deactivated += (_, _) => OnDeactivated();
         PreviewKeyDown += OnPreviewKeyDown;
+        PreviewKeyUp += (_, e) =>
+        {
+            if (e.Key is Key.LeftCtrl or Key.RightCtrl) ShowResultNumbers(false);
+        };
         // GlazeWM swallows its hotkey's key-downs but not the key-ups: one here means the user let go.
         PreviewKeyUp += (_, _) => _signalGate.KeyReleased(DateTime.UtcNow);
         _shellIndex.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible) Refresh(keepSelection: true); });
@@ -88,9 +92,6 @@ public partial class MainWindow : Window
 
     /// <summary>Ctrl+, : the app opens the settings window (which hides the launcher).</summary>
     public event Action? SettingsRequested;
-
-    /// <summary>A result's action is about to run (UI thread): present mode shows what Enter did.</summary>
-    internal event Action<ResultItem, ResultAction>? ResultRun;
 
     /// <summary>A text-entry level's rows have new data (Open with › Choose an app… got indexed .exe files): rebuild
     /// them, keeping the selected row. Safe from any thread.</summary>
@@ -312,6 +313,7 @@ public partial class MainWindow : Window
     public void HideLauncher(bool restoreFocus, string reason = "closed")
     {
         if (_hiding || !IsVisible) return;
+        ShowResultNumbers(false);
         _hiding = true;
         Log.Info($"hidden ({reason})");
         var timing = new ShowTiming();
@@ -325,6 +327,8 @@ public partial class MainWindow : Window
             Hide();
             timing.Step("hide");
             _confirm.Cancel();
+            _rowErrorTimer?.Stop();
+            _rowError = null;
             // Help's frame and whatever it came over are dropped: the next open starts fresh.
             if (InHelp) LeaveHelp(restore: false);
             CloseActions();

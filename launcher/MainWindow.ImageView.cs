@@ -21,6 +21,8 @@ public partial class MainWindow
     internal async void OpenImageView(ClipboardPreviewTarget target)
     {
         if (!IsVisible || _hiding || target.Full is not { } load) return;
+        if (PrivateView) return;
+        Explain("View image", new KeyChord(Key.Space, ModifierKeys.None));
         long request = ++_imageViewRequest;
         System.Windows.Media.ImageSource? image;
         try { image = await Task.Run(load); }

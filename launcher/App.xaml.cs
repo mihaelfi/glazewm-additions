@@ -343,7 +343,8 @@ public partial class App : Application
     {
         if (msg != Native.WM_HOTKEY) return IntPtr.Zero;
         int id = wParam.ToInt32();
-        if (id == HotkeyId) _window?.Toggle();
+        if (id == PresentMode.PauseHotkeyId && _present is { } presenter) presenter.Pause(!presenter.Paused);
+        else if (id == HotkeyId) _window?.Toggle();
         else if (id == KeysHotkeyId) _window?.ToggleKeys();
         else if (id is >= FocusSlotHotkeyBase and <= FocusSlotHotkeyBase + 9) _ = _workspaces?.FocusSlot(id - FocusSlotHotkeyBase);
         else if (id is >= MoveSlotHotkeyBase and <= MoveSlotHotkeyBase + 9) MoveSlot(id - MoveSlotHotkeyBase);
@@ -357,7 +358,8 @@ public partial class App : Application
     {
         // Scripts send query: and key: by the hundred (Smoke-Check, measurements): a log line each was a file write per
         // keystroke on the UI thread.
-        if (!command.StartsWith("query:", StringComparison.Ordinal) && !command.StartsWith("key:", StringComparison.Ordinal))
+        if (!command.StartsWith("query:", StringComparison.Ordinal) && !command.StartsWith("key:", StringComparison.Ordinal)
+            && !command.StartsWith("present:", StringComparison.Ordinal))
             Log.Info($"command: {command}");
         switch (command)
         {
@@ -383,6 +385,11 @@ public partial class App : Application
             case "recentWindows": _window?.ShowScope(SearchScope.Windows); break;
             // The search result requests the displayed end state. The tray and CLI can also toggle.
             case "present": _present?.Toggle(); break;
+            case "present:pause": _present?.Pause(true); break;
+            case "present:resume": _present?.Pause(false); break;
+            case "present:clear": _present?.Clear(); break;
+            case "present:replay": _present?.Replay(fromLauncher: true); break;
+            case "present:preview": _present?.Preview(); break;
             case "present:on" or "present:off": _present?.SetOn(command.EndsWith("on")); break;
             case var pk when pk.StartsWith("present:key:", StringComparison.Ordinal): _present?.DebugPress(pk[12..]); break;
             case var pc when pc.StartsWith("present:click:", StringComparison.Ordinal) && pc[14..].Split(',') is [var px, var py]

@@ -21,7 +21,7 @@ public partial class MainWindow
         // Help searches the feature catalog; "#", "??" and the prefixes are just characters there.
         if (InHelp) { RenderHelp(); return; }
         // "#" typed first in All: the actions of the window that was in front (FrontWindow.cs).
-        if (_scope == SearchScope.All && !InActionMode && !Browsing && _front is { Enabled: true }
+        if (_scope == SearchScope.All && !InActionMode && !Browsing && !PrivateView && _front is { Enabled: true }
             && QueryBox.Text.Length > 0 && QueryBox.Text[0] == FrontWindowSource.Prefix)
         {
             OpenFrontActions(QueryBox.Text[1..]);
@@ -48,7 +48,10 @@ public partial class MainWindow
         else Refresh(keepSelection: false);
     }
 
-    private Query CurrentQuery => Query.Parse(QueryBox.Text);
+    private bool SupportsWorkspacePicker => !PrivateView && !Browsing && !InActionMode &&
+        _scope is SearchScope.All or SearchScope.Apps or SearchScope.Windows or SearchScope.Tabs;
+
+    private Query CurrentQuery => Query.Parse(QueryBox.Text, allowFree: SupportsWorkspacePicker);
 
     /// <summary>The "loose" chip next to the workspace chip: on while the query starts with <c>*</c>.</summary>
     private void UpdateLooseChip() =>
@@ -82,7 +85,7 @@ public partial class MainWindow
     /// window in front).</summary>
     private PickContext? PickFor(ResultItem item)
     {
-        if (Browsing) return null;
+        if (Browsing || item.WorkspaceChoice) return null;
         var rows = _rows;
         int index = rows.IndexOf(item);
         if (index < 0) return null;
@@ -105,6 +108,11 @@ public partial class MainWindow
 
         UpdateScopeStrip();
         var query = CurrentQuery;
+        string subject = "", filter = "";
+        bool picker = SupportsWorkspacePicker && WorkspacePicker.TrySuffix(QueryBox.Text, out subject, out filter)
+            && query.WorkspaceToken is null && !query.FreeWorkspace
+            && (subject.Length > 0 || _scope == SearchScope.All);
+        if (picker) query = Query.Parse(subject);
         // Keep a selection the user moved; the first row follows the new results. Right after the query changed, a
         // refresh (a provider answering late) keeps the selected row even when it's the first, so the row the user
         // sees selected is the one Enter runs; an automatic "Try *…" hint gives way to real results (SelectionTracker).
@@ -113,7 +121,22 @@ public partial class MainWindow
         var hold = TopHold.For(keepSelection, keepSelection && _selection.Moved, _topId, _topText, query.Text, _topScope == _scope, _alternativeId);
         if (query.WorkspaceToken is not null) HintUsed(Hints.OnWorkspace);
         if (query.Text.StartsWith("??", StringComparison.Ordinal)) HintUsed(Hints.WebSearch);
-        var items = _search.Search(query, _wm, _scope, hold);
+        // In All prefer launching an app over moving a similarly named window, including partial names.
+        // Explicit < and ^ keep the window or tab selected before the space and @.
+        var searchScope = picker && _scope == SearchScope.All && subject.Length > 0 ? SearchScope.Apps : _scope;
+        var items = PrivateView ? _search.PublicCommands(query, _wm) : picker && subject.Length == 0
+            ? WorkspacePicker.Rows(_actions, _wm, null, filter) : _search.Search(query, _wm, searchScope, hold);
+        if (picker && subject.Length > 0)
+        {
+            var owner = items.FirstOrDefault(i => i.Id == (previous?.WorkspaceOwnerId ?? previous?.Id))
+                ?? items.FirstOrDefault(i => !i.IsHeader && !i.NotDefault && i.ScopeLink is null && !i.IsHint);
+            if (owner is not null)
+            {
+                try { items = WorkspacePicker.Rows(_actions, _wm, owner, filter); }
+                catch (Exception e) { Log.Info($"workspace picker failed ({e.GetType().Name})"); items = []; }
+            }
+            else items = _search.Search(CurrentQuery, _wm, _scope);
+        }
         (_topId, _alternativeId, _topText, _topScope) = (_search.LastTopId, _search.LastAlternativeId, query.Text, _scope);
         if (query.Text.Length == 0) _trace.Reset();
         _trace.Add(query.Text, _topId);
@@ -122,6 +145,12 @@ public partial class MainWindow
 
         ShowRows(items);
         int chosen = _selection.Choose(items, previous, keepSelection);
+        if (previous?.WorkspaceOwnerId is { } ownerId && !picker && (query.FreeWorkspace || query.WorkspaceToken is not null)
+            && _rows.IndexOf(ownerId) is >= 0 and var restored)
+        {
+            chosen = restored;
+            _selection.UserMoved();
+        }
         if (chosen >= 0)
         {
             Results.SelectedIndex = chosen;
@@ -134,7 +163,10 @@ public partial class MainWindow
         if (keepSelection) _confirm.Carry(Results.SelectedItem as ResultItem);
         else _confirm.Cancel();
 
-        if (query.WorkspaceToken is { } token)
+        if (PrivateView) ShowTarget("Private view", TargetStyle.Plain);
+        else if (items.FirstOrDefault()?.WorkspaceChoice == true) ShowTarget("Workspace", TargetStyle.Target);
+        else if (query.FreeWorkspace) ShowTarget("@free", TargetStyle.Target);
+        else if (query.WorkspaceToken is { } token)
             ShowTarget("→ ws " + _wm.LabelFor(_wm.ResolveWorkspace(token)), TargetStyle.Target);
         else if (_glaze.IsConnected)
             ShowTarget("ws " + (_wm.FocusedWorkspace?.Label ?? "?"), TargetStyle.Current);
@@ -158,6 +190,8 @@ public partial class MainWindow
     {
         StopSelectionMotion();
         _rows.Show(rows);
+        if (_numbered.Count > 0 || Keyboard.Modifiers == ModifierKeys.Control)
+            ShowResultNumbers(Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
         Results.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -247,7 +281,7 @@ public partial class MainWindow
     {
         item = Results.SelectedItem as ResultItem;
         if (item is null) return [];
-        try { return _search.ActionsFor(item, CurrentContext()); }
+        try { return PrivateView ? item.Actions(CurrentContext()) : _search.ActionsFor(item, CurrentContext()); }
         catch (Exception e)
         {
             Log.Info($"actions for {item.Kind} failed ({e.GetType().Name})");
@@ -255,8 +289,12 @@ public partial class MainWindow
         }
     }
 
-    private ActionContext CurrentContext() =>
-        new(_wm, CurrentQuery.WorkspaceToken is { } token ? _wm.ResolveWorkspace(token) : null) { Query = Browsing ? null : QueryBox.Text };
+    private ActionContext CurrentContext()
+    {
+        var query = CurrentQuery;
+        return new(_wm, query.WorkspaceToken is { } token ? _wm.ResolveWorkspace(token) : null)
+            { Query = Browsing ? null : QueryBox.Text, FreeWorkspace = query.FreeWorkspace };
+    }
 
     private void UpdateFooter()
     {
@@ -275,7 +313,7 @@ public partial class MainWindow
     private void UpdateDiscoveryButtons()
     {
         bool on = DiscoveryButtonsOn;
-        ThisWindowButton.Visibility = on && _front is { Enabled: true } ? Visibility.Visible : Visibility.Collapsed;
+        ThisWindowButton.Visibility = on && !PrivateView && _front is { Enabled: true } ? Visibility.Visible : Visibility.Collapsed;
         HelpButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ActionsButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (!on) return;
@@ -293,17 +331,28 @@ public partial class MainWindow
         if (_scope == SearchScope.Files && !InActionMode && !Browsing && FileStatus?.Invoke(CurrentQuery.Text) is { } status)
             Footer.Text = status + "   " + Footer.Text;
         // One hint where there's room (the footer leaves out its last parts first), never over a confirmation or an error.
-        if (!InHelp && !InActionMode && _settings?.Current is { } current && _confirm.Armed is null && _rowError is null
+        if (!PrivateView && !InHelp && !InActionMode && _settings?.Current is { } current && _confirm.Armed is null && _rowError is null
             && Hints.For(current.Home, QueryBox.Text, Results.SelectedItem as ResultItem, _footerActions,
-                current.Search.Providers.WebSearch) is { } hint)
-            Footer.Text += "   " + hint;
+                current.Search.Providers.WebSearch, ResultNumbersOn && _rows.Count > 1, _scope is SearchScope.Windows or SearchScope.Tabs) is { } hint)
+        {
+            // Put new shortcuts immediately after Enter, before the footer starts dropping optional parts.
+            int split = Footer.Text.IndexOf("   ", StringComparison.Ordinal);
+            Footer.Text = split > 0 && (hint.StartsWith("@free") || hint.StartsWith("Hold Ctrl"))
+                ? Footer.Text.Insert(split, "   " + hint) : Footer.Text + "   " + hint;
+        }
     }
 
-    /// <summary>A hint's feature was used: the hint retires for good (<c>home.seenHints</c>).</summary>
+    /// <summary>Save at most one date per hint per day. No search text is stored.</summary>
     private void HintUsed(string? id)
     {
-        if (id is null || _settings is not { } settings || settings.Current.Home.SeenHints.Contains(id)) return;
-        if (settings.Update(s => s.Home.SeenHints.Add(id))) Log.Info($"hints: '{id}' used, retired");
+        if (PrivateView || id is null || _settings is not { } settings) return;
+        int day = Hints.Today;
+        if (settings.Current.Home.HintDays.GetValueOrDefault(id) == day) return;
+        settings.Update(s =>
+        {
+            if (!s.Home.SeenHints.Contains(id)) s.Home.SeenHints.Add(id);
+            s.Home.HintDays[id] = day;
+        });
     }
 
     /// <summary>The file index's note for a text (<see cref="FileSearchProvider.StatusFor"/>); set by the app.</summary>
@@ -337,6 +386,24 @@ public partial class MainWindow
         }
         var actions = SelectedActions(out var item);
         _footerActions = actions;
+        if (item?.WorkspaceChoice == true && actions.FirstOrDefault() is { } choice)
+        {
+            ShowEnterHint(item, choice.IsInert ? null : choice);
+            Footer.Text = choice.IsInert ? choice.Detail + "   ↑ ↓ choose workspace" :
+                "↵ " + (choice.Shifted is null ? "switch" : "follow   Shift+↵ stay here") + "   ↑ ↓ choose workspace   @free next empty";
+            return;
+        }
+        if (actions.FirstOrDefault() is { Id: "app.free" or "window.free" } free && item?.WorkspaceChoice != true)
+        {
+            if (free.IsInert)
+            {
+                ShowTarget("@free", TargetStyle.Plain);
+                ShowEnterHint(item, null);
+                Footer.Text = free.Detail + "   Ctrl+K for other actions";
+                return;
+            }
+            ShowTarget($"@free → ws {free.UsageWorkspace}", TargetStyle.Target);
+        }
         if (item is not null && ReferenceEquals(item, _confirm.Armed))
         {
             item.EnterHint = "";
@@ -347,7 +414,7 @@ public partial class MainWindow
         if (item is { OpensActions: true } && actions.Count > 0)
         {
             item.EnterHint = "↵ Actions";
-            Footer.Text = "↵ actions" + (actions[0].Id == "window.moveTo" ? "   Ctrl+1‒9 move to workspace" : "") + "   " + LauncherKeys.CloseHint;
+            Footer.Text = "↵ actions" + (actions[0].Id == "window.moveTo" ? ResultNumbersOn ? "   #@ choose workspace" : "   Ctrl+1‒9 move to workspace" : "") + "   " + LauncherKeys.CloseHint;
             return;
         }
         if (item is null || actions.Count == 0)
@@ -357,6 +424,7 @@ public partial class MainWindow
             {
                 (SearchScope.All, 0) => Scopes.HomeFooter(_available, _search.PluginScopes(), _front?.Enabled == true,
                     _settings?.Current.Search.Providers.WebSearch == true),
+                _ when CurrentQuery.FreeWorkspace => "No matching " + scopeName + " result   " + LauncherKeys.CloseHint,
                 (SearchScope.All, _) when CurrentQuery.WorkspaceToken is { } ws =>
                     $"Nothing here opens on ws {_wm.LabelFor(_wm.ResolveWorkspace(ws) ?? ws)}: apps, windows, tabs, files, folders, favorites and settings pages can   {LauncherKeys.CloseHint}",
                 (SearchScope.All, _) => $"No matches   {LooseHint}{LauncherKeys.CloseHint}",
@@ -376,7 +444,8 @@ public partial class MainWindow
         {
             if (action.IsInert) continue; // e.g. "Run as administrator" on a Store app: listed in Ctrl+K with the reason
             if (action.Shortcut is { } chord) parts.Add($"{chord.Label} {action.Title}");
-            else if (action.IsSubmenu && action.Hint is { } hint) parts.Add($"{hint} {action.Title}");
+            else if (action.IsSubmenu && action.Hint is { } hint)
+                parts.Add(ResultNumbersOn && hint == "Ctrl+1‒9" ? "@ choose workspace" : $"{hint} {action.Title}");
             else if (action.Children is { } children && !action.Flags.HasFlag(ActionFlags.NoShortcuts))
             {
                 // A submenu without a summary hint (Open shell ›): list its own shortcuts.

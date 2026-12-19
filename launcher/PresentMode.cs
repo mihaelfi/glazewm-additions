@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Threading;
 
 namespace GlazeLauncher;
@@ -25,8 +24,67 @@ internal sealed class PresentMode
     private readonly LineQueue _queue = new(PresentModeSettings.DefaultMaxLines);
     private readonly OutcomeTracker _outcomes = new();
     private readonly DispatcherTimer _idle;
-    private readonly Dictionary<string, string> _appNames = new(StringComparer.OrdinalIgnoreCase);
-    private InputHooks? _hooks;
+    internal const int PauseHotkeyId = 0x4C33;
+    internal IntPtr HotkeyWindow { get; init; }
+    private string _registered = "";
+    private volatile bool _paused;
+    private int _epoch, _rebuild;
+    private long _invocation;
+    private PresentHit? _last, _beforeLauncher;
+    private PresentModeSettings? _applied;
+    private bool _preview, _missing, _keyboardFailed;
+    private readonly List<(EventWaitHandle Signal, RegisteredWaitHandle Wait)> _bar = [];
+
+    // Session-local, payload-free signals. Zebar cannot supply captions, IDs or commands.
+    private void WatchBar()
+    {
+        bool watch = Active && _settings.Current.PresentMode.BarActions;
+        if (watch == (_bar.Count > 0)) return;
+        foreach (var (signal, wait) in _bar)
+        {
+            wait.Unregister(null);
+            signal.Dispose();
+        }
+        _bar.Clear();
+        if (!watch) return;
+        foreach (var (id, caption) in new[] { ("Workspace", "Switch workspace"), ("Window", "Focus window"), ("Timer", "Start timer") })
+        {
+            try
+            {
+                var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\GlazeLauncher.Bar." + id);
+                var wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
+                {
+                    int epoch = Volatile.Read(ref _epoch);
+                    _dispatcher.BeginInvoke(() =>
+                    {
+                        if (Active && epoch == _epoch && _bar.Any(b => b.Signal == signal))
+                            Accepted(caption, default, source: PresentSource.Zebar);
+                    });
+                }, null, Timeout.Infinite, false);
+                _bar.Add((signal, wait));
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+            {
+                Log.Info("present mode: bar signal unavailable");
+            }
+        }
+    }
+    public bool Paused => _paused;
+    public bool Active => _on && !_paused;
+    public bool PrivateView => _on && _settings.Current.PresentMode.PrivateView;
+    internal IReadOnlyList<PresentLine> Lines => _queue.Lines;
+    public bool Teaching => _settings.Current.PresentMode.Teaching;
+    private bool MouseFailed => Active && _hooks is { Mouse: true, MouseAvailable: false };
+    public string StateLabel => _keyboardFailed ? "Unavailable" : !_on ? "Off" :
+        _missing ? "No display" : Paused ? "Paused" : MouseFailed ? "Keys only" : "On";
+    public string Status => _keyboardFailed ? "Keyboard unavailable. Turn on to retry."
+        : _missing ? "Selected display missing. Reconnect it or choose another display."
+        : !_on ? "Off" : _paused ? "Paused" : MouseFailed ? "Presenting without click rings. Pause and resume to retry."
+        : "Presenting";
+    public string ShortcutStatus => _on && _settings.Current.PresentMode.PauseKey != _registered ? "  Pause shortcut unavailable." : "";
+    private IPresentInput? _hooks;
+    internal Func<Action<Chord>, Action<MouseButton, int, int>, IPresentInput> InputFactory { get; init; } =
+        (key, click) => new InputHooks(key, click);
     private PresentOverlay? _overlay;
     private PresentBadge? _badge;
     private ClickRipples? _ripples;
@@ -35,7 +93,6 @@ internal sealed class PresentMode
     private List<DisplayInfo> _displays = [];
     /// <summary>The chosen display's area while one is used (ripples only show there); null while following focus.</summary>
     private PixelRect? _fixedArea;
-    private (string Text, long At)? _lastRun;
 
     // Read on the hook thread.
     private volatile PresentCatalog _catalog = PresentCatalog.Empty;
@@ -65,13 +122,14 @@ internal sealed class PresentMode
         glaze.ConnectionChanged += connected =>
         {
             _connected = connected;
+            if (!connected) _mode = null;
             // A GlazeWM that (re)started installed its keyboard hook after ours, and it swallows the keys it binds.
             if (connected) _hooks?.Reinstall();
         };
         glaze.BindingModesChanged += modes => _mode = ActiveMode(modes, _settings.Current.GlazeSignalMode);
         glaze.EventReceived += type =>
         {
-            if (type == "user_config_changed" && _on) RebuildSoon();
+            if (type == "user_config_changed" && _on) dispatcher.BeginInvoke(RebuildSoon);
             if (type.StartsWith("monitor_", StringComparison.Ordinal) && _on) dispatcher.BeginInvoke(RestartDisplaysTimer);
         };
         glaze.SnapshotRefreshed += snapshot => { if (_on) dispatcher.BeginInvoke(() => OnSnapshot(snapshot)); };
@@ -103,84 +161,182 @@ internal sealed class PresentMode
     /// <summary>The launcher window was shown or hidden.</summary>
     public void LauncherVisibilityChanged(bool visible)
     {
+        if (visible) _beforeLauncher = _last;
         if (!visible) Interlocked.Exchange(ref _launcherHiddenAt, Environment.TickCount64);
         _launcherVisible = visible;
     }
 
-    /// <summary>The launcher ran a result's action (UI thread). Only the names of apps, windows (the app, never the
-    /// title), commands, keys and workspaces may show; never clipboard text, files, folders, tabs or plugin rows.</summary>
-    public void LauncherRan(ResultItem item, ResultAction action)
+    private void EnsureOverlay()
     {
-        if (!_on || !(_settings.Current.PresentMode.Outcome)) return;
-        var text = SafeName(item);
-        long now = Environment.TickCount64;
-        if (_outcomes.Waiting)
-        {
-            if (_outcomes.OnLauncherRun(text, now) is { } result) ShowOutcome(result.LineId, result.Text);
-        }
-        else if (text is not null) _lastRun = (text, now);
+        _overlay ??= new PresentOverlay(() => Motion.On(_settings.Current));
+        _displays = Displays.List();
+        _placedOn = null;
+        _overlay.Configure(_settings.Current.PresentMode);
+        _missing = MissingDisplay();
     }
 
-    internal static string? SafeName(ResultItem item)
-    {
-        var key = item.UsageKey;
-        if (key.StartsWith("app:", StringComparison.Ordinal) || key.StartsWith("cmd:", StringComparison.Ordinal)
-            || key.StartsWith("key:", StringComparison.Ordinal))
-            return item.Title;
-        if (key.StartsWith("win:", StringComparison.Ordinal)) return Capitalize(key["win:".Length..]);
-        return null;
-    }
+    private bool MissingDisplay() => _settings.Current.PresentMode.StrictDisplay &&
+        Displays.Resolve(_settings.Current.PresentMode.Display, _displays).Missing;
 
     private void TurnOn()
     {
-        var s = _settings.Current;
+        Clear();
+        EnsureOverlay();
+        _keyboardFailed = false;
+        _applied = _settings.Current.PresentMode;
+        _windowsShortcuts = _applied.WindowsShortcuts;
         _on = true;
-        _windowsShortcuts = s.PresentMode.WindowsShortcuts;
-        _mode = null;
-        RebuildSoon();
-        _overlay ??= new PresentOverlay(() => Motion.On(_settings.Current));
+        _paused = _missing;
         _badge ??= new PresentBadge();
         _ripples ??= new ClickRipples(() => Motion.On(_settings.Current));
-        _overlay.Configure(s.PresentMode);
-        _queue.MaxLines = s.PresentMode.MaxLines;
-        _displays = Displays.List();
-        _placedOn = null;
-        PlaceOnCurrentMonitor();
-        _hooks = new InputHooks(OnChord, OnClick);
-        _hooks.Mouse = s.PresentMode.ClickRipple;
-        bool hooked = _hooks.Start();
-        Log.Info(hooked ? "present mode: on (keyboard hook installed" + (s.PresentMode.ClickRipple ? ", mouse hook installed)" : ")")
-            : "present mode: on, but Windows refused the keyboard hook");
-        Notice(hooked ? "Present mode on" : "Present mode: Windows refused the keyboard hook");
+        if (!_missing) StartInput();
+        RegisterPause();
+    }
+
+    private void StartInput()
+    {
+        var hooks = InputFactory(OnChord, OnClick);
+        hooks.Mouse = _settings.Current.PresentMode.ClickRipple;
+        _hooks = hooks;
+        hooks.Reinstalled += ok => _dispatcher.BeginInvoke(() =>
+        {
+            if (_hooks != hooks) return;
+            if (!ok) KeyboardFailure();
+            else UpdateBadge();
+            Changed?.Invoke();
+        });
+        if (!hooks.Start()) { KeyboardFailure(); return; }
+        _paused = false;
+        WatchBar();
+        RebuildSoon();
+        Notice(MouseFailed ? "Presenting without click rings" : "Present mode on");
+        UpdateBadge();
+    }
+
+    private void KeyboardFailure()
+    {
+        TurnOff();
+        _keyboardFailed = true;
+        if (!_missing) Notice("Keyboard unavailable. Present mode off");
+    }
+
+    private void RegisterPause()
+    {
+        var key = _on ? _settings.Current.PresentMode.PauseKey : "";
+        if (_registered == key) return;
+        if (_registered.Length > 0) Native.UnregisterHotKey(HotkeyWindow, PauseHotkeyId);
+        _registered = "";
+        if (key.Length > 0 && HotkeyWindow != IntPtr.Zero &&
+            Native.RegisterHotKey(HotkeyWindow, PauseHotkeyId, Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT,
+                key switch { "Ctrl+Shift+F9" => 0x78, "Ctrl+Shift+F10" => 0x79, _ => 0x7A })) _registered = key;
     }
 
     private void TurnOff()
     {
-        _on = false;
+        _on = _paused = _missing = false;
+        _displaysTimer.Stop();
+        WatchBar();
         _hooks?.Stop();
         _hooks = null;
-        _outcomes.Cancel();
-        _lastRun = null;
-        Log.Info("present mode: off (hooks removed)");
+        RegisterPause();
+        Clear();
         _badge?.Hide();
-        Notice("Present mode off");
+        _overlay?.Hide();
+        Log.Info("present mode: off (hooks removed)");
+    }
+
+    public void Clear()
+    {
+        Interlocked.Increment(ref _epoch);
+        _invocation++;
+        _last = _beforeLauncher = null;
+        _preview = false;
         _idle.Stop();
-        _idle.Interval = TimeSpan.FromSeconds(1.2);
+        _queue.Clear();
+        _outcomes.Cancel();
+        _overlay?.Clear();
+        _ripples?.Close();
+    }
+
+    public void Pause(bool paused)
+    {
+        if (!_on || paused == _paused) return;
+        if (!paused) EnsureOverlay();
+        if (!paused && _missing) { Changed?.Invoke(); return; }
+        Clear();
+        if (paused)
+        {
+            _paused = true;
+            WatchBar();
+            _hooks?.Stop();
+            _hooks = null;
+            UpdateBadge();
+        }
+        else StartInput();
+        Changed?.Invoke();
+    }
+
+    private void UpdateBadge()
+    {
+        if (!_on || _missing) { _badge?.Hide(); return; }
+        _badge?.Status(_paused ? "PAUSED" : MouseFailed ? "KEYS ONLY" : "PRESENTING");
+        if (_placedOn is { } monitor) _badge?.PlaceOn(monitor);
+    }
+
+    public void Replay(bool fromLauncher = false)
+    {
+        if (!Active || (fromLauncher ? _beforeLauncher : _last) is not { } hit) return;
+        Clear();
+        OnHit(hit, replay: true);
+    }
+
+    public string Preview()
+    {
+        Clear();
+        EnsureOverlay();
+        if (_missing) { Pause(true); return Status; }
+        PlaceOnCurrentMonitor();
+        if (_placedOn is null) return "No display available";
+        _preview = true;
+        var p = _settings.Current.PresentMode;
+        var demo = new[] { ("Ctrl+K", "Open actions"), ("F1", "Open Help"), ("Alt+H", "Focus window left"),
+            ("Ctrl+U", "Previous result"), ("Esc", "Back to search"), ("Ctrl+C", "Copy selection"),
+            ("Alt+3", "Switch workspace"), ("Enter", "Switch tab") };
+        for (int i = 0; i < _queue.MaxLines; i++)
+        {
+            var (keys, title) = demo[i];
+            var chord = PresentKeys.Parse(keys.Split('+'))[0].Chord;
+            var (line, _, dropped) = _queue.Push(Caption(title, chord), Environment.TickCount64);
+            _overlay!.Add(line, dropped);
+        }
+        _idle.Interval = TimeSpan.FromSeconds(4);
         _idle.Start();
+        return $"Preview for 4 seconds · {p.Size} · {p.Position} {p.Alignment} · {_queue.MaxLines} of {p.MaxLines} lines";
     }
 
     /// <summary>Re-reads GlazeWM's config (only when it changed) and rebuilds the catalog, off the UI thread.</summary>
+    private (string?, string?, string?) _catalogInputs;
+    private (string?, string?, string?) CatalogInputs(LauncherSettings s) =>
+        (_launcherHotkey() ?? s.Hotkey, s.CheatSheetHotkey, s.GlazeSignalMode);
+
     private void RebuildSoon()
     {
         var s = _settings.Current;
+        _catalogInputs = CatalogInputs(s);
         var hotkey = _launcherHotkey();
+        int version = Interlocked.Increment(ref _rebuild);
         Task.Run(() =>
         {
             try
             {
-                _cache.Refresh(s.GlazeSignalMode);
-                _catalog = new PresentCatalog(_cache.Glaze, KeyCatalog.LauncherKeys(s, hotkey),
-                    s.PresentMode.WindowsShortcuts ? PresentCatalog.WindowsShortcuts : []);
+                lock (_cache)
+                {
+                    if (version != Volatile.Read(ref _rebuild)) return;
+                    _cache.Refresh(s.GlazeSignalMode);
+                    var catalog = new PresentCatalog(_cache.Glaze, KeyCatalog.LauncherKeys(s, hotkey),
+                        s.PresentMode.WindowsShortcuts ? PresentCatalog.WindowsShortcuts : []);
+                    if (version == Volatile.Read(ref _rebuild)) _catalog = catalog;
+                }
             }
             catch (Exception e) { Log.Error("present mode: catalog", e); }
         });
@@ -188,16 +344,31 @@ internal sealed class PresentMode
 
     private void Apply(LauncherSettings s)
     {
-        if (!_on) return;
-        _windowsShortcuts = s.PresentMode.WindowsShortcuts;
-        _overlay?.Configure(s.PresentMode);
-        _queue.Clear();
-        _queue.MaxLines = s.PresentMode.MaxLines;
-        if (_hooks is not null) _hooks.Mouse = s.PresentMode.ClickRipple;
-        _displays = Displays.List();
-        _placedOn = null;
-        PlaceOnCurrentMonitor();
-        RebuildSoon();
+        if (!_on || s != _settings.Current) return;
+        var p = s.PresentMode;
+        var old = _applied;
+        _applied = p;
+        WatchBar();
+        _windowsShortcuts = p.WindowsShortcuts;
+        if (old is null || old.Position != p.Position || old.Size != p.Size || old.Alignment != p.Alignment ||
+            old.Display != p.Display || old.StrictDisplay != p.StrictDisplay || old.MaxLines != p.MaxLines ||
+            old.PrivateView != p.PrivateView || old.Outcome != p.Outcome)
+        {
+            if (old?.Display != p.Display || old?.PrivateView != p.PrivateView) Clear();
+            if (!p.Outcome)
+            {
+                _outcomes.Cancel();
+                _invocation++;
+                foreach (var line in _queue.Lines) line.Outcome = null;
+            }
+            _overlay?.Configure(p);
+            OnDisplaysChanged();
+        }
+        if (old?.KeepUntilNextKey != p.KeepUntilNextKey || old?.IdleSeconds != p.IdleSeconds)
+            if (_queue.Lines.Count > 0 && !_preview) RestartIdle();
+        if (_hooks is not null) _hooks.Mouse = p.ClickRipple;
+        if (old?.PauseKey != p.PauseKey) { RegisterPause(); Changed?.Invoke(); }
+        if (old?.WindowsShortcuts != p.WindowsShortcuts || _catalogInputs != CatalogInputs(s)) RebuildSoon();
     }
 
     // ---- input (hook thread) ----------------------------------------------------------------------------------------
@@ -216,12 +387,13 @@ internal sealed class PresentMode
 
     private void OnChord(Chord chord)
     {
-        if (!_on) return;
+        int epoch = Volatile.Read(ref _epoch);
+        if (!Active) return;
         bool launcherOpen = LauncherCounts(_launcherVisible, Interlocked.Read(ref _launcherHiddenAt), Environment.TickCount64);
         var hit = _catalog.Match(chord, new PresentState(_mode, launcherOpen, _connected, _windowsShortcuts));
         // Anything the catalog doesn't know ends here: it never reaches the UI thread.
         if (hit is null) return;
-        _dispatcher.BeginInvoke(() => OnHit(hit));
+        _dispatcher.BeginInvoke(() => { if (epoch == _epoch) OnHit(hit); });
     }
 
     /// <summary>The launcher's own keys count: it's showing, or it hid within the last <see cref="LauncherGraceMs"/>.</summary>
@@ -230,31 +402,66 @@ internal sealed class PresentMode
 
     private void OnClick(MouseButton button, int x, int y)
     {
-        if (_on) _dispatcher.BeginInvoke(() => { if (_on && _settings.Current.PresentMode.ClickRipple && Displays.RippleShows(_fixedArea, x, y)) _ripples?.Show(button, x, y); });
+        int epoch = Volatile.Read(ref _epoch);
+        if (Active) _dispatcher.BeginInvoke(() => { if (epoch == _epoch && Active && _settings.Current.PresentMode.ClickRipple && Displays.RippleShows(_fixedArea, x, y)) _ripples?.Show(button, x, y); });
     }
 
     // ---- lines (UI thread) ------------------------------------------------------------------------------------------
 
-    private void OnHit(PresentHit hit)
+    internal static PresentHit Caption(string title, Chord chord, string? hint = null, PresentSource source = PresentSource.Launcher) =>
+        new(new PresentEntry(Array.Empty<Chord>(), title, source, null, PresentOutcome.None), chord, [], title, hint);
+
+    public long Accepted(string title, Chord chord, string? hint = null, bool waiting = false, PresentSource source = PresentSource.Launcher)
     {
-        if (!_on || _overlay is null) return;
+        if (!Active) return 0;
+        OnHit(Caption(title, chord, hint, source));
+        if (waiting && _settings.Current.PresentMode.Outcome && _queue.Lines.LastOrDefault() is { } line)
+        {
+            ShowOutcome(line.Id, "Waiting");
+            if (_idle.IsEnabled && _idle.Interval < TimeSpan.FromSeconds(3)) _idle.Interval = TimeSpan.FromSeconds(3);
+        }
+        return _invocation;
+    }
+
+    public void ReportFailure(long invocation, Actions.RunOutcome outcome)
+    {
+        if (outcome != Actions.RunOutcome.Succeeded)
+            Finish(invocation, outcome == Actions.RunOutcome.Cancelled ? "Cancelled" : "Failed");
+    }
+
+    public void Complete(long invocation, bool success) => Finish(invocation, success ? "Done" : "Failed");
+
+    private void Finish(long invocation, string result)
+    {
+        if (Active && invocation != 0 && invocation == _invocation && _settings.Current.PresentMode.Outcome &&
+            _queue.Lines.LastOrDefault() is { } line)
+        {
+            ShowOutcome(line.Id, result);
+            RestartIdle(fresh: true);
+        }
+    }
+
+    private void OnHit(PresentHit hit, bool replay = false)
+    {
+        if (!Active || _overlay is null) return;
+        if (_preview) Clear();
+        if (_queue.Lines.LastOrDefault() is { Outcome: "Waiting" } previous)
+        {
+            previous.Outcome = null;
+            _overlay.ShowOutcome(previous);
+        }
+        _invocation++;
         long now = Environment.TickCount64;
         PlaceOnCurrentMonitor();
+        // Opening the launcher to request Replay must not replace the card to repeat.
+        if (!(hit.Entry.Source == PresentSource.Launcher && hit.Entry.Chords.Count > 0 &&
+            hit.Entry.Outcome == PresentOutcome.None)) _last = hit;
         var (line, repeated, dropped) = _queue.Push(hit, now);
         if (repeated) _overlay.Repeat(line);
         else _overlay.Add(line, dropped);
         RestartIdle();
-
-        if (!_settings.Current.PresentMode.Outcome) return;
-        if (hit.Entry.Outcome == PresentOutcome.LauncherRun && _lastRun is { } run && now - run.At <= _outcomes.WindowMs)
-        {
-            // The launcher handled the key before the hook thread got to it.
-            _lastRun = null;
-            ShowOutcome(line.Id, run.Text);
-            return;
-        }
-        _lastRun = null;
-        if (line.Outcome is null) _outcomes.Expect(line.Id, hit.Entry.Outcome, _glaze.Snapshot, now);
+        if (!replay && _settings.Current.PresentMode.Outcome)
+            _outcomes.Expect(line.Id, hit.Entry.Outcome, _glaze.Snapshot, now);
     }
 
     private void Notice(string text)
@@ -266,17 +473,18 @@ internal sealed class PresentMode
         RestartIdle();
     }
 
-    private void RestartIdle()
+    private void RestartIdle(bool fresh = false)
     {
         _idle.Stop();
         // "Keep until the next key": no fade, unless only notices show ("Present mode on" with no key after it).
         if (_settings.Current.PresentMode.IdleDelay(onlyNotices: _queue.Lines.All(l => l.Hit is null)) is not { } delay) return;
-        _idle.Interval = delay;
+        _idle.Interval = TimeSpan.FromMilliseconds(Math.Max(1, delay.TotalMilliseconds - (fresh ? 0 : Environment.TickCount64 - _queue.LastActivity)));
         _idle.Start();
     }
 
     private void OnIdle()
     {
+        _preview = false;
         _idle.Stop();
         _queue.Clear();
         _outcomes.Cancel();
@@ -289,8 +497,8 @@ internal sealed class PresentMode
 
     private void OnSnapshot(WmSnapshot snapshot)
     {
-        if (!_on || !_outcomes.Waiting) return;
-        if (_outcomes.OnSnapshot(snapshot, Environment.TickCount64, AppName) is { } result) ShowOutcome(result.LineId, result.Text);
+        if (!Active || !_outcomes.Waiting) return;
+        if (_outcomes.OnSnapshot(snapshot, Environment.TickCount64, _ => "Window") is { } result) ShowOutcome(result.LineId, result.Text);
     }
 
     private void ShowOutcome(int lineId, string text)
@@ -299,23 +507,6 @@ internal sealed class PresentMode
         line.Outcome = text;
         _overlay?.ShowOutcome(line);
     }
-
-    /// <summary>An app's name for the outcome: its exe's description ("Firefox", "Windows Terminal"), else its process
-    /// name. Never the window title.</summary>
-    private string AppName(WmWindow window)
-    {
-        if (_appNames.TryGetValue(window.ProcessName, out var cached)) return cached;
-        string name = Capitalize(window.ProcessName);
-        try
-        {
-            var (exe, _) = Native.GetProcessIdentity((IntPtr)window.Handle);
-            if (exe is not null && FileVersionInfo.GetVersionInfo(exe).FileDescription is { Length: > 0 } description) name = description.Trim();
-        }
-        catch (Exception) { /* the process name will do */ }
-        return _appNames[window.ProcessName] = name;
-    }
-
-    private static string Capitalize(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
 
     // ---- placement ---------------------------------------------------------------------------------------------------
 
@@ -333,7 +524,10 @@ internal sealed class PresentMode
         }
         _placedOn = monitor;
         _overlay.PlaceOn(monitor);
-        if (_on) _badge?.PlaceOn(monitor);
+        _queue.MaxLines = _overlay.EffectiveLines;
+        _overlay.Clear();
+        foreach (var line in _queue.Lines) _overlay.Add(line, null);
+        UpdateBadge();
     }
 
     private WmMonitor? CurrentMonitor()
@@ -360,23 +554,38 @@ internal sealed class PresentMode
 
     private void RestartDisplaysTimer()
     {
-        if (!_on) return;
+        if (!_on && !_preview) return;
+        if (_settings.Current.PresentMode.StrictDisplay && _settings.Current.PresentMode.Display != Displays.Focus)
+        {
+            Clear();
+            _overlay?.Hide();
+            _badge?.Hide();
+            OnDisplaysChanged();
+        }
         _displaysTimer.Stop();
         _displaysTimer.Start();
     }
 
     private void OnDisplaysChanged()
     {
-        if (!_on) return;
+        if (!_on && !_preview) return;
         _displays = Displays.List();
         _placedOn = null;
-        PlaceOnCurrentMonitor();
+        _missing = MissingDisplay();
+        if (_missing)
+        {
+            Clear();
+            _overlay?.Hide();
+            _badge?.Hide();
+            Pause(true);
+        }
+        else PlaceOnCurrentMonitor();
+        Changed?.Invoke();
     }
 
     public void Dispose()
     {
-        _on = false;
-        _hooks?.Stop();
-        _ripples?.Close();
+        TurnOff();
+        _displaysTimer.Stop();
     }
 }

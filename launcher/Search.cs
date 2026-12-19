@@ -90,6 +90,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// (<see cref="ResultItem.AliasKey"/>, and its kind allowed by <see cref="AliasBook.Allows"/>).</summary>
     public IReadOnlyList<ResultAction> ActionsFor(ResultItem item, ActionContext context)
     {
+        if (item.WorkspaceChoice) return item.Actions(context);
         var own = Chords.WithShared(WithWorkspaceTarget(item, item.Actions(context), context));
         // A row combined into this one (search.combineDuplicates): its actions after this row's own.
         if (item.CombinedWith is { } other) own = [.. own, .. Destinations.Joined(other, own, context)];
@@ -169,6 +170,24 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// workspace N (Shift: open it here and send its window there). Apps, windows and tabs handle "@N" themselves.</summary>
     private IReadOnlyList<ResultAction> WithWorkspaceTarget(ResultItem item, IReadOnlyList<ResultAction> own, ActionContext context)
     {
+        if (context.FreeWorkspace && own.FirstOrDefault()?.Id != "app.free")
+        {
+            // An explicit move must never fall through to opening a favorite or focusing a tab.
+            var menu = WorkspacePicker.MoveMenu(own);
+            var move = menu is not null && Launcher is { } mover ? mover.MoveOnFree(context.Wm, menu)
+                : WorkspacePicker.Unavailable("Choose a managed window or a tab with a known window");
+            return [move, .. own];
+        }
+        if (context.TargetWorkspace is null && Launcher is { } host && WorkspacePicker.MoveMenu(own) is { } moveMenu)
+            return [.. own, host.MoveOnFree(context.Wm, moveMenu)];
+        // Browser extension rows supply the host-window submenu but no direct @N action.
+        if (context.TargetWorkspace is { } numeric && own.FirstOrDefault()?.Id != "tab.moveToTarget"
+            && WorkspacePicker.MoveMenu(own) is { Id: "tab.moveTo", Children: { } slots })
+        {
+            var slot = slots().FirstOrDefault(a => a.UsageWorkspace == numeric);
+            return slot is null ? [WorkspacePicker.Unavailable("That workspace is unavailable"), .. own]
+                : [slot with { Shortcut = null, Id = "tab.moveToTarget" }, .. own];
+        }
         if (context.TargetWorkspace is not { } target || item.LaunchTarget is not { } launch || Launcher is not { } actions) return own;
         if (ActionKits.OpenTarget(own) is not { Run: { } open }) return own;
         return [ActionKits.OpenOnWorkspace(actions, context.Wm, target, open, Associations.ProcessFor(launch)), .. own];
@@ -254,6 +273,17 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     private List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)>? _spareResults;
     private List<Ranked>? _spareKeyed;
 
+    // Separate source for screen sharing. No history, plugins, aliases, personal results or preview subjects.
+    internal List<ResultItem> PublicCommands(Query query, WmSnapshot wm)
+    {
+        if (providers.OfType<CommandSearchProvider>().FirstOrDefault() is not { } commands) return [];
+        query = query with { Text = query.Text.ToLowerInvariant() };
+        var context = new SearchContext(query, wm, new Dictionary<string, double>(), AliasBook.NoHits, SearchScope.Commands)
+            { Terms = new SearchTerms(query.Text) };
+        return commands.Search(context, audience: true).OrderByDescending(r => r.Match.Quality)
+            .Select(r => r.Item).ToList();
+    }
+
     /// <summary>
     /// The rows for a query. In the All scope with text, the best match comes first as the top hit, then a section per
     /// kind of result with a few rows each and a "Show all" row that opens that scope. In one scope, everything matching
@@ -280,6 +310,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     private List<ResultItem> Search(Query query, WmSnapshot wm, SearchScope scope, TopHold hold,
         List<(ProviderResult Result, double Score, ResultKind Kind, double Usage, int Lead)> results, List<Ranked> keyed)
     {
+        // In All, @free starts an app. Explicit Windows/Tabs scopes move the chosen window.
+        if (query.FreeWorkspace && scope == SearchScope.All) scope = SearchScope.Apps;
         var typed = query.Text;
         LastAlternativeId = null;
         query = query with { Text = query.Text.ToLowerInvariant() };
@@ -565,7 +597,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         // A pinned row (a calculator result) already answers the query. Files never get it (GlazeIndex matches the words in
         // any order already), nor does a query with file filters (*.zip, sort:size), where "*" would only rewrite it.
         // A clear task phrase with no good ordinary answer gets "How to…" instead (search.featureSuggestions; never both).
-        if (!answered && options.Search.FeatureSuggestions && Offer(query, typed, scope, aliasHits, keyed) is { } offer) ranked.Add(offer);
+        if (!query.FreeWorkspace && !answered && options.Search.FeatureSuggestions && Offer(query, typed, scope, aliasHits, keyed) is { } offer) ranked.Add(offer);
         else if (searched && !answered && OffersLoose(query, scope) && SuggestsLoose(query, terms, keyed)) ranked.Add(LooseSuggestionRow(query.Text));
         foreach (var item in ranked) if (!item.IsHeader) item.Highlight(terms);
         return Finish(ranked, topId, keyed.Count + pinned.Count, query.Text, learn);

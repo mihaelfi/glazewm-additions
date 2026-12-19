@@ -73,7 +73,7 @@ internal static class ActionContract
             null => null,
             "app.newWindow" or "folder.newWindow" or "favorite.newTab" or "favorite.newWindow" or "file.openWith"
                 or "file.openWithRule" or "explorer.duplicate" or "folder.open" or "file.open" => Group.Alternate,
-            "app.openOn" or "app.openOnTarget" or "app.bringHere" or "app.moveTo" or "window.bringHere" or "window.moveTo"
+            "app.openOn" or "app.openOnTarget" or "app.free" or "window.free" or "app.bringHere" or "app.moveTo" or "window.bringHere" or "window.moveTo"
                 or "window.moveToTarget" or "window.monitor" or "tab.bringHere" or "tab.moveTo" => Group.Workspace,
             "window.float" or "window.fullscreen" or "window.minimize" or "window.onTop" => Group.WindowState,
             "path.location" or "app.location" or "window.location" or "shell.menu" or "explorer.vsCodeSelected"

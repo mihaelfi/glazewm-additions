@@ -4,7 +4,7 @@ import { WmClient, type Workspace } from 'glazewm';
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { useCloseActivityPanel } from './activity-panel';
-import { processWindows, type ProcessWindows } from './collector';
+import { presentAction, processWindows, type ProcessWindows } from './collector';
 import { storageKeys } from './local-store';
 import { PanelHeader } from './panel-header';
 import {
@@ -134,6 +134,7 @@ function WindowsPanel() {
         }
       }
       await client.runCommand(`focus --container-id ${row.id}`);
+      presentAction('window');
       close();
     } catch {
       setNotice(`Couldn’t focus ${row.app.label}.`);

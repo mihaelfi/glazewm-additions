@@ -228,14 +228,29 @@ and the calculator's pinned row on ordinary names.
   for Disk Management and Windows Features; Run as administrator on a classic tool; a PC with `SettingsPageVisibility`
   or `NoControlPanel`; whether 3 rows in All feel right or crowd ordinary searches. Follow-up ideas: the rest of the
   Privacy pages and Windows 11 sub-pages if asked for; `ms-settings:` deep links with parameters (an app's own page).
+- **Workspace composition and result numbers (2026-12-19)** · `verify`. Deployed at home. Verified the live
+  Chrome picker and F1 list. Coverage includes
+  `@`, `chrome @`, `#@`, `#@3`, `#@free`, window and whole-tab-window moves, Ctrl+digit results, independent
+  hints and F1 › What’s new. Check with real monitors, extension tabs and physical Ctrl, numpad and AltGr.
+  Try Ctrl+3 in results with Numbered results on (row three) and off (workspace three), then in Ctrl+K
+  (action three either way). Earlier Ctrl+digit workspace checks assume the compatibility setting.
+- **Open on a free workspace (2026-12-19)** · `verify`. Deployed at home for Application results via Ctrl+K
+  then `free` or `chrome @free` in All and Apps. F1 prepares the search. Isolated checks cover follow, stay,
+  occupied slots and pending launches. Try two monitors, a full group, a slow launch and a
+  single-instance app. The foreground window variant is in the composition check above.
+- **[Present mode audit](audits/present-mode.md) (2026-12-19)** · `verify`. Deployed at home.
+  [Replay cases](audits/present-mode-replay.md) cover the original defects. Safe captions, UI actions, outcome
+  handling, discovery, speaker controls, private view, preview, display safeguards and Zebar signals are in.
+  Check physical input and mixed DPI as below. Include a plugin refusal, pause shortcut conflict,
+  strict unplug and manual resume, the three bar actions, and a screen share with a first-time observer.
+  All three builds verified at home with capture off. Check the actual captions during a demo.
 - **Present mode (2026-12-07)** · `verify`. With the real keyboard and mouse: GlazeWM keys (Alt+H, Alt+3, Alt+R then
   L / Esc), holding a key (one press), the launcher's keys while it's open and Enter's outcome, Alt+Tab and Win keys,
   AltGr on a Hebrew layout; the tray item and the settings page; `top` and the three sizes; 125/150 % and mixed-DPI
   monitors; a GlazeWM restart while it's on; a meeting screen share; whether security software reacts to the hooks.
   The display choice: pick the shared display, then unplug and replug it (follows focus while missing), docking, mixed
   scaling; "Keep the lines until the next key" and a long fade (up to 60 s) during a real demo.
-  Follow-up ideas: an optional hotkey if `>present` proves slow during demos; showing chords with the mouse
-  (Alt+drag) next to the ripple.
+  Follow-up idea: teach Alt+drag only when GlazeWM can confirm the gesture.
 - **Fuzzy search (2026-12-07)** · `verify`. With the real keyboard: `tfs base`, `tfs repos`, `*base tfs`, `^*base tfs`
   and a `*` query split between a favorite's name and its URL; the highlights (each word, title and URL), the `loose`
   chip, the "Try *…" row with the mouse; whether `*` rows feel too loose in All, and whether the suggestion threshold

@@ -41,6 +41,11 @@ warnings; keep it that way. Live, `installer\diagnostics\Smoke-Check.ps1` asks e
 
 ## Endpoints (all POST, because Zebar's service worker caches cross-origin GETs)
 
+- `/present/workspace` and `/present/window` return JSON null and try to signal a fixed, session-local
+  Windows event. A successful timer start does the same for Timer. The three event names are
+  `Local\GlazeLauncher.Bar.Workspace`, `Local\GlazeLauncher.Bar.Window` and `Local\GlazeLauncher.Bar.Timer`.
+  Only an active, opted-in launcher listens. No request field can name an event or supply a caption.
+  An absent listener is harmless. Ordinary Origin, Host and method checks apply.
 - `/history?session=&after=&limit=<seconds>` → `{ session, settingsVersion, timer, gpus, driveRates, network, internetConnected, battery, samples }`:
   new historical samples since `after` and the latest rate snapshot by drive letter.
   With `view=drives`, each sample contains only `{ sequence, driveRates }`. Other callers receive
@@ -245,6 +250,9 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 
 ## Known issues and backups
 
+2026-12-19 · The collector, settings and timer backups end in `.before-present-20261219-163150`.
+Auto-reset events can merge rapid identical notifications. Test all three captions during a live demo.
+
 - At home, the executable and settings before the 2026-12-17 office release end in
   `.before-office-20261217-20261219-093834` (2026-12-19).
 - The battery reading matched Windows live on a one-battery laptop; two batteries, a charge limit (`notCharging`) and
@@ -269,6 +277,11 @@ within a few hundred ms, so a single stop-then-copy can fail with "file in use".
 ## Change log
 
 ### 2026-12-19
+- **Deployed Present mode at home.** Verified the running executable against the Release build. Both
+  presentation endpoints returned HTTP 200 and JSON null with capture off. The ordinary collector checks
+  passed. Timer was idle before and after the swap.
+- **Present mode.** Added two restricted endpoints and one timer notification in `native/server.rs`.
+  All 57 tests, Clippy and the offline Release build passed. Unit tests suppress native event delivery.
 - **Deployed the 2026-12-17 office collector at home.** All 56 tests passed, and the smoke check verified every endpoint
   it covers. `/process/windows` is not one of them.
 

@@ -54,12 +54,13 @@ internal sealed class LineQueue(int maxLines)
         if (_lines.Count > 0 && _lines[^1].Hit is { } newest && newest.SameAs(hit))
         {
             _lines[^1].Count++;
+            _lines[^1].Outcome = null;
             return (_lines[^1], true, null);
         }
         var line = new PresentLine
         {
             Id = ++_nextId,
-            Keys = hit.Pressed.Keys,
+            Keys = hit.Hint is { } hint ? [hint] : hit.Pressed.Vk == 0 ? [] : hit.Pressed.Keys,
             Also = hit.Also.Select(c => c.Keys).ToList(),
             Title = hit.Title,
             Source = hit.Entry.Source.ToString(),
@@ -134,7 +135,7 @@ internal sealed class OutcomeTracker(long windowMs = OutcomeTracker.DefaultWindo
                 : WorkspaceChange(p, after),
             PresentOutcome.MoveWindow => after.Windows.FirstOrDefault(w => w.Handle == p.FocusedHandle && p.FocusedHandle != 0) is { } moved
                 && moved.WorkspaceName is { } ws && ws != p.WindowWorkspace
-                    ? $"{appName(moved)} → workspace {after.LabelFor(ws)}" : null,
+                    ? $"{appName(moved)} → workspace {PublicWorkspace(ws)}" : null,
             _ => null,
         };
         if (text is null) return null;
@@ -142,16 +143,9 @@ internal sealed class OutcomeTracker(long windowMs = OutcomeTracker.DefaultWindo
         return (p.LineId, text);
     }
 
-    /// <summary>The launcher ran a result after an Enter key: <paramref name="text"/> is what may be shown (the caller
-    /// passes null for results whose names stay private).</summary>
-    public (int LineId, string Text)? OnLauncherRun(string? text, long now)
-    {
-        if (_pending is not { Kind: PresentOutcome.LauncherRun } p) return null;
-        _pending = null;
-        if (now - p.At > windowMs || string.IsNullOrWhiteSpace(text)) return null;
-        return (p.LineId, text);
-    }
+    private static string PublicWorkspace(string name) =>
+        name.Length is > 0 and <= 4 && name.All(char.IsAsciiDigit) ? name : "changed";
 
     private static string? WorkspaceChange(Pending p, WmSnapshot after) =>
-        after.FocusedWorkspace?.Name is { } name && name != p.FocusedWorkspace ? $"workspace {after.LabelFor(name)}" : null;
+        after.FocusedWorkspace?.Name is { } name && name != p.FocusedWorkspace ? $"workspace {PublicWorkspace(name)}" : null;
 }

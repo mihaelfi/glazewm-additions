@@ -15,7 +15,7 @@ namespace GlazeLauncher;
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
-    public enum Command { OpenLauncher = 1, Settings, Keys, Quit, Present }
+    public enum Command { OpenLauncher = 1, Settings, Keys, Quit, Present, Pause, Clear, Replay }
 
     private const int CallbackMessage = 0x8000 + 0x54; // WM_APP + n
     private const uint IconId = 1;
@@ -24,15 +24,18 @@ internal sealed class TrayIcon : IDisposable
     private readonly int _taskbarCreated;
     private readonly Action<Command> _run;
     private readonly Func<string> _hotkeyText;
-    private readonly Func<bool> _presenting;
+    private readonly Func<bool> _presenting, _paused;
+    private readonly Func<string?> _status;
     private IntPtr _icon;
     private int _iconSize;
     private bool _added;
 
-    public TrayIcon(Action<Command> run, Func<string> hotkeyText, Func<bool>? presenting = null)
+    public TrayIcon(Action<Command> run, Func<string> hotkeyText, Func<bool>? presenting = null, Func<bool>? paused = null, Func<string?>? status = null)
     {
         _run = run;
         _hotkeyText = hotkeyText;
+        _paused = paused ?? (() => false);
+        _status = status ?? (() => null);
         _presenting = presenting ?? (() => false);
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         // Never shown: a 0×0 hidden tool window that receives the icon's messages and Explorer's TaskbarCreated
@@ -72,7 +75,7 @@ internal sealed class TrayIcon : IDisposable
     {
         var key = _hotkeyText();
         var tip = string.IsNullOrEmpty(key) ? "GlazeLauncher" : $"GlazeLauncher ({key})";
-        return _presenting() ? tip + " · presenting" : tip;
+        return _presenting() ? tip + " · " + (_status() ?? "presenting") : tip;
     }
 
     private void Add()
@@ -162,6 +165,15 @@ internal sealed class TrayIcon : IDisposable
             AppendMenu(menu, MF_STRING, (nuint)Command.Settings, "Settings…");
             AppendMenu(menu, MF_STRING, (nuint)Command.Keys, "Keyboard shortcuts");
             AppendMenu(menu, MF_STRING | (_presenting() ? MF_CHECKED : 0), (nuint)Command.Present, "Present mode");
+            if (_presenting())
+            {
+                AppendMenu(menu, MF_STRING, (nuint)Command.Pause, _paused() ? "Resume presenting" : "Pause presenting");
+                if (!_paused())
+                {
+                    AppendMenu(menu, MF_STRING, (nuint)Command.Clear, "Clear cards");
+                    AppendMenu(menu, MF_STRING, (nuint)Command.Replay, "Replay last shortcut");
+                }
+            }
             AppendMenu(menu, MF_SEPARATOR, 0, null);
             AppendMenu(menu, MF_STRING, (nuint)Command.Quit, "Quit GlazeLauncher");
             SetMenuDefaultItem(menu, (uint)Command.Settings, 0);

@@ -142,6 +142,7 @@ internal sealed record ResultAction(
     string? BrowseFolder = null,
     ResultItem? CreditTo = null)
 {
+    public WmWindow? MoveSource { get; init; }
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
     /// <summary>Does nothing on Enter: an informational row.</summary>
@@ -189,6 +190,7 @@ internal sealed record ResultAction(
 /// box's text (the ranking actions' "for 'ch'").</summary>
 internal readonly record struct ActionContext(WmSnapshot Wm, string? TargetWorkspace)
 {
+    public bool FreeWorkspace { get; init; }
     public string? Query { get; init; }
 }
 

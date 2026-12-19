@@ -264,6 +264,12 @@ internal sealed class PresentModeSettings
 
     /// <summary><c>bottom</c> (centred above the screen's bottom edge) or <c>top</c> (centred below the bar).</summary>
     public string Position { get; set; } = Bottom;
+    public string Alignment { get; set; } = "center";
+    public bool Teaching { get; set; }
+    public bool PrivateView { get; set; }
+    public bool StrictDisplay { get; set; }
+    public bool BarActions { get; set; }
+    public string PauseKey { get; set; } = "";
 
     /// <summary><c>small</c>, <c>medium</c> or <c>large</c>.</summary>
     public string Size { get; set; } = Medium;
@@ -307,6 +313,8 @@ internal sealed class PresentModeSettings
     /// <summary>Known values only, numbers in range (a hand edit may leave anything).</summary>
     public void Clean()
     {
+        Alignment = Alignment is "left" or "right" ? Alignment : "center";
+        PauseKey = PauseKey is "Ctrl+Shift+F9" or "Ctrl+Shift+F10" or "Ctrl+Shift+F11" ? PauseKey : "";
         var position = Position?.Trim();
         Position = string.Equals(position, Top, StringComparison.OrdinalIgnoreCase) ? Top : Bottom;
         var size = Size?.Trim().ToLowerInvariant();
@@ -417,6 +425,8 @@ internal sealed class NavigationSettings
     /// launcher (Ctrl+U as in vim). Off: those chords do nothing, as before.</summary>
     public bool EmacsKeys { get; set; } = true;
 
+    public bool NumberedResults { get; set; } = true;
+
     /// <summary>The Ctrl+K list's filter keeps only matches at the start of an action's words (and initials), falling back
     /// to looser matches when there are none (<see cref="ActionFilter"/>). Off: any match counts, as before
     /// ("end" also lists Close window).</summary>
@@ -489,11 +499,12 @@ internal sealed class HomeSettings
     /// selected result's and Help. Off: the scope chips and the footer's drawn hints only, as before.</summary>
     public bool DiscoveryButtons { get; set; } = true;
 
-    /// <summary>One-line hints at the point of use (<see cref="GlazeLauncher.Hints"/>); unset follows <see cref="KeysTip"/>.</summary>
+    /// <summary>One-line hints at the point of use (<see cref="GlazeLauncher.Hints"/>); independent of the first-run tip.</summary>
     public bool? Hints { get; set; }
 
     /// <summary>The hints already retired (their feature was used); Settings › Home screen clears it.</summary>
     public List<string> SeenHints { get; set; } = [];
+    public Dictionary<string, int> HintDays { get; set; } = [];
 
     /// <summary>Results pinned to the top of the home screen (Ctrl+K › Pin to Home), in order: each by its usage key, with
     /// its title for when it isn't found. Empty by default.</summary>

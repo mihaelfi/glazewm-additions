@@ -86,7 +86,7 @@ internal static class FeatureCatalog
     [
         // ---- windows ----
         F("window.move", "Move this window", "Send the window behind the launcher to another workspace", FeatureCategory.Windows,
-            "send move transfer put window workspace desktop current this", "#3 | # then Ctrl+3", "syntax.front",
+            "send move transfer put window workspace desktop current this", "#@3 | #3 | #@ | # then choose a workspace", "syntax.front",
             new FeatureRoute.FrontActions("window.moveTo"), "window.moveTo", FeatureRisk.ChangesLayout, Front) with
         {
             Intent = I("move switch", "window app", "workspace other #num", "move window|other workspace|switch the workspace|to workspace"),
@@ -161,8 +161,15 @@ internal static class FeatureCatalog
                 "resume project|restore session|reopen project|open missing|pick up where|continue project|project windows|project back"),
         },
         // ---- workspaces ----
-        F("workspace.go", "Go to a workspace", "Type @ and its number", FeatureCategory.Workspaces,
-            "go switch workspace desktop number", "@3", "syntax.workspace", new FeatureRoute.Scope(SearchScope.All, "@"),
+        F("window.free", "Move this window to a free workspace", "Move the whole window. Shift+Enter stays here.",
+            FeatureCategory.Workspaces, "move send current front window tab browser empty free unused monitor desktop",
+            "#@free | <chrome @free | ^github @free", "syntax.front", new FeatureRoute.FrontActions("window.moveTo"),
+            risk: FeatureRisk.ChangesLayout, availability: Front),
+        F("results.number", "Pick a result by number", "Hold Ctrl to see numbers. Ctrl+0 picks the tenth result.",
+            FeatureCategory.Search, "numbered keyboard ctrl digit quick pick select activate row shortcut",
+            "Ctrl+2 | Ctrl+0", "results.number", new FeatureRoute.LauncherSetting("NumberedResults")),
+        F("workspace.go", "Go to a workspace", "Type @ to choose or add a number", FeatureCategory.Workspaces,
+            "go switch workspace desktop number picker choose", "@3 | @ | chrome @ | #@", "syntax.workspace", new FeatureRoute.Scope(SearchScope.All, "@"),
             availability: Wm) with
         {
             Intent = I("go switch jump change focus", "workspace", "other #num", "go to workspace|switch workspace|change workspace"),
@@ -172,6 +179,15 @@ internal static class FeatureCatalog
             "syntax.workspace", new FeatureRoute.Scope(SearchScope.All), "open.onTarget", availability: Wm) with
         {
             Intent = I("open", "app browser file", "workspace other #num", "open on workspace|on other workspace|app on workspace"),
+        },
+        F("workspace.free", "Open an app on a free workspace", "Launch on this monitor. Shift+Enter stays here.",
+            FeatureCategory.Workspaces, "free empty unused workspace desktop open launch application new window",
+            "chrome @free | @free notepad | Ctrl+K then free", "syntax.free",
+            new FeatureRoute.Scope(SearchScope.Apps, "@free "), "app.free",
+            availability: c => c.GlazeWm ? Scope(SearchScope.Apps, "Apps")(c) : Wm(c)) with
+        {
+            Intent = I("open launch start", "app window browser", "workspace free empty unused",
+                "free workspace|empty workspace|unused workspace|new window on a free workspace"),
         },
         F("workspace.sync", "Sync workspaces to monitors", "Give each monitor its ten workspaces again", FeatureCategory.Workspaces,
             "sync monitors workspaces reset fix arrange", "Ctrl+Alt+R | > sync", null, new FeatureRoute.Scope(SearchScope.Commands, "sync"),

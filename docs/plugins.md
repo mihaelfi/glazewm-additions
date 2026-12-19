@@ -774,6 +774,11 @@ logged and shown in Settings; the last good version of it stays in use.
 
 ## How results appear in the launcher
 
+In Present mode, the launcher describes plugin actions with fixed local captions. A default tab focus
+can show “Switch tab”. The overlay receives a completion status after the reply and focus follow-up.
+Plugin titles, messages, error details and arguments stay off the overlay. Private launcher view excludes
+plugin results and plugin-specific Help rows. No protocol changes or plugin updates are required.
+
 This part is the launcher's behaviour, not the protocol, and may evolve without a version change.
 
 - **Chips:** each search of each enabled plugin gets a scope chip after the launcher's own (`All · Apps · … · Clipboard ·
@@ -992,6 +997,9 @@ repository (`browser/`, with `Register-Host.ps1`).
 ## Change log
 
 ### 2026-12-19
+- `PluginSearchProvider.cs` identifies the default tab focus action locally for Present mode.
+  `MainWindow.Actions.cs` reports completion against the original invocation. Check a real refusal
+  and focus follow-up during a demo. The updated launcher is live at home. See [launcher backups](launcher.md#backups).
 - `PluginHost` and `PluginSearchProvider` exclude private pages from alias matching and ranking, and isolate eligible
   tab preferences by profile. Protocol v1 is unchanged. Fake extension checked locally. Real office profiles remain
   unverified. No deployed plugin changes or backups.

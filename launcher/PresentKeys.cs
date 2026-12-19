@@ -26,10 +26,10 @@ internal readonly record struct Chord(KeyMods Mods, int Vk)
 }
 
 /// <summary>Where a line comes from: its tag on the overlay.</summary>
-internal enum PresentSource { GlazeWM, Launcher, Windows }
+internal enum PresentSource { GlazeWM, Launcher, Windows, Zebar }
 
 /// <summary>What a key is expected to change, so its outcome can be read from GlazeWM's next snapshot.</summary>
-internal enum PresentOutcome { None, Workspace, FocusWindow, MoveWindow, LauncherRun }
+internal enum PresentOutcome { None, Workspace, FocusWindow, MoveWindow }
 
 /// <summary>One catalog row as present mode shows it: every combination that does it (for "also"), its description,
 /// where it comes from, and the binding mode it belongs to (null for the normal keys).</summary>
@@ -42,15 +42,15 @@ internal sealed record PresentEntry(
 
 /// <summary>A recognised key press: the entry, the chord actually pressed, the entry's other chords, and the title with
 /// a digit range filled in ("Go to workspace 3 on this monitor").</summary>
-internal sealed record PresentHit(PresentEntry Entry, Chord Pressed, IReadOnlyList<Chord> Also, string Title)
+internal sealed record PresentHit(PresentEntry Entry, Chord Pressed, IReadOnlyList<Chord> Also, string Title, string? Hint = null)
 {
     /// <summary>The same entry and the same keys: a repeat (×2, ×3…).</summary>
-    public bool SameAs(PresentHit other) => ReferenceEquals(Entry, other.Entry) && Pressed == other.Pressed;
+    public bool SameAs(PresentHit other) => Entry == other.Entry && Pressed == other.Pressed && Hint == other.Hint;
 }
 
 /// <summary>What present mode's matching depends on at the moment of a key press.</summary>
 /// <param name="Mode">GlazeWM's first active binding mode (its keys replace the normal ones), or null.</param>
-/// <param name="LauncherOpen">The launcher window is showing: its inside keys count.</param>
+/// <param name="LauncherOpen">The launcher window is showing. It will report its own actions.</param>
 /// <param name="GlazeConnected">GlazeWM runs: its keys and the launcher's workspace keys count.</param>
 /// <param name="WindowsShortcuts">The built-in Windows list counts.</param>
 internal readonly record struct PresentState(string? Mode, bool LauncherOpen, bool GlazeConnected, bool WindowsShortcuts);
@@ -131,10 +131,6 @@ internal static class PresentKeys
     private static bool IsPrintable(int vk) => vk is >= 'A' and <= 'Z' or >= '0' and <= '9' or VK_SPACE
         or >= 0x60 and <= 0x6F or >= 0xBA and <= 0xC0 or >= 0xDB and <= 0xDF or 0xE2;
 
-    /// <summary>Text-editing keys inside the launcher's search box (Bksp, ←, →): left out there, they'd show on
-    /// every correction.</summary>
-    public static bool IsEditing(Chord chord) => chord.Mods == KeyMods.None && chord.Vk is VK_BACK or VK_LEFT or VK_RIGHT;
-
     /// <summary>A keycap combination ("Alt", "Shift", "3") as chords; a "0–9" key gives one chord per digit (with the
     /// digit). Empty when a key isn't known.</summary>
     public static List<(Chord Chord, char? Digit)> Parse(IReadOnlyList<string> combo)
@@ -165,7 +161,7 @@ internal static class PresentKeys
 
 /// <summary>
 /// Present mode's key catalog: GlazeWM's keybindings and binding modes (from its real config, through
-/// <see cref="KeyCatalog"/>), the launcher's own keys and a short list of common Windows shortcuts, indexed by chord.
+/// <see cref="KeyCatalog"/>), the launcher's global keys and a short list of common Windows shortcuts, indexed by chord.
 /// <see cref="Match"/> decides what a press shows; anything it doesn't know shows nothing. Immutable; built again when
 /// the config or the settings change.
 /// </summary>
@@ -175,7 +171,6 @@ internal sealed class PresentCatalog
     private readonly Dictionary<Chord, (PresentEntry Entry, char? Digit)> _launcherWorkspace = [];
     private readonly Dictionary<Chord, (PresentEntry Entry, char? Digit)> _glaze = [];
     private readonly Dictionary<string, Dictionary<Chord, (PresentEntry Entry, char? Digit)>> _modes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<Chord, (PresentEntry Entry, char? Digit)> _inside = [];
     private readonly Dictionary<Chord, (PresentEntry Entry, char? Digit)> _windows = [];
 
     public static readonly PresentCatalog Empty = new([], [], []);
@@ -189,14 +184,12 @@ internal sealed class PresentCatalog
         {
             var mode = ModeOf(entry.Source);
             var target = mode is null ? _glaze : ModeIndex(mode);
-            Add(target, entry, PresentSource.GlazeWM, mode, OutcomeOf(entry.Commands));
+            Add(target, entry with { Title = AudienceCommand(entry.Commands) }, PresentSource.GlazeWM, mode is "resize" ? mode : null, OutcomeOf(entry.Commands));
         }
         foreach (var entry in launcher)
         {
-            if (entry.Group == KeyCatalog.InsideGroup)
-                Add(_inside, entry, PresentSource.Launcher, null,
-                    entry.Combos.Any(c => c.Count > 0 && c[^1] == "Enter") ? PresentOutcome.LauncherRun : PresentOutcome.None);
-            else if (entry.Group.StartsWith("Workspaces", StringComparison.Ordinal))
+            if (entry.Group == KeyCatalog.InsideGroup) continue; // Reported by the actual handler.
+            if (entry.Group.StartsWith("Workspaces", StringComparison.Ordinal))
                 Add(_launcherWorkspace, entry, PresentSource.Launcher, null,
                     entry.Title.StartsWith("Move", StringComparison.Ordinal) ? PresentOutcome.MoveWindow : PresentOutcome.Workspace);
             else Add(_launcherGlobal, entry, PresentSource.Launcher, null, PresentOutcome.None);
@@ -206,6 +199,16 @@ internal sealed class PresentCatalog
             var combos = keys.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(c => (IReadOnlyList<string>)c.Split('+')).ToList();
             Add(_windows, new KeyEntry(combos, title, "", "Windows", []), PresentSource.Windows, null, PresentOutcome.None);
         }
+    }
+
+    // Describe only commands with a known grammar. The private Keys list can contain arbitrary arguments.
+    internal static string AudienceCommand(IReadOnlyList<string> commands)
+    {
+        if (commands.Any(c => c.TrimStart().StartsWith("shell-exec", StringComparison.OrdinalIgnoreCase)))
+            return "Run external command";
+        const string safe = @"\A(?:(?:focus|move|move-workspace) --(?:direction|workspace-in-direction) (?:left|right|up|down)|(?:focus|move) --(?:workspace|monitor) [0-9]{1,4}|focus --(?:(?:next|prev)-(?:active-)?workspace(?:-on-monitor)?|recent-workspace)|resize --(?:width|height) [+-]?[0-9]{1,4}%?|toggle-(?:floating(?: --centered)?|fullscreen|tiling|minimized|tiling-direction)|close|wm-(?:exit|reload-config|redraw|toggle-pause|cycle-focus|(?:enable|disable)-binding-mode --name resize))\z";
+        return commands.Count is > 0 and <= 3 && commands.All(c => System.Text.RegularExpressions.Regex.IsMatch(c, safe))
+            ? KeyCatalog.Describe(commands) : "Run window manager command";
     }
 
     private Dictionary<Chord, (PresentEntry, char?)> ModeIndex(string mode)
@@ -252,7 +255,7 @@ internal sealed class PresentCatalog
     /// <summary>
     /// What a key press shows, or null: GlazeWM's active binding mode (its keys replace GlazeWM's normal ones, as in
     /// GlazeWM), the launcher's global keys, its workspace keys and GlazeWM's keys (both only while GlazeWM runs), the
-    /// keys inside the launcher while it's open, then the Windows list. Typing never shows (only a mode's own keys may be
+    /// Windows list outside the launcher. Typing never shows (only a mode's own keys may be
     /// plain letters), and nor do the text-editing keys inside the launcher.
     /// </summary>
     public PresentHit? Match(Chord chord, PresentState state)
@@ -268,7 +271,7 @@ internal sealed class PresentCatalog
             if (_launcherWorkspace.TryGetValue(chord, out found)) return Hit(found, chord);
             if (state.Mode is null && _glaze.TryGetValue(chord, out found)) return Hit(found, chord);
         }
-        if (state.LauncherOpen && !PresentKeys.IsEditing(chord) && _inside.TryGetValue(chord, out found)) return Hit(found, chord);
+        if (state.LauncherOpen) return null;
         if (state.WindowsShortcuts && _windows.TryGetValue(chord, out found)) return Hit(found, chord);
         return null;
     }

@@ -175,7 +175,7 @@ public partial class App
                 new FolderSearchProvider(shellIndex),
                 shortcuts,
                 new CommandSearchProvider(actions, keyCatalog, () => settingsStore.Current.WindowActions.RecentWindows,
-                    () => _present?.IsOn == true, plugins.Statuses),
+                    () => _present?.IsOn == true, plugins.Statuses, () => _present?.Paused == true),
                 new ProjectSearchProvider(projects),
                 // Lock, sleep, shut down…: Win32 calls on the launcher's own window and token (WindowsSession.cs).
                 new WindowsActionSearchProvider(new WindowsSession(() => _window?.Handle ?? IntPtr.Zero), _usage.Save),
@@ -244,9 +244,9 @@ public partial class App
         plugins.Start();
         StartHotkeys(hwnd, _settings);
         // The notification-area icon: shows the launcher is running and opens Settings without knowing the hotkey.
-        _tray = new TrayIcon(OnTrayCommand, () => _hotkey?.Text ?? "", () => _present?.IsOn == true);
+        _tray = new TrayIcon(OnTrayCommand, () => _hotkey?.Text ?? "", () => _present?.IsOn == true, () => _present?.Paused == true, () => _present?.Status);
         _hotkey.StatusChanged += () => _tray?.Refresh();
-        StartPresentMode(_glaze, _settings, _window);
+        StartPresentMode(_glaze, _settings, _window, hwnd);
         StartFocusBorder(_glaze, _settings);
         // The workspace keys only mean something while GlazeWM runs; otherwise leave Alt+digits to other apps.
         _glaze.ConnectionChanged += connected => Dispatcher.BeginInvoke(() => SetWorkspaceHotkeys(hwnd, connected));
@@ -312,14 +312,20 @@ public partial class App
     /// Present mode (<see cref="PresentMode"/>): off until the launcher command, tray or settings turns it on. It follows the
     /// launcher window (its own keys count while it's open) and the results it runs (what Enter did).
     /// </summary>
-    private void StartPresentMode(GlazeClient glaze, SettingsStore settings, MainWindow window)
+    private void StartPresentMode(GlazeClient glaze, SettingsStore settings, MainWindow window, IntPtr hwnd)
     {
-        var present = _present = new PresentMode(glaze, settings, () => _hotkey?.Text, Dispatcher);
+        var present = _present = new PresentMode(glaze, settings, () => _hotkey?.Text, Dispatcher) { HotkeyWindow = hwnd };
         window.Presenting = () => present.IsOn;
         window.IsVisibleChanged += (_, e) => present.LauncherVisibilityChanged((bool)e.NewValue);
-        window.ResultRun += present.LauncherRan;
+        window.Presenter = present;
+        bool privateView = false;
         present.Changed += () =>
         {
+            if (privateView != present.PrivateView)
+            {
+                privateView = present.PrivateView;
+                window.HideLauncher(restoreFocus: true, "presentation view changed");
+            }
             _tray?.Refresh();
             _settingsWindow?.RefreshPresentMode();
             window.RefreshResults();
@@ -341,6 +347,9 @@ public partial class App
             case TrayIcon.Command.OpenLauncher: _window?.ShowLauncher(); break;
             case TrayIcon.Command.Settings: OpenSettings(null); break;
             case TrayIcon.Command.Keys: _window?.ShowLauncher(SearchScope.Keys); break;
+            case TrayIcon.Command.Pause: if (_present is { } p) p.Pause(!p.Paused); break;
+            case TrayIcon.Command.Clear: _present?.Clear(); break;
+            case TrayIcon.Command.Replay: _present?.Replay(); break;
             case TrayIcon.Command.Present: _present?.Toggle(); break;
             case TrayIcon.Command.Quit: Quit(); break;
         }

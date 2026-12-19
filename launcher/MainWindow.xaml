@@ -92,7 +92,12 @@
           <ColumnDefinition Width="150"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Grid Width="26" Height="26" HorizontalAlignment="Left" VerticalAlignment="Center">
+        <local:ChamferBorder x:Name="NumberChip" Cut="4" Width="26" Height="24" HorizontalAlignment="Left" VerticalAlignment="Center"
+                              Background="{StaticResource FaceBrush}" BorderBrush="{StaticResource AccentBrush}">
+          <TextBlock Text="{Binding NumberLabel}" Foreground="{StaticResource AccentBrush}" FontFamily="{StaticResource MonoFont}"
+                     FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </local:ChamferBorder>
+        <Grid x:Name="ResultIconBox" Visibility="Collapsed" Width="26" Height="26" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock x:Name="ResultGlyph" Text="{Binding Glyph}" Visibility="{Binding GlyphVisibility}" FontFamily="{StaticResource IconFont}"
                      FontSize="17" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -138,6 +143,10 @@
       </Grid>
       <DataTemplate.Triggers>
         <!-- A window on the current workspace: the highlighted chip, like the bar's focused workspace. -->
+        <DataTrigger Binding="{Binding NumberLabel}" Value="">
+          <Setter TargetName="NumberChip" Property="Visibility" Value="Collapsed"/>
+          <Setter TargetName="ResultIconBox" Property="Visibility" Value="Visible"/>
+        </DataTrigger>
         <DataTrigger Binding="{Binding BadgeHere}" Value="True">
           <Setter TargetName="Badge" Property="Background" Value="{StaticResource FocusFaceBrush}"/>
           <Setter TargetName="Badge" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>

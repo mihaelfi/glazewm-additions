@@ -105,6 +105,10 @@ The repository is public, so keep personal paths and data out of new commits.
 
 Area changes are logged in each area doc. Only changes that span the project go here. Newest first.
 
+### 2026-12-19
+- Optional Present mode captions span GlazeLauncher, Zebar and its collector. Update all three for
+  workspace, window and timer captions. See [the collector endpoints](docs/zebar-collector.md#endpoints).
+
 ### 2026-12-08
 - **Smoke check** (`installer\diagnostics\Smoke-Check.ps1`, also in full bundles): a read-only live check of the running
   launcher, GlazeIndex, collector, bar windows and GlazeWM, run before the backlog's Check by hand list (installer/README.md).

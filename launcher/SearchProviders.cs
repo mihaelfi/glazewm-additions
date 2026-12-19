@@ -163,7 +163,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
                 IconPath = app.IconPath,
                 Preview = PreviewTargets.ForApp(running, context.Wm),
                 Running = running.Count > 0 || hiddenOnes.Count > 0,
-                Actions = ctx => ActionKits.App(actions, app, running, ctx, hiddenOnes),
+                Actions = ctx => ActionKits.App(actions, app, running, ctx, hiddenOnes, context.Query.FreeWorkspace),
             }, match);
         }
     }
@@ -445,13 +445,30 @@ internal sealed class WorkspaceSearchProvider(Actions actions) : ISearchProvider
 /// <param name="recentWindows">Whether Recent windows is on: its command is listed only then.</param>
 /// <param name="presenting">Current session state, read when building the row so its label and action agree.</param>
 internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? keys = null, Func<bool>? recentWindows = null,
-    Func<bool>? presenting = null, Func<IReadOnlyList<PluginStatus>>? plugins = null) : ISearchProvider, IAliasTargets
+    Func<bool>? presenting = null, Func<IReadOnlyList<PluginStatus>>? plugins = null, Func<bool>? paused = null) : ISearchProvider, IAliasTargets
 {
     // This title determines the stable usage and alias key. Only the visible title changes.
     internal static readonly LauncherCommand PresentCommand = new("Present mode",
         "Launcher · show shortcuts and mouse clicks during a demo · Ctrl+K to configure", "\uE7F4", null, "present",
         ["present", "present mode", "presentation", "presentation mode", "presenting", "presenting mode",
-         "demo", "show keys", "show keystrokes", "screencast"]);
+         "demo", "screencast", "show keys", "show keystrokes", "show keys on screen", "start presenting",
+         "stop presenting", "hide keys", "hide keystrokes", "turn off present mode", "turn on present mode", "turn off presenting", "turn on presenting"]);
+
+    internal static bool? DesiredState(string text) => text switch
+    {
+        "stop presenting" or "hide keys" or "hide keystrokes" or "turn off present mode" or "turn off presenting" => false,
+        "start presenting" or "show keys" or "show keystrokes" or "show keys on screen" or "turn on present mode" or "turn on presenting" => true,
+        _ => null,
+    };
+
+    internal static readonly (string Id, string Label, string Alias)[] Speaker =
+    [
+        ("pause", "Pause presenting", "pause present mode"),
+        ("resume", "Resume presenting", "resume present mode"),
+        ("clear", "Clear presentation cards", "clear keys"),
+        ("replay", "Replay last shortcut", "repeat last key"),
+        ("preview", "Preview Present mode", "preview keys"),
+    ];
 
     /// <summary>Opens Open windows (<c>&lt;</c>) with its Recent windows section; listed only while that's on.</summary>
     public static readonly LauncherCommand RecentWindowsCommand = new("Return to recent windows",
@@ -483,13 +500,35 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
 
     public string? DescribeAlias(string key) => Commands.FirstOrDefault(command => command.UsageKey == key)?.Title;
 
-    public IEnumerable<ProviderResult> Search(SearchContext context)
+    public IEnumerable<ProviderResult> Search(SearchContext context) => Search(context, audience: false);
+
+    internal IEnumerable<ProviderResult> Search(SearchContext context, bool audience)
     {
         if (context.Query.WorkspaceToken is not null) yield break;
 
+        if (!context.IsHome && context.Query.Text.Length >= 3)
+        {
+            foreach (var (id, label, alias) in Speaker)
+            {
+                if (!Available(id)) continue;
+                var text = context.Query.Text;
+                bool exact = alias == text || (id is "pause" or "resume" && text == id + " presentation") || label.Equals(text, StringComparison.OrdinalIgnoreCase);
+                if (!exact && !alias.StartsWith(text, StringComparison.Ordinal) && !label.StartsWith(text, StringComparison.OrdinalIgnoreCase)) continue;
+                var control = PresentCommand with { Title = label, Internal = "present:" + id };
+                yield return new ProviderResult(new ResultItem
+                {
+                    Id = control.Internal, Title = label, NoHistory = true, UsageKey = "", Glyph = control.Glyph,
+                    Subtitle = id == "preview" ? "Sample cards for four seconds" : "Present mode · this session",
+                    Actions = _ => [new ResultAction(label, control.Glyph, () => actions.RunCommand(control), Flags: ActionFlags.NoUsage)],
+                }, new TextMatch(exact ? MatchQuality.Exact : MatchQuality.WordStart, exact ? 1000 : 800));
+                if (exact) yield break;
+            }
+        }
+
         // A navigation result, never a toggle or a learned command. Clipboard clears already have confirmed commands.
         if (!context.IsHome && !context.Query.Loose && context.Scope is SearchScope.All or SearchScope.Commands
-            && SettingLinks.Find(context.Query.Text, plugins) is { Control: not "ClipboardClearHour" } link)
+            && DesiredState(context.Query.Text) is null
+            && SettingLinks.Find(context.Query.Text, audience ? null : plugins) is { Control: not "ClipboardClearHour" } link)
         {
             var command = new LauncherCommand(link.Title, link.Description ?? "Open this setting to review or change it",
                 "\uE713", null, link.Id);
@@ -504,14 +543,16 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
 
         foreach (var command in Commands)
         {
-            if (ReferenceEquals(command, RecentWindowsCommand) && recentWindows?.Invoke() != true) continue;
+            if (ReferenceEquals(command, RecentWindowsCommand) && (audience || recentWindows?.Invoke() != true)) continue;
             var display = command;
             if (ReferenceEquals(command, PresentCommand))
             {
                 // Use the requested end state even if the tray changes while this menu is open.
                 bool on = presenting?.Invoke() == true;
-                display = command with { Title = on ? "Turn off Present mode" : "Turn on Present mode",
-                    Internal = on ? "present:off" : "present:on" };
+                bool desired = DesiredState(context.Query.Text) ?? !on;
+                display = command with { Title = desired == on ? (on ? "Present mode is already on" : "Present mode is already off")
+                        : desired ? "Turn on Present mode" : "Turn off Present mode",
+                    Internal = desired ? "present:on" : "present:off" };
             }
             var byName = context.Match(display.Title);
             if (command.Words?.Contains(context.Query.Text) == true) byName = new TextMatch(MatchQuality.Exact, 1000);
@@ -525,7 +566,8 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
             {
                 Id = command.UsageKey,
                 Title = display.Title,
-                Subtitle = KeysFor(command) is { } bound ? $"{command.Subtitle} · {bound}" : command.Subtitle,
+                NoHistory = audience,
+                Subtitle = !audience && KeysFor(command) is { } bound ? $"{command.Subtitle} · {bound}" : command.Subtitle,
                 Glyph = command.Glyph,
                 UsageKey = command.UsageKey,
                 MatchedAlias = alias,
@@ -536,6 +578,9 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
     }
 
     /// <summary>Run, and for a GlazeWM command Copy command, as the Keys scope's rows have.</summary>
+    private bool Available(string id) => id == "preview" || presenting?.Invoke() == true &&
+        (id == "resume") == (paused?.Invoke() == true);
+
     private IReadOnlyList<ResultAction> CommandActions(LauncherCommand command)
     {
         if (command.Internal is "present:on" or "present:off")
@@ -545,6 +590,9 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
                 new ResultAction("Configure Present mode", "\uE713",
                     () => actions.RunCommand(command with { Internal = "setting:PresentOn" }),
                     Flags: ActionFlags.NoUsage, Id: "present.configure"),
+                .. Speaker.Where(s => Available(s.Id)).Select(s => new ResultAction(s.Label, command.Glyph,
+                    () => actions.RunCommand(command with { Internal = "present:" + s.Id }),
+                    Flags: ActionFlags.NoUsage, Id: "present." + s.Id)),
             ];
         // Help and Recent windows stay in the launcher: they open over the results instead of closing them.
         var run = command.Internal is "help" or "recentWindows"

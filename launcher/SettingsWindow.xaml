@@ -341,7 +341,7 @@
           </CheckBox>
           <CheckBox x:Name="HomeHints" Click="HomeHints_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
-                       Text="One hint at a time at the end of the footer, for something the keys there don't show (@3 opens it on workspace 3, Ctrl+C copies its path, F1 Help). Each goes away for good once you've used it."/>
+                       Text="Show a relevant shortcut in the footer. Each hint disappears after use, with an occasional reminder after 45 days of inactivity."/>
           </CheckBox>
           <Button x:Name="HomeHintsReset" Content="Show the hints again" HorizontalAlignment="Left" Margin="0,8,0,0" Click="HomeHintsReset_Click"/>
           <ContentControl Style="{StaticResource Section}" Content="PINNED"/>
@@ -440,6 +440,9 @@
           <CheckBox x:Name="EmacsKeys" Click="EmacsKeys_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
                        Text="Ctrl+J and Ctrl+N move the selection down, Ctrl+P and Ctrl+U up (in the results and the Ctrl+K list), like ↓ and ↑. Ctrl+K still opens the actions."/>
+          </CheckBox>
+          <CheckBox x:Name="NumberedResults" Click="NumberedResults_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Hold Ctrl to number results. Ctrl+1–9 and Ctrl+0 run them. Turn off to send the selected result to a workspace instead. Ctrl+K always numbers actions."/>
           </CheckBox>
           <CheckBox x:Name="WordStartActionFilter" Click="WordStartActionFilter_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap"
@@ -809,15 +812,31 @@
         <!-- ======================= Present mode ======================= -->
         <StackPanel x:Name="PresentPage" Visibility="Collapsed">
           <TextBlock Style="{StaticResource PageTitle}" Text="Present mode"/>
-          <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap"
-                     Text="For demos: each GlazeWM and launcher key you press shows in large type on the screen you're on, with what it does, like Alt+H (also Alt+←): Focus window left → Firefox. Keys pressed again in a row count up (×2, ×3). Only keys from GlazeWM's config, the launcher's own keys (inside the launcher only while it's open) and, if you want, common Windows shortcuts show. Typing never shows, isn't kept and isn't logged."/>
-          <CheckBox x:Name="PresentOn" Click="PresentOn_Click" Margin="0,12,0,0">
-            <TextBlock TextWrapping="Wrap" Text="Show keys on screen. Type &gt;present in the launcher or use the tray menu to turn Present mode on or off. Look for the PRESENTING badge at the top right. Present mode starts off each time the launcher starts."/>
+          <CheckBox x:Name="PresentOn" Click="PresentOn_Click" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Show shortcuts on screen for this session. Search for ‘present’ or use the tray menu. Starts off each time."/>
           </CheckBox>
-
+          <TextBlock x:Name="PresentHealth" Margin="0,8" TextWrapping="Wrap" Style="{StaticResource Muted}"/>
+          <WrapPanel>
+            <Button x:Name="PresentPreview" Content="Preview" Margin="0,0,8,6" Click="PresentPreview_Click"/>
+            <Button x:Name="PresentPause" Content="Pause" Margin="0,0,8,6" Click="PresentPause_Click"/>
+            <Button x:Name="PresentClear" Content="Clear cards" Margin="0,0,8,6" Click="PresentClear_Click"/>
+            <Button x:Name="PresentReplay" Content="Replay last" Margin="0,0,8,6" Click="PresentReplay_Click"/>
+          </WrapPanel>
+          <TextBlock x:Name="PresentSample" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
+          <WrapPanel Margin="0,6,0,0">
+            <Button x:Name="PresentPauseKey" Click="PresentPauseKey_Click" Margin="0,0,8,6" ToolTip="Cycle through Off and Ctrl+Shift+F9, F10 or F11"/>
+            <Button x:Name="PresentCompact" Content="Compact" Click="PresentCompact_Click" Margin="0,0,8,6" ToolTip="One small line for two seconds. Turn off click teaching."/>
+            <Button x:Name="PresentLesson" Content="Teaching" Click="PresentLesson_Click" Margin="0,0,8,6" ToolTip="Three large lines for six seconds. Teach shortcuts on click."/>
+          </WrapPanel>
+          <CheckBox x:Name="PresentTeaching" Click="PresentTeaching_Click" Margin="0,6,0,0" Content="Teach shortcuts when I click launcher controls"/>
+          <CheckBox x:Name="PresentBar" Click="PresentBar_Click" Margin="0,6,0,0" Content="Show Zebar actions on the overlay"/>
+          <CheckBox x:Name="PresentPrivate" Click="PresentPrivate_Click" Margin="0,6,0,0">
+            <TextBlock TextWrapping="Wrap" Text="Private launcher view while presenting or paused. Show only built-in commands and Help. Your query, Settings and other windows remain visible."/>
+          </CheckBox>
           <ContentControl Style="{StaticResource Section}" Content="DISPLAY"/>
           <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" TextWrapping="Wrap"
-                     Text="Where the lines, the PRESENTING badge and the click rings show. Pick the display you share in a meeting; with one display chosen, clicks on the others get no ring."/>
+                     Text="Share a screen to include the overlay. Shortcuts come from all displays. Click rings stay on the chosen display."/>
+          <CheckBox x:Name="PresentStrict" Margin="0,0,0,8" Click="PresentStrict_Click" Content="Pause if the chosen display disconnects"/>
           <ListBox x:Name="PresentDisplays" ItemTemplate="{StaticResource RowTemplate}" SelectionChanged="PresentDisplays_SelectionChanged"/>
           <TextBlock x:Name="PresentDisplayNote" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
 
@@ -835,7 +854,7 @@
             </Grid.RowDefinitions>
             <Button x:Name="PresentPosition" MinWidth="80" Margin="0,0,0,6" Click="PresentPosition_Click" ToolTip="Switch between bottom and top"/>
             <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
-                       Text="Where the lines show: bottom centre (the default), or top centre below the bar"/>
+                       Text="Place cards above the taskbar or below the bar"/>
             <Button Grid.Row="1" x:Name="PresentSize" MinWidth="80" Margin="0,0,0,6" Click="PresentSize_Click" ToolTip="Switch between small, medium and large"/>
             <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
                        Text="How large they are (medium by default)"/>
@@ -846,6 +865,7 @@
             <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="Lines at most; older ones roll up and out, like film credits (1–8; 4 by default)"/>
           </Grid>
+          <Button x:Name="PresentAlignment" HorizontalAlignment="Left" Click="PresentAlignment_Click" Margin="0,6" ToolTip="Cycle left, center and right"/>
           <CheckBox x:Name="PresentKeep" Click="PresentKeep_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap" Text="Keep the lines until the next key: they never fade by themselves, and newer keys still roll the oldest out past the line limit. Off (the default): they fade after the seconds above."/>
           </CheckBox>
@@ -855,7 +875,7 @@
             <TextBlock TextWrapping="Wrap" Text="Common Windows shortcuts too: Ctrl+C Copy, Ctrl+V Paste, Alt+Tab, Win+E, Win+Shift+S and others"/>
           </CheckBox>
           <CheckBox x:Name="PresentOutcome" Click="PresentOutcome_Click" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap" Text="What the key did, when it can be known: → workspace 13, → Firefox, or the app or command Enter ran in the launcher (only app and command names, never window titles, files or clipboard text)"/>
+            <TextBlock TextWrapping="Wrap" Text="Show outcomes when available, such as workspace numbers and plugin confirmation"/>
           </CheckBox>
           <CheckBox x:Name="PresentRipple" Click="PresentRipple_Click" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap" Text="A ring where the mouse is clicked: blue for the left button, amber for the right, grey for the middle"/>

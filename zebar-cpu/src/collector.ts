@@ -20,6 +20,11 @@ export function postToCollector(path: string, body?: unknown, timeoutMs = POLL_T
   });
 }
 
+/** A successful bar action. No object names, click coordinates or user text cross this boundary. */
+export function presentAction(action: 'workspace' | 'window') {
+  void postToCollector('/present/' + action).catch(() => { /* Older or unavailable collector. */ });
+}
+
 /** Asks the collector and reads its JSON answer; rejects on any status but 200. */
 export async function requestMetrics<T>(path: string, timeoutMs = POLL_TIMEOUT_MS): Promise<T> {
   const response = await postToCollector(path, undefined, timeoutMs);

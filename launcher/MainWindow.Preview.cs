@@ -48,7 +48,7 @@ public partial class MainWindow
     /// action list open, the row whose actions it shows.</summary>
     private IPreviewSubject? WantedPreview()
     {
-        if (!IsVisible || _hiding || Browsing || !PreviewOptions.Enabled) return null;
+        if (PrivateView || !IsVisible || _hiding || Browsing || !PreviewOptions.Enabled) return null;
         var item = InActionMode ? _actionItem : Results.SelectedItem as ResultItem;
         if (item?.Preview is { } window) return window;
         return PreviewOptions.Clipboard ? item?.ContentPreview : null;

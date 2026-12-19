@@ -12,7 +12,7 @@ import { useDrives } from './drives';
 import { ThermalHeatmap } from './heatmap';
 import { formatPercent } from './meters';
 import { HistoryGraph } from './history-graph';
-import { memoryPercent } from './collector';
+import { memoryPercent, presentAction } from './collector';
 import { useBarFeed } from './metrics-feed';
 import { useNetworkDetails } from './network';
 import { type BarItem, type BarLayoutItem, driveActivityMode, formatWindow, gpuIndex, isCompact, type MetricItem, showsDrive, useSettings } from './settings';
@@ -330,7 +330,14 @@ function Bar() {
                 title={`${description()}${settings().workspaceWindowList ? ' · Right-click: list its windows' : ''}${
                   panelError() === 'windows' ? ' · The window list could not open. Try again' : ''}`}
                 // GlazeWM keeps quotes as part of the name, so pass it bare.
-                onClick={() => void wm()?.runCommand(`focus --workspace ${workspace.name}`)}
+                onClick={async () => {
+                  const client = wm();
+                  if (!client) return;
+                  try {
+                    await client.runCommand(`focus --workspace ${workspace.name}`);
+                    presentAction('workspace');
+                  } catch { /* GlazeWM disconnected. */ }
+                }}
                 onPointerDown={event => {
                   if (event.button === 2 && settings().workspaceWindowList) panels.press('windows');
                 }}

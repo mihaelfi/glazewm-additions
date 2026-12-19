@@ -148,9 +148,9 @@ public sealed class FeatureCatalogTests : IDisposable
         Assert.Equal(Hints.All[Hints.WebSearch].Text, Hints.For(home, "zzz", null, null, webSearch: true));
         Assert.Equal(Hints.All[Hints.Help].Text, Hints.For(home, "zzz", null, null, webSearch: false));
 
-        // An install that dismissed the first-run tip gets no hints until it turns them on.
-        Assert.Null(Hints.For(new HomeSettings { KeysTip = false }, "a", file, null, webSearch: true));
-        Assert.NotNull(Hints.For(new HomeSettings { KeysTip = false, Hints = true }, "a", file, null, webSearch: true));
+        // The first-run tip and the per-feature hints are independent.
+        Assert.NotNull(Hints.For(new HomeSettings { KeysTip = false }, "a", file, null, webSearch: true));
+        Assert.Null(Hints.For(new HomeSettings { KeysTip = false, Hints = false }, "a", file, null, webSearch: true));
 
         Assert.Equal(Hints.OnWorkspace, Hints.RetiredBy(new ResultAction("x", "", null, Id: "open.onTarget"), viaShortcut: false));
         Assert.Equal(Hints.Copy, Hints.RetiredBy(ActionKits.CopyPath(@"C:\a") with { AlsoShortcut = Chords.Copy }, viaShortcut: true));

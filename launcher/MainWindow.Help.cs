@@ -35,11 +35,11 @@ public partial class MainWindow
     /// <summary>F1 and the Help button: Help, or back to where it was opened.</summary>
     private void ToggleHelp()
     {
-        if (InHelp) LeaveHelp(restore: true);
+        if (InHelp) { Explain("Leave Help", new KeyChord(Key.F1, ModifierKeys.None)); LeaveHelp(restore: true); }
         else EnterHelp();
     }
 
-    private FeatureContext HelpContext() => new(_available.ToHashSet(), _front?.Enabled == true, _glaze.IsConnected,
+    private FeatureContext HelpContext() => new(_available.ToHashSet(), !PrivateView && _front?.Enabled == true, _glaze.IsConnected,
         _settings?.Current.Search.Providers.WebSearch ?? true, _settings?.Current.WindowActions.RecentWindows ?? false,
         _settings?.Current.Projects.Enabled ?? false);
 
@@ -62,6 +62,7 @@ public partial class MainWindow
 
     private void EnterHelp()
     {
+        Explain("Open Help", new KeyChord(Key.F1, ModifierKeys.None));
         KeysTipUsed();
         HintUsed(Hints.Help);
         if (_armed is not null) _armed.IsArmed = false;
@@ -77,7 +78,7 @@ public partial class MainWindow
         ActionList.Visibility = Visibility.Collapsed;
         if (_browser.Path is not null) _browser.Close();
 
-        _helpFeatures = FeatureCatalog.For(_search.PluginScopes());
+        _helpFeatures = FeatureCatalog.For(PrivateView ? [] : _search.PluginScopes());
         SearchGlyph.Visibility = Visibility.Collapsed;
         Crumb.Visibility = Visibility.Visible;
         CrumbIcon.Source = null;
@@ -92,8 +93,8 @@ public partial class MainWindow
     private void RenderHelp()
     {
         if (_help is not { } frame) return;
-        var rows = HelpSearch.Rows(_helpFeatures, HelpContext(), QueryBox.Text, frame.Selected?.Kind, PluginStatuses,
-            _settings?.Current, Presenting?.Invoke());
+        var rows = HelpSearch.Rows(_helpFeatures, HelpContext(), QueryBox.Text, frame.Selected?.Kind, PrivateView ? null : PluginStatuses,
+            _settings?.Current, Presenting?.Invoke(), Presenter?.StateLabel);
         ShowRows(rows);
         int first = ResultItem.FirstSelectable(rows);
         if (first >= 0)
@@ -201,8 +202,8 @@ public partial class MainWindow
                 break;
             case FeatureRoute.FrontActions { ActionId: var actionId }:
                 LeaveHelp(restore: false);
-                OpenFrontActions("", frame.Text);
-                SelectAction(actionId);
+                OpenFrontActions(feature.Id == "window.free" ? "@free" : "", frame.Text);
+                if (feature.Id != "window.free") SelectAction(actionId);
                 break;
             case FeatureRoute.ResultActions { ActionId: var actionId }:
                 // About the result that was selected when Help opened: its Ctrl+K list at that action.
@@ -213,6 +214,7 @@ public partial class MainWindow
                 break;
             case FeatureRoute.LauncherSetting { Control: var control }:
                 LeaveHelp(restore: true);
+                Explain(PresentCaptions.Setting(control ?? ""));
                 SettingRequested?.Invoke(control);
                 break;
             case FeatureRoute.Keys { Filter: var filter }:
@@ -241,7 +243,7 @@ public partial class MainWindow
     {
         switch (LauncherKeys.Match(key, mods, state))
         {
-            case KeyCommand.Escape or KeyCommand.Help: LeaveHelp(restore: true); return true;
+            case KeyCommand.Escape or KeyCommand.Help: Explain("Leave Help"); LeaveHelp(restore: true); return true;
             case KeyCommand.Enter: RunHelpRow(); return true;
             case KeyCommand.SelectNext: Move(1, wrap: true); return true;
             case KeyCommand.SelectPrevious: Move(-1, wrap: true); return true;
