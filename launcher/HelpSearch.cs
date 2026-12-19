@@ -150,6 +150,7 @@ internal static class HelpSearch
     /// <summary>The first row: the full key list (<c>!</c>).</summary>
     public static ResultItem KeysRow() => new()
     {
+        Target = ResultTarget.Key,
         Id = KeysRowId,
         Title = "Keyboard shortcuts",
         Subtitle = "Every key of GlazeWM and the launcher, searchable · also ! in the search box",

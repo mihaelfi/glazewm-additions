@@ -66,6 +66,18 @@
       </local:WhenPresentTemplateSelector.Template>
     </local:WhenPresentTemplateSelector>
 
+    <!-- The same exe can be an app or a particular window. Frame only the latter, even before its icon loads. -->
+    <SolidColorBrush x:Key="WindowMarkBrush" Color="#74CDFF"/>
+    <DrawingBrush x:Key="WindowIconFrame" Stretch="Fill">
+      <DrawingBrush.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="{StaticResource WindowMarkBrush}" Geometry="M2,0 H26 L28,2 V24 L26,26 H2 L0,24 V2 Z"/>
+          <GeometryDrawing Brush="{StaticResource FaceBrush}"
+                           Geometry="M1,5 H27 V23 L25,25 H3 L1,23 Z M19,2 h2 v1 h-2 Z M23,2 h2 v1 h-2 Z"/>
+        </DrawingGroup>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
+
     <DataTemplate x:Key="ResultTemplate" DataType="{x:Type local:ResultItem}">
       <Grid>
       <!-- Section header in the mixed results: a small uppercase label, a rule, and at the right how to see the whole
@@ -98,7 +110,7 @@
                      FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </local:ChamferBorder>
         <Grid x:Name="ResultIconBox" Visibility="Collapsed" Width="26" Height="26" HorizontalAlignment="Left" VerticalAlignment="Center">
-          <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <Image x:Name="RowIcon" Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock x:Name="ResultGlyph" Text="{Binding Glyph}" Visibility="{Binding GlyphVisibility}" FontFamily="{StaticResource IconFont}"
                      FontSize="17" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           <!-- The app the result lives in (a tab's browser): a small chamfered steel chip over the bottom-right corner. -->
@@ -125,8 +137,13 @@
             </local:ChamferBorder>
             <local:HighlightedTextBlock x:Name="ResultTitle" Value="{Binding TitleText}" FontSize="14.5" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
-          <local:HighlightedTextBlock Value="{Binding SubtitleText}" Visibility="{Binding SubtitleVisibility}" FontSize="12"
-                                      Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+          <!-- A shape beside the existing type name remains visible while Ctrl replaces icons with numbers. -->
+          <DockPanel Visibility="{Binding SubtitleVisibility}">
+            <Image x:Name="TargetMark" DataContext="{Binding Mark}" Source="{Binding Icon}" ToolTip="{Binding Label}"
+                   VerticalAlignment="Center" Margin="0,1,5,0" Width="12" Height="12"/>
+            <local:HighlightedTextBlock Value="{Binding SubtitleText}" FontSize="12"
+                                        Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
         </StackPanel>
         <local:KeyHints x:Name="EnterHint" Grid.Column="2" Text="{Binding EnterHint}" Strong="True" LabelSize="12"
                         LabelBrush="{StaticResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0"/>
@@ -142,11 +159,22 @@
       </Grid>
       </Grid>
       <DataTemplate.Triggers>
-        <!-- A window on the current workspace: the highlighted chip, like the bar's focused workspace. -->
+        <DataTrigger Binding="{Binding Target}" Value="{x:Static local:ResultTarget.Other}">
+          <Setter TargetName="TargetMark" Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Target}" Value="{x:Static local:ResultTarget.Window}">
+          <Setter TargetName="ResultIconBox" Property="Background" Value="{StaticResource WindowIconFrame}"/>
+          <Setter TargetName="ResultIconBox" Property="Width" Value="28"/>
+          <Setter TargetName="RowIcon" Property="Width" Value="18"/>
+          <Setter TargetName="RowIcon" Property="Height" Value="18"/>
+          <Setter TargetName="RowIcon" Property="Margin" Value="0,4,0,0"/>
+          <Setter TargetName="ResultGlyph" Property="Margin" Value="0,4,0,0"/>
+        </DataTrigger>
         <DataTrigger Binding="{Binding NumberLabel}" Value="">
           <Setter TargetName="NumberChip" Property="Visibility" Value="Collapsed"/>
           <Setter TargetName="ResultIconBox" Property="Visibility" Value="Visible"/>
         </DataTrigger>
+        <!-- A window on the current workspace: the highlighted chip, like the bar's focused workspace. -->
         <DataTrigger Binding="{Binding BadgeHere}" Value="True">
           <Setter TargetName="Badge" Property="Background" Value="{StaticResource FocusFaceBrush}"/>
           <Setter TargetName="Badge" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>

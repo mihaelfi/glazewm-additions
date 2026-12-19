@@ -140,6 +140,7 @@ internal sealed class PathRows
 
     private static ResultItem NetworkPlace(string path) => new()
     {
+        Target = ResultTarget.Path,
         Id = FileSearchProvider.KeyPrefix + path,
         Title = path,
         Subtitle = "Network location · Enter opens it in File Explorer",
@@ -156,6 +157,7 @@ internal sealed class PathRows
 
     private static ResultItem Info(string title, string path, string glyph) => new()
     {
+        Target = ResultTarget.Info,
         Id = "path-info:" + path,
         Title = title,
         Subtitle = path,
@@ -379,6 +381,7 @@ internal sealed class EnvSearchProvider(EnvironmentTable env, PathRows rows, Pat
         return new ResultItem
         {
             Id = key,
+            Target = ResultTarget.Folder,
             Title = folder.Name,
             Subtitle = "Folder · " + folder.Path,
             SubtitleMatchStart = byValue ? "Folder · ".Length : null,

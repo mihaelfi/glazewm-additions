@@ -153,6 +153,7 @@ internal sealed class FolderBrowser(IndexClient client)
     /// <summary>A row that only informs (no actions).</summary>
     private static ResultItem Info(string title, string subtitle) => new()
     {
+        Target = ResultTarget.Info,
         Id = "browse-info:" + title,
         Title = title,
         Subtitle = subtitle,

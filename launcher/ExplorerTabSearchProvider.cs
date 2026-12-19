@@ -84,6 +84,7 @@ internal sealed class ExplorerTabSearchProvider(GlazeClient glaze, WindowIdentit
             var here = context.Wm.FocusedWorkspace?.Name;
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.ExplorerTab,
                 Id = $"explorer-tab:{tab.Handle}:{tab.TabHandle}:{tab.Path}",
                 Title = title,
                 Subtitle = prefix + tab.Path,

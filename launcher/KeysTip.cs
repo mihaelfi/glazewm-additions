@@ -22,6 +22,7 @@ internal sealed class KeysTipSearchProvider(Func<bool> shown, Action dismiss) : 
 
     internal static ResultItem Item(Action dismiss) => new()
     {
+        Target = ResultTarget.Key,
         Id = Id,
         Title = Title,
         Subtitle = "↵ shows the keys · shown until you use one of them",

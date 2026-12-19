@@ -201,6 +201,7 @@ public sealed class ProviderTests : IDisposable
         Assert.Equal(MatchQuality.Exact, results[0].Match.Quality);
         Assert.Equal("● 12 21", results[0].Item.Badge);
         Assert.Equal("Application · 2 open", results[0].Item.Subtitle);
+        Assert.All(results, hit => Assert.Equal(ResultTarget.App, hit.Item.Target));
         Assert.Equal("", results[1].Item.Badge);
         Assert.Equal("app:Chrome", results[0].Item.UsageKey);
     }
@@ -302,6 +303,7 @@ public sealed class ProviderTests : IDisposable
         var byProcess = Assert.Single(provider.Search(Context("outlook", wm)));
         Assert.Equal("Inbox", byProcess.Item.Title);
         Assert.Equal("Window · outlook", byProcess.Item.Subtitle);
+        Assert.Equal(ResultTarget.Window, byProcess.Item.Target);
         Assert.Equal("Window · ".Length, byProcess.Item.SubtitleMatchStart);
         Assert.Equal("ws 12", byProcess.Item.Badge);
         Assert.False(byProcess.Item.BadgeHere);

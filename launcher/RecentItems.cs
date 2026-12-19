@@ -19,6 +19,7 @@ internal sealed class RecentItemRows(PluginHost host, FocusHistory history)
         var source = declaration.Instance ?? declaration.Name;
         return new ResultItem
         {
+            Target = declaration.Searches.Any(s => s.Id == item.Search && s.Scope == "tabs") ? ResultTarget.Tab : ResultTarget.Plugin,
             Id = IdPrefix + item.Key,
             Title = row.Item.Title,
             Subtitle = row.Item.Subtitle.Length > 0 ? row.Item.Subtitle : source,

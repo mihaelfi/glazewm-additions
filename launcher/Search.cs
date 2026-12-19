@@ -116,6 +116,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// <summary>A pin whose result isn't there now (a file gone, a plugin away): its title, and Unpin.</summary>
     private ResultItem Unavailable(HomePin pin) => new()
     {
+        Target = ResultTarget.Info,
         Id = "pin:" + pin.Key,
         Title = pin.Title.Length > 0 ? pin.Title : pin.Key,
         Subtitle = "Pinned · not available now",

@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace GlazeLauncher;
 
@@ -94,6 +95,9 @@ internal static class PresentCaptions
         _ => "Open launcher settings",
     };
 
+    internal static string? NumberHint(ModifierKeys held, bool enabled, int numbered) =>
+        held == ModifierKeys.Control && enabled && numbered > 0 ? "Press a number to run that result" : null;
+
     internal static Chord ChordFor(Key key, ModifierKeys mods) => new(
         (mods.HasFlag(ModifierKeys.Control) ? KeyMods.Ctrl : 0) |
         (mods.HasFlag(ModifierKeys.Shift) ? KeyMods.Shift : 0) |
@@ -107,6 +111,28 @@ public partial class MainWindow
     private Chord? _trigger;
     private bool _explained;
     private bool PrivateView => Presenter?.PrivateView == true;
+
+    private DispatcherTimer? _numberCaption;
+    private long _numberCaptionVersion;
+
+    // Numbers appear immediately. Only a deliberate hold gets a card, once per press.
+    private void ScheduleNumberCaption()
+    {
+        if (Presenter is not { Active: true } presenter || !ResultNumbersOn || Keyboard.Modifiers != ModifierKeys.Control) return;
+        _numberCaptionVersion = presenter.CaptionVersion;
+        if (_numberCaption is null)
+        {
+            _numberCaption = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(350) };
+            _numberCaption.Tick += (_, _) =>
+            {
+                _numberCaption.Stop();
+                if (IsVisible && IsActive && Presenter is { Active: true } current && current.CaptionVersion == _numberCaptionVersion
+                    && PresentCaptions.NumberHint(Keyboard.Modifiers, ResultNumbersOn, _numbered.Count) is { } title)
+                    current.Accepted(title, default, hint: "Ctrl");
+            };
+        }
+        _numberCaption.Start();
+    }
 
     private long Explain(string title, KeyChord? equivalent = null, string? prefix = null, bool waiting = false)
     {

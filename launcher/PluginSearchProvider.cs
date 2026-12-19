@@ -191,6 +191,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         if (own && _host.NotAnswering(PluginId))
             results.Add(new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.Info,
                 Id = $"plugin-status:{Key}",
                 Title = $"{_host.PluginName(PluginId) ?? PluginId} isn't answering",
                 Subtitle = "Its last searches took too long; results may be missing · Settings › Plugins",
@@ -327,6 +328,7 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             : ((string?)null, (string?)null);
         return new ResultItem
         {
+            Target = browserTab ? ResultTarget.Tab : ResultTarget.Other,
             Id = id,
             Title = item.Title,
             Subtitle = subtitle,

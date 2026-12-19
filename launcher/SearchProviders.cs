@@ -152,6 +152,7 @@ internal sealed class AppSearchProvider(ShellIndex index, WindowIdentity identit
                 : hiddenOnes.Count > 0 ? "● hidden" : "";
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.App,
                 Id = app.UsageKey,
                 Title = app.Name,
                 Subtitle = running.Count > 0 ? $"Application · {running.Count} open"
@@ -317,6 +318,7 @@ internal sealed class WindowSearchProvider(WindowIdentity identity, Actions acti
         var title = string.IsNullOrWhiteSpace(window.Title) ? window.ProcessName : window.Title;
         return new ResultItem
         {
+            Target = ResultTarget.Window,
             Id = id ?? (isHidden ? $"hidden:{window.Handle:X}" : "window:" + window.Id),
             Title = title,
             Subtitle = SubtitlePrefix + window.ProcessName
@@ -398,6 +400,7 @@ internal sealed class FolderSearchProvider(ShellIndex index) : ISearchProvider, 
             {
                 Id = id,
                 Title = folder.Name,
+                Target = ResultTarget.Folder,
                 Subtitle = FolderSubtitle + folder.Path,
                 SubtitleMatchStart = byPath ? FolderSubtitle.Length : null,
                 Glyph = "\uE8B7",
@@ -517,6 +520,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
                 var control = PresentCommand with { Title = label, Internal = "present:" + id };
                 yield return new ProviderResult(new ResultItem
                 {
+                    Target = ResultTarget.Command,
                     Id = control.Internal, Title = label, NoHistory = true, UsageKey = "", Glyph = control.Glyph,
                     Subtitle = id == "preview" ? "Sample cards for four seconds" : "Present mode · this session",
                     Actions = _ => [new ResultAction(label, control.Glyph, () => actions.RunCommand(control), Flags: ActionFlags.NoUsage)],
@@ -534,6 +538,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
                 "\uE713", null, link.Id);
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.LauncherSetting,
                 Id = link.Id, Title = link.Title, Subtitle = command.Subtitle, Glyph = command.Glyph,
                 NoHistory = true, UsageKey = "",
                 Actions = _ => [new ResultAction("Open the setting", command.Glyph, () => actions.RunCommand(command),
@@ -564,6 +569,7 @@ internal sealed class CommandSearchProvider(Actions actions, KeyCatalogCache? ke
 
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.Command,
                 Id = command.UsageKey,
                 Title = display.Title,
                 NoHistory = audience,

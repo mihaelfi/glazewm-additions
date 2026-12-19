@@ -236,6 +236,8 @@ public partial class MainWindow
     /// worked out now for the row's current result (rows are reused); no tooltip when there's nothing to say.</summary>
     private void ResultRow_ToolTipOpening(object sender, ToolTipEventArgs e)
     {
+        // The category mark and profile badge have their own tooltips.
+        if (e.OriginalSource is FrameworkElement { DataContext: ResultMark or BrowserProfileBadge }) return;
         if (sender is FrameworkElement row && !PrepareWhyTooltip(row)) e.Handled = true;
     }
 

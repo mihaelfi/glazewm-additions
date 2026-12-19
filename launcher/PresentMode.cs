@@ -73,6 +73,8 @@ internal sealed class PresentMode
     public bool Active => _on && !_paused;
     public bool PrivateView => _on && _settings.Current.PresentMode.PrivateView;
     internal IReadOnlyList<PresentLine> Lines => _queue.Lines;
+    // Clear, pause and subsequent cards invalidate a pending modifier-hold explanation.
+    internal long CaptionVersion => _invocation;
     public bool Teaching => _settings.Current.PresentMode.Teaching;
     private bool MouseFailed => Active && _hooks is { Mouse: true, MouseAvailable: false };
     public string StateLabel => _keyboardFailed ? "Unavailable" : !_on ? "Off" :

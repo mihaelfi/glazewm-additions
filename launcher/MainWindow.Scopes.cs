@@ -179,7 +179,10 @@ public partial class MainWindow
 
     private void Results_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if ((e.OriginalSource as FrameworkElement)?.DataContext is not ResultItem item) return;
+        // Marks and profile badges have their own data contexts. Resolve the whole row.
+        if (e.OriginalSource is not DependencyObject source ||
+            ItemsControl.ContainerFromElement(Results, source) is not ListBoxItem { Content: ResultItem item } ||
+            item.IsHeader) return;
         Results.SelectedItem = item;
         _selection.UserMoved();
         HandleEnter(Keyboard.Modifiers);

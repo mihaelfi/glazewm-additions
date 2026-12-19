@@ -132,6 +132,19 @@ public sealed class BrowserTabTests : IDisposable
     // ---- the provider ----------------------------------------------------------------------
 
     [Fact]
+    public void A_saved_page_that_is_not_open_does_not_claim_to_be_a_tab()
+    {
+        var provider = Provider();
+        var hits = new Dictionary<string, AliasHit>
+        {
+            [BrowserTabSearchProvider.PageKey("https://unopened.example")] = new(new TextMatch(MatchQuality.Exact, 900), "saved")
+        };
+        var page = Assert.Single(provider.AliasResults(Context("saved") with { AliasHits = hits })).Item;
+        Assert.Equal(ResultTarget.Web, page.Target);
+        Assert.Equal(ResultTarget.Tab, Assert.Single(provider.Search(Context("wiki"))).Item.Target);
+    }
+
+    [Fact]
     public void The_active_tab_shows_its_url_and_other_tabs_stay_as_before()
     {
         var provider = Provider();

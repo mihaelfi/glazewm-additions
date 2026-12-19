@@ -35,6 +35,14 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Category marks (2026-12-19)** · `verify`. Deployed at home and passed the live smoke check.
+  Previewed all 23 shapes, mixed results, matching Jellyfin titles and Chrome results.
+  Check the tooltips and clicks with a live browser profile at 125% and 150% scaling. Hold Ctrl and
+  confirm the subtitle marks remain visible alongside numbers.
+- **Present mode Ctrl hint (2026-12-19)** · `verify`. Deployed at home. Tested a tap, hold and pause in isolation.
+  On the presentation screen, hold Ctrl with results numbered and check for one explanation after
+  350 ms. Try a quick Ctrl+K, private view and disabled numbering. None should show the number hint.
+
 - **Result rows reused (2026-12-15)** · `verify`. With the real mouse and Narrator: hover a learned result (picked before
   for what you typed): its tooltip says why ("Picked 3× for 'co' …"), and after typing more the tooltip on the same row
   position follows the new result; a plain row shows none. A tab row in a browser with several profiles shows its profile

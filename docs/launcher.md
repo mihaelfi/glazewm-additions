@@ -41,7 +41,10 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
     **Require presentation display**, losing the pinned device pauses capture. Reconnect or choose another
     display and resume manually. A different port can change a monitor's device ID.
   - **Cards**. GlazeWM and global launcher shortcuts use the configured keys. Optional Windows shortcuts
-    apply outside the launcher. Inside it, the handler reports what actually ran. A repeat increments ×N and
+    apply outside the launcher. Inside it, holding Ctrl alone for 350 ms while result numbers are visible
+    shows “Press a number to run that result” with a Ctrl keycap. The numbers appear immediately.
+    Releasing Ctrl or pressing another key before the delay cancels the hint. Private view, Help and the
+    actions menu have no numbered results and skip the hint. A repeat of an action increments ×N and
     replaces its old outcome. Window-manager outcomes use the next snapshot within half a second. Plugin
     replies are matched to their invocation. Card count is capped by available height. With reduced motion
     the stack moves without sliding and click rings stay still. Elevated windows may suppress key events.
@@ -222,6 +225,12 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   them), then every open window (other workspaces first, "Open windows") as a window switcher. The Files scope (`?`) with
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
+- **Recognizing results.** Hover the small shape beside a subtitle to see the category name. Each of the
+  23 categories has its own shape. The mark follows the result into Top hit and stays visible when Ctrl
+  replaces the main icons with numbers. Apps have a purple grid and a full-size icon. Specific windows
+  have a blue frame around the app icon and a window mark. Browser tabs have a mint tab, Explorer tabs
+  a gold outlined tab, and closed page aliases a globe. Browser and profile badges stay in place.
+  Even in the same section, files and folders have separate marks, as do Windows and launcher settings.
 - **Sections:** with text in the All scope, the best match comes first under "Top hit", then a section per kind, by
   default in this order: Windows (5 rows), Apps (4), Shortcuts (4), Browser tabs (3), Favorites (3), Explorer tabs (3), Commands (3), Settings (3), Files and folders (5), Keys (0 by default: keys show only through `!`), Clipboard (0 by default), then the plugin searches. The order is a setting
   (Settings › Search & ranking › Order in All, `search.sectionOrder`); it moves only the sections, not the top hit. A section with more ends in a
@@ -2033,6 +2042,9 @@ own words (P4); a meaning-based matcher is X1. The Check by hand list in the bac
 
 ## Known issues
 
+The category marks and the Present mode Ctrl hint are deployed at home. The live smoke check passed.
+Still check 125% and 150% scaling, live browser profiles and the Ctrl hint on the presentation screen.
+
 [Ranking statistics](audits/launcher-learning.md) · The live home page reports diagnostics on.
 Only eligible successful picks count. Unfinished
 searches, private results, browsing and workspace picker rows give no paired data. Observed ranks cannot
@@ -2189,6 +2201,11 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
+2026-12-19 · Before deploying category marks and the Present mode Ctrl hint, backed up the 13 launcher
+runtime files under `%USERPROFILE%\.glzr\launcher\before-category-marks-20261219-191508\`.
+Settings were unchanged. Removed the temporary clipboard copy after verifying database integrity,
+existing entry hashes and image contents.
+
 2026-12-19 · Before deploying ranking statistics, backed up the 13 runtime files under
 `%USERPROFILE%\.glzr\launcher\before-ranking-stats-20261219-180710\`. The settings backup is
 `%LOCALAPPDATA%\GlazeLauncher\settings.json.before-ranking-stats-20261219-180710` and the pre-migration
@@ -2279,6 +2296,22 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-19
+- **Deployed category marks and the Present mode Ctrl hint at home.** Updated GlazeLauncher.exe,
+  GlazeLauncher.dll and the PDB. Restarted GlazeSupervisor through GlazeWM. All 13 installed runtime
+  files matched the Release build. All 2,028 launcher tests and the live smoke check passed. Chrome
+  connected with extension 0.2.0. The check skipped Edge because its host is unregistered.
+  Mixed-DPI and live presentation checks remain open.
+- **Category marks and Ctrl guidance.** `ResultMarks.cs`, `ResultItem.cs`, the search providers and
+  `MainWindow.xaml` distinguish 23 result types. `MainWindow.Search.cs` and `MainWindow.Scopes.cs` keep
+  category and profile tooltips available and resolve clicks on badges to their row. `MainWindow.Input.cs`,
+  `MainWindow.Presentation.cs` and `PresentMode.cs` add a delayed Ctrl explanation and cancel pending hints
+  on another key, release or pause. All 2,028 Release tests passed. Previewed with sample results and
+  simulated Ctrl holds. Deployment and live checks remain open.
+- **Distinguish apps, windows and tabs.** `MainWindow.xaml` draws a window frame and three subtitle
+  shapes using `ResultItem.Target`. The app, window, browser tab, Explorer tab, plugin and recent item
+  providers identify the actual target independently of the ranking section. Tested with matching
+  Jellyfin titles, mixed Chrome results, Ctrl numbering, closed page aliases and tabs in Recent windows.
+  All 2,018 Release tests passed. Deployment and mixed-DPI verification remain open.
 - **Deployed ranking statistics at home and enabled local diagnostics.** Replaced GlazeLauncher.exe,
   GlazeLauncher.dll and its PDB. All 13 runtime files match the tested Release publish. Only
   `search.rankingDiagnostics` changed in settings.json. Verified database integrity and unchanged row

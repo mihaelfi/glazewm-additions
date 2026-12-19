@@ -96,6 +96,7 @@ internal sealed class WindowsActionSearchProvider(IWindowsSession session, Actio
             var detail = Detail(action);
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.WindowsAction,
                 Id = action.UsageKey,
                 Title = action.Title,
                 Subtitle = keyword is not null ? $"{Source} · {keyword}" : detail is null ? Source : $"{Source} · {detail}",

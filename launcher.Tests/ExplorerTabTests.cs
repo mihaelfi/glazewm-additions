@@ -112,6 +112,7 @@ public sealed class ExplorerTabTests : IDisposable
 
         var row = Assert.Single(provider.Search(Context("explorer", TestData.Snapshot(_home), scope))).Item;
 
+        Assert.Equal(ResultTarget.ExplorerTab, row.Target);
         row.Highlight("explorer");
         Assert.Equal("Downloads", row.Title);
         Assert.Equal(0, row.SubtitleMatchStart);

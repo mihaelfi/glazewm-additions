@@ -16,7 +16,15 @@ public partial class MainWindow
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key is Key.LeftCtrl or Key.RightCtrl) ShowResultNumbers(true);
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl)
+        {
+            if (!e.IsRepeat)
+            {
+                ShowResultNumbers(true);
+                ScheduleNumberCaption();
+            }
+        }
+        else _numberCaption?.Stop();
         if (e.IsRepeat && ResultNumbersOn && KeyChord.From(e.Key, Keyboard.Modifiers).Key is >= Key.D0 and <= Key.D9
             && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { e.Handled = true; return; }
         if (HandleKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
@@ -162,7 +170,11 @@ public partial class MainWindow
     {
         foreach (var old in _numbered) old.NumberLabel = "";
         _numbered.Clear();
-        if (!show || !ResultNumbersOn) return;
+        if (!show || !ResultNumbersOn)
+        {
+            _numberCaption?.Stop();
+            return;
+        }
         foreach (var row in NumberedResults.Picks(_rows))
         {
             _numbered.Add(row);

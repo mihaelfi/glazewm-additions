@@ -39,6 +39,17 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public string ItemKey => RankKey ?? UsageKey;
     /// <summary>The kind of the provider that found it (set by the engine); null for rows built elsewhere.</summary>
     public ResultKind? Kind { get; set; }
+    // Kind is assigned by Search before binding. Rows outside Search and shared sections can be more specific.
+    public ResultTarget Target
+    {
+        get => Kind == ResultKind.Path && field is ResultTarget.File or ResultTarget.Folder ? ResultTarget.Path
+            : field != ResultTarget.Other ? field
+            : WorkspaceChoice ? ResultTarget.Workspace
+            : HelpFeature is not null || IsHint ? ResultTarget.Help
+            : ResultMark.ForKind(Kind);
+        init;
+    }
+    public ResultMark? Mark => ResultMark.For(Target);
     /// <summary>Why it's where it is ("Picked 9× for 'ch' · last 2 h ago"): the row's tooltip, worked out when shown.</summary>
     public Func<string?>? Explain { get; set; }
     public string? Why => Explain?.Invoke();
@@ -188,7 +199,7 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public string AccessibleName => Spoken.Result(this);
 
     public bool IsArmed => _armedTitle is not null;
-    public HighlightedText SubtitleText => new(Subtitle, _subtitleMatches, SubtitleMatchStart ?? 0);
+    public HighlightedText SubtitleText => new(Subtitle.Length == 0 ? Mark?.Label ?? "" : Subtitle, _subtitleMatches, SubtitleMatchStart ?? 0);
     public HighlightedText AliasText => new(MatchedAlias ?? "", _aliasMatches);
 
     public void Highlight(string query) => Highlight(new SearchTerms(query));
@@ -238,7 +249,7 @@ internal sealed class ResultItem : INotifyPropertyChanged
 
     public Visibility SourceIconVisibility => SourceIcon is null ? Visibility.Collapsed : Visibility.Visible;
 
-    public Visibility SubtitleVisibility => Subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility SubtitleVisibility => Subtitle.Length > 0 || Target != ResultTarget.Other ? Visibility.Visible : Visibility.Collapsed;
     public Visibility AliasVisibility => MatchedAlias is null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility GlyphVisibility => Icon is null && Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

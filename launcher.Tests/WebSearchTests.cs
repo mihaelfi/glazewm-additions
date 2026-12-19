@@ -35,6 +35,8 @@ public sealed class WebSearchTests : IDisposable
         var rows = Web("?Rust Lang");
         var row = rows[0];
         Assert.Equal("Search the web for “Rust Lang”", row.Title);
+        Assert.Equal(ResultTarget.Web, row.Target);
+        Assert.Equal(ResultTarget.File, rows[1].Target);
         Assert.Equal("www.bing.com · opens in your browser", row.Subtitle);
         var actions = row.Actions(default);
         Assert.Equal(["Search", "Copy search address"], actions.Select(a => a.Title));

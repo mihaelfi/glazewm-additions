@@ -137,6 +137,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
     /// <summary>The row shown while GlazeIndex can't be reached: Enter starts it (<see cref="IndexStarter.StartNow"/>).</summary>
     internal static ResultItem StatusRow() => new()
     {
+        Target = ResultTarget.Info,
         Id = "files:status",
         Title = "File search isn't running",
         Subtitle = "↵ starts GlazeIndex · it starts by itself with Settings › File index › Start automatically",
@@ -315,6 +316,7 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
         var sizeText = size is { } bytes ? Format.Size(bytes) + " · " : "";
         return new ResultItem
         {
+            Target = folder ? ResultTarget.Folder : ResultTarget.File,
             Id = KeyPrefix + path,
             Title = name.Length > 0 ? name : path,
             Subtitle = subtitle ?? $"{(folder ? "Folder" : "File")} · {sizeText}{parent}",

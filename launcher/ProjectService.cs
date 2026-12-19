@@ -404,6 +404,7 @@ internal sealed class ProjectSearchProvider(ProjectService service) : ISearchPro
             var session = service.NewSave();
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.Project,
                 Id = ProjectService.SaveKey,
                 Title = ProjectService.SaveTitle,
                 Subtitle = service.Store.Problem is { } problem ? "Launcher · " + problem : "Launcher · keep what's open now as a project to come back to",
@@ -427,6 +428,7 @@ internal sealed class ProjectSearchProvider(ProjectService service) : ISearchPro
             {
                 Id = key,
                 Title = title,
+                Target = ResultTarget.Project,
                 Subtitle = "Project · " + project.Summary,
                 Glyph = Glyphs.Folder,
                 UsageKey = key,

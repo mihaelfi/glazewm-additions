@@ -47,6 +47,7 @@ internal sealed class WebSearchProvider(Func<LauncherSettings> settings) : ISear
         {
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.Web,
                 Id = Id,
                 Title = "Search the web",
                 Subtitle = $"Type what to search for · {host} in your browser",
@@ -59,6 +60,7 @@ internal sealed class WebSearchProvider(Func<LauncherSettings> settings) : ISear
         var url = UrlFor(template, words);
         yield return new ProviderResult(new ResultItem
         {
+            Target = ResultTarget.Web,
             Id = Id,
             Title = $"Search the web for “{words}”",
             Subtitle = $"{host} · opens in your browser",

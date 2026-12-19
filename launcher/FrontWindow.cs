@@ -189,6 +189,7 @@ internal sealed class FrontWindowSource(Actions actions, Func<FrontWindowSetting
         var window = front.Managed(wm);
         return new ResultItem
         {
+            Target = ResultTarget.Window,
             Id = "front:" + front.Handle,
             Title = front.DisplayTitle,
             Subtitle = "This window · " + front.AppName + (front.Explorer is { } explorer && explorer.SelectedCount > 0
@@ -236,6 +237,7 @@ internal sealed class FrontWindowSearchProvider(FrontWindowSource front, Actions
             var title = $"Move {current.AppName} to workspace {label}";
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.Window,
                 Id = "front:move",
                 Title = title,
                 Subtitle = "This window · " + current.DisplayTitle,

@@ -691,6 +691,7 @@ public sealed class PluginTests : IDisposable
         {
             var rows = engine.Search(Query.Parse(query), TestData.Snapshot(), scope).Where(r => !r.IsHeader).ToList();
             Assert.Equal(["Chrome guide", "Release plan"], Titles(rows));
+            Assert.All(rows, r => Assert.Equal(ResultTarget.Tab, r.Target));
             Assert.Null(rows[0].SubtitleMatchStart);
             Assert.Equal(0, rows[1].SubtitleMatchStart);
             Assert.Equal(Enumerable.Range(0, query.Length), rows[1].SubtitleText.Positions);
@@ -1125,11 +1126,13 @@ public sealed class PluginTests : IDisposable
         Assert.Null(Engine().Search(Query.Parse("other.ts"), wm).Single(r => r.Title == "other.ts").Destination);
     }
 
-    [Fact]
-    public async Task A_remembered_tab_shows_its_live_title_comes_back_through_its_plugin_and_is_forgotten_when_closed()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_remembered_tab_shows_its_live_title_comes_back_through_its_plugin_and_is_forgotten_when_closed(bool joinsTabs)
     {
         await using var browser = await FakePlugin.ConnectAsync(_pipe);
-        await browser.InitializeAsync(Browser.Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"capabilities\":" + AllCapabilities + ","));
+        await browser.InitializeAsync((joinsTabs ? JoinedBrowser : Browser).Replace("\"protocolVersion\":1,", "\"protocolVersion\":1,\"capabilities\":" + AllCapabilities + ","));
         const string Both = """
             [{"id":"t1","type":"tab","title":"Docs","subtitle":"Edge tab · docs.example/a","url":"https://docs.example/a","profile":"p1"},
              {"id":"t2","type":"tab","title":"Mail","url":"https://mail.example/","profile":"p1"}]
@@ -1146,6 +1149,7 @@ public sealed class PluginTests : IDisposable
 
         var row = rows.Row(docs, context)!;
         Assert.Equal(("Docs", "Edge tab · docs.example/a"), (row.Title, row.Subtitle));
+        Assert.Equal(joinsTabs ? ResultTarget.Tab : ResultTarget.Plugin, row.Target);
         JsonElement? last = null;
         browser.OnRequest = request =>
         {

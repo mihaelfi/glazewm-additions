@@ -164,6 +164,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 Ranking.ProfileTabKeys(host.ProcessName, profileId!, guess is null ? page : null, tab.Title);
             yield return new ProviderResult(new ResultItem
             {
+                Target = ResultTarget.Tab,
                 Id = $"tab:{host.Id}:{tab.RuntimeId}",
                 Title = tab.Title,
                 Subtitle = subtitle,
@@ -272,6 +273,7 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             {
                 Id = target,
                 Title = shown,
+                Target = ResultTarget.Web,
                 Subtitle = "Page · not open · opens in the default browser",
                 Glyph = PageGlyph,
                 UsageKey = "",

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Windows.Input;
 
 namespace GlazeLauncher.Tests;
 
@@ -353,6 +354,25 @@ public class PresentModeTests
         var outcomes = new OutcomeTracker();
         outcomes.Expect(1, PresentOutcome.MoveWindow, Snap("11", 100), 0);
         Assert.Equal((1, "Firefox → workspace 12"), outcomes.OnSnapshot(Snap("11", 100, firefoxWs: "12"), 150, App));
+    }
+
+    [Theory]
+    [InlineData(ModifierKeys.None, true, 3)]
+    [InlineData(ModifierKeys.Control | ModifierKeys.Alt, true, 3)]
+    [InlineData(ModifierKeys.Control | ModifierKeys.Shift, true, 3)]
+    [InlineData(ModifierKeys.Control, false, 3)]
+    [InlineData(ModifierKeys.Control, true, 0)]
+    public void Ctrl_hint_requires_only_control_and_visible_numbers(ModifierKeys held, bool enabled, int count) =>
+        Assert.Null(PresentCaptions.NumberHint(held, enabled, count));
+
+    [Fact]
+    public void Holding_control_teaches_the_numbered_result_action_without_showing_any_result_text()
+    {
+        var title = Assert.IsType<string>(PresentCaptions.NumberHint(ModifierKeys.Control, true, 4));
+        Assert.Equal("Press a number to run that result", title);
+        var line = new LineQueue(3).Push(PresentMode.Caption(title, default, "Ctrl"), 0).Line;
+        Assert.Equal(["Ctrl"], line.Keys);
+        Assert.Equal("Launcher", line.Source);
     }
 
     [Fact]
