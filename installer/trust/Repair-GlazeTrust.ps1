@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch] $CheckOnly, [switch] $Apply, [switch] $RequireTrusted, [switch] $ApproveRepair)
+param([switch] $CheckOnly, [switch] $Apply, [switch] $RequireTrusted, [switch] $ApproveRepair, [hashtable] $TrustPrompt)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -25,7 +25,7 @@ if (!$CheckOnly) {
         return
     }
     if ($RequireTrusted) {
-        throw "Windows could not verify GlazeWM's signature. $($signature.Status): $($signature.StatusMessage) Run trust\Repair-GlazeTrust.cmd, then retry setup."
+        throw "Windows could not verify GlazeWM's signature. $($signature.Status): $($signature.StatusMessage) Run Tools\trust\Repair-GlazeTrust.cmd, then retry setup."
     }
     if ($signature.Status -notin @('NotTrusted', 'UnknownError') -or
         (Get-FileHash -LiteralPath $glazeExe -Algorithm SHA256).Hash -ne 'F5AE12FB6EADDD70E3D1575229A345C255FD0A5083DF67FA8D36EC9B1D2D8F77') {
@@ -51,7 +51,14 @@ if ($CheckOnly) {
 if (!$Apply) {
     Write-Host "Windows could not verify GlazeWM's signature. $($signature.StatusMessage)"
     Write-Host 'The offline repair offers the pinned GlobalSign signing certificates. It will add the DigiCert timestamp chain only if needed.'
-    if (!$ApproveRepair -and (Read-Host 'Allow the repair to add missing certificates to this computer? [y/N]') -notin @('y', 'yes')) {
+    if (!$ApproveRepair -and $null -ne $TrustPrompt) {
+        # Only reached for the pinned executable and verified certificate files.
+        # Share a one-shot reply with the wizard, never access WPF from this worker.
+        $TrustPrompt.Requested = $true
+        if (!$TrustPrompt.Reply.Task.Wait([TimeSpan]::FromMinutes(30)) -or !$TrustPrompt.Reply.Task.Result) {
+            throw 'Setup stopped before adding certificates. Some prerequisite programs may already be installed. Ask your administrator to verify GlazeWM, then run setup again.'
+        }
+    } elseif (!$ApproveRepair -and (Read-Host 'Allow the repair to add missing certificates to this computer? [y/N]') -notin @('y', 'yes')) {
         throw 'Certificate repair declined.'
     }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'

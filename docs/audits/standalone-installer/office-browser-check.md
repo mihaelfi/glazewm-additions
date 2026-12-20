@@ -6,11 +6,12 @@ each browser. Using Developer mode previously tells us how it was installed that
 
 ## Wizard test ZIP · 2026-12-20
 
-Use [GitHub Releases · v1.0.9-wizard-test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test) for the office transfer.
-Download `GlazeDesktop-1.0.9-wizard-test-x64.zip`, `SHA256SUMS.txt` and `SOURCE-NOTICES.txt`
+Use [GitHub Releases · v1.0.9-setup-test-5](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-setup-test-5) for the office transfer.
+Download `GlazeDesktop-1.0.9-setup-test-5-final-x64.zip`, `SHA256SUMS.txt` and `SOURCE-NOTICES.txt`
 from **Assets**. Follow the [transfer and verification steps](../../../installer/README.md#transfer-the-installer-through-github-releases).
-This replaces Docker transfers, including any older directions inside the test ZIP.
-Verify the copy on the offline machine before opening `Setup.cmd` in a disposable lab VM.
+Test 5 ZIP SHA-256 is `2161D525562D433E408166FE8659D2140C4930BDC9C7F6FB20359B5F787B111B`.
+Use these instructions in place of the earlier transfer example inside the ZIP.
+Verify the copy on the offline machine before opening `GUI Installer.exe` in a disposable lab VM.
 The package contains both browser installation options. If automatic installation does not take
 effect, check the profile and policy first. Where permitted, use the [manual installation steps](../../../installer/README.md#browser-extension-edge-and-chrome).
 The signed CRX and matching unpacked files are in `Bundle/payload/browser/`. Both GitHub repositories
@@ -99,7 +100,7 @@ try { npm test } finally { Pop-Location }
 powershell -NoProfile -File .\installer\Test-Setup.ps1
 .\installer\New-Bundle.ps1 -Include Browser -ReleaseVersion 1.0.9 `
     -PluginsRepository $plugins -SignedBrowserCrx $crx -OutputDirectory installer/out/office-check
-.\installer\out\office-check\Install.cmd -PlanOnly -BrowserExtension Chrome,Edge
+& '.\installer\out\office-check\CLI Installer.cmd' -PlanOnly -BrowserExtension Chrome,Edge
 ```
 
 Only proceed after successful checks. If the checkout differs, compare it to the transferred

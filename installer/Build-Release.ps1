@@ -69,10 +69,9 @@ try {
         Invoke-Native "Building $manifest" $repo 'cargo' (@('build', '--release', '--locked', '--manifest-path', $manifest) + $CargoArguments)
     }
 } finally { $env:CARGO_ENCODED_RUSTFLAGS = $savedRustFlags }
-foreach ($folder in @((Join-Path $repo 'zebar-cpu'), (Join-Path $PluginsRepository 'vscode'))) {
-    Invoke-Native "Installing the npm packages of $folder" $folder 'npm' $NpmInstallArguments
-    Invoke-Native "Building $folder" $folder 'npm' @('run', 'build')
-}
+$folder = Join-Path $repo 'zebar-cpu'
+Invoke-Native "Installing the npm packages of $folder" $folder 'npm' $NpmInstallArguments
+Invoke-Native "Building $folder" $folder 'npm' @('run', 'build')
 
 & (Join-Path $PSScriptRoot 'New-Bundle.ps1') -ReleaseVersion $ReleaseVersion -OutputDirectory $output -Include Full `
     -DependenciesDirectory $DependenciesDirectory -LauncherPublish $publish -WebViewVersion $WebViewVersion `

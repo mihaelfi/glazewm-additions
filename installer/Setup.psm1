@@ -120,7 +120,7 @@ function Complete-SetupOptions($Options) {
 function Get-SetupOptions([switch] $Defaults, [string[]] $InstalledBrowsers = @(), [bool] $VsCodeFound = $false, $Current, [switch] $NewBar) {
     $options = [ordered]@{
         zebar = $true; index = $false; clipboard = $false; browserTabs = $true
-        autostart = $true; barStyle = 'graph'; barHeight = 38; browserExtension = @(); vscodeExtension = $VsCodeFound
+        autostart = $true; barStyle = 'graph'; barHeight = 38; browserExtension = @(); vscodeExtension = $false
         indexInstalled = $true
     }
     if ($Current) {
@@ -172,7 +172,7 @@ function Select-SetupComponents($Components, $Options, [hashtable] $Versions, [b
         $reason = Get-ComponentSkipReason $component.id $Options
         if ($reason) {
             if (!$IsFull -and !$PlanOnly -and $component.id -notin @('browser', 'vscode')) {
-                throw "Component '$($component.id)' is off in this installation ($reason). Run Install.cmd -Reconfigure to turn it on."
+                throw "Component '$($component.id)' is off in this installation ($reason). Run CLI Installer.cmd -Reconfigure to turn it on."
             }
             $skipped.Add([pscustomobject] @{ Id = $component.id; Reason = $reason })
             continue
@@ -667,6 +667,25 @@ function Get-SetupField($InputObject, [string] $Name, $Default = $null) {
     return $Default
 }
 
+# A failed first install can leave only the preserved .failed-install executable
+# in Programs and an empty drive list created by GlazeIndex before setup enabled C:.
+function Test-UnmanagedIndexFolder([string] $Directory, $Journal) {
+    if (!(Test-Path -LiteralPath $Directory)) { return $false }
+    if ((Get-SetupField $Journal 'phase') -ne 'restored') { return $true }
+    $exe = Join-Path $Directory 'GlazeIndex.exe'
+    $saved = @(Get-SetupField $Journal 'changes' | Where-Object { $_.Destination -eq $exe } | ForEach-Object Failed)
+    $items = @(Get-ChildItem -LiteralPath $Directory -Force -ErrorAction Stop)
+    return !($items.Count -eq 1 -and !$items[0].PSIsContainer -and $items[0].Name -match '^GlazeIndex\.exe\.failed-install-' -and $items[0].FullName -in $saved)
+}
+
+function Test-NewIndexSettings([string] $Path, $Journal) {
+    if (!(Test-Path -LiteralPath $Path)) { return $true }
+    if ((Get-SetupField $Journal 'phase') -ne 'restored' -or (Get-SetupField $Journal 'operation') -ne 'install' -or
+        !(Get-SetupField (Get-SetupField $Journal 'options') 'index')) { return $false }
+    $settings = Read-SetupJson $Path
+    return $settings.PSObject.Properties['drives'] -and $settings.drives -is [array] -and !$settings.drives.Count
+}
+
 function Get-EffectiveOptions($Recorded, [string] $LauncherSettings, [string] $BarSettings) {
     $options = Get-SetupOptions -Defaults -Current $Recorded
     if (Test-Path -LiteralPath $LauncherSettings) {
@@ -847,11 +866,11 @@ function Get-SetupIdentityDecision($User, [object[]] $DesktopOwners, [bool] $IsA
         $desktop = ($owners | ForEach-Object { $_.Name } | Select-Object -Unique) -join ', '
         return [pscustomobject] @{ Allowed = $false; Warning = $null; Error =
             "Setup runs as $($User.Name), but this desktop belongs to $desktop. Setup installs into the profile of the " +
-            "account that runs it. Run Install.cmd as $desktop (administrator rights are fine)." }
+            "account that runs it. Run CLI Installer.cmd as $desktop (administrator rights are fine)." }
     }
     $warning = if ($IsAdmin -and $UacEnabled) {
         'Setup runs as administrator, so GlazeWM, Zebar and the launcher start with administrator rights until you sign ' +
-        'out and back in. Run Install.cmd without "Run as administrator" to avoid this.'
+        'out and back in. Run CLI Installer.cmd without "Run as administrator" to avoid this.'
     }
     return [pscustomobject] @{ Allowed = $true; Warning = $warning; Error = $null }
 }

@@ -1,0 +1,129 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Browser extension guide" Width="698" Height="598" MinWidth="455" MinHeight="380"
+ WindowStartupLocation="CenterOwner" Background="#F6F9FC" Foreground="#132A42" FontFamily="Segoe UI" FontSize="14"
+ UseLayoutRounding="True" ShowInTaskbar="False">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="#FFFFFF"/><Setter Property="Foreground" Value="#18334D"/>
+   <Setter Property="BorderBrush" Value="#C6D5E2"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="14,8"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Frame" CornerRadius="6" BorderThickness="1" Padding="{TemplateBinding Padding}"
+     BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+     <ContentPresenter RecognizesAccessKey="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#148F92"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#E67B22"/><Setter TargetName="Frame" Property="BorderThickness" Value="2"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Tag" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#116F6D"/></Style>
+ </Window.Resources>
+ <DockPanel>
+  <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#D8E4EE" BorderThickness="0,1,0,0" Padding="20,13">
+   <DockPanel LastChildFill="False">
+    <Button Name="Play" DockPanel.Dock="Left" MinWidth="89" Content="_Play"/>
+    <Button Name="Advance" DockPanel.Dock="Right" MinWidth="88" Background="#116F68" BorderBrush="#116F68" Foreground="White" IsDefault="True" Content="_Next"/>
+    <Button Name="Previous" DockPanel.Dock="Right" Margin="0,0,8,0" Content="_Back"/>
+    <Button Name="Dismiss" DockPanel.Dock="Right" Margin="0,0,8,0" IsCancel="True" Content="_Close"/>
+   </DockPanel>
+  </Border>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Margin="26,19,26,12">
+    <DockPanel>
+     <TextBlock Name="Count" Style="{StaticResource Tag}" HorizontalAlignment="Right" DockPanel.Dock="Right"/>
+     <TextBlock Name="Caption" Style="{StaticResource Tag}"/>
+    </DockPanel>
+    <TextBlock Name="Heading" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,0,5"/>
+    <TextBlock Name="Instruction" TextWrapping="Wrap" LineHeight="21" Foreground="#36546B" MinHeight="47" Margin="0,0,0,9"/>
+    <Border Background="#10263F" CornerRadius="12" Padding="8">
+     <Viewbox Stretch="Uniform" MaxHeight="236">
+      <Canvas Width="610" Height="234" ClipToBounds="True" IsHitTestVisible="False">
+       <!-- Local illustrations. All coordinates are in the same viewbox as the pointer. -->
+       <Canvas Name="BrowserArt">
+        <Rectangle Canvas.Left="24" Canvas.Top="11" Width="562" Height="210" RadiusX="10" RadiusY="10" Fill="#E6EFF7"/>
+        <Ellipse Canvas.Left="41" Canvas.Top="30" Width="8" Height="8" Fill="#92ACBF"/>
+        <Ellipse Canvas.Left="55" Canvas.Top="30" Width="8" Height="8" Fill="#92ACBF"/>
+        <Ellipse Canvas.Left="69" Canvas.Top="30" Width="8" Height="8" Fill="#92ACBF"/>
+        <Border Name="AddressBox" Canvas.Left="94" Canvas.Top="18" Background="White" CornerRadius="15" Padding="14,4" BorderThickness="2" Width="421">
+         <TextBlock Name="Address" FontFamily="Consolas" FontSize="15"/>
+        </Border>
+        <Ellipse Canvas.Left="541" Canvas.Top="23" Height="23" Width="23" Fill="#147E81"/>
+        <Path Canvas.Left="546" Canvas.Top="27" Fill="White" Data="M 6,0 A 3,3 0 1 1 5.99,0 M 0,14 Q 0,7 6,7 Q 12,7 12,14 Z"/>
+        <Rectangle Canvas.Left="24" Canvas.Top="57" Width="562" Height="52" Fill="White"/>
+        <TextBlock Canvas.Left="46" Canvas.Top="69" FontSize="19" FontWeight="SemiBold" Text="Extensions"/>
+        <Canvas Name="Toggle" Canvas.Left="399" Canvas.Top="64">
+         <Border Name="SwitchBox" Background="White" Width="173" Height="37" CornerRadius="7" BorderThickness="2"/>
+         <TextBlock Canvas.Left="9" Canvas.Top="9" FontSize="13" FontWeight="SemiBold" Text="Developer mode"/>
+         <Rectangle Name="SwitchTrack" Canvas.Left="124" Canvas.Top="9" Width="39" Height="20" RadiusX="10" RadiusY="10" Fill="#147D76"/>
+         <Ellipse Name="Thumb" Canvas.Left="145" Canvas.Top="11" Width="16" Height="16" Fill="White"/>
+        </Canvas>
+        <Canvas Name="Tools" Canvas.Left="45" Canvas.Top="129">
+         <Border Name="LoadBox" Width="149" Height="40" BorderBrush="#088779" BorderThickness="2" Background="#D5F6EC" CornerRadius="7">
+          <TextBlock Text="Load unpacked" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+         </Border>
+         <Rectangle Canvas.Left="161" Width="92" Height="40" Fill="#D1DFEB" RadiusX="6" RadiusY="6"/>
+         <Rectangle Canvas.Left="265" Width="59" Height="40" Fill="#D1DFEB" RadiusX="6" RadiusY="6"/>
+        </Canvas>
+        <Canvas Name="PageCards" Canvas.Left="45" Canvas.Top="123">
+         <Border Width="243" Height="52" Background="White" CornerRadius="7"/>
+         <Rectangle Canvas.Left="13" Canvas.Top="11" Fill="#7B9DC4" Width="30" Height="30" RadiusX="7" RadiusY="7"/>
+         <Rectangle Canvas.Left="58" Canvas.Top="14" Fill="#A4BBCE" Width="109" Height="8" RadiusX="4" RadiusY="4"/>
+         <Rectangle Canvas.Left="58" Canvas.Top="29" Fill="#D1DFEB" Width="154" Height="7" RadiusX="4" RadiusY="4"/>
+         <Border Canvas.Left="260" Width="243" Height="52" Background="White" CornerRadius="7"/>
+         <Ellipse Canvas.Left="273" Canvas.Top="11" Fill="#5ABBB6" Width="30" Height="30"/>
+         <Rectangle Canvas.Left="318" Canvas.Top="14" Fill="#A4BBCE" Width="123" Height="8" RadiusX="4" RadiusY="4"/>
+         <Rectangle Canvas.Left="318" Canvas.Top="29" Fill="#D1DFEB" Width="158" Height="7" RadiusX="4" RadiusY="4"/>
+        </Canvas>
+        <Border Name="PolicyCard" Canvas.Left="185" Canvas.Top="127" Padding="18,11" Background="White" CornerRadius="8">
+         <StackPanel Orientation="Horizontal">
+          <TextBlock Text="GlazeLauncher" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock Margin="30,1,0,0" Text="Enabled" Foreground="#126D62"/>
+         </StackPanel>
+        </Border>
+        <TextBlock Name="BrowserHint" Canvas.Left="46" Canvas.Top="187" Foreground="#496881" FontSize="13"/>
+       </Canvas>
+       <Canvas Name="FolderArt">
+        <Rectangle Canvas.Left="42" Canvas.Top="12" Width="526" Height="211" Fill="#F4F8FC" RadiusX="9" RadiusY="9"/>
+        <TextBlock Canvas.Left="64" Canvas.Top="28" Text="Select the extension directory" FontWeight="SemiBold" FontSize="16"/>
+        <Border Canvas.Left="63" Canvas.Top="62" Width="481" Padding="12,7" CornerRadius="4" Background="White" BorderBrush="#9EB4C9" BorderThickness="1">
+         <TextBlock Text="GlazeLauncher   /   browser" Foreground="#385773"/>
+        </Border>
+        <Border Canvas.Left="63" Canvas.Top="108" Width="481" Height="44" CornerRadius="5" Background="#D4F4EF" BorderBrush="#148677" BorderThickness="1"/>
+        <Path Canvas.Left="81" Canvas.Top="120" Fill="#F6B641" Data="M0,1 L11,1 14,5 28,5 28,21 0,21Z"/>
+        <Path Canvas.Left="81" Canvas.Top="127" Fill="#FFD679" Data="M0,0 H28 V14 H0Z"/>
+        <TextBlock Canvas.Left="123" Canvas.Top="119" Text="extension" FontWeight="SemiBold" FontSize="16"/>
+        <Border Canvas.Left="392" Canvas.Top="170" Width="152" Height="36" Background="#116F68" CornerRadius="6">
+         <TextBlock Text="Select Folder" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+       </Canvas>
+       <Canvas Name="SearchArt">
+        <Rectangle Canvas.Left="42" Canvas.Top="27" Width="526" Height="170" Fill="#091729" Stroke="#4C708A" RadiusX="10" RadiusY="10"/>
+        <Ellipse Canvas.Left="71" Canvas.Top="56" Width="14" Height="14" Stroke="#73DCE1" StrokeThickness="2"/>
+        <Line X1="83" Y1="69" X2="90" Y2="76" Stroke="#73DCE1" StrokeThickness="2"/>
+        <TextBlock Canvas.Left="107" Canvas.Top="52" FontSize="19" Foreground="White" Text="^project notes"/>
+        <TextBlock Canvas.Left="445" Canvas.Top="57" Foreground="#8EC9DF" Text="Alt + Space"/>
+        <Border Canvas.Left="62" Canvas.Top="98" Width="486" Height="74" Background="#173A50" BorderBrush="#3EC4BB" BorderThickness="1" CornerRadius="6"/>
+        <Path Canvas.Left="82" Canvas.Top="119" Stroke="#8CECDF" StrokeThickness="2" Data="M0,2 H32 V28 H0 Z M0,10 H32 M4,6 H7 M9,6 H12"/>
+        <TextBlock Canvas.Left="132" Canvas.Top="111" Foreground="White" FontWeight="SemiBold" Text="Project notes" FontSize="16"/>
+        <TextBlock Name="TabLabel" Canvas.Left="132" Canvas.Top="137" Foreground="#A5CCD9"/>
+        <TextBlock Canvas.Left="475" Canvas.Top="124" Foreground="#8CECDF" Text="Enter" FontWeight="SemiBold"/>
+       </Canvas>
+       <Canvas Name="Pointer" Canvas.Left="0" Canvas.Top="0">
+        <Ellipse Name="Pulse" Width="44" Height="44" Canvas.Left="-22" Canvas.Top="-22" Stroke="#FFAE42" StrokeThickness="3" Fill="#35FFAE42"/>
+        <Path Stroke="White" StrokeThickness="1.8" Fill="#142335" Data="M0,0 V29 L8,21 L15,35 L21,32 L14,18 L25,18 Z"/>
+       </Canvas>
+      </Canvas>
+     </Viewbox>
+    </Border>
+    <DockPanel Name="CopyRow" Margin="0,12,0,0">
+     <Button Name="Copy" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+     <TextBox Name="Value" IsReadOnly="True" Background="White" BorderBrush="#CADBE6" Padding="8,6" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" VerticalContentAlignment="Center"/>
+    </DockPanel>
+    <TextBlock Name="Note" FontSize="13" TextWrapping="Wrap" Margin="1,10,0,0" Foreground="#405E77"/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</Window>

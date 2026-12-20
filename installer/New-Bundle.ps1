@@ -40,7 +40,7 @@ if ($full -and (!$WebViewVersion -or !$VcRuntimeVersion)) {
     throw 'For a full bundle, specify the runtime versions of the WebView2 and VC++ offline installers.'
 }
 # A full bundle carries everything, the launcher's plugins included.
-if ($full) { $Include = @('Launcher', 'Widgets', 'Collector', 'Index', 'Browser', 'VsCode'); $WithWidgetManifest = $true }
+if ($full) { $Include = @('Launcher', 'Widgets', 'Collector', 'Index', 'Browser'); $WithWidgetManifest = $true }
 $withBrowser = 'Browser' -in $Include
 $withVsCode = 'VsCode' -in $Include
 if ('Collector' -in $Include) { $CollectorVersion = $ReleaseVersion }
@@ -236,12 +236,22 @@ try {
     $manifest.components = $components
     Write-SetupJson (Join-Path $bundle 'bundle.json') $manifest
     $null = Read-SetupBundle $bundle
-    foreach ($file in @('Install.ps1', 'Install.cmd', 'Uninstall.cmd', 'Setup.cmd', 'Wizard.ps1', 'Wizard.xaml', 'Bundle.psm1', 'Setup.psm1', 'Plugins.psm1', 'glazewm.yaml', 'README.md')) {
+    # Keep PowerShell scripts away from the two launchers in Explorer, including
+    # when Windows hides file extensions. Retain Tools\Install.cmd for automation.
+    $tools = (New-Item -Path (Join-Path $output 'Tools') -ItemType Directory).FullName
+    foreach ($file in @('Install.ps1','Install.cmd','Uninstall.cmd','Wizard.ps1','Wizard.xaml','BrowserGuide.ps1','BrowserGuide.xaml','Bundle.psm1','Setup.psm1','Plugins.psm1','glazewm.yaml')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $tools
+    }
+    foreach ($file in 'CLI Installer.cmd','README.md') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $output
     }
+    $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $gui = Join-Path $output 'GUI Installer.exe'
+    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll "/out:$gui" (Join-Path $PSScriptRoot 'GuiInstaller.cs')
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $gui)) { throw 'Could not build the graphical installer.' }
     if ($full) {
-        Copy-Item -LiteralPath $trustDirectory -Destination $output -Recurse
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'diagnostics') -Destination $output -Recurse
+        Copy-Item -LiteralPath $trustDirectory -Destination $tools -Recurse
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'diagnostics') -Destination $tools -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $output
     foreach ($warning in $warnings) { if ($warning) { Write-Warning $warning } }

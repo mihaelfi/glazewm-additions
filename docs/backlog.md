@@ -445,9 +445,9 @@ and the calculator's pinned row on ordinary names.
   - `verify` · Repeat on licensed 1809 and Windows 11 including per-package UAC, browser/editor
     integration, component upgrades, reconfiguration, rollback and explicit user data removal.
 - **Office installer transfer** · `verify` · 2026-12-20. GitHub Releases replaces Docker for installer delivery.
-  The [1.0.9 wizard prerelease](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test) includes the full installer ZIP,
+  The [1.0.9 Setup Test 5 prerelease](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-setup-test-5) includes the full installer ZIP,
   SHA-256 and source notices. Follow the [office download instructions](../installer/README.md#transfer-the-installer-through-github-releases).
-  Office download and licensed offline acceptance remain pending.
+  Verified the three downloaded assets against the local originals. Office download and licensed offline acceptance remain pending.
 - **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
   - `Uninstall.cmd -Component Bar`, then `Index`, then everything: files gone, user data kept, GlazeWM's config moved
     aside, the sign-in entry removed.
@@ -455,10 +455,12 @@ and the calculator's pinned row on ordinary names.
   - `-RemoveVendorApps`: the MSIs uninstall after one approval each.
   - `-Reconfigure` turning the bar off and on again: Zebar's startup list, the GlazeWM commands, the bar back after a
     reload. Indexing on, and the extensions on and off.
-  - The VS Code extension from a full bundle (a per-user and a machine VS Code), and `-VsCodeExtension No`.
+  - `deferred` · 2026-12-20. VS Code remains experimental. Full builds omit the VSIX. Revisit shipping after evaluating the feature set and testing the dedicated component.
 - **The browser extension from setup (2026-12-07)** · `verify`.
   - `done` · 2026-12-19. Rotated to browser 0.3.0, verified CRX signing and keyless packaging,
     narrowed policy eligibility and checked the live host with disposable Chrome and Edge profiles.
+  - `done` · 2026-12-20. Saved an offline 1809 browser checkpoint with Chrome and Edge before Glaze.
+    Both use the manual path. Test automatic Edge deployment on an approved domain PC.
   - `verify` · Migrate the two regular Chrome profiles at home, review their capture exclusions and
     retire the temporary old host origin. Arrange an approved offline recovery backup for the signing key.
   - [Office Claude checklist](audits/standalone-installer/office-browser-check.md) · confirm approval for
@@ -896,9 +898,30 @@ Items:
   - `verify` · [Release checklist](audits/standalone-installer/release.md). Build from clean revisions
     and run the full matrix on licensed offline guests, including actual browser and editor integrations.
 - **[Visual installation wizard](audits/standalone-installer/wizard.md)** · `verify` · 2026-12-19.
-  `Setup.cmd` launches the WPF wizard with examples, presets, undo and separate consents. Clean VM install
+  `GUI Installer.exe` launches the WPF wizard with examples, presets, undo and separate consents. Clean VM install
   passed. Check standard-user elevation, display scaling, keyboard navigation and real upgrade cases.
   Keep the Windows-friendly keyboard profile for the next release.
+  - `verify` · 2026-12-20. Test 5 uses GUI Installer.exe and CLI Installer.cmd. It asks users to
+    close windows, explains checklist warnings on hover, and waits until after browser setup
+    to ask about sign-in and immediate tiling. Two fresh offline VM runs passed with opposite
+    startup choices. Verify upgrades and standard-user UAC on licensed PCs.
+    Keep both clean baselines and discard completed test runs.
+  - `done` · 2026-12-20. Jump between visited setup steps, keep choices, show checklist status
+    icons and offer guides with verified paths after installation and from maintenance.
+    Test 4 on the offline browser VM opened both maintenance guides against the installed
+    manifest without changing the installation record.
+  - `verify` · 2026-12-20. Certificate approval now pauses setup only for a repairable trust
+    failure. Exercise the consent screen and UAC on a clean offline image missing certificates.
+  - `done` · 2026-12-20. Added checklist icons, an explicit Windows sign-in question, display-based
+    Zebar defaults and browser-only completion guidance. Automated tests cover mixed browser modes.
+  - `verify` · 2026-12-20. GlazeIndex started before its pipe was ready on the offline VM.
+    Wait for status before enabling the drive. Preserve failed-install backups on retry and
+    check that unrelated files still require adoption. The failed-session retry passed with
+    the drive enabled and no adoption prompt. Fresh install also passed on 17763.107 with
+    sign-in startup off. Repeat on slow licensed machines.
+  - `verify` · 2026-12-20. Added offline Chrome and Edge illustrations with optional animation,
+    copy buttons and a post-install Extensions stage. Check readability at high DPI and the
+    full extension setup flow on approved office profiles. Include the guides in the next release.
 - **Widget updates and the window picker** · `verify` · 2026-12-19. Required widget pages and local
   permissions are checked. Test upgrading from the 1.0.5 manifest and opening the picker from a workspace.
 

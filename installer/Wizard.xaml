@@ -18,6 +18,18 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="Stage" TargetType="Button">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Name="Frame" CornerRadius="5" BorderThickness="1" BorderBrush="Transparent" Padding="8,9">
+     <ContentPresenter VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="#24435F"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#8AF4DD"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+   <Style.Triggers><Trigger Property="IsEnabled" Value="True"><Setter Property="Cursor" Value="Hand"/></Trigger></Style.Triggers>
+  </Style>
   <Style TargetType="CheckBox">
    <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="6,2"/>
    <Setter Property="Margin" Value="0,4"/><Setter Property="Cursor" Value="Hand"/>
@@ -39,13 +51,14 @@
       </Grid>
       <TextBlock Foreground="White" FontSize="23" FontWeight="SemiBold" Text="Glaze"/>
      </StackPanel>
-     <TextBlock Foreground="#A6BBD0" Text="DESKTOP SETUP" FontSize="12" Margin="1,10,0,44"/>
+     <TextBlock Foreground="#A6BBD0" Text="DESKTOP SETUP" FontSize="12" Margin="1,10,0,10"/>
+     <TextBlock Name="StageHint" Text="Select a previous step" Foreground="#BDD4DF" FontSize="12" Margin="1,0,0,14"/>
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom">
      <TextBlock Text="OFFLINE INSTALLER" Foreground="#76D8CC" FontSize="11" FontWeight="SemiBold"/>
      <TextBlock Name="Build" Foreground="#ABC1D6" Text="Windows  x64" Margin="0,5,0,0"/>
     </StackPanel>
-    <StackPanel Name="Steps"/>
+    <StackPanel Name="Steps" Margin="-8,-9,0,0"/>
    </DockPanel>
   </Border>
   <DockPanel Grid.Column="1">
@@ -63,13 +76,16 @@
      <TextBlock Name="Heading" FontSize="28" FontWeight="SemiBold" Margin="0,5,0,5" TextWrapping="Wrap"/>
      <TextBlock Name="Lead" Style="{StaticResource Subtitle}" Margin="0,0,0,17"/>
      <StackPanel Name="Welcome">
+      <Border Background="#FFF2D8" CornerRadius="6" Padding="13,9" Margin="0,0,0,12">
+       <TextBlock Text="Before installing, save your work and close all other windows. You can reopen your browsers when setup asks you to add extensions." TextWrapping="Wrap" Foreground="#784508" FontWeight="SemiBold"/>
+      </Border>
       <Border CornerRadius="10" Background="#172D46" Padding="16,13">
        <StackPanel>
         <DockPanel Margin="0,0,0,13">
          <TextBlock Foreground="#90EFE1" Text=" 11   |   12      13" FontWeight="SemiBold"/>
          <TextBlock HorizontalAlignment="Right" Text="RAM  42%       CPU  8%       10:28" Foreground="#BDCEDD" FontSize="12"/>
         </DockPanel>
-        <Grid Height="189">
+        <Grid Height="160">
          <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
          <Border Background="#264462" CornerRadius="6" Padding="14" Margin="0,0,5,0">
           <StackPanel><TextBlock Text="Project notes" Foreground="#BDD1E3"/><Rectangle Height="5" Fill="#426584" Margin="0,18,0,10"/><Rectangle Height="5" Fill="#426584" Width="98" HorizontalAlignment="Left"/></StackPanel>
@@ -88,15 +104,16 @@
         </Grid>
        </StackPanel>
       </Border>
-      <TextBlock Text="INCLUDED WITH GLAZE DESKTOP" Style="{StaticResource Label}" Margin="0,22,0,8"/>
+      <TextBlock Text="INCLUDED WITH GLAZE DESKTOP" Style="{StaticResource Label}" Margin="0,12,0,4"/>
       <TextBlock Text="GlazeWM tiles windows. GlazeLauncher puts apps, files and actions behind Alt+Space. Its supervisor keeps it running. Choose the bar and other extras on the next screens." Style="{StaticResource Subtitle}"/>
      </StackPanel>
      <StackPanel Name="Check">
-      <Border Style="{StaticResource Card}"><TextBlock Name="Machine" TextWrapping="Wrap" LineHeight="24"/></Border>
+      <Border Style="{StaticResource Card}"><StackPanel Name="Machine"/></Border>
       <TextBlock Name="Notice" Foreground="#88500B" TextWrapping="Wrap" Margin="0,12,0,7"/>
       <CheckBox Name="Adopt" Content="Adopt existing program files and manage them with setup"/>
       <CheckBox Name="Replace" Content="Back up my existing GlazeWM config and replace it"/>
       <StackPanel Name="Maintenance" Margin="0,12,0,0">
+       <Button Name="InstalledGuides" Content="Open installed extension guides" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,0,0,10"/>
        <TextBlock Style="{StaticResource Label}" Text="WHAT WOULD YOU LIKE TO DO?" Margin="0,0,0,8"/>
        <RadioButton Name="Configure" Content="Change features and update desktop" IsChecked="True" Margin="0,4"/>
        <RadioButton Name="Update" Content="Update or repair using current options" Margin="0,4"/>
@@ -115,12 +132,16 @@
        <Border Style="{StaticResource Card}" Margin="0,0,14,0" Padding="14,10">
         <StackPanel>
          <StackPanel Name="Options"/>
+         <StackPanel Name="ChromeRow"/>
+         <StackPanel Name="EdgeRow"/>
+         <TextBlock Name="ManualNote" TextWrapping="Wrap" FontSize="12" Foreground="#80500A" Margin="0,2,0,0"/>
          <StackPanel Name="BarControls" Margin="0,7,0,2">
-          <TextBlock Style="{StaticResource Label}" Text="BAR STYLE AND HEIGHT" Margin="0,0,0,6"/>
+          <TextBlock Style="{StaticResource Label}" Text="BAR STYLE AND HEIGHT" Margin="0,0,0,4"/>
           <StackPanel Orientation="Horizontal">
            <ComboBox Name="StyleBox" Width="106" Padding="6,4" AutomationProperties.Name="Bar style"><ComboBoxItem Content="Graph"/><ComboBoxItem Content="Compact"/></ComboBox>
            <ComboBox Name="HeightBox" Width="88" Padding="6,4" Margin="9,0,0,0" AutomationProperties.Name="Bar height"/>
           </StackPanel>
+          <TextBlock Name="BarAdvice" TextWrapping="Wrap" Foreground="#4A6077" FontSize="12" Margin="0,5,0,0"/>
          </StackPanel>
         </StackPanel>
        </Border>
@@ -145,21 +166,73 @@
         </StackPanel>
        </Border>
       </Grid>
-      <TextBlock Name="Unavailable" TextWrapping="Wrap" Foreground="#4A6077" FontSize="12" Margin="0,9,0,0"/>
+      <TextBlock Name="Unavailable" TextWrapping="Wrap" Foreground="#4A6077" FontSize="12" Margin="0,6,0,0"/>
      </StackPanel>
      <StackPanel Name="Review">
       <Border Style="{StaticResource Card}"><TextBlock Name="Summary" LineHeight="22" TextWrapping="Wrap"/></Border>
       <TextBlock Name="Risk" Foreground="#884C0C" TextWrapping="Wrap" Margin="0,12,0,6"/>
       <CheckBox Name="Loss" Content="I accept losing clipboard history, including pinned items and images"/>
-      <CheckBox Name="Trust"><TextBlock TextWrapping="Wrap" Text="If Windows cannot verify GlazeWM, allow setup to add the bundled GlobalSign and DigiCert certificates to this computer. This requires administrator approval."/></CheckBox>
       <CheckBox Name="ConfirmRemove" Content="Remove Glaze Desktop and keep settings, history and vendor programs"/>
      </StackPanel>
      <StackPanel Name="Run">
-      <ProgressBar Height="6" Foreground="#137971" IsIndeterminate="True" Margin="0,6,0,15"/>
+      <ProgressBar Name="Progress" Height="6" Foreground="#137971" IsIndeterminate="True" Margin="0,6,0,15"/>
       <TextBlock Name="Activity" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,12"/>
+      <Border Name="TrustPanel" Visibility="Collapsed" Style="{StaticResource Card}">
+       <StackPanel>
+        <TextBlock Text="Windows needs help verifying GlazeWM" TextWrapping="Wrap" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock Text="Setup verified the GlazeWM file, but Windows cannot confirm who signed it. Offline PCs can be missing certificates Windows needs to start GlazeWM." Style="{StaticResource Subtitle}" Margin="0,8,0,6"/>
+        <TextBlock Text="To verify the signature, setup can add missing GlobalSign certificates and, if needed, DigiCert certificates for the signing date. This changes trust for everyone on this PC and requires administrator approval." Style="{StaticResource Subtitle}"/>
+        <TextBlock Text="Only continue if you trust this installer and have permission. Otherwise stop and ask your administrator. Programs already installed will stay on this PC." TextWrapping="Wrap" Foreground="#80500A" Margin="0,8,0,6"/>
+        <CheckBox Name="Trust"><TextBlock TextWrapping="Wrap" Text="Allow setup to add the missing certificates to this PC"/></CheckBox>
+        <WrapPanel Margin="0,8,0,0">
+         <Button Name="TrustContinue" Content="Allow and continue" Foreground="White" Background="#106F68" IsEnabled="False" Margin="0,0,9,0"/>
+         <Button Name="TrustStop" Content="Stop setup"/>
+        </WrapPanel>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel Name="Extensions">
+      <Border Style="{StaticResource Card}">
+       <StackPanel>
+        <TextBlock Text="MANUAL SETUP" Style="{StaticResource Label}"/>
+        <TextBlock Name="ExtensionNote" Style="{StaticResource Subtitle}" Margin="0,7,0,12"/>
+        <WrapPanel Name="GuideLinks">
+         <Button Name="FinishChrome" Content="Chrome guide" Margin="0,0,8,10"/>
+         <Button Name="FinishEdge" Content="Edge guide" Margin="0,0,8,10"/>
+        </WrapPanel>
+        <TextBlock Text="INSTALLED EXTENSION FOLDER" Style="{StaticResource Label}" Margin="0,6,0,5"/>
+        <DockPanel>
+         <Button Name="CopyFolder" DockPanel.Dock="Right" Content="Copy path" Margin="8,0,0,0"/>
+         <TextBox Name="ExtensionPath" AutomationProperties.Name="Installed extension folder" IsReadOnly="True" TextWrapping="Wrap" VerticalContentAlignment="Center" Padding="6" FontSize="13"/>
+        </DockPanel>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="You can finish later. Open your browser's Extensions page and choose Load unpacked for this folder if your organization permits it." Style="{StaticResource Subtitle}" Margin="0,12,0,0"/>
      </StackPanel>
      <StackPanel Name="Finish">
-      <Border Style="{StaticResource Card}"><TextBlock Name="Result" TextWrapping="Wrap" LineHeight="22"/></Border>
+      <Border Name="StartupCard" Style="{StaticResource Card}" Visibility="Collapsed">
+       <StackPanel>
+        <TextBlock Text="Start GlazeWM when I sign in to Windows?" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold"/>
+        <StackPanel Orientation="Horizontal" Margin="0,10,0,6">
+         <RadioButton Name="StartupYes" Content="Yes" GroupName="Login" Margin="0,0,24,0" AutomationProperties.Name="Start GlazeWM at sign-in"/>
+         <RadioButton Name="StartupNo" Content="No" GroupName="Login" AutomationProperties.Name="Keep sign-in manual"/>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Subtitle}" Text="You can change this later by running the GUI installer again."/>
+        <StackPanel Name="StartNowPanel">
+         <Separator Margin="0,14"/>
+         <TextBlock Text="Start GlazeWM now?" FontSize="16" FontWeight="SemiBold"/>
+         <TextBlock Text="GlazeWM will tile open windows side by side. Close the browser guides and any windows you want to keep out of that layout first." TextWrapping="Wrap" Foreground="#80500A" Margin="0,6,0,10"/>
+         <StackPanel Orientation="Horizontal">
+          <RadioButton Name="NowYes" Content="Yes, start now" GroupName="Now" Margin="0,0,24,0"/>
+          <RadioButton Name="NowNo" Content="No, start later" GroupName="Now"/>
+         </StackPanel>
+        </StackPanel>
+        <TextBlock Name="StartTip" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="#285870"/>
+       </StackPanel>
+      </Border>
+      <Expander Name="ResultDetails" Header="Installation summary" Margin="0,8,0,0">
+       <Border Style="{StaticResource Card}"><TextBlock Name="Result" TextWrapping="Wrap" LineHeight="22"/></Border>
+      </Expander>
       <WrapPanel Name="Extras" Margin="0,12,0,0">
        <Button Name="Diagnostics" Content="Check installation" Margin="0,0,8,0"/>
        <Button Name="Settings" Content="Launcher settings" Margin="0,0,8,0"/>

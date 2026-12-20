@@ -14,6 +14,9 @@ param(
     [string] $ExpectedSignature,
     [switch] $AdoptExisting,
     [switch] $ApproveTrustRepair,
+    # In-process WPF worker only. The UI responds after the actual installed file is checked.
+    [hashtable] $TrustPrompt,
+    [hashtable] $FinishPrompt,
     [switch] $AllowClipboardLoss,
     [switch] $ReplaceGlazeConfig,
     # Asks the wizard's questions again on an installed PC, with the saved answers as defaults, and applies the changes.
@@ -313,7 +316,12 @@ function Stop-SetupApps {
     if ($restartBar -or $stopBar) { Stop-Bar -Collector:($updateCollector -or $stopBar) }
 }
 
-function Start-SetupApps {
+function Start-SetupApps([switch] $IndexOnly, [switch] $DesktopOnly) {
+    if (!$IndexOnly) { Start-DesktopApps }
+    if (!$DesktopOnly -and $startIndex) { Start-SetupIndex }
+}
+
+function Start-DesktopApps {
     if ($isFull -and !(Test-Glaze)) {
         if (!(Get-AppProcess $glazeExe)) {
             Write-Host 'Starting GlazeWM.'
@@ -358,17 +366,24 @@ function Start-SetupApps {
             } catch { return $false }
         } 'Zebar and its collector' -Alive { [bool] (Get-AppProcess $zebarExe) }
     }
-    if ($startIndex) {
+}
+
+function Start-SetupIndex {
         if (!(Get-AppProcess $indexExe)) {
             $null = & $indexExe --user
             if ($LASTEXITCODE -ne 0) { throw 'GlazeIndex could not start.' }
         }
-        Wait-Setup { Get-AppProcess $indexExe } 'GlazeIndex to start'
+        # The launcher can start the daemon concurrently. The process is visible before
+        # its named pipe exists. Only retry the read-only probe, never the drive change.
+        Wait-Setup {
+            if (!(Get-AppProcess $indexExe)) { return $false }
+            try { return (Invoke-SetupCommand $indexExe '--status' 3000) -eq 0 }
+            catch { return $false }
+        } 'GlazeIndex to answer status requests' -Alive { [bool] (Get-AppProcess $indexExe) }
         if ($enableSystemDrive) {
             $reply = & $indexExe --enable $env:SystemDrive | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0 -or $reply.ok -ne $true) { throw "Could not enable indexing on $env:SystemDrive." }
         }
-    }
 }
 
 function Set-StartupEntry([bool] $Enabled) {
@@ -611,7 +626,7 @@ $report = [ordered]@{
     current=$null; proposed=$null; edits=@(); actions=@(); skipped=@(); issues=@()
     prerequisites=@(); browsers=@(); editor=$false; existingConfig=$false; clipboardWarning=''
     barPreferences=$false; unmanaged=$false; version=''; full=$false; gap=''; signature=''; recovery=''; availableMB=0; payloadMB=0
-    components=[ordered]@{}; backups=@(); reboot=$false
+    components=[ordered]@{}; backups=@(); reboot=$false; browserStepsOnly=$false; extensionFolder=''
 }
 $journal = Join-Path (Split-Path $statePath -Parent) 'operation.json'
 $lock = $null
@@ -650,6 +665,58 @@ function Start-Operation {
     Save-Phase 'starting'
 }
 
+# The apply worker owns the setup lock until the user finishes. Core setup and
+# browser registration are durable before asking. Closing without a reply keeps
+# the saved startup setting and never starts a new desktop.
+function Set-FinalStartup([bool] $Enabled) {
+    $prior = Get-RegistryValue $runKey 'GlazeDesktop'
+    $temp = "$statePath.startup-$runId"
+    $saved = $options.autostart
+    try {
+        $options.autostart = $Enabled
+        Write-SetupJson $temp $newState
+        $null = Set-StartupEntry $Enabled
+        try { [IO.File]::Replace($temp, $statePath, "$statePath.previous") }
+        catch {
+            if ($prior) { $null = New-ItemProperty -Path $runKey -Name GlazeDesktop -Value $prior -PropertyType String -Force }
+            else { $null = Set-StartupEntry $false }
+            throw
+        }
+    } catch {
+        $options.autostart = $saved
+        throw
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue }
+    }
+}
+
+function Complete-WizardSetup {
+    if (!$wizardRun -or ($report.status -ne 'complete' -and !$report.browserStepsOnly)) { return }
+    $FinishPrompt.SignIn = $defaultSignIn
+    $FinishPrompt.CanStart = $deferDesktop
+    $FinishPrompt.Report = [pscustomobject]$report
+    $answer = $FinishPrompt.Reply.Task.Result
+    if ($null -eq $answer) { return }
+    try {
+        Set-FinalStartup $answer.SignIn
+        Save-Phase $report.status
+        if ($answer.StartNow -and $deferDesktop) {
+            # The wizard is hidden before sending the reply. Check the newly
+            # started desktop without replaying the drive operation.
+            $restartBar = $options.zebar
+            $reloadGlaze = $false
+            $restartLauncher = $true
+            Start-SetupApps -DesktopOnly
+        }
+    } catch {
+        $report.status = 'partial'
+        $report.browserStepsOnly = $false
+        $report.reason = "Glaze is installed, but the startup step failed. $($_.Exception.Message)"
+        $report.issues += $report.reason
+        Save-Phase 'partial'
+    }
+}
+
 function Invoke-DesktopSetup {
 $old = $null
 if ($PackageOnly -and ($Uninstall -or $RemoveBrowserExtension)) { throw 'Package verification cannot remove components.' }
@@ -674,7 +741,10 @@ if ([Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE') -ne 'AMD64' 
     [Environment]::OSVersion.Version.Build -lt 17763) {
     throw 'The offline installer requires x64 Windows 10 build 17763 (1809) or later.'
 }
-if (!$BundleDirectory) { $BundleDirectory = Join-Path $PSScriptRoot 'Bundle' }
+if (!$BundleDirectory) {
+    $media = if ((Split-Path $PSScriptRoot -Leaf) -eq 'Tools') { Split-Path $PSScriptRoot -Parent } else { $PSScriptRoot }
+    $BundleDirectory = Join-Path $media 'Bundle'
+}
 $bundleRoot = (Get-Item -LiteralPath $BundleDirectory).FullName
 $release = Read-SetupBundle $bundleRoot
 $isFull = $release.Manifest.kind -eq 'full'
@@ -699,7 +769,7 @@ $first = $null -eq $state
 
 if (!$isFull -and $ReplaceGlazeConfig) { throw 'Replacing the GlazeWM config requires a full bundle.' }
 if (!$isFull -and $first) { throw 'Install a full bundle before applying a component update.' }
-if ($Reconfigure -and $first) { throw 'Nothing is installed yet. Run Install.cmd without -Reconfigure.' }
+if ($Reconfigure -and $first) { throw 'Nothing is installed yet. Run CLI Installer.cmd without -Reconfigure.' }
 $identityWarning = Assert-SetupIdentity
 if ($env:GLAZEWM_CONFIG_PATH -and
     [IO.Path]::GetFullPath($env:GLAZEWM_CONFIG_PATH) -ne $glazeConfig) {
@@ -707,7 +777,7 @@ if ($env:GLAZEWM_CONFIG_PATH -and
 }
 
 $browserContext = Get-BrowserSetupContext
-$vsCode = Find-VsCode
+$vsCode = if ($release.Components.ContainsKey('vscode')) { Find-VsCode }
 $versions = @{}
 $builds = @{}
 $widgetRequires = [pscustomobject] @{}
@@ -742,6 +812,9 @@ if ($BrowserExtension) {
     $options.browserExtension = @($chosen | Where-Object { $_ -ne 'None' } | ForEach-Object { (Get-Culture).TextInfo.ToTitleCase($_.ToLowerInvariant()) } | Select-Object -Unique)
 }
 if ($VsCodeExtension) { $options.vscodeExtension = $VsCodeExtension -eq 'Yes' }
+if (!$release.Components.ContainsKey('vscode') -and $options.vscodeExtension -ne $baseline.vscodeExtension) {
+    throw 'This bundle does not include the experimental VS Code extension. Use a dedicated VS Code bundle to change it.'
+}
 $changed = { param($name) $previous -and [string] ($previous.$name -join ',') -ne [string] ($options.$name -join ',') }
 $barOn = !$first -and !$previous.zebar -and $options.zebar
 $barOff = !$first -and $previous.zebar -and !$options.zebar
@@ -799,7 +872,7 @@ if (($first -or $ReplaceGlazeConfig) -and (Test-Path -LiteralPath $glazeConfig))
     else { Write-Warning "A GlazeWM config already exists at $glazeConfig. Setup stops there; pass -ReplaceGlazeConfig to install the generated config with a backup." }
 }
 if (!$first -and !$Reconfigure -and !$options.vscodeExtension -and $vsCode -and $release.Components.ContainsKey('vscode')) {
-    Write-Host '  To add the VS Code extension, run Install.cmd -VsCodeExtension Yes (or -Reconfigure).'
+    Write-Host '  To add the VS Code extension, run CLI Installer.cmd -VsCodeExtension Yes (or -Reconfigure).'
 }
 
 # Browser extension: install, register, or remove for browsers no longer selected.
@@ -893,7 +966,7 @@ if ($Reconfigure) {
     foreach ($name in @('zebar', 'index', 'clipboard', 'browserTabs', 'autostart', 'vscodeExtension', 'browserExtension')) {
         if (& $changed $name) { Write-Host "Changes ${name}: $($previous.$name -join ',') -> $($options.$name -join ',')." }
     }
-    if ($barOff) { Write-Host "  The bar's files stay; Install.cmd -Uninstall -Component Bar removes them." }
+    if ($barOff) { Write-Host "  The bar's files stay; CLI Installer.cmd -Uninstall -Component Bar removes them." }
 }
 $report.proposed = $options
 $report.edits = @('zebar','index','clipboard','browserTabs','autostart','vscodeExtension','browserExtension','barHeight','barStyle' | Where-Object {
@@ -904,6 +977,15 @@ $changePreferences = $prefEdits.Count -gt 0
 $report.actions = $activeIds
 $report.skipped = @($skipped)
 $report.browsers = $browserPlan
+# Reopen a previously installed guide without running an update. Never use the staging folder.
+if ($PlanOnly -and !$first -and !$Reconfigure -and $state.versions.PSObject.Properties['browser'] -and
+    (Test-Path -LiteralPath $browserHostManifest -PathType Leaf)) {
+    try {
+        if ((Get-ExtensionSourceId $browserExtensionDir) -ceq (Get-BrowserExtensionId)) {
+            $report.extensionFolder = (Get-Item -LiteralPath $browserExtensionDir).FullName
+        }
+    } catch { Write-Warning 'The installed browser extension could not be verified. Run setup to repair it.' }
+}
 $report.editor = [bool]($vsCode -and $vsix -and (Test-VsCodeEngine $vsix.Engine $vsCode.Version))
 $report.existingConfig = $first -and (Test-Path -LiteralPath $glazeConfig)
 $report.availableMB = [math]::Floor([IO.DriveInfo]::new([IO.Path]::GetPathRoot($launcherDir)).AvailableFreeSpace/1MB)
@@ -917,7 +999,7 @@ if ('widgets' -in $activeIds) {
 }
 if (!$first -and !$patchGlaze -and !$ReplaceGlazeConfig) { throw 'The managed GlazeWM config is missing. Restore the backup or use -ReplaceGlazeConfig with a full bundle.' }
 if ($report.existingConfig -and !$ReplaceGlazeConfig) { $report.issues += 'Existing GlazeWM config. Choose backup and replace, or keep it and cancel.' }
-$report.unmanaged = $first -and ((Test-Path $launcherDir) -or (Test-Path $indexDir) -or
+$report.unmanaged = $first -and ((Test-Path $launcherDir) -or (Test-UnmanagedIndexFolder $indexDir $old) -or
     ($options.zebar -and ((Test-Path $collectorExe) -or (Test-Path $widgetManifestPath) -or (Test-Path "$packDir\dist"))) -or
     ($updateBrowser -and ((Test-Path $browserDir) -or (Test-Path $browserHostDir))))
 if ($report.unmanaged -and !$AdoptExisting) {
@@ -950,6 +1032,10 @@ if ($report.clipboardWarning -and !$AllowClipboardLoss) {
 }
 if ($PlanOnly) { $report.status='ready'; return }
 
+$wizardRun = $isFull -and $PassThru -and $null -ne $FinishPrompt
+$defaultSignIn = [bool]$options.autostart
+$deferDesktop = $wizardRun -and ($first -or $ReplaceGlazeConfig -or !(Get-AppProcess $glazeExe))
+if ($wizardRun -and $first) { $options.autostart = $false }
 Start-Operation
 Save-Phase 'prerequisites'
 # Only files covered by the verified component manifest are unblocked, after consent.
@@ -983,7 +1069,11 @@ foreach ($item in $active) {
         ($options.zebar -and !(Test-Path -LiteralPath $zebarExe))) {
         throw 'Expected the GlazeWM and selected Zebar apps in their default Program Files locations.'
     }
-    if ($isFull) { & $trustRepair -RequireTrusted:(($Defaults -or $PassThru -or $Json -or $OptionsFile) -and !$ApproveTrustRepair) -ApproveRepair:$ApproveTrustRepair }
+    if ($isFull) {
+        $ask = $PassThru -and $null -ne $TrustPrompt
+        $requireTrusted = ($Defaults -or $PassThru -or $Json -or $OptionsFile) -and !$ApproveTrustRepair -and !$ask
+        & $trustRepair -RequireTrusted:$requireTrusted -ApproveRepair:$ApproveTrustRepair -TrustPrompt $TrustPrompt
+    }
 
     $runId = [guid]::NewGuid().ToString('N').Substring(0, 6) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
     $updateLauncher = 'launcher' -in $activeIds
@@ -992,7 +1082,7 @@ foreach ($item in $active) {
     $indexOn = !$first -and !$previous.index -and $options.index
     $stopIndex = !$first -and $previous.index -and !$options.index
     $startIndex = $options.index -and ($updateIndex -or $indexOn)
-    $enableSystemDrive = $options.index -and (($first -and !(Test-Path -LiteralPath $indexSettings)) -or $indexOn)
+    $enableSystemDrive = $options.index -and (($first -and (Test-NewIndexSettings $indexSettings $old)) -or $indexOn)
     $stopBar = $barOff
     $restartLauncher = $false
     $changes = @()
@@ -1085,7 +1175,8 @@ foreach ($item in $active) {
                 try { Copy-BrowserHost $deployedHost $browserHostExe }
                 catch { Write-Warning "Could not copy the browser host to $browserHostDir; the launcher copies it at its start. $_" }
             }
-            Start-SetupApps
+            Start-SetupApps -IndexOnly:$deferDesktop
+            if ($deferDesktop -and $startIndex) { Stop-Index }
         } { Stop-SetupApps }
     } catch {
         $failure = $_
@@ -1109,15 +1200,15 @@ foreach ($item in $active) {
     }
     Save-Phase 'post-install'
 
-    # Registry entries and the plugins: after the files are in place and the apps run. A failure here leaves the
+    # Registry entries and plugins run after the file swap. A failure here leaves the
     # installed files as they are and is reported.
     $postWarnings = [Collections.Generic.List[string]]::new()
     $post = {
         param([string] $Name, [scriptblock] $Action)
         try { & $Action } catch { $postWarnings.Add("${Name}: $($_.Exception.Message)"); Write-Warning "${Name}: $($_.Exception.Message)" }
     }
-    if (($first -and $options.autostart) -or (& $changed 'autostart') -or
-        ($null -ne $old -and $old.phase -eq 'partial' -and $old.operation -in 'install','configure')) {
+    if (!$wizardRun -and (($first -and $options.autostart) -or (& $changed 'autostart') -or
+        ($null -ne $old -and $old.phase -eq 'partial' -and $old.operation -in 'install','configure'))) {
         & $post 'The sign-in entry' { $null = Set-StartupEntry ([bool] $options.autostart) }
     }
     if ($writeShortcut) {
@@ -1196,14 +1287,22 @@ foreach ($item in $active) {
         }
     }
     if ($vsCodeFailed) { $report.components.vscode = 'failed' }
+    if ($registerBrowser -and (Test-Path -LiteralPath (Join-Path $browserExtensionDir 'manifest.json') -PathType Leaf)) {
+        $report.extensionFolder = (Get-Item -LiteralPath $browserExtensionDir).FullName
+    }
+    $pendingBrowserSteps = 0
     foreach ($p in $browserPlan | Where-Object Selected) {
         if (!$p.Installed -or $p.Mode -eq 'blocked') {
             $report.components[$p.Browser] = 'unavailable'
             $report.issues += "$($p.Browser) unavailable. Check installation and policies. $($p.Reasons -join ', ')"
+        } elseif ($registerBrowser -and !$report.extensionFolder) {
+            $report.components[$p.Browser] = 'unavailable'
+            $report.issues += "The installed extension folder is missing. Run setup again with $($p.Browser) selected."
         } elseif ($registerBrowser) {
+            $pendingBrowserSteps++
             $report.components[$p.Browser] = 'pending'
             if ($p.Mode -eq 'unpacked') {
-                $report.issues += "$($p.Browser) needs Developer mode and Load unpacked. Select $browserExtensionDir."
+                $report.issues += "$($p.Browser) needs Developer mode and Load unpacked. Select the folder below.`n$browserExtensionDir"
             } else { $report.issues += "Restart $($p.Browser) and verify extension $(Get-BrowserExtensionId) and tab search." }
         } elseif ($p.Browser -in $browserChange.Added) {
             $report.components[$p.Browser] = 'pending'
@@ -1211,15 +1310,18 @@ foreach ($item in $active) {
         }
     }
     if ($report.issues.Count) {
+        $report.browserStepsOnly = $pendingBrowserSteps -eq $report.issues.Count
         $report.status = 'partial'
         $report.reason = $report.issues -join [Environment]::NewLine
         Write-Warning "Some steps need attention. $($report.reason)"
     } else {
         $report.status = 'complete'
-        Write-Host 'Glaze desktop setup finished. Press Alt+Space to open the launcher, then F1 for Help.'
+        if ($deferDesktop) { Write-Host 'Core installation finished. Choose when to start GlazeWM.' }
+        else { Write-Host 'Glaze desktop setup finished. Press Alt+Space to open the launcher, then F1 for Help.' }
     }
     if ($identityWarning) { Write-Warning $identityWarning }
     Save-Phase $report.status
+    Complete-WizardSetup
 }
 
 try {
@@ -1228,6 +1330,9 @@ try {
     else { Invoke-DesktopSetup }
 } catch {
     $report.reason = $_.Exception.Message
+    if ($report.reason -like '*GlazeIndex to answer status requests*') {
+        $report.reason = "File indexing did not start. Check $indexData\index.log or retry with file indexing off. $($report.reason)"
+    }
     $report.status = if ($phase -eq 'checking') { 'blocked' }
         elseif ($report.reboot) { 'reboot-needed' }
         elseif ($record.phase -eq 'restored') { 'restored' }

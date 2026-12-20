@@ -2,9 +2,18 @@
 
 [Audit and order](README.md) · [Findings](findings.md) · [Wizard](wizard.md)
 
-## Wizard test build · 2026-12-19
+## Setup Test 5 · 2026-12-20
 
-For office transfers use [GitHub Releases · v1.0.9-wizard-test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test)
+Use [v1.0.9-setup-test-5](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-setup-test-5) for office transfers.
+Download `GlazeDesktop-1.0.9-setup-test-5-final-x64.zip` and follow the
+[verification steps](../../../installer/README.md#transfer-the-installer-through-github-releases).
+The published ZIP matched SHA-256 `2161D525562D433E408166FE8659D2140C4930BDC9C7F6FB20359B5F787B111B`.
+The release includes the new wizard and excludes the experimental VS Code extension.
+The tag identifies the base commit. The packaged wizard contains local changes.
+
+## Original wizard test build · 2026-12-19
+
+For the historical build see [GitHub Releases · v1.0.9-wizard-test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test)
 and the [download and verification steps](../../../installer/README.md#transfer-the-installer-through-github-releases).
 The asset `GlazeDesktop-1.0.9-wizard-test-x64.zip` matches the original local artifact
 `installer/out/standalone-wizard-test-1.0.9.zip` with SHA-256

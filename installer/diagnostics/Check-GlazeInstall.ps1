@@ -9,7 +9,10 @@ $setup = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $setup 'Setup.psm1') -Force
 Import-Module (Join-Path $setup 'Bundle.psm1') -Force
 Import-Module (Join-Path $setup 'Plugins.psm1') -Force
-if (!$BundleDirectory) { $BundleDirectory = Join-Path $setup 'Bundle' }
+if (!$BundleDirectory) {
+    $media = if ((Split-Path $setup -Leaf) -eq 'Tools') { Split-Path $setup -Parent } else { $setup }
+    $BundleDirectory = Join-Path $media 'Bundle'
+}
 
 $script:failures = 0
 function Report([string] $Status, [string] $Text) {
@@ -84,7 +87,7 @@ foreach ($pair in @(@('vcredist', $(if ($vc) { ([string] $vc).TrimStart('v') }))
 Check (Test-Path -LiteralPath $glazeExe) "GlazeWM at $glazeExe"
 if (Test-Path -LiteralPath $glazeExe) {
     $signature = Get-AuthenticodeSignature -LiteralPath $glazeExe
-    Check ($signature.Status -eq 'Valid') "GlazeWM's signature is trusted ($($signature.Status); trust\Repair-GlazeTrust.cmd repairs it)"
+    Check ($signature.Status -eq 'Valid') "GlazeWM's signature is trusted ($($signature.Status); Tools\trust\Repair-GlazeTrust.cmd repairs it)"
 }
 if ($options.zebar) { Check (Test-Path -LiteralPath $zebarExe) "Zebar at $zebarExe" }
 

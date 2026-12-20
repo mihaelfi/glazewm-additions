@@ -438,7 +438,7 @@ Write-SetupJson (Join-Path $package 'bundle.json') @{ format = 1; kind = 'update
 Assert ((Read-SetupBundle $package).Components.ContainsKey('browser')) 'An update bundle can carry the browser extension.'
 # ---- options, components and reconfiguring ----
 $o = Get-SetupOptions -Defaults -VsCodeFound $true
-Assert ($o.vscodeExtension -and $o.indexInstalled -and !$o.index) 'Defaults: the VS Code extension where VS Code is, GlazeIndex installed, indexing off.'
+Assert (!$o.vscodeExtension -and $o.indexInstalled -and !$o.index) 'Experimental VS Code integration stays off even when detected.'
 Assert (!(Get-SetupOptions -Defaults).vscodeExtension) 'Without VS Code there is no VS Code extension.'
 $saved = [pscustomobject] @{ zebar = $false; index = $true; clipboard = $true; browserTabs = $false; autostart = $false
     barStyle = 'compact'; barHeight = 40; browserExtension = @('Edge') }
@@ -452,7 +452,7 @@ try {
     Assert (!$o.zebar -and $o.index -and $o.clipboard -and !$o.browserTabs -and !$o.autostart -and
         (@($o.browserExtension) -join ',') -eq 'Edge' -and !$o.vscodeExtension) 'Ended input keeps the saved answers.'
     $o = Get-SetupOptions -VsCodeFound $true 6>$null
-    Assert ($o.zebar -and $o.barStyle -eq 'graph' -and $o.barHeight -eq 38 -and !$o.index -and $o.vscodeExtension) 'Ended input takes the defaults.'
+    Assert ($o.zebar -and $o.barStyle -eq 'graph' -and $o.barHeight -eq 38 -and !$o.index -and !$o.vscodeExtension) 'Ended input takes the defaults.'
 } finally { Remove-Item -LiteralPath Function:\Read-Host }
 
 $components = @('launcher', 'index', 'widgets', 'collector', 'zebar', 'webview2', 'browser', 'vscode') |
@@ -479,6 +479,20 @@ try {
 
 # Startup waits: done, an app that exits, a slow app that still runs, an app that never starts.
 $script:polls = 0
+$orphan=Join-Path $root 'Program files indexer'
+$null=New-Item -ItemType Directory -Path $orphan
+$saved=Join-Path $orphan 'GlazeIndex.exe.failed-install-123456-20261220-101859'
+Set-Content -LiteralPath $saved -Value 'preserved'
+$journal=[pscustomobject]@{phase='restored';operation='install';options=[pscustomobject]@{index=$true}
+    changes=@([pscustomobject]@{Destination=(Join-Path $orphan 'GlazeIndex.exe');Failed=$saved})}
+Assert (!(Test-UnmanagedIndexFolder $orphan $journal) -and (Test-UnmanagedIndexFolder $orphan $null)) 'Only a journaled rollback backup is safe.'
+Set-Content -LiteralPath (Join-Path $orphan 'other.exe') -Value 'unmanaged'
+Assert (Test-UnmanagedIndexFolder $orphan $journal) 'Still require adoption for unrelated files.'
+$settingsPath=Join-Path $root 'index-retry.json'
+Set-Content $settingsPath '{"drives":[]}'
+Assert ((Test-NewIndexSettings $settingsPath $journal) -and !(Test-NewIndexSettings $settingsPath $null)) 'Retry drive setup only after an interrupted install.'
+Set-Content $settingsPath '{"drives":[{"enabled":false}]}'
+Assert (!(Test-NewIndexSettings $settingsPath $journal)) 'Respect an explicitly disabled drive.'
 Wait-SetupCondition { ++$script:polls -ge 3 } 'a test' -TimeoutSeconds 2 -PollSeconds 0.01 *> $null
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $script:polls = 0
@@ -499,6 +513,56 @@ try {
     throw 'Expected a timeout.'
 } catch { if ($_.Exception.Message -notlike 'Timed out*') { throw } }
 Assert ($clock.Elapsed.TotalSeconds -lt 0.55) 'An app that never started gets the plain timeout.'
+
+# Exercise the production startup sequence without running the installer. Simulate
+# the launcher winning the process race before GlazeIndex has opened its pipe.
+& {
+    $ast=[Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\Install.ps1",[ref]$null,[ref]$null)
+    foreach($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $n.Name -in 'Wait-Setup','Start-SetupApps','Start-DesktopApps','Start-SetupIndex','Complete-WizardSetup'},$false)) {
+        . ([scriptblock]::Create($fn.Extent.Text))
+    }
+    $isFull=$reloadGlaze=$updateLauncher=$restartLauncher=$restartBar=$false
+    $startIndex=$enableSystemDrive=$true
+    $StartupTimeout=2
+    $indexExe='Invoke-FakeIndex'
+    $events=[Collections.Generic.List[string]]::new()
+    function Get-AppProcess { return $true }
+    function Invoke-SetupCommand($Path,$Arguments,$Timeout) {
+        $events.Add($Arguments)
+        if ($events.Count -eq 1) { return 1 }
+        if ($events.Count -eq 2) { throw 'Timed out waiting for the pipe' }
+        return 0
+    }
+    function Invoke-FakeIndex {
+        $events.Add($args[0])
+        '{"ok":true}'
+    }
+    $LASTEXITCODE=0
+    Start-SetupApps 6>$null
+    Assert (($events -join ',') -eq '--status,--status,--status,--enable') 'Enable the drive once after status succeeds.'
+    function Start-DesktopApps { $events.Add('tile') }
+    function Start-SetupIndex { $events.Add('index') }
+    function Set-FinalStartup($value) { $events.Add("login=$value") }
+    function Save-Phase($value) { $events.Add($value) }
+    $events.Clear()
+    Start-SetupApps -IndexOnly
+    Assert (($events -join ',') -eq 'index') 'Core setup must not start the desktop.'
+    $wizardRun=$deferDesktop=$defaultSignIn=$true
+    $options=[pscustomobject]@{zebar=$true}
+    foreach($pair in @(@($false,$false),@($true,$false),@($false,$true),@($true,$true))){
+        $events.Clear()
+        $report=[ordered]@{status='partial';browserStepsOnly=$true;issues=@()}
+        $FinishPrompt=[hashtable]::Synchronized(@{Reply=[Threading.Tasks.TaskCompletionSource[object]]::new()})
+        $FinishPrompt.Reply.SetResult(@{SignIn=$pair[0];StartNow=$pair[1]})
+        Complete-WizardSetup
+        Assert ($events[0] -eq "login=$($pair[0])" -and $events[1] -eq 'partial' -and $events.Contains('tile') -eq $pair[1] -and !$events.Contains('index')) 'Startup answers are independent and indexing is never repeated.'
+    }
+    $events.Clear()
+    $report.browserStepsOnly=$false
+    Complete-WizardSetup
+    Assert (!$events.Count) 'No startup after a real warning or failed registration.'
+}
 
 # The bar's commands in an existing GlazeWM config.
 $zebarPath = 'C:\Program Files\glzr.io\Zebar\zebar.exe'
@@ -766,13 +830,193 @@ foreach ($invalid in '{"clipboard":"false"}','{"allowClipboardLoss":true}','{"ba
     catch { if ($_.Exception.Message -notlike 'Invalid setup option*') { throw } }
 }
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
-[xml]$layout = [IO.File]::ReadAllText("$PSScriptRoot\Wizard.xaml")
-$wizard = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout))
-foreach ($control in 'Welcome','Check','Choose','Review','Run','Finish','Recommended','All','None','Undo','Loss','Trust','ConfirmRemove','Next') {
-    Assert ($null -ne $wizard.FindName($control)) "Missing wizard element $control."
-}
-$wizard.Close()
+# Dot-source the real wizard in a child scope. Exercise controls without showing a
+# window, invoking setup or touching a browser, policy or clipboard.
+& {
+    . "$PSScriptRoot\Wizard.ps1" -Preview
+    foreach ($control in 'Welcome','Check','Choose','Review','Run','Finish','Recommended','All','None','Undo','Loss','Trust','ConfirmRemove','Next','ManualNote','Extensions','InstalledGuides','CopyFolder','TrustPanel','StartupYes','StartupNo','BarAdvice','FinishChrome','FinishEdge') {
+        Assert ($null -ne $window.FindName($control)) "Missing wizard element $control."
+    }
+    function Invoke-TestGuideButton($Button) {
+        $Button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    }
+    $fixtureFolder=(New-Item -ItemType Directory -Path "$root\installed extension").FullName
+    Assert (!(Test-GuideFolder $fixtureFolder)) 'A directory without the installed manifest is not usable.'
+    Set-Content -LiteralPath (Join-Path $fixtureFolder 'manifest.json') -Value '{}'
+    foreach ($browser in 'Chrome','Edge') {
+        $guide=New-ExtensionGuide $browser -Folder $fixtureFolder -ReducedMotion
+        Assert ($guide.UI.Play.Visibility -eq 'Collapsed' -and $guide.Steps.Count -eq 5) 'Static guide must contain all five steps.'
+        Assert ($guide.UI.Value.Text -ceq ($browser.ToLowerInvariant()+'://extensions')) 'Wrong browser URL.'
+        Invoke-TestGuideButton $guide.UI.Advance
+        Assert ($guide.Index -eq 1 -and $guide.UI.Toggle.Visibility -eq 'Visible') 'Missing Developer mode switch.'
+        Invoke-TestGuideButton $guide.UI.Advance
+        Assert ($guide.UI.Tools.Visibility -eq 'Visible') 'Missing Load unpacked diagram.'
+        Invoke-TestGuideButton $guide.UI.Advance
+        Assert ($guide.UI.Value.Text -ceq $fixtureFolder) 'Wrong extension folder.'
+        Invoke-TestGuideButton $guide.UI.Advance
+        Assert ($guide.UI.SearchArt.Visibility -eq 'Visible' -and $guide.UI.CopyRow.Visibility -eq 'Collapsed') 'Missing final example.'
+        $guide.Motion=$true
+        Invoke-TestGuideButton $guide.UI.Play
+        Assert ($guide.Timer.IsEnabled -and $guide.Index -eq 0) 'Replay must restart the guide.'
+        Invoke-TestGuideButton $guide.UI.Play
+        Assert (!$guide.Timer.IsEnabled) 'Pause must stop playback.'
+        Set-GuideStep $guide 3 -Play
+        Invoke-TestGuideButton $guide.UI.Previous
+        Assert (!$guide.Timer.IsEnabled -and $guide.Index -eq 2) 'Manual navigation should pause.'
+        $guide.Window.Close()
+        $guide=New-ExtensionGuide $browser -Managed
+        Assert (($guide.Steps.Kind -join ',') -eq 'address,search') 'Managed profiles only need verification.'
+        $guide.Window.Close()
+    }
+    $manual=[pscustomobject]@{Browser='Chrome';Installed=$true;Selected=$true;Mode='unpacked'}
+    $policy=[pscustomobject]@{Browser='Edge';Installed=$true;Selected=$true;Mode='force'}
+    $plan=[pscustomobject]@{status='partial';operation='install';browsers=@($manual,$policy)
+        extensionFolder=$fixtureFolder; browserStepsOnly=$true; components=[ordered]@{Chrome='pending';Edge='pending'}
+        full=$true; version='1.0.9'; mediaVerified=$true; availableMB=40520; payloadMB=529
+        existingConfig=$false; unmanaged=$false; barPreferences=$false; reason=''; recovery=''
+        current=(Get-SetupOptions -Defaults); prerequisites=@(
+            [pscustomobject]@{name='Visual C++ runtime';version='14.52';installed=$true}
+            [pscustomobject]@{name='WebView2';version='158';installed=$false}
+            [pscustomobject]@{name='GlazeWM';version='3.10';installed=$false}
+            [pscustomobject]@{name='Zebar';version='3.2';installed=$false}
+        )}
+    Show-Detection $plan
+    Assert ($ui.Machine.Children.Count -eq 9 -and $ui.Machine.Children[0].Children[0].Text.Length -eq 1) 'One icon per PC check.'
+    Assert ($ui.ManualNote.Text -like 'Chrome requires manual*' -and $boxes.Edge.Content -match 'automatic' -and !$ui.ContainsKey('ManualChrome')) 'Explain manual setup without offering an early link.'
+    Assert ($ui.Machine.Children[0].Children[0].Text -eq [char]0xE73E -and $ui.Machine.Children[4].Children[0].Text -eq [char]0xE7BA) 'Show success and caution icons.'
+    Add-CheckRow blocked 'Blocked'
+    Assert ($ui.Machine.Children[9].Children[0].Text -eq [char]0xEA39) 'Show an error symbol for blocked checks.'
+    Assert (!$boxes.Contains('vscodeExtension') -and !$ui.ContainsKey('PreviewChrome')) 'Hide experimental integration and move guides off Welcome.'
+    Assert ((Get-BarRecommendation 1024 768).Height -eq 34 -and (Get-BarRecommendation 1366 768).Style -eq 'Compact' -and
+        (Get-BarRecommendation 1920 1080).Height -eq 38 -and (Get-BarRecommendation 2560 1440).Height -eq 42) 'Screen recommendations.'
+    Show-Page 2
+    Assert ($ui.Machine.Children[4].Children[0].ToolTip -match 'administrator' -and $ui.Machine.Children[7].ToolTip -match 'guide' -and $ui.Machine.Children[9].ToolTip -match 'Blocked') 'Attention and error icons need useful tips.'
+    $ui.HeightBox.SelectedIndex=16
+    Assert ($ui.Steps.Children[0].IsEnabled -and !$ui.Steps.Children[3].IsEnabled) 'Only previously visited stages available.'
+    Invoke-TestGuideButton $ui.Steps.Children[0]
+    Assert ($state.page -eq 0) 'Jump directly to Welcome.'
+    Invoke-TestGuideButton $ui.Steps.Children[2]
+    Assert ($state.page -eq 2) 'Jump back to visited Features.'
+    $state.busy=$true
+    Update-Stages
+    Invoke-TestGuideButton $ui.Steps.Children[0]
+    Assert ($state.page -eq 2 -and !$ui.Steps.Children[0].IsEnabled) 'Busy wizard blocks stage navigation.'
+    $state.busy=$false
+    Assert (!(Collect-Choices).PSObject.Properties['autostart'] -and (Collect-Choices).barHeight -eq 50) 'Leave sign-in for Finish.'
+    Apply-Preset Recommended
+    Assert ((Collect-Choices).barHeight -eq $state.bar.Height) 'Recommended restores display choices.'
+    Apply-Preset Undo
+    Assert ((Collect-Choices).barHeight -eq 50) 'Undo must restore manual choices.'
+    Apply-Preset All
+    Assert ((Collect-Choices).browserExtension.Count -eq 2) 'All selects both eligible browsers.'
+    Apply-Preset None
+    Assert (!(Collect-Choices).browserExtension.Count) 'None disables extensions.'
+    $plan.barPreferences=$true
+    $plan.current.barHeight=47
+    Show-Detection $plan
+    Apply-Preset Recommended
+    Assert (!$ui.BarControls.IsEnabled -and (Collect-Choices).barHeight -eq 47) 'Keep existing appearance.'
+    Set-ResultGuides $plan
+    Assert ($ui.FinishChrome.Visibility -eq 'Visible' -and $ui.FinishEdge.Visibility -eq 'Collapsed') 'Only manual profiles need finish actions.'
+    Show-Result $plan
+    Assert ($state.page -eq 5 -and $ui.ExtensionPath.Text -ceq $fixtureFolder -and !$ui.Steps.Children[4].IsEnabled) 'Show the real installed folder after core setup.'
+    Invoke-TestGuideButton $ui.Next
+    Assert (!$state.failed -and $ui.Next.Content -eq '_Done' -and $state.page -eq 6) 'Manual browser steps are not a failure.'
+    Invoke-TestGuideButton $ui.Steps.Children[5]
+    Assert ($state.page -eq 5) 'Reopen guides from Finish without rerunning setup.'
+    $state.finish=[hashtable]::Synchronized(@{Report=$plan;SignIn=$true;CanStart=$true;Reply=[Threading.Tasks.TaskCompletionSource[object]]::new()})
+    Show-StartupChoices
+    Assert ($state.page -eq 5 -and !$state.finish.Reply.Task.IsCompleted) 'Extensions must come before startup choices.'
+    Invoke-TestGuideButton $ui.Next
+    Assert ($ui.StartupCard.Visibility -eq 'Visible' -and $ui.StartupYes.IsChecked -and !$ui.Next.IsEnabled) 'Require an explicit start now decision.'
+    $ui.NowNo.IsChecked=$true
+    Update-StartupChoices
+    Assert ($ui.Next.IsEnabled -and $ui.Next.Content -eq '_Done') 'Choosing later must keep Windows as it is.'
+    $ui.NowYes.IsChecked=$true
+    Update-StartupChoices
+    Assert ($ui.Next.Content -match 'Start GlazeWM' -and !$state.finish.Reply.Task.IsCompleted) 'Selecting now still requires confirmation.'
+    $state.awaitingStartup=$false
+    $state.finish=$null
+    $plan.operation='update'
+    Show-Detection $plan
+    Assert ($ui.InstalledGuides.Visibility -eq 'Visible') 'Reopen existing extension guides from maintenance.'
+    Invoke-TestGuideButton $ui.InstalledGuides
+    Invoke-TestGuideButton $ui.Back
+    Assert ($state.page -eq 1 -and !$state.revisit) 'Return to maintenance without applying changes.'
+    $plan.operation='install'
+    $plan.extensionFolder="$root\missing browser"
+    Show-Result $plan
+    Assert ($state.page -eq 6 -and !$state.hasGuides) 'Skip guides with no installed folder.'
+    $plan.extensionFolder=$fixtureFolder
+    $plan.browserStepsOnly=$false
+    Show-Result $plan
+    Invoke-TestGuideButton $ui.Next
+    Assert ($state.failed -and $ui.Next.Content -eq '_Check again') 'Additional warnings must stay visible.'
+    $manual.Mode='blocked'
+    $policy.Selected=$false
+    Set-ResultGuides $plan
+    Assert ($ui.GuideLinks.Visibility -eq 'Collapsed') 'Blocked and unselected browsers should have no setup link.'
+    $plan.browsers=@()
+    $plan.operation='remove'
+    Set-ResultGuides $plan
+    Assert ($ui.GuideLinks.Visibility -eq 'Collapsed') 'Removal should have no guide.'
+    # Only a verified, repairable signature may ask for approval. Simulate trust
+    # states in the same kind of worker used by the wizard, without elevation.
+    $testScript={
+        param($repair,$prompt,$status)
+        $ErrorActionPreference='Stop'
+        function Test-Path { return $true }
+        function Get-AuthenticodeSignature { [pscustomobject]@{Status=$status;StatusMessage='fixture'} }
+        function Get-FileHash([string]$LiteralPath,[string]$Algorithm) {
+            if($LiteralPath -like '*glazewm.exe'){
+                return [pscustomobject]@{Hash='F5AE12FB6EADDD70E3D1575229A345C255FD0A5083DF67FA8D36EC9B1D2D8F77'}
+            }
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try{[pscustomobject]@{Hash=([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($LiteralPath)))).Replace('-','')}}
+            finally{$sha.Dispose()}
+        }
+        function Start-Process { throw 'Unexpected elevation' }
+        try { & $repair -TrustPrompt $prompt 6>$null; 'trusted' }
+        catch { $_.Exception.Message }
+    }
+    foreach($status in 'Valid','HashMismatch','NotTrusted') {
+        $state.trust=[hashtable]::Synchronized(@{Requested=$false;Reply=[Threading.Tasks.TaskCompletionSource[bool]]::new()})
+        $worker=[PowerShell]::Create()
+        try{
+            $null=$worker.AddScript($testScript.ToString()).AddArgument("$PSScriptRoot\trust\Repair-GlazeTrust.ps1").AddArgument($state.trust).AddArgument($status)
+            $task=$worker.BeginInvoke()
+            $timeout=[Diagnostics.Stopwatch]::StartNew()
+            while(!$state.trust.Requested -and !$task.IsCompleted -and $timeout.Elapsed.TotalSeconds -lt 10){Start-Sleep -Milliseconds 20}
+            Update-TrustPrompt
+            if($status -eq 'NotTrusted'){
+                Assert ($ui.TrustPanel.Visibility -eq 'Visible' -and !$ui.TrustContinue.IsEnabled) 'Repair must wait for explicit consent.'
+                Complete-TrustPrompt $true
+                Assert (!$state.trust.Reply.Task.IsCompleted) 'An unchecked repair cannot be approved.'
+                Invoke-TestGuideButton $ui.TrustStop
+            }else{Assert (!$state.trust.Requested) 'Trusted and non-repairable executables must not trigger the prompt.'}
+            Assert ($task.AsyncWaitHandle.WaitOne(5000)) 'Trust worker did not finish.'
+            $reply=$worker.EndInvoke($task) -join ' '
+            switch($status){
+                Valid {Assert ($reply -eq 'trusted') "Trusted signature: $reply"}
+                HashMismatch {Assert ($reply -like '*did not match*') "Wrong signature: $reply"}
+                NotTrusted {Assert ($reply -like '*stopped before adding*') "Trust decline: $reply"}
+            }
+        } finally {
+            $null=$state.trust.Reply.TrySetResult($false)
+            $worker.Dispose()
+        }
+    }
+    $state.trust=[hashtable]::Synchronized(@{Requested=$true;Reply=[Threading.Tasks.TaskCompletionSource[bool]]::new()})
+    Update-TrustPrompt
+    $ui.Trust.IsChecked=$true
+    Invoke-TestGuideButton $ui.Trust
+    Assert $ui.TrustContinue.IsEnabled 'Checking the consent enables approval.'
+    Invoke-TestGuideButton $ui.TrustContinue
+    Assert ($state.trust.Reply.Task.IsCompleted -and $state.trust.Reply.Task.Result) 'Approval should release the waiting worker.'
+    $state.trust=$null
 
+    $window.Close()
+}
 # The scripts shipped in the bundle parse in Windows PowerShell 5.1, which reads a file without a BOM as ANSI: keep their
 # code ASCII (comments may use other characters).
 foreach ($script in Get-ChildItem -Path $PSScriptRoot -Recurse -File -Include *.ps1, *.psm1, *.cmd | Where-Object { $_.FullName -notlike "$PSScriptRoot\out\*" }) {
@@ -784,5 +1028,5 @@ foreach ($script in Get-ChildItem -Path $PSScriptRoot -Recurse -File -Include *.
         Assert (!@($parseErrors).Count) "$($script.Name) must parse: $(@($parseErrors) | Select-Object -First 1)"
     }
 }
-Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the Start menu shortcut, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, read-only wrappers and upgrade safety, and that the shipped scripts parse in Windows PowerShell 5.1.'
+Write-Host 'Verified detached startup, setup configuration, GlazeWM ignore-rule and bar edits, the installing account, widget entry points, rollback, preference preservation, hash and version checks, build-path and installation checks, registry reads, options, components, startup waits, uninstall targets, the Start menu shortcut, the plugins (browser policies, plans, registry, CRX and VSIX packages, bundles), the release ZIP, illustrated browser guides, read-only wrappers and upgrade safety, and that the shipped scripts parse in Windows PowerShell 5.1.'
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

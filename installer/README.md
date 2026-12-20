@@ -5,14 +5,19 @@ One self-contained folder installs the whole Glaze desktop on an offline PC, inc
 - the Zebar bar and its collector
 - GlazeLauncher with its supervisor
 - GlazeIndex
-- the launcher's browser extension (Edge and Chrome) and its VS Code extension
+- the launcher's optional browser extension for Edge and Chrome. Install the browsers separately.
 
 Setup targets x64 Windows 10 1809 (build 17763) and later, including Windows 11. It installs for the Windows account that
 runs it, and the same folder updates, reconfigures and removes the installation.
 
 See the [standalone installer audit](../docs/audits/standalone-installer/README.md) in the source
 repository for release checks and the graphical wizard design.
-Run **`Setup.cmd`** for the graphical wizard or **`Install.cmd`** for the console. The 2026-12-19 builds are test fixtures.
+Run **`GUI Installer.exe`** for the graphical wizard or **`CLI Installer.cmd`** for the console. The older GitHub wizard prerelease uses `Setup.cmd` and `Install.cmd`.
+
+The two launchers are in the extracted folder beside `Tools` and `Bundle`. Keep them together.
+The GUI launcher starts Windows PowerShell without a console. For a read-only console plan in
+PowerShell, use `& '.\CLI Installer.cmd' -PlanOnly`. The equivalent automation entry point is
+`Tools\Install.cmd`. Build the GUI launcher with the x64 .NET Framework C# compiler on Windows.
 The full desktop passed a clean offline install, reboot, normal-user reinstall and removal
 on the 1809 evaluation VM. Production rollout still needs licensed acceptance and upgrade tests.
 
@@ -21,18 +26,25 @@ on the 1809 evaluation VM. Production rollout still needs licensed acceptance an
 1. Download the full installer ZIP, checksum and notices from [GitHub Releases](https://github.com/mihaelfi/glazewm-additions/releases).
    Follow the [office transfer steps](#transfer-the-installer-through-github-releases) for the selected version.
 2. Verify the ZIP before and after copying it to the offline PC.
-3. Extract to a new folder. Run **`Setup.cmd`** as the signed-in desktop user. Approve any required vendor
+3. Extract to a new folder. Run **`GUI Installer.exe`** as the signed-in desktop user. Approve any required vendor
    installers with the same account. See [Accounts and rights](#accounts-and-rights).
-4. Check this PC, choose features and review. Focus or toggle a feature to see a local example.
+4. Save your work and close other windows. Check this PC, choose features and review.
+   Hover over a warning or error for details. Focus or toggle a feature to see a local example.
    **Recommended**, **Yes to all**, **No to all** and **Undo** change available optional features.
    Review clipboard storage, indexing and browser access before applying. Trust repair, existing
    files, removal and potential loss of history each require separate decisions.
-5. Review the finish page for skipped or pending steps. Run the installation check, then try Alt+Space.
-   Run `Setup.cmd` again to update, change options or remove a managed installation.
+   Select a visited step in the sidebar to return without losing feature choices. Returning to
+   Review recalculates the plan. Setup locks navigation while it is working. On This PC, green checks
+   mark ready items, amber triangles mark items needing attention and red crosses mark errors.
+5. Complete **Extensions** if it appears. On a fresh installation, browser windows keep the usual
+   Windows layout. After enabling each extension, return to **Finish**. Choose sign-in startup and
+   whether to start GlazeWM now. Close any remaining browser windows before starting tiling.
+   You can start GlazeWM later from Start. Test Alt+Space and browser tab switching after it starts.
+   Run `GUI Installer.exe` again to update, change options or remove a managed installation.
 
-Both entry points use `Install.ps1`. The wizard runs with Windows PowerShell 5.1 and WPF before
+Both entry points use `Tools\Install.ps1`. The wizard runs with Windows PowerShell 5.1 and WPF before
 WebView2 is available. To try the wizard without allowing installation, run
-`powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Wizard.ps1 -Preview` in the extracted folder.
+`powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Tools\Wizard.ps1 -Preview` in the extracted folder.
 Planning and diagnostics preserve download marks. Apply clears marks only on selected verified payloads.
 
 Before a planned launcher restart or full removal, setup checks clipboard preferences on disk, even when the launcher is stopped.
@@ -50,8 +62,20 @@ outside setup still needs a separate retention check.
 | Clipboard history | off | Kept on this PC across restarts (text, images, copied files, up to 1 GB by default; Settings › Clipboard) |
 | Local browser tabs in search | on | |
 | The browser extension | no | Asked only for installed browsers: Edge, Chrome or both ([details](#browser-extension-edge-and-chrome)) |
-| The VS Code extension | on where VS Code is installed | Asked only when VS Code is installed ([details](#vs-code-extension)) |
-| Start GlazeWM at sign-in | on | |
+| Start GlazeWM at sign-in | on | The wizard asks on Finish. Sign-in defaults to Yes for a new desktop. Start now requires a separate choice. |
+
+The graphical wizard recommends a bar for the primary screen at the current Windows scale.
+At 1280 logical pixels wide or less, or 800 high or less, it suggests Compact at 34 px.
+At 2560 by 1440 or larger it suggests Graph at 42 px. Other screens get Graph at 38 px.
+You can change either choice now or later in Zebar settings. Existing appearance settings take
+precedence. **Recommended** reapplies the suggestion for a new bar. Console defaults stay fixed.
+
+If setup reports a GlazeIndex startup failure, check `%LOCALAPPDATA%\GlazeIndex\index.log`.
+After a successful rollback, retry with the updated bundle. Setup waits for a successful
+`--status` before enabling the drive. An isolated failed executable matching the rollback
+journal is preserved without an adoption prompt. Other program files still require review.
+An empty drive list from a rolled-back first installation can be retried with indexing selected.
+Existing drive choices are preserved.
 
 Setup reads live launcher preferences and only writes changed providers. Existing bar appearance
 stays under Zebar's control. The initial selection on a managed PC reflects its existing choices.
@@ -70,11 +94,11 @@ stays under Zebar's control. The initial selection on a managed PC reflects its 
 | `-ApproveTrustRepair` | Permit the pinned GlazeWM certificate repair if required. Windows may request elevation |
 | `-Reconfigure` | Asks the wizard's questions again on an installed PC, with the saved answers as defaults, and applies the changes ([details](#changing-the-choices-later)) |
 | `-BrowserExtension Edge`, `Chrome`, `Edge,Chrome`, `None` | Sets the browser extension choice; `None` removes it |
-| `-VsCodeExtension Yes` / `No` | Installs or removes the VS Code extension |
+| `-VsCodeExtension Yes` / `No` | Only for a separate experimental VS Code bundle |
 | `-ReplaceGlazeConfig` | Full bundles: installs the generated GlazeWM config over an existing one (saved next to it as `config.yaml.before-install-<id>-<timestamp>`) |
 | `-StartupTimeout <seconds>` | How long setup waits for each app to start (default 60). An app that still runs at the limit gets the same time again; one that exits fails at once |
 | `-BundleDirectory <folder>` | Uses another bundle's `Bundle` folder with this installer |
-| `-Uninstall [-Component …] [-RemoveUserData] [-RemoveVendorApps] [-Force]` | Removes the installation or parts of it ([details](#uninstall)). `Uninstall.cmd` is the same as `Install.cmd -Uninstall` |
+| `-Uninstall [-Component …] [-RemoveUserData] [-RemoveVendorApps] [-Force]` | Removes the installation or parts of it ([details](#uninstall)). `Tools\Uninstall.cmd` is the same as `Tools\Install.cmd -Uninstall` |
 | `-RemoveBrowserExtension` | The same as `-Uninstall -Component Browser -Force` |
 
 For automation use the JSON `status` with the process exit code. Ready, package-only, complete and
@@ -92,9 +116,9 @@ Manual browser steps and post-install failures require attention even if the des
 | `index` | GlazeIndex | `%LOCALAPPDATA%\Programs\GlazeIndex` | `-Include Index` |
 | `collector`, `widgets` | The Zebar widget pack and its collector | `%USERPROFILE%\.glzr\zebar\cpu-activity` | `-Include Collector`, `-Include Widgets` |
 | `browser` | The browser extension folder and its signed CRX | `%LOCALAPPDATA%\GlazeLauncher\browser` | `-Include Browser` |
-| `vscode` | The VS Code extension (`glazelauncher.vsix`) | VS Code's extensions folder (through `code --install-extension`) | `-Include VsCode` |
-| `glazewm.yaml` | The GlazeWM config template | `%USERPROFILE%\.glzr\glazewm\config.yaml` (new installs) | every bundle carries it |
-| `trust\`, `diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check, an installation check and the smoke check | stays in the folder | full bundles |
+| `vscode` | Experimental VS Code extension, excluded from Full (`glazelauncher.vsix`) | VS Code's extensions folder (through `code --install-extension`) | `-Include VsCode` |
+| `Tools\glazewm.yaml` | The GlazeWM config template | `%USERPROFILE%\.glzr\glazewm\config.yaml` (new installs) | every bundle carries it |
+| `Tools\trust\`, `Tools\diagnostics\` | GlazeWM's pinned CA certificates and their repair; a display check, an installation check and the smoke check | stays in the folder | full bundles |
 
 `Bundle\bundle.json` lists every payload file with its SHA-256, each component's version, and where the bundle was
 built from: the commits of this repository and of the plugins repository, whether either had uncommitted changes, and
@@ -106,7 +130,7 @@ and their commits.
 
 ## Updates
 
-Run the update's `Install.cmd`, or pass the update's `Bundle` folder to the installed setup with `-BundleDirectory`. A
+Run the update's `Tools\Install.cmd`, or pass the update's `Bundle` folder to the installed setup with `-BundleDirectory`. A
 component update needs a full installation first.
 
 - Updates keep an existing GlazeWM config except for two changes. GlazeWM's standard `ignore` window rules that the
@@ -122,12 +146,18 @@ component update needs a full installation first.
   and restarts Zebar. Its `workspaces` stay as they are too: setup only ever writes the `&groupN_monitor` anchors in a
   config it generates, and the launcher also keeps a hand-made config with a `bind_to_monitor` number on each workspace
   in step with the monitors (`docs/launcher.md`, Workspace manager).
+- The full wizard defers a new or inactive desktop until **Finish**. If indexing was selected,
+  GlazeIndex runs briefly to configure the drive, then stops. Closing before confirmation keeps
+  startup unchanged (off on a clean install). A running desktop on a routine update stays active.
+  The console and component installers retain their immediate startup checks.
 - Setup stages its per-user changes, saves replaced files and folders with a `.before-install-<id>-<timestamp>` suffix,
-  and checks that the affected apps start. A failed install or startup restores the previous versions and prints any
+  and checks the apps started during the swap. Failure during the swap restores previous versions and prints any
   backup it could not restore. The vendor installers and the apps' own user data are outside this. If the PC loses power
   during a swap, keep the backups and staged files for manual recovery.
-- Registry entries (sign-in, browser host, policy) and the VS Code extension are applied after the files are in place
-  and the apps run. A failure there is reported, and the installed files stay.
+- After the swap, setup registers browser integrations. Only successful installation or pending
+  browser steps lead to startup choices. Setup saves the sign-in entry at confirmation and hides
+  the wizard before starting GlazeWM. If startup fails, setup reopens with details. Failures
+  after the swap leave installed files in place for repair.
 - **Start menu shortcut** (since 2026-12-16): every run that leaves a launcher installed (first install, update,
   `-Reconfigure`) writes `GlazeLauncher.lnk` in the user's Start menu (`%APPDATA%\Microsoft\Windows\Start
   Menu\Programs`, no administrator rights), so Windows Search finds "GlazeLauncher". It runs `GlazeSupervisor.exe --open`
@@ -140,12 +170,12 @@ component update needs a full installation first.
 
 ### Changing the choices later
 
-`Install.cmd -Reconfigure` asks the wizard's questions again, with the current answers as defaults, and applies the
+`Tools\Install.cmd -Reconfigure` asks the wizard's questions again, with the current answers as defaults, and applies the
 changes:
 - **Indexing:** turns the launcher's file search and GlazeIndex's start with the launcher on or off. Turning it on also
   indexes the system drive.
 - **Clipboard history and browser tabs:** changes the launcher's settings.
-- **Browser and VS Code extensions:** installs them or removes them.
+- **Browser extensions** can be added or removed. Existing experimental VS Code integrations stay unchanged in a full update.
 - **Sign-in:** adds or removes the sign-in entry.
 - **The bar:** turning it on installs Zebar, the widgets and the collector, so run it from a full bundle. Setup adds
   Zebar to its startup list and its start and stop commands to the GlazeWM config. Turning it off removes those entries;
@@ -154,7 +184,7 @@ changes:
 
 ## Uninstall
 
-`Uninstall.cmd` (or `Install.cmd -Uninstall`) lists what it will remove and what it keeps, and asks before removing
+`Tools\Uninstall.cmd` (or `Tools\Install.cmd -Uninstall`) lists what it will remove and what it keeps, and asks before removing
 anything (`-Force` skips the question; `-PlanOnly` only lists). It requires a valid installation record
 for this user. Only recorded components are eligible. Without `-Component` it
 removes everything:
@@ -180,6 +210,25 @@ approval. The shared WebView2 and VC++ runtimes stay. An unpacked browser extens
 extensions page. Without `-RemoveVendorApps`, GlazeWM keeps running until you sign out or press Alt+Shift+E.
 
 ## Browser extension (Edge and Chrome)
+
+### Illustrated guides in the wizard
+
+On **Features**, choose the Chrome or Edge extension independently of local tab search.
+Features explains which browsers require manual loading. The **Extensions** stage appears
+after core installation for selected manual browsers. Choose the browser guide or **Copy path**.
+Setup uses the actual installed directory and checks for `manifest.json` before copying.
+Automatic deployments ask you to verify after restart. Blocked browsers show a reason.
+Reopen Extensions from Finish or run `GUI Installer.exe` and choose **This PC → Open installed extension guides**
+on a managed installation. This checks the installed extension ID and does not apply an update.
+The command-line result remains `partial` when browser-side work is pending.
+
+Use **Play** for a 25-second walkthrough or step through the illustrations with **Next** and
+**Back**. Copy the extensions page address and installed folder path with the buttons below the
+illustration. Check that the extension is enabled in each intended profile and try a tab search.
+The guide runs locally with WPF, respects the Windows animation preference and makes no browser
+or policy changes. The original GitHub `v1.0.9-wizard-test` ZIP contains the written steps only.
+
+### Installation and migration
 
 The GlazeLauncher browser extension (the plugins repository's `browser/`) lists every open tab in the launcher with its
 URL, and keeps pictures of tabs for the launcher's preview. The wizard offers it for the installed browsers.
@@ -256,15 +305,20 @@ public key in its `manifest.json`, and the host accepts only that id.
 
 ## VS Code extension
 
+This integration is experimental. New full builds omit the VSIX and the wizard has no
+VS Code option. For development, build the plugins repository's `vscode` directory separately
+and use `New-Bundle.ps1 -Include VsCode` with `Tools\Install.cmd -VsCodeExtension Yes` on a managed test desktop.
+Removal of previously installed integrations remains available through `Tools\Uninstall.cmd -Component VsCode`.
+
 The GlazeLauncher extension for VS Code (the plugins repository's `vscode/`, id `mihaelfi.glazelauncher`) gives the
 launcher the open tabs of every VS Code window and the recent folders.
 
-Setup looks for VS Code in this order:
+The experimental package looks for VS Code in this order.
 1. A per-user install (`%LOCALAPPDATA%\Programs\Microsoft VS Code`).
 2. A machine install (`Program Files`).
 3. Its App Paths entry.
 
-Setup offers the extension only where VS Code is found. It installs the bundled `glazelauncher.vsix` as the user with
+The experimental console installer offers the extension only where VS Code is found. It installs the bundled `glazelauncher.vsix` as the user with
 `code --install-extension`, which needs no network, and checks that VS Code is new enough for the extension's
 `engines.vscode`. New VS Code windows load the extension; reload open ones (Developer: Reload Window). A failure is
 reported and retried by the next run; it doesn't undo the rest of the installation.
@@ -281,14 +335,17 @@ Setup installs into the profile of the account that runs it, so it must run as t
 The prerequisite installers (VC++, WebView2, GlazeWM, Zebar) ask for administrator approval each time. If one needs a
 reboot, restart and run setup again.
 
-`Install.cmd` runs PowerShell with `-ExecutionPolicy Bypass` for its own scripts, so Windows' default policy (Restricted
+`Tools\Install.cmd` runs PowerShell with `-ExecutionPolicy Bypass` for its own scripts, so Windows' default policy (Restricted
 on Windows 10) and a local RemoteSigned policy don't stop it. A Group Policy that requires signed scripts (AllSigned)
-overrides that. `Install.cmd` then says so and stops: an administrator must run setup or allow local scripts.
+overrides that. `Tools\Install.cmd` then says so and stops: an administrator must run setup or allow local scripts.
 
 Before starting GlazeWM, setup checks that Windows trusts GlazeWM's Authenticode signature. If the pinned GlazeWM
 3.10.1 binary has a trust error, the interactive installer offers to add its verified CA certificates to the machine
-stores, with administrator approval. With `-Defaults`, setup reports the error and points to
-`trust\Repair-GlazeTrust.cmd` for the separate approval.
+stores, with administrator approval. The wizard checks the installed executable after prerequisites.
+A trusted signature skips the prompt. A repairable signature pauses Install for explicit consent.
+Stop or a 30-minute timeout leaves the certificates unchanged. Vendor programs already installed stay
+on the PC. A mismatched untrusted executable cannot request repair. With console `-Defaults`, setup reports the error and points to
+`Tools\trust\Repair-GlazeTrust.cmd` for the separate approval.
 
 During a widget install or update, setup finds Explorer in the Windows system directory and writes the same path into
 both widgets' shell permissions and their local `dist/shell-paths.json`.
@@ -348,7 +405,7 @@ Place these in `installer/out/dependencies`:
   build you can also pass `-BrowserExtension` pointing at the exact unpacked folder from the handoff.
   Setup checks the signature, expected ID, manifest pin and every file against the deterministic
   signed archive. Preserve file names and line endings. A changed extension needs a newly signed CRX.
-- **The VS Code extension:** `New-Bundle.ps1` packs the built `vscode` folder as a VSIX the same way
+- **Experimental component only.** `New-Bundle.ps1 -Include VsCode` packs the built `vscode` folder as a VSIX the same way
   (`New-VsCodeVsix`: `extension/` with the package, its compiled `out\` without tests and source maps, the README,
   CHANGELOG and LICENSE, plus the manifest files vsce writes). VS Code installs it like a vsce package. An extension
   with runtime dependencies needs vsce; pass its `.vsix` with `-VsCodeExtension` instead.
@@ -364,7 +421,6 @@ cargo build --release --locked --manifest-path browser-host/Cargo.toml
 cargo build --release --locked --manifest-path indexer/Cargo.toml
 cargo build --release --locked --manifest-path zebar-cpu/Cargo.toml
 Push-Location zebar-cpu; npm ci; npm run build; Pop-Location
-Push-Location ..\glazelauncher-plugins\vscode; npm ci; npm run build; Pop-Location
 .\installer\New-Bundle.ps1 -ReleaseVersion 1.0.8 -OutputDirectory installer/out/full-1.0.8 -ExtensionKey $extensionKeyPem `
     -WebViewVersion $webViewRuntimeVersion -VcRuntimeVersion $vcRuntimeVersion
 ```
@@ -396,16 +452,18 @@ Use a new release version for updated payloads, and copy only the update to the 
   - the startup waits, rollback and the uninstall targets
   - bundle and version checks, the CRX and VSIX packers, and the browser policies
   - the release ZIP, read-only planning wrappers, and that every shipped script parses in Windows PowerShell 5.1
-- `Install.cmd -PlanOnly`, with `-Reconfigure`, `-BrowserExtension`, `-VsCodeExtension` or `-Uninstall`, checks a real
+- `Tools\Install.cmd -PlanOnly`, with `-Reconfigure`, `-BrowserExtension`, `-VsCodeExtension` or `-Uninstall`, checks a real
   bundle on a real PC without changing it. It lists each prerequisite as installed or to install.
-- `diagnostics\Check-GlazeInstall.cmd` checks an installation against the bundle it came from, read-only: the installed
+- `Tools\diagnostics\Check-GlazeInstall.cmd` checks an installation against the bundle it came from, read-only: the installed
   files' hashes, the prerequisites and GlazeWM's signature, the running apps, the GlazeWM config, the sign-in entry, the
   browser host and the VS Code extension. It ends with "All checks passed" or the number of failures.
-- `diagnostics\Smoke-Check.cmd` checks that the running apps work together (below).
+- `Tools\diagnostics\Smoke-Check.cmd` checks that the running apps work together (below).
 
 ### Smoke check
 
-`diagnostics\Smoke-Check.cmd` (or `powershell -File installer\diagnostics\Smoke-Check.ps1` from a checkout) runs as the
+If you chose to start later, start GlazeWM before running the smoke check. It tests a running desktop.
+
+`Tools\diagnostics\Smoke-Check.cmd` (or `powershell -File installer\diagnostics\Smoke-Check.ps1` from a checkout) runs as the
 desktop user in about 15 s and prints PASS, FAIL, WARN, SKIP or INFO per check; it exits 1 when a check failed. It finds
 the apps where they run (so a dev setup works too), else in setup's folders; `-LauncherDirectory`, `-PackDirectory`,
 `-IndexDirectory` and `-GlazeWmCli` override that. What it checks:
@@ -443,25 +501,25 @@ Never on a PC someone works on.
    test a downloaded ZIP too, mark it first:
    `Set-Content .\GlazeDesktop-<version>-x64.zip -Stream Zone.Identifier -Value '[ZoneTransfer]', 'ZoneId=3'`.
 2. **Extract** with Explorer's Extract All to a new folder, without Unblock.
-3. **Plan.** `Install.cmd -PlanOnly` must print `full bundle <version> verified`, both commits without "with
+3. **Plan.** `Tools\Install.cmd -PlanOnly` must print `full bundle <version> verified`, both commits without "with
    uncommitted changes", all four prerequisites as "would install", and no warning about an existing GlazeWM config.
    The 1809 LTSC image has only the old Edge, so there is no browser question there; Windows 11 offers Edge.
-4. **Install.** Run `Setup.cmd` as the desktop user. Answer yes to the bar, indexing, clipboard history and (Windows 11)
+4. **Install.** Run `GUI Installer.exe` as the desktop user. Answer yes to the bar, indexing, clipboard history and (Windows 11)
    the Edge extension. Expect one administrator prompt per prerequisite. Note how long it takes and any "Still waiting"
    lines.
-5. **Check.** `diagnostics\Check-GlazeInstall.cmd` must end with "All checks passed", and so must
-   `diagnostics\Smoke-Check.cmd` (it covers the launcher, file search, the workspaces and the bar). Then by hand:
+5. **Check.** `Tools\diagnostics\Check-GlazeInstall.cmd` must end with "All checks passed", and so must
+   `Tools\diagnostics\Smoke-Check.cmd` (it covers the launcher, file search, the workspaces and the bar). Then by hand:
    - Alt+Space opens the launcher. Alt+1…9 switch workspaces. The bar's popups open.
    - A copied text shows in the clipboard history.
    - Windows 11: load the extension in `edge://extensions` (the path setup printed); the open tabs show in the launcher.
 6. **Sign out and back in.** GlazeWM, the bar and the launcher start by themselves; run both checks again.
-7. **Reconfigure.** `Install.cmd -Reconfigure`: turn the bar off (it goes, the check passes without it), then on again.
+7. **Reconfigure.** `Tools\Install.cmd -Reconfigure`: turn the bar off (it goes, the check passes without it), then on again.
 8. **Update.** Apply a component bundle with a newer version (`-Include Launcher`, then `-Include Widgets,Collector`).
-   Component bundles carry no `diagnostics\`, so run the full bundle's check against the update:
+   Component bundles carry no `Tools\diagnostics\`, so run the full bundle's check against the update:
    `Check-GlazeInstall.cmd -BundleDirectory <update folder>\Bundle` passes for the updated components. The launcher's and
    the bar's settings and a running timer survive.
-9. **Uninstall.** `Uninstall.cmd -PlanOnly`, then `Uninstall.cmd`: the files go, the user data stays, and the check
-   reports no installation record. Restore the checkpoint and try `Uninstall.cmd -RemoveUserData -RemoveVendorApps`.
+9. **Uninstall.** `Tools\Uninstall.cmd -PlanOnly`, then `Tools\Uninstall.cmd`: the files go, the user data stays, and the check
+   reports no installation record. Restore the checkpoint and try `Tools\Uninstall.cmd -RemoveUserData -RemoveVendorApps`.
 
 Keep for each run: the Windows build, the ZIP's SHA-256, the console text of setup and of the check, and on a failure
 `%LOCALAPPDATA%\GlazeLauncher\launcher.log` and `%USERPROFILE%\.glzr\glazewm\errors.log`.
@@ -476,9 +534,9 @@ installation before retrying. Manual recovery is still required. Registry change
 and application data are outside the file rollback. See the [audit](../docs/audits/standalone-installer/findings.md)
 for remaining upgrade and fault-injection tests.
 
-- **Something doesn't work after setup:** run `diagnostics\Check-GlazeInstall.cmd` from the bundle folder. It says which
+- **Something doesn't work after setup:** run `Tools\diagnostics\Check-GlazeInstall.cmd` from the bundle folder. It says which
   file, prerequisite, app, entry or extension is missing or different, without changing anything. Then
-  `diagnostics\Smoke-Check.cmd` says which part doesn't answer or work together (launcher, index, bar, GlazeWM).
+  `Tools\diagnostics\Smoke-Check.cmd` says which part doesn't answer or work together (launcher, index, bar, GlazeWM).
 - **Is the launcher running?** Its tray icon (the steel tile with a lens) means it runs; no icon means it doesn't. After a
   crash or a hang GlazeSupervisor starts it again by itself and the launcher says so once ("GlazeLauncher restarted").
   To start it by hand: Start menu or Windows Search, **GlazeLauncher**; or restart GlazeWM (Alt+Shift+E, then start it
@@ -507,9 +565,9 @@ for remaining upgrade and fault-injection tests.
   restored the previous files. On a slow PC, run setup again with `-StartupTimeout 120`. Keep the last `Waiting for…`
   lines and the error.
 - **GlazeWM reports "A referral was returned from the server"**: Windows doesn't trust GlazeWM's signature (an older
-  offline image). Run `trust\Repair-GlazeTrust.cmd`. See [VM acceptance](#vm-acceptance).
+  offline image). Run `Tools\trust\Repair-GlazeTrust.cmd`. See [VM acceptance](#vm-acceptance).
 - **GlazeWM reports "Failed to get container to focus"** in a Hyper-V Enhanced Session: see
-  [VM acceptance](#vm-acceptance) and `diagnostics\Check-GlazeDisplay.cmd`.
+  [VM acceptance](#vm-acceptance) and `Tools\diagnostics\Check-GlazeDisplay.cmd`.
 - **Customized GlazeWM config and the launcher's focus border:** fresh profiles use a template that turns GlazeWM's own
   borders off, so the launcher draws the focus border. Existing profiles are kept on updates: turn GlazeWM's border
   effects off in yours, or use `-ReplaceGlazeConfig` for the whole new template (with a backup).
@@ -527,11 +585,10 @@ These are the decisions behind the installer (they were in `docs/backlog.md` unt
     redistributable (the collector, supervisor, GlazeIndex, browser host and GlazeWM import `VCRUNTIME140.dll`)
   - the self-contained launcher with its supervisor and browser host, GlazeIndex, and the prebuilt widget pack and
     collector
-  - the config template, the browser extension, the VS Code extension, and the CA certificates GlazeWM's signature may
+  - the config template, the browser extension and the CA certificates GlazeWM's signature may
     need on older offline images
 
-  The user's goal is to bring everything in one go, in one self-contained package. Until 2026-12-07 the plan kept plugin
-  installers such as the VS Code VSIX separate; now they are in.
+  The experimental VSIX is separate as of 2026-12-20.
 - **A durable update format.** A versioned manifest declares the architecture, component versions, compatibility,
   hashes and provenance. The same installer handles a component bundle: it stages and verifies the complete payload,
   stops what it replaces, swaps it at the stable path, and restores the previous files if startup fails. Settings,
@@ -547,33 +604,33 @@ These are the decisions behind the installer (they were in `docs/backlog.md` unt
 ### Transfer the installer through GitHub Releases
 
 Use [GitHub Releases](https://github.com/mihaelfi/glazewm-additions/releases) for installer transfers.
-The full **[1.0.9 wizard test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test)** package works offline on supported x64
+The full **[1.0.9 Setup Test 5](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-setup-test-5)** package works offline on supported x64
 Windows without a previous Glaze installation. This prerelease is for testing. Use the exact release
 tag agreed for the transfer, since the latest stable release can point to a different build.
 
-1. On a connected PC, open **Assets** on the release page. Download `GlazeDesktop-1.0.9-wizard-test-x64.zip`,
+1. On a connected PC, open **Assets** on the release page. Download `GlazeDesktop-1.0.9-setup-test-5-final-x64.zip`,
    `SHA256SUMS.txt` and `SOURCE-NOTICES.txt`. The auto-generated **Source code** links omit the installer
    binaries. A **Widgets** ZIP only updates an existing installation.
 2. Verify the ZIP against the expected SHA-256 below. Copy all three files to the offline PC using
    approved media and verify the ZIP there too. No Docker installation, Git checkout or GitHub
    account is needed for a browser download.
-3. Extract all files into a new local folder on a disposable test PC. Run `Install.cmd -PlanOnly`
-   to check readiness and `Setup.cmd` to start the wizard. Keep the extracted folder for diagnostics,
+3. Extract all files into a new local folder on a disposable test PC. Run `& '.\CLI Installer.cmd' -PlanOnly`
+   in PowerShell to check readiness and `GUI Installer.exe` to start the wizard. Keep the extracted folder for diagnostics,
    changes and removal. Follow the [browser instructions](#browser-extension-edge-and-chrome)
-   for each profile. Chrome, Edge and VS Code are separate applications.
+   for each profile. Install Chrome and Edge separately. Test 5 excludes the experimental VS Code extension.
 
 Optional download from an empty folder on the connected PC using the GitHub CLI.
 
 ```powershell
-gh release download v1.0.9-wizard-test --repo mihaelfi/glazewm-additions --pattern GlazeDesktop-1.0.9-wizard-test-x64.zip --pattern SHA256SUMS.txt --pattern SOURCE-NOTICES.txt
+gh release download v1.0.9-setup-test-5 --repo mihaelfi/glazewm-additions --pattern GlazeDesktop-1.0.9-setup-test-5-final-x64.zip --pattern SHA256SUMS.txt --pattern SOURCE-NOTICES.txt
 if ($LASTEXITCODE) { throw 'Release download failed.' }
 ```
 
 Run this verification in the download folder and again in the offline copy.
 
 ```powershell
-$zip = 'GlazeDesktop-1.0.9-wizard-test-x64.zip'
-$expected = 'C2725360AD3931F42F650B7FF52FDFA7714A4B184B857DA2CEFB07FF11DE9A4A'
+$zip = 'GlazeDesktop-1.0.9-setup-test-5-final-x64.zip'
+$expected = '2161D525562D433E408166FE8659D2140C4930BDC9C7F6FB20359B5F787B111B'
 $record = (Get-Content -LiteralPath .\SHA256SUMS.txt -Raw -ErrorAction Stop).Trim()
 if ($record -ne "$expected  $zip") { throw 'Wrong checksum file for this build.' }
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'Unexpected ZIP hash.' }
@@ -631,7 +688,7 @@ Session first. Use a guest-local administrator with UAC enabled. [PowerShell Dir
 handles file transfers and task registration. The temporary task runs [DesktopProbe.ps1](lab/DesktopProbe.ps1)
 with the signed-in user's limited token in the Explorer session. It reports the Windows build,
 desktop size and installation record. With a trusted local release ZIP it also compares SHA-256
-before extraction and runs only `Install.cmd -PlanOnly`.
+before extraction and runs only the CLI plan, using `Tools\Install.cmd` or the older root command.
 
 ```powershell
 $vm = Get-VM -Name Glaze-1809-Clean
@@ -645,6 +702,15 @@ The probe leaves a separate directory in the guest's `%LOCALAPPDATA%` and copies
 clean checkpoint between tests. The probe never restores checkpoints or runs an installation.
 A successful plan verifies packaging and desktop access. Use the [clean-machine test](#clean-machine-test)
 for actual installation, restart, upgrade, rollback and removal.
+
+**Browser baseline (2026-12-20).** On `Glaze-1809-Clean`, restore
+`Browser base - 17763.7558 - Chrome and Edge - before Glaze` for browser tests. It is at Windows
+sign-in with no network adapter, Glaze installation or setup media. Sign in as GlazeTest for UI runs.
+Chrome 159.0.8154.113 installed on the original build. Edge failed with 0x80040726 until the guest
+received KB5005112 and KB5062557 offline and restarted. Edge 159.0.4402.72 then installed normally.
+Both browsers require manual extension setup on this workgroup image. Validate real automatic Edge
+deployment separately on an approved Active Directory machine. Keep the original pre-update checkpoint
+for minimum-build tests. The evaluation license limitation below applies to both images.
 
 **Home lab (2026-12-19).** `Glaze-1809-Clean` has four vCPUs, 4 GiB of memory, a 64 GiB dynamic
 disk, Secure Boot and no NIC. The standard checkpoint `Clean desktop - 17763.107 - before Glaze`
@@ -721,6 +787,67 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-20 · Published Setup Test 5
+- Published `v1.0.9-setup-test-5` on GitHub Releases. Downloaded and verified all three assets.
+  Updated the transfer steps here, the project README, release notes and office handoff.
+  The README inside the unchanged ZIP references the earlier release in its transfer example.
+  Use the Test 5 release page for filenames and verification. No host installation or backup.
+
+### 2026-12-20 · Keep the Windows layout through browser setup
+- `Wizard.xaml`, `Wizard.ps1` and `BrowserGuide.ps1` explain closing windows, add diagnostic
+  tooltips and move the independent sign-in and immediate startup decisions to Finish.
+  `Install.ps1` defers tiling, preserves the CLI flow and checks desktop startup after confirmation.
+- `GuiInstaller.cs`, `CLI Installer.cmd` and `New-Bundle.ps1` create distinct Explorer entries.
+  Support scripts moved into Tools in built packages. Updated `diagnostics/Check-GlazeInstall.ps1`,
+  `lab/DesktopProbe.ps1` and `Test-Setup.ps1` for the new layout and startup behavior.
+- Test 5 passed two elevated wizard installs on the offline 1809 browser baseline. Neither
+  started the desktop or created a sign-in entry before Extensions. Starting immediately with
+  sign-in off launched the desktop after the wizard disappeared. Starting later with sign-in
+  on saved the Run entry and left the desktop stopped. Both browsers still needed manual
+  loading. These runs did not exercise browser controls or a subsequent sign-in.
+- Retain the original Windows and browser baselines only. Removed the completed rollback and
+  pre-Test 4 checkpoints. No live host config changes or backups. Check high DPI, standard-user
+  elevation and upgrades on licensed Windows before release.
+
+### 2026-12-20 · Stage navigation, extension setup and conditional trust approval
+- `Wizard.xaml` and `Wizard.ps1` make visited stages clickable, distinguish checklist status
+  by shape and color and show manual browser instructions after core installation.
+- `Install.ps1` reports the installed extension folder. `BrowserGuide.ps1` verifies the
+  manifest on open and copy. An existing installation can reopen the guides from This PC.
+- `trust/Repair-GlazeTrust.ps1` asks the wizard for approval only after checking the signature,
+  executable and certificate files. `Test-Setup.ps1` covers the new flow with simulated trust states.
+  The offline VM's successful installation reported both browser steps pending. The new 1.0.9
+  test 4 package passed read-only planning on that VM. The maintenance preview opened both
+  guides with the existing manifest directory. Windows already trusted GlazeWM and the installation
+  record hash stayed unchanged. Verify real approval on an image missing certificates. No live
+  config changes or backups.
+
+### 2026-12-20 · First-run feedback and indexing rollback
+- `Install.ps1` and `Setup.psm1` wait for the indexer to answer before enabling a drive.
+  The failed guest run reported a missing named pipe, then restored the old files.
+  The temporary rollback checkpoint was retired after the retry passed.
+  The revised bundle completed from this checkpoint without adoption or replacement. The previous
+  executable stayed in place as a backup. The drive scan recorded 75,557 entries. Sign-in startup
+  and Compact at 34 px were verified. A separate fresh 17763.107 install with the same ZIP,
+  offline trust repair and startup off completed and indexed 74,075 entries. No GlazeDesktop
+  Run value was present. Both tests ran the shared installer in an elevated interactive guest
+  session. On the restored browser baseline, `Install.cmd -PlanOnly -Json -BrowserExtension Edge,Chrome`
+  verified the package, reported ready and found both browsers in unpacked mode. The saved
+  checkpoint contains no installer. Profile loading and tab switching remain manual checks.
+- `Wizard.ps1` and `Wizard.xaml` add checklist icons, a sign-in question, screen-based
+  recommendations, browser guides beside manual choices and a browser completion screen.
+  `New-Bundle.ps1` and `Build-Release.ps1` omit the experimental VSIX from full media.
+- `Test-Setup.ps1` covers rollback artifacts, existing drives, presets, recommendations,
+  browser modes and pending steps. The mixed managed Edge and manual Chrome view is simulated.
+  Test actual managed deployment on an approved domain PC. No host config changes or backups.
+
+### 2026-12-20 · Illustrated Chrome and Edge setup
+- Added local WPF illustrations and optional playback in `BrowserGuide.xaml` and `BrowserGuide.ps1`.
+  `Wizard.xaml` and `Wizard.ps1` link to the guides before and after installation. `New-Bundle.ps1`
+  includes both files. `Test-Setup.ps1` exercises navigation, replay and policy-aware completion.
+- Test with real office profiles, display scaling and policies before deployment. No live config
+  changes or backups. The published test ZIP is unchanged.
 
 ### 2026-12-20 · GitHub Releases for office transfers
 - Published the original 1.0.9 wizard test ZIP, checksum and source notices on GitHub Releases.

@@ -23,9 +23,10 @@ try {
     if (Test-Path .\bundle.zip) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot\bundle.zip", "$PSScriptRoot\package")
-        if (!(Test-Path .\package\Install.cmd -PathType Leaf)) { throw 'Expected Install.cmd in the ZIP root.' }
-        if (Test-Path .\package\Wizard.ps1) {
-            & $env:ComSpec /d /c 'package\Install.cmd -PlanOnly -Json <nul >plan.txt 2>&1'
+        $tools = if (Test-Path .\package\Tools\Install.cmd) { 'package\Tools' } else { 'package' }
+        if (!(Test-Path "$tools\Install.cmd" -PathType Leaf)) { throw 'Missing installer command.' }
+        if (Test-Path "$tools\Wizard.ps1") {
+            & $env:ComSpec /d /c "$tools\Install.cmd -PlanOnly -Json <nul >plan.txt 2>&1"
             $plan = Get-Content .\plan.txt -Raw | ConvertFrom-Json
             if ($LASTEXITCODE -or !$plan.mediaVerified -or $plan.status -ne 'ready') { throw "Plan is not ready. See plan.txt." }
         } else {
