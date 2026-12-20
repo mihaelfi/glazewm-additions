@@ -931,8 +931,8 @@ if ($writeShortcut) {
     Write-Host "Start menu: would $shortcutVerb GlazeLauncher ($launcherShortcut), which opens the launcher and starts it if it isn't running."
 }
 
-# The GlazeWM config: an existing one keeps its content; only missing standard ignore rules are added, and the bar's
-# commands when -Reconfigure turns the bar on or off.
+# The GlazeWM config: an existing one keeps its content; only missing standard ignore rules are added, the old template's
+# Alt+Enter cmd binding is commented out, and the bar's commands change when -Reconfigure turns the bar on or off.
 $managedGap = Get-SetupField $state 'managedGap'
 $targetGap = $null
 if ($first -or $ReplaceGlazeConfig) { $managedGap = Get-ManagedTopGap $options }
@@ -952,7 +952,7 @@ $zebarEdit = if ($barOn) { $true } elseif ($barOff) { $false } else { $null }
 # The supervisor that understands --ensure arrives with the launcher component, so the binding moves only then.
 $ensureViaSupervisor = 'launcher' -in $activeIds
 if ($patchGlaze) {
-    $glazePatch = Update-GlazeConfig $glazeConfig '' $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor -ManagedGap $managedGap -TargetGap $targetGap
+    $glazePatch = Update-GlazeConfig $glazeConfig '' $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor -DisableAltEnterCmd -ManagedGap $managedGap -TargetGap $targetGap
     if ($glazePatch.Warning) {
         Write-Warning "$($glazePatch.Warning) Add the ignore rules from glazewm.yaml by hand (see README.md)."
     } elseif ($glazePatch.Added.Count) {
@@ -960,6 +960,7 @@ if ($patchGlaze) {
     }
     if ($glazePatch.ZebarChanged) { Write-Host ('GlazeWM config: will ' + $(if ($barOn) { 'add' } else { 'remove' }) + " Zebar's start and stop commands.") }
     if ($glazePatch.EnsureChanged) { Write-Host 'GlazeWM config: Alt+Space will run GlazeSupervisor.exe --ensure instead of GlazeLauncher.exe --ensure (no launcher start per press).' }
+    if ($glazePatch.AltEnterChanged) { Write-Host "GlazeWM config: Alt+Enter's 'shell-exec cmd' binding will be commented out, so Alt+Enter goes back to apps." }
     foreach ($warning in $glazePatch.ZebarWarnings) { Write-Warning "GlazeWM config: $warning" }
 }
 if ($Reconfigure) {
@@ -1089,7 +1090,7 @@ foreach ($item in $active) {
     $reloadGlaze = $false
     if ($patchGlaze) {
         $change = New-ChangeStage $glazeConfig $runId
-        if ((Update-GlazeConfig $glazeConfig $change.Stage $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor -ManagedGap $managedGap -TargetGap $targetGap).Changed) {
+        if ((Update-GlazeConfig $glazeConfig $change.Stage $zebarEdit $zebarExe -EnsureViaSupervisor:$ensureViaSupervisor -DisableAltEnterCmd -ManagedGap $managedGap -TargetGap $targetGap).Changed) {
             $changes += $change
             $reloadGlaze = $true
         }

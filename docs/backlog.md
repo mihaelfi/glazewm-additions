@@ -850,7 +850,8 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 ## GlazeWM
 
 - **Keyboard profiles in setup** · `ready` · next release, 2026-12-19. Offer the current layout and a
-  Windows-friendly layout that preserves Alt+←/→/↑, Alt+Enter and Alt+D/F/V. Check AltGr+R on international
+  Windows-friendly layout that preserves Alt+←/→/↑ and Alt+D/F/V (Alt+Enter is unbound by default since 2026-12-20).
+  Check AltGr+R on international
   keyboards. Keep existing bindings on upgrade and verify that Help lists the selected profile's keys.
 - **Dwindle-style automatic splits** · `idea` · M · 2026-12-05. Start with one opt-in workspace. Reuse GlazeLauncher's
   event connection to prepare the next split from the focused tile's aspect ratio. Check rapid opens, same-axis splits,

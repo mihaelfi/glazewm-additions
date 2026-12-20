@@ -606,6 +606,32 @@ $ensurePlan = Update-GlazeConfig $glazeFile3 "$glazeFile3.out" -SkipIgnoreRules 
 $written = [IO.File]::ReadAllBytes("$glazeFile3.out")
 Assert ($ensurePlan.EnsureChanged -and $ensurePlan.Changed -and $written[0] -eq 0xEF -and [Text.Encoding]::UTF8.GetString($written, 3, $written.Length - 3) -eq $withBar) 'With the launcher component the update moves it and keeps the BOM.'
 
+# Alt+Enter goes back to apps: the template has the cmd binding commented out, and updates comment out the old lines.
+Assert ($withBar -notmatch "(?m)^\s*- commands: \['shell-exec cmd'\]" -and $withBar -match "(?m)^  #   bindings: \['alt\+enter'\]") 'The generated config has Alt+Enter''s cmd binding commented out.'
+$commentedAltEnter = [regex]::Match($withBar, "(?m)^  # Alt\+Enter stays with apps.*\r?\n.*\r?\n.*\r?\n  #   bindings: \['alt\+enter'\]").Value
+Assert ($commentedAltEnter) 'The template''s Alt+Enter note and commented lines are found.'
+$nl = if ($withBar.Contains("`r`n")) { "`r`n" } else { "`n" }
+$oldAltEnter = $withBar.Replace($commentedAltEnter, "  - commands: ['shell-exec cmd']$nl    bindings: ['alt+enter']")
+$disabled = Set-GlazeAltEnterCommand $oldAltEnter
+Assert ($disabled.Changed -and $disabled.Text -eq $withBar) 'An installed config''s Alt+Enter cmd binding is commented out like the template and nothing else changes.'
+Assert (!(Set-GlazeAltEnterCommand $withBar).Changed) 'Commenting it out twice changes nothing.'
+$glazeDefault = "keybindings:`r`n  # Launch CMD terminal.`r`n  - commands: ['shell-exec cmd']`r`n    bindings: ['alt+enter']`r`n  - commands: ['wm-redraw']`r`n"
+$crlf = (Set-GlazeAltEnterCommand $glazeDefault).Text
+Assert ($crlf -match "(?m)^  # Launch CMD terminal\.\r\n  # Alt\+Enter stays" -and $crlf -match "  #   bindings: \['alt\+enter'\]\r\n  - commands: \['wm-redraw'\]\r\n" -and $crlf -notmatch "[^\r]\n") 'GlazeWM''s default lines are commented out too, keeping CRLF and the other bindings.'
+foreach ($own in @("  - commands: ['shell-exec wt']`n    bindings: ['alt+enter']`n",
+        "  - commands: ['shell-exec cmd']`n    bindings: ['alt+shift+enter']`n",
+        "  - commands: [""shell-exec cmd""]`n    bindings: [""alt+enter""]`n",
+        "  - commands: ['shell-exec cmd']`n    bindings: ['alt+enter', 'alt+t']`n")) {
+    Assert (!(Set-GlazeAltEnterCommand $own).Changed) "A binding the user changed stays: $($own.Split("`n")[0].Trim())"
+}
+$glazeFile4 = Join-Path $root 'config-alt-enter.yaml'
+[IO.File]::WriteAllText($glazeFile4, $oldAltEnter, [Text.UTF8Encoding]::new($false))
+Assert (!(Update-GlazeConfig $glazeFile4 '' -SkipIgnoreRules).Changed) 'Without -DisableAltEnterCmd (uninstall) the binding stays.'
+$altEnterPlan = Update-GlazeConfig $glazeFile4 '' -SkipIgnoreRules -DisableAltEnterCmd
+Assert ($altEnterPlan.AltEnterChanged -and $altEnterPlan.Changed -and [IO.File]::ReadAllText($glazeFile4) -eq $oldAltEnter) 'Planning the Alt+Enter change writes nothing.'
+$null = Update-GlazeConfig $glazeFile4 "$glazeFile4.out" -SkipIgnoreRules -DisableAltEnterCmd
+Assert ([IO.File]::ReadAllText("$glazeFile4.out") -eq $withBar) 'The update writes the commented-out binding.'
+
 $zebarJson = [pscustomobject] @{ startupConfigs = @(
     [pscustomobject] @{ pack = 'glzr-io.starter'; widget = 'vanilla'; preset = 'default' }
     [pscustomobject] @{ pack = 'other'; widget = 'w'; preset = 'p' }) }

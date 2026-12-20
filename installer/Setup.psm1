@@ -498,17 +498,18 @@ function Add-GlazeIgnoreRules([string] $Yaml) {
 
 # Plans (or, with $Destination, writes) the changes setup makes to an existing GlazeWM config: the missing standard ignore
 # rules, with $Zebar set ($true or $false) adding or removing the Zebar bar's start and stop commands, and with
-# -EnsureViaSupervisor (the launcher component is installed in the same run) Alt+Space's --ensure moved to GlazeSupervisor.
+# -EnsureViaSupervisor (the launcher component is installed in the same run) Alt+Space's --ensure moved to GlazeSupervisor,
+# and with -DisableAltEnterCmd the old template's Alt+Enter cmd binding commented out.
 # The file's encoding (UTF-8, with or without a BOM) and line endings stay as they are.
 function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $null, [string] $ZebarPath = '', [switch] $SkipIgnoreRules,
-    [switch] $EnsureViaSupervisor, $ManagedGap = $null, $TargetGap = $null) {
+    [switch] $EnsureViaSupervisor, [switch] $DisableAltEnterCmd, $ManagedGap = $null, $TargetGap = $null) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
     $offset = if ($bom) { 3 } else { 0 }
     try {
         $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes, $offset, $bytes.Length - $offset)
     } catch {
-        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.'; ZebarChanged = $false; ZebarWarnings = @(); EnsureChanged = $false; Changed = $false }
+        return [pscustomobject] @{ Text = $null; Added = @(); Warning = 'The GlazeWM config is not UTF-8 text.'; ZebarChanged = $false; ZebarWarnings = @(); EnsureChanged = $false; AltEnterChanged = $false; Changed = $false }
     }
     $result = if ($SkipIgnoreRules) { [pscustomobject] @{ Text = $text; Added = @(); Warning = $null } } else { Add-GlazeIgnoreRules $text }
     $zebarChanged = $false
@@ -525,18 +526,42 @@ function Update-GlazeConfig([string] $Path, [string] $Destination, $Zebar = $nul
         $ensureChanged = $edit.Changed
         $result = [pscustomobject] @{ Text = $edit.Text; Added = $result.Added; Warning = $result.Warning }
     }
+    $altEnterChanged = $false
+    if ($DisableAltEnterCmd) {
+        $edit = Set-GlazeAltEnterCommand $result.Text
+        $altEnterChanged = $edit.Changed
+        $result = [pscustomobject] @{ Text = $edit.Text; Added = $result.Added; Warning = $result.Warning }
+    }
     $gap = Get-TopGapMatch $result.Text
     $gapChanged = $false
     if ($null -ne $TargetGap -and $gap -and $null -ne $ManagedGap -and [int]$gap.Value -eq $ManagedGap -and $ManagedGap -ne $TargetGap) {
         $result.Text = $result.Text.Remove($gap.Index,$gap.Length).Insert($gap.Index,[string]$TargetGap)
         $gapChanged = $true
     }
-    $changed = $result.Added.Count -gt 0 -or $zebarChanged -or $ensureChanged -or $gapChanged
+    $changed = $result.Added.Count -gt 0 -or $zebarChanged -or $ensureChanged -or $altEnterChanged -or $gapChanged
     if ($Destination -and $changed) {
         [IO.File]::WriteAllText($Destination, $result.Text, [Text.UTF8Encoding]::new($bom))
     }
     return [pscustomobject] @{ Text = $result.Text; Added = $result.Added; Warning = $result.Warning
-        ZebarChanged = $zebarChanged; ZebarWarnings = @($zebarWarnings); EnsureChanged = $ensureChanged; Changed = $changed }
+        ZebarChanged = $zebarChanged; ZebarWarnings = @($zebarWarnings); EnsureChanged = $ensureChanged
+        AltEnterChanged = $altEnterChanged; Changed = $changed }
+}
+
+# The template up to 2026-12-19 (and GlazeWM's own default config) bound Alt+Enter to "shell-exec cmd", which hides
+# Alt+Enter from apps (Properties in Explorer, fullscreen in players and terminals). Comments out exactly those two lines,
+# with the note the template now has; any other Alt+Enter binding is the user's and stays.
+function Set-GlazeAltEnterCommand([string] $Yaml) {
+    $pattern = "(?m)^([ \t]*)- commands: \['shell-exec cmd'\][ \t]*(\r?\n)\1  bindings: \['alt\+enter'\][ \t]*(?=\r?$)"
+    $text = [regex]::Replace($Yaml, $pattern, {
+        param($m)
+        $indent = $m.Groups[1].Value
+        $newline = $m.Groups[2].Value
+        $indent + '# Alt+Enter stays with apps (Properties in Explorer, fullscreen in players and terminals). To open cmd with it,' + $newline +
+            $indent + "# uncomment the next two lines (or use 'shell-exec wt' for Windows Terminal)." + $newline +
+            $indent + "# - commands: ['shell-exec cmd']" + $newline +
+            $indent + "#   bindings: ['alt+enter']"
+    })
+    return [pscustomobject] @{ Text = $text; Changed = $text -ne $Yaml }
 }
 
 # Alt+Space's "shell-exec .../.glzr/launcher/GlazeLauncher.exe --ensure" started a whole .NET launcher on every press only to

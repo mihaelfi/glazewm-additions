@@ -133,15 +133,18 @@ and their commits.
 Run the update's `Tools\Install.cmd`, or pass the update's `Bundle` folder to the installed setup with `-BundleDirectory`. A
 component update needs a full installation first.
 
-- Updates keep an existing GlazeWM config except for two changes. GlazeWM's standard `ignore` window rules that the
+- Updates keep an existing GlazeWM config except for three changes. GlazeWM's standard `ignore` window rules that the
   config lacks (Zebar, browser picture-in-picture, and PowerToys, Command Palette, Lively and Office popups) are added as
   one new rule at the top of `window_rules`. The rest of the file, comments included, stays as it is. An entry the config
   already has, in any quoting or style, isn't added again, nor is one covered by a broader entry. And when the update
   installs the launcher component, Alt+Space's `shell-exec …/.glzr/launcher/GlazeLauncher.exe --ensure` (a whole
   launcher start on every press) becomes `GlazeSupervisor.exe --ensure` from the same folder, which only checks that the
   launcher runs (since 2026-12-15; `Set-GlazeEnsureCommand`: only that exe name, only for the installed launcher folder,
-  not without the launcher component, because an older supervisor doesn't know `--ensure`). `-PlanOnly` lists the
-  rules it would add and says when it would move that line. Setup saves the previous YAML as
+  not without the launcher component, because an older supervisor doesn't know `--ensure`). The old template's (and
+  GlazeWM's default) Alt+Enter binding, `- commands: ['shell-exec cmd']` with `bindings: ['alt+enter']`, is commented out
+  with the template's note, so Alt+Enter goes back to apps (since 2026-12-20, on every update; `Set-GlazeAltEnterCommand`:
+  only those exact two lines, any indentation; another command, key or quoting is the user's and stays). `-PlanOnly` lists the
+  rules it would add and says when it would move the Alt+Space line or comment out Alt+Enter. Setup saves the previous YAML as
   `config.yaml.before-install-<id>-<timestamp>`, reloads GlazeWM
   and restarts Zebar. Its `workspaces` stay as they are too: setup only ever writes the `&groupN_monitor` anchors in a
   config it generates, and the launcher also keeps a hand-made config with a `bind_to_monitor` number on each workspace
@@ -787,6 +790,12 @@ workspace keys, Zebar's bar and popup, and indexing if selected. Apply launcher-
 Check that profiles, timer and user settings survive and that a failed startup restores the previous release.
 
 ## Change log
+
+### 2026-12-20 · Alt+Enter back to apps
+- `glazewm.yaml` no longer binds Alt+Enter to `shell-exec cmd` (commented out with a note), and updates comment out an
+  exact match of the old binding in an existing config (`Set-GlazeAltEnterCommand`, `Update-GlazeConfig
+  -DisableAltEnterCmd`; staged with the usual backup and reload, listed by `-PlanOnly`; uninstall leaves it). See
+  [Updates](#updates). `Test-Setup.ps1` covers the template, the update, CRLF, running twice and user-edited bindings.
 
 ### 2026-12-20 · Published Setup Test 5
 - Published `v1.0.9-setup-test-5` on GitHub Releases. Downloaded and verified all three assets.

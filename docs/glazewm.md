@@ -50,6 +50,7 @@ same `window_effects` section.
 | `alt+s` / `alt+a` | Changed to `focus --next/prev-active-workspace-on-monitor` (cycles only on the current display) |
 | `alt+space` | **Either** not bound in GlazeWM (GlazeLauncher registers it itself, its `hotkey` setting; a GlazeWM binding would swallow it) **or**, optionally since 2026-11-30, bound to open the launcher through GlazeWM: turn the `glazelauncher-open` binding mode on and straight off, then `shell-exec <launcher folder>\GlazeSupervisor.exe --ensure`. The running launcher opens on the mode signal; the supervisor's `--ensure` starts the launcher when it isn't running and otherwise exits in a few milliseconds (until 2026-12-15 `GlazeLauncher.exe --ensure`, a whole launcher start on every press; it still works) |
 | `alt+c` | `wm-cycle-focus` (tiling → floating → fullscreen), moved here from `alt+space` |
+| `alt+enter` | **Not bound** since 2026-12-20 (was `shell-exec cmd`, GlazeWM's default), so apps keep it: Properties in Explorer, fullscreen in players and terminals. The template keeps the binding commented out with a note; setup updates comment out the old two lines (installer/README.md, Updates) |
 
 The default `focus --workspace N` and `move --workspace N` bindings were removed. `ctrl+alt+1`…`9` (direct `2N`) were removed
 on 2026-11-27: with the merge rule, `21`–`29` don't exist without a second monitor. The workspace keys only work while
@@ -149,11 +150,13 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
   still need hands-on checks.
 - Borderlands 2 had trouble under GlazeWM. The process exception is active, and a fresh launch still needs verification.
 - The workspace keys depend on GlazeLauncher running (see its doc).
-- **Keys that clash with common shortcuts** (accessibility and usability review, 2026-12-08; nothing changed, it would
-  change the defaults): Alt+←/→/↑ (focus) take Back, Forward and Up from browsers and Explorer; Alt+Enter (`cmd`) takes
-  Properties in Explorer and fullscreen in terminals and players; Alt+D, Alt+F and Alt+V take the address bar and menus;
+- **Keys that clash with common shortcuts** (accessibility and usability review, 2026-12-08): Alt+←/→/↑ (focus) take
+  Back, Forward and Up from browsers and Explorer; Alt+D, Alt+F and Alt+V take the address bar and menus;
   launcher's Ctrl+Alt+R is AltGr+R on European layouts; a fast Alt+Shift+letter can trip the Alt+Shift input-language
-  switch; Alt+Shift+Q (close) and Alt+Shift+E (exit GlazeWM) don't confirm. No duplicates; resize mode exits on Esc or
+  switch; Alt+Shift+Q (close) and Alt+Shift+E (exit GlazeWM) don't confirm. Changing those defaults is the user's
+  decision (the arrow focus keys, Alt+Shift+E and Alt+D are the ones recommended), so they stay as they are. Alt+Enter
+  (`cmd`), which took Properties in Explorer and fullscreen in terminals and players, is off by default since
+  2026-12-20. No duplicates; resize mode exits on Esc or
   Enter. A choice of keyboard profiles is planned for the next release. The launcher's Keys cheat sheet (Alt+Space, then F1 or `!`) lists them all,
   and the installer's template now says so in a header comment.
 - **GlazeWM 3.10.1 leaves windows hidden when it dies.** Hidden workspaces are shell-cloaked; its watcher re-shows the
@@ -164,6 +167,8 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Backups
 
+- `.glzr\glazewm\config.yaml.before-alt-enter-20261220-175256` (work PC): before Alt+Enter's `shell-exec cmd` binding was
+  commented out (only that binding changed).
 - `.glzr\glazewm\config.yaml.before-office-20261217-20261219-093834` (home): before Alt+Space's `--ensure` moved to
   `GlazeSupervisor.exe` (only that line changed).
 - `.glzr\glazewm\config.yaml.before-alt-space-20261215-202819` (work PC): before Alt+Space's `--ensure` moved from
@@ -183,6 +188,13 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-20
+- **Alt+Enter is no longer bound** (the user's decision): GlazeWM's `shell-exec cmd` on Alt+Enter hid it from apps
+  (Properties in Explorer, fullscreen in players and terminals). `installer/glazewm.yaml` keeps the binding commented out
+  with a note on how to restore it; setup updates comment out an exact match of the old two lines
+  (`Set-GlazeAltEnterCommand`, installer/README.md). The work PC's live binding was commented out by hand (backup above)
+  and the config reloaded. The other key clashes in Known issues are unchanged.
 
 ### 2026-12-19
 - Recorded the next release's keyboard profile choice in `docs/backlog.md`. Current bindings are unchanged.

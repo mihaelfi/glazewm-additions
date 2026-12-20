@@ -162,8 +162,10 @@ keybindings:
     bindings: ['alt+shift+r']
   - commands: ['wm-redraw']
     bindings: ['alt+shift+w']
-  - commands: ['shell-exec cmd']
-    bindings: ['alt+enter']
+  # Alt+Enter stays with apps (Properties in Explorer, fullscreen in players and terminals). To open cmd with it,
+  # uncomment the next two lines (or use 'shell-exec wt' for Windows Terminal).
+  # - commands: ['shell-exec cmd']
+  #   bindings: ['alt+enter']
   - commands: ['focus --next-active-workspace-on-monitor']
     bindings: ['alt+s']
   - commands: ['focus --prev-active-workspace-on-monitor']
