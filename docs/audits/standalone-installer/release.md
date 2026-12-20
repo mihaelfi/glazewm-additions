@@ -4,7 +4,10 @@
 
 ## Wizard test build · 2026-12-19
 
-Local artifact `installer/out/standalone-wizard-test-1.0.9.zip`, SHA-256
+For office transfers use [GitHub Releases · v1.0.9-wizard-test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test)
+and the [download and verification steps](../../../installer/README.md#transfer-the-installer-through-github-releases).
+The asset `GlazeDesktop-1.0.9-wizard-test-x64.zip` matches the original local artifact
+`installer/out/standalone-wizard-test-1.0.9.zip` with SHA-256
 `C2725360AD3931F42F650B7FF52FDFA7714A4B184B857DA2CEFB07FF11DE9A4A`.
 This fixture uses uncommitted sources. All 578 payload file paths and hashes match the original
 ten-component lab media. The final 25 setup and support files (excluding the README and bundle)
@@ -50,7 +53,10 @@ Keep the signing key and its recovery copy outside all repositories and media.
 3. Run Windows PowerShell 5.1 setup tests, app and plugin tests, and a fresh release build.
    Treat dirty commits, embedded local build paths, stale binaries, unexpected versions and missing
    components as release failures. Some are only warnings in [New-Bundle.ps1](../../../installer/New-Bundle.ps1).
-4. Validate the exact final artifact after transfer. Verify the ZIP hash via the release record,
+4. Upload the tested installer ZIP, `SHA256SUMS.txt` and `SOURCE-NOTICES.txt` to a versioned
+   GitHub release. Mark test builds as prereleases. Download the assets and verify their digests,
+   then record the tag, filename and trusted SHA-256 in the office handoff.
+   Validate the exact final artifact after transfer. Verify the ZIP hash via the release record,
    manifest coverage, browser identity, VSIX identity, support files and trust materials. Test media
    extracted from a browser download and a read-only source copied locally. Record free-space needs
    for extraction, staging, backups and rollback separately from the download size.

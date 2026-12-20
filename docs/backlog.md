@@ -444,9 +444,10 @@ and the calculator's pinned row on ordinary names.
     GlazeWM's UIAccess path. Both diagnostics passed after reboot and reinstall. Restored the checkpoint.
   - `verify` · Repeat on licensed 1809 and Windows 11 including per-package UAC, browser/editor
     integration, component upgrades, reconfiguration, rollback and explicit user data removal.
-- **Office Docker transfer** · `verify` · 2026-12-19. Published `glaze-desktop-1.0.9-wizard-test`
-  with the same layout as 1.0.5. ZIP extraction, SHA-256 and the Docker Hub manifest passed.
-  Office pull pending. See the [Docker transfer notes](../installer/README.md#transfer-the-zip-using-docker).
+- **Office installer transfer** · `verify` · 2026-12-20. GitHub Releases replaces Docker for installer delivery.
+  The [1.0.9 wizard prerelease](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test) includes the full installer ZIP,
+  SHA-256 and source notices. Follow the [office download instructions](../installer/README.md#transfer-the-installer-through-github-releases).
+  Office download and licensed offline acceptance remain pending.
 - **Uninstall, reconfigure and the VS Code extension (2026-12-07)** · `verify`. On a test PC or VM:
   - `Uninstall.cmd -Component Bar`, then `Index`, then everything: files gone, user data kept, GlazeWM's config moved
     aside, the sign-in entry removed.

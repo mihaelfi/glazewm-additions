@@ -78,10 +78,15 @@ launcher starts it. Details: [`docs/indexer.md`](docs/indexer.md).
 
 ## Building and installing
 
-The [offline installer](installer/README.md) sets up everything above on x64 Windows 10 1809 or later and Windows 11,
-with no network: one folder with the prerequisites, the apps and the plugins. The same folder updates, reconfigures and
-uninstalls. `installer/Build-Release.ps1` builds that folder from source. The full desktop has run from it on an offline
-Windows 10 1809 VM; a clean install there and on Windows 11 is still to be checked (see the backlog).
+Download the [offline Windows x64 installer from GitHub Releases](https://github.com/mihaelfi/glazewm-additions/releases).
+For the [1.0.9 wizard prerelease](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test), choose
+**GlazeDesktop-1.0.9-wizard-test-x64.zip** under **Assets** together with the checksum and source notices.
+[Verify and transfer the ZIP](installer/README.md#transfer-the-installer-through-github-releases),
+extract it and open **Setup.cmd** on a test PC. GitHub's source code archives omit the installer binaries.
+
+The [offline installer](installer/README.md) covers x64 Windows 10 1809 and later, including Windows 11.
+It bundles the prerequisites, desktop apps and optional integrations. The same folder supports updates,
+reconfiguration and removal. To build from source, use `installer/Build-Release.ps1`.
 
 Manual deployment steps are in each part's doc:
 

@@ -4,11 +4,15 @@
 mode or clicking Load unpacked? Can it update the same extension later?** Answer separately for
 each browser. Using Developer mode previously tells us how it was installed that time.
 
-## Wizard test ZIP · 2026-12-19
+## Wizard test ZIP · 2026-12-20
 
-Pull `curtwagner1984/to_upload:glaze-desktop-1.0.9-wizard-test` using the
-[Docker extraction and verification steps](../../../installer/README.md#transfer-the-zip-using-docker).
-The file is `/ToCopy/GlazeDesktop-1.0.9-wizard-test-x64.zip`. Use `Setup.cmd` in a disposable lab VM.
+Use [GitHub Releases · v1.0.9-wizard-test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test) for the office transfer.
+Download `GlazeDesktop-1.0.9-wizard-test-x64.zip`, `SHA256SUMS.txt` and `SOURCE-NOTICES.txt`
+from **Assets**. Follow the [transfer and verification steps](../../../installer/README.md#transfer-the-installer-through-github-releases).
+This replaces Docker transfers, including any older directions inside the test ZIP.
+Verify the copy on the offline machine before opening `Setup.cmd` in a disposable lab VM.
+The package contains both browser installation options. If automatic installation does not take
+effect, check the profile and policy first. Where permitted, use the [manual installation steps](../../../installer/README.md#browser-extension-edge-and-chrome).
 The signed CRX and matching unpacked files are in `Bundle/payload/browser/`. Both GitHub repositories
 carry the source changes on `main`. Skip the earlier source patches when using those revisions.
 

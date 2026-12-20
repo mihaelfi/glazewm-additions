@@ -18,10 +18,9 @@ on the 1809 evaluation VM. Production rollout still needs licensed acceptance an
 
 ## Quick start
 
-1. On the build PC, `Build-Release.ps1` writes `GlazeDesktop-<version>-x64.zip` and a `.sha256` file next to it. Copy both
-   with your approved offline media.
-2. On the target PC, check the ZIP: `Get-FileHash GlazeDesktop-<version>-x64.zip` must print the hash in the `.sha256`
-   file. Use a trusted transfer and check the expected hash separately.
+1. Download the full installer ZIP, checksum and notices from [GitHub Releases](https://github.com/mihaelfi/glazewm-additions/releases).
+   Follow the [office transfer steps](#transfer-the-installer-through-github-releases) for the selected version.
+2. Verify the ZIP before and after copying it to the offline PC.
 3. Extract to a new folder. Run **`Setup.cmd`** as the signed-in desktop user. Approve any required vendor
    installers with the same account. See [Accounts and rights](#accounts-and-rights).
 4. Check this PC, choose features and review. Focus or toggle a feature to see a local example.
@@ -218,10 +217,17 @@ does not confirm either path. Check the effective browser policy in the target p
   - An `ExtensionInstallForcelist` entry is added under `HKLM\SOFTWARE\Policies\...`, reusing the previous ID’s slot for the same
     local update URL when possible. Other entries stay. Verify that the browser accepts the policy, installs the expected ID and connects
     to the host. Central policy may supersede local entries.
-- **Otherwise:** setup prints the steps:
+- **Manual setup in each profile.** Select the browser integration in the wizard first so the
+  native host is registered. If setup predicts manual installation, it prints the steps below.
+  If policy deployment fails after setup, restart the browser and check its extensions page.
+  Setup cannot automatically switch to Developer mode. Only use these steps if the extension
+  is absent and office policy permits unpacked extensions. Ask IT about managed or blocked installs.
+
   1. Open `edge://extensions` or `chrome://extensions`.
   2. Switch on Developer mode.
-  3. Choose Load unpacked and pick the folder above.
+  3. Choose **Load unpacked** and pick `%LOCALAPPDATA%\GlazeLauncher\browser\extension`.
+  4. Verify the ID above. Open a test tab, press Alt+Space, type `^` followed by part of its
+     title and confirm the launcher can switch to that tab.
 
   Keep Developer mode on; Chrome turns unpacked extensions off without it. Edge asks at each start whether to turn
   developer-mode extensions off: keep them.
@@ -538,32 +544,45 @@ These are the decisions behind the installer (they were in `docs/backlog.md` unt
   3.3.1 compares a requested shell path with the permission as an exact string, so setup writes one detected Explorer
   path into `dist/shell-paths.json` and both popup permissions (a staged install on drive D passed).
 
-### Transfer the ZIP using Docker
+### Transfer the installer through GitHub Releases
 
-The current **wizard test build** is `curtwagner1984/to_upload:glaze-desktop-1.0.9-wizard-test`.
-The 1.0.5 transfer remains available under its original tag. The image carries only the ZIP,
-`SHA256SUMS.txt` and `SOURCE-NOTICES.txt` under `/ToCopy`. Use a Linux Docker engine on the connected
-office PC and copy the files out of a stopped container. Run these commands from an empty directory.
+Use [GitHub Releases](https://github.com/mihaelfi/glazewm-additions/releases) for installer transfers.
+The full **[1.0.9 wizard test](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-wizard-test)** package works offline on supported x64
+Windows without a previous Glaze installation. This prerelease is for testing. Use the exact release
+tag agreed for the transfer, since the latest stable release can point to a different build.
+
+1. On a connected PC, open **Assets** on the release page. Download `GlazeDesktop-1.0.9-wizard-test-x64.zip`,
+   `SHA256SUMS.txt` and `SOURCE-NOTICES.txt`. The auto-generated **Source code** links omit the installer
+   binaries. A **Widgets** ZIP only updates an existing installation.
+2. Verify the ZIP against the expected SHA-256 below. Copy all three files to the offline PC using
+   approved media and verify the ZIP there too. No Docker installation, Git checkout or GitHub
+   account is needed for a browser download.
+3. Extract all files into a new local folder on a disposable test PC. Run `Install.cmd -PlanOnly`
+   to check readiness and `Setup.cmd` to start the wizard. Keep the extracted folder for diagnostics,
+   changes and removal. Follow the [browser instructions](#browser-extension-edge-and-chrome)
+   for each profile. Chrome, Edge and VS Code are separate applications.
+
+Optional download from an empty folder on the connected PC using the GitHub CLI.
 
 ```powershell
-$image = 'curtwagner1984/to_upload:glaze-desktop-1.0.9-wizard-test'
-$zip = 'GlazeDesktop-1.0.9-wizard-test-x64.zip'
-$expected = 'C2725360AD3931F42F650B7FF52FDFA7714A4B184B857DA2CEFB07FF11DE9A4A'
-docker pull --platform linux/amd64 $image
-if ($LASTEXITCODE) { throw 'Docker pull failed.' }
-$container = docker create --platform linux/amd64 $image "/ToCopy/$zip"
-if ($LASTEXITCODE) { throw 'Cannot create the transfer container.' }
-try {
-    docker cp "${container}:/ToCopy/." .
-    if ($LASTEXITCODE) { throw 'Cannot extract installer files.' }
-} finally { docker rm $container }
-if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected ZIP hash.' }
+gh release download v1.0.9-wizard-test --repo mihaelfi/glazewm-additions --pattern GlazeDesktop-1.0.9-wizard-test-x64.zip --pattern SHA256SUMS.txt --pattern SOURCE-NOTICES.txt
+if ($LASTEXITCODE) { throw 'Release download failed.' }
 ```
 
-Published image digest `sha256:0d022e4a1e2e04ded68e4657a218708646ed54d8c6534068d7365dad13fe77c8`.
-Transfer the verified ZIP and notices. Extract it on a disposable Windows test machine and open
-`Setup.cmd`. The ZIP contains the signed browser package and VSIX. See the
-[office browser checklist](../docs/audits/standalone-installer/office-browser-check.md).
+Run this verification in the download folder and again in the offline copy.
+
+```powershell
+$zip = 'GlazeDesktop-1.0.9-wizard-test-x64.zip'
+$expected = 'C2725360AD3931F42F650B7FF52FDFA7714A4B184B857DA2CEFB07FF11DE9A4A'
+$record = (Get-Content -LiteralPath .\SHA256SUMS.txt -Raw -ErrorAction Stop).Trim()
+if ($record -ne "$expected  $zip") { throw 'Wrong checksum file for this build.' }
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'Unexpected ZIP hash.' }
+Write-Host 'Wizard test ZIP verified.'
+```
+
+For future builds, publish the tested ZIP, its matching checksum and current notices as assets on a
+new versioned GitHub release. Mark test builds as prereleases. Verify the downloads and update the
+office handoff with the exact tag and checksum. Keep previous release assets unchanged.
 
 ## VM acceptance
 
@@ -703,8 +722,17 @@ Check that profiles, timer and user settings survive and that a failed startup r
 
 ## Change log
 
+### 2026-12-20 · GitHub Releases for office transfers
+- Published the original 1.0.9 wizard test ZIP, checksum and source notices on GitHub Releases.
+  Downloaded all three assets and matched their SHA-256 hashes. The checksum example, package check
+  and Windows PowerShell 5.1 regression tests passed. The host plan identified existing files and
+  required consent. No installation ran on the host.
+  Updated the project README, this runbook, release checklist and office handoff. Existing ZIPs and
+  Docker tags stay unchanged. Instructions bundled in earlier ZIPs may still refer to Docker.
+  Office validation is pending. Documentation only, with no live configuration changes or backups.
+
 ### 2026-12-19 · Office transfer
-- Published the [wizard test ZIP](#transfer-the-zip-using-docker) under a separate Docker Hub tag.
+- Published the wizard test ZIP under a separate Docker Hub tag.
   Verified the extracted ZIP hash and remote manifest digest. Office pull and licensed testing are pending.
   Updated this runbook and the office handoff. The old tag and local ZIP are unchanged.
 
