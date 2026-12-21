@@ -232,6 +232,7 @@ internal sealed class SettingsStore : IDisposable
         search.SectionOrder = SectionOrder.Clean(search.SectionOrder);
         search.FileMinLetters = Math.Clamp(search.FileMinLetters, 1, SearchSettings.MaxFileMinLetters);
         search.BuildFolders = BuildFolderRule.Clean(search.BuildFolders);
+        search.RankAdjustments = RankAdjustments.Clean(search.RankAdjustments);
         // A template that isn't usable is kept as written (the user can fix it); the search falls back to the default.
         search.WebSearchUrl = search.WebSearchUrl?.Trim() is { Length: > 0 } webUrl ? webUrl : WebSearchProvider.DefaultUrl;
         var folders = s.Folders ??= new();

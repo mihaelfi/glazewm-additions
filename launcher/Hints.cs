@@ -9,6 +9,7 @@ internal static class Hints
 {
     public const string Free = "freeWorkspace", MoveFree = "moveFree", Picker = "workspacePicker", Numbers = "numberedResults";
     public const string Remove = "remove", OnWorkspace = "onWorkspace", Copy = "copy", WebSearch = "webSearch", Help = "help";
+    public const string RankLower = "rankLower";
 
     /// <summary>Every hint: its text (keys first, drawn as keycaps) and the feature it teaches.</summary>
     public static readonly IReadOnlyDictionary<string, (string Text, string Feature)> All = new Dictionary<string, (string, string)>
@@ -22,6 +23,7 @@ internal static class Hints
         [Copy] = ("Ctrl+C copies its path or address", "file.copy"),
         [WebSearch] = ("?? first searches the web", "web.search"),
         [Help] = ("F1 Help finds a feature by what you want to do", "keys.find"),
+        [RankLower] = ("Ctrl+K › Ranking ranks a result lower or higher", "search.adjust"),
     };
 
     public static bool On(HomeSettings home) => home.Hints ?? true;
@@ -30,8 +32,10 @@ internal static class Hints
         !home.SeenHints.Contains(id) || home.HintDays.TryGetValue(id, out int last) && day > last && (day - last) % 45 == 0;
 
     /// <summary>The one hint for what's on screen, or null: a home screen row (Remove from Recent), something that opens
-    /// on a workspace, something with a path to copy, nothing found (web search), else Help.</summary>
-    public static string? For(HomeSettings home, string text, ResultItem? selected, IReadOnlyList<ResultAction>? actions, bool webSearch, bool numbers = false, bool moving = false)
+    /// on a workspace, something with a path to copy, a result the user moved down to past the top one (Rank lower or
+    /// higher), nothing found (web search), else Help.</summary>
+    public static string? For(HomeSettings home, string text, ResultItem? selected, IReadOnlyList<ResultAction>? actions, bool webSearch, bool numbers = false, bool moving = false,
+        bool belowTop = false)
     {
         if (!On(home) || selected?.WorkspaceChoice == true) return null;
         var candidates = new List<string>(3);
@@ -41,6 +45,7 @@ internal static class Hints
             candidates.Add(MoveFree);
         if (numbers && selected is not null) candidates.Add(Numbers);
         if (selected?.HomeList is "Recent") candidates.Add(Remove);
+        if (belowTop && text.Length > 0 && selected is not null && actions?.Any(a => a.Id == "ranking.menu") == true) candidates.Add(RankLower);
         if (selected is { LaunchTarget: not null } || selected?.Kind == ResultKind.App) candidates.Add(OnWorkspace);
         if (actions?.Any(a => a.AlsoShortcut == Chords.Copy && a.Id is "path.copy" or "tab.copyUrl" or "url.copy") == true) candidates.Add(Copy);
         if (selected is null && text.Length > 0 && webSearch) candidates.Add(WebSearch);
@@ -55,6 +60,7 @@ internal static class Hints
         "window.free" or "window.free.stay" => MoveFree,
         "workspace.slot" or "workspace.slot.stay" or "workspace.free" => Picker,
         "recent.remove" => Remove,
+        "ranking.lower" or "ranking.higher" or "ranking.last" => RankLower,
         "open.onTarget" or "open.onTarget.stay" or "app.openOnTarget" or "window.moveToTarget" or "tab.moveToTarget" => OnWorkspace,
         _ when viaShortcut && action.AlsoShortcut == Chords.Copy => Copy,
         _ => null,

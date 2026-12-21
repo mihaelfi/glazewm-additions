@@ -82,6 +82,73 @@ public partial class SettingsWindow
         if (!WebSearchUrlBox.IsKeyboardFocusWithin) WebSearchUrlBox.Text = _settings.Current.Search.WebSearchUrl;
         LoadFavoriteFolders();
         LoadShortcutFolders();
+        LoadRankAdjustments();
+    }
+
+    // ---- ranking adjustments ----
+
+    private System.Windows.Threading.DispatcherTimer? _removeAdjustTimer;
+
+    private void LoadRankAdjustments()
+    {
+        var selected = (RankAdjustList.SelectedItem as Row)?.Value as string;
+        var rows = _settings.Current.Search.RankAdjustments
+            .Select(a => new Row(a.Title.Length > 0 ? a.Title : "(unnamed)", a.Kind, RankAdjustments.Describe(a.Steps), a.Key)).ToList();
+        if (RankAdjustList.ItemsSource is List<Row> shown && shown.SequenceEqual(rows)) return;
+        RankAdjustList.ItemsSource = rows;
+        RankAdjustList.SelectedItem = rows.FirstOrDefault(r => (string?)r.Value == selected);
+        if (rows.Count == 0) RankAdjustStatus.Text = "Nothing adjusted yet: select a result in the launcher, then Ctrl+K › Ranking.";
+        else if (RankAdjustStatus.Text.StartsWith("Nothing adjusted", StringComparison.Ordinal)) RankAdjustStatus.Text = "";
+    }
+
+    private void AdjustLower_Click(object sender, RoutedEventArgs e) =>
+        ChangeAdjustment(steps => RankAdjustments.IsFirst(steps) ? RankAdjustments.Max - 1 : steps - 1);
+    private void AdjustHigher_Click(object sender, RoutedEventArgs e) =>
+        ChangeAdjustment(steps => RankAdjustments.IsLast(steps) ? -(RankAdjustments.Max - 1) : steps + 1);
+    private void AdjustLast_Click(object sender, RoutedEventArgs e) => ChangeAdjustment(_ => -RankAdjustments.Max);
+    private void AdjustFirst_Click(object sender, RoutedEventArgs e) => ChangeAdjustment(_ => RankAdjustments.Max);
+    private void AdjustRemove_Click(object sender, RoutedEventArgs e) => ChangeAdjustment(_ => 0);
+
+    /// <summary>Changes the selected adjustment's steps (0 removes it) and keeps it selected.</summary>
+    private void ChangeAdjustment(Func<int, int> next)
+    {
+        if ((RankAdjustList.SelectedItem as Row)?.Value is not string key
+            || _settings.Current.Search.RankAdjustments.FirstOrDefault(a => a.Key == key) is not { } current)
+        {
+            RankAdjustStatus.Text = "Select a result first.";
+            return;
+        }
+        int steps = RankAdjustments.Clamp(next(current.Steps));
+        if (!_settings.Update(s => RankAdjustments.Set(s.Search.RankAdjustments, key, steps, "", "")))
+        {
+            RankAdjustStatus.Text = NotSaved;
+            return;
+        }
+        RankAdjustStatus.Text = steps == 0 ? $"{current.Title}: ranked as normal again." : $"{current.Title}: {RankAdjustments.Describe(steps)!.ToLowerInvariant()}.";
+        LoadRankAdjustments();
+    }
+
+    private void AdjustRemoveAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settings.Current.Search.RankAdjustments.Count == 0) { RankAdjustStatus.Text = "Nothing to remove."; return; }
+        if (_removeAdjustTimer is null)
+        {
+            AdjustRemoveAll.Content = "Click again to remove all";
+            _removeAdjustTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _removeAdjustTimer.Tick += (_, _) => DisarmRemoveAdjust();
+            _removeAdjustTimer.Start();
+            return;
+        }
+        DisarmRemoveAdjust();
+        RankAdjustStatus.Text = _settings.Update(s => s.Search.RankAdjustments.Clear()) ? "Every result ranks as normal again." : NotSaved;
+        LoadRankAdjustments();
+    }
+
+    private void DisarmRemoveAdjust()
+    {
+        _removeAdjustTimer?.Stop();
+        _removeAdjustTimer = null;
+        AdjustRemoveAll.Content = "Remove all";
     }
 
     // ---- web search ----

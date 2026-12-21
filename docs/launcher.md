@@ -661,6 +661,21 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   latch for the typed text beats it. Typing the folder's name (`node_modules`, or 4+ letters it starts with: `node`), an
   `in:` filter, a typed path, an alias or a `sort:` order keep them as usual. Apps, windows, shortcuts and favorites are
   never affected (an app in a `bin` folder ranks as before); Ctrl+K › Ranking says "In a node_modules folder: ranked lower".
+  **Rank a result lower or higher** (ranking adjustments, `search.rankAdjustments`; `RankAdjustments.cs`): instead of
+  hiding a result, Ctrl+K › Ranking › **Rank lower**, **Rank higher**, **Always last** or **Reset rank** moves it by whole
+  match levels in every typed search (All and the scopes; not the home screen, an empty scope or a `sort:` order). The match
+  level is compared before any score, so points alone couldn't put the exact "Outlook" app below "Mail - … - Outlook": one
+  level lower puts a result below everything that matches one level worse than it (an exact name below whole-word and
+  prefix matches), one higher above everything one level better; −8 (Always last) puts it after every other match, +8
+  (Always first, in Settings) before every other. Each press of Rank lower is one more level (−1 … −7). A window counts as
+  all windows of its app (`win:msedge`) and a tab as all tabs of its site in that browser profile (built-in and extension
+  rows alike); every other result by its own key. Private results can't be adjusted. A Pin first for the typed text still
+  wins; a learned latch doesn't lift a result ranked lower. Learned usage still orders results inside their moved level.
+  The row's tooltip and the Ranking line say "1 level lower (your ranking setting)". Settings › Search & ranking › Ranking
+  adjustments lists them. Reset learned ordering and Erase ranking history keep them (they're in settings.json). The
+  footer hint "Ctrl+K › Ranking ranks a result lower or higher" shows once after you move the selection below the top
+  result in a typed search. Example: for "outlook" to give the web mail favourite or tab, rank both "Outlook" and
+  "Outlook (classic)" lower once (the classic app also starts with the text).
   **The order learns from what you pick** (Search & ranking › "Learn from what I pick", on by default; `UsageStore.cs`).
   Only an action that worked counts: one that fails, is cancelled, finds its window or tab gone, or whose UAC prompt is
   declined adds nothing to the scores, the typed-text picks or the pick log; an action the launcher waits for (a plugin's)
@@ -1179,6 +1194,7 @@ is the launcher's behaviour from before the key existed.
     "featureSuggestions": false,
     "buildFolders": ["node_modules", "bin", "obj", ".git", ".vs", "packages", "dist", "build", "target", "__pycache__",
       ".venv", ".gradle", ".idea"],
+    "rankAdjustments": [{ "key": "app:<the app's id>", "title": "Outlook", "kind": "App", "steps": -1 }],
     "providers": { "apps": true, "windows": true, "tabs": true, "explorerTabs": true, "favorites": true, "shortcuts": true,
       "folders": true, "files": true, "commands": true, "keys": true, "windowsActions": true, "clipboard": true,
       "settingsPages": true, "calculator": true, "paths": true, "env": true, "webSearch": true },
@@ -1350,6 +1366,10 @@ described below.
   matches (Using it, the order paragraph). Off: exactly the order before 2026-12-12. GlazeIndex's own `demoted` names
   (File index page) only order files among themselves and are a separate list.
 - `search.combineDuplicates` (default `false`): Combine duplicates in All (Using it). Off: All is exactly as before.
+- `search.rankAdjustments` (default `[]`): results ranked lower or higher (Using it, "Rank a result lower or higher"). Each
+  has `key` (an item key, `win:<process>` for an app's windows, a hashed `site:` key for a site's tabs), `title` and `kind`
+  (shown in Settings) and `steps`, −8 … +8 without 0 (±8: always last / first). Loading drops empty keys, zero steps and
+  repeated keys and clamps the steps; at most 500. Empty: the order is exactly as before.
 - `search.featureSuggestions` (default `false`): "How to…" in All (Using it). Off: All is exactly as before (including
   "Try *…"); Help (F1) reads everyday questions either way.
 - `search.providers`: a provider that's off isn't searched (or refreshed) anywhere. A scope chip whose providers are all
@@ -1472,7 +1492,9 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   a tag; Move up / Move down (or Alt+↑ / Alt+↓ in the list) save at once, Reset to default clears the setting.
   Ranking: "Combine duplicates in All" (`search.combineDuplicates`, off), "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), "Rank
   files in dependency and build folders lower" (`search.demoteBuildFolders`) with its folder names (`search.buildFolders`;
-  comma-separated, saved on leaving the field or Enter; Default puts the list back), a line on
+  comma-separated, saved on leaving the field or Enter; Default puts the list back), **Ranking adjustments**
+  (`search.rankAdjustments`: each adjusted result with its kind and level as a tag; Rank lower, Rank higher, Always last,
+  Always first and Remove act on the selected one, Remove all asks for a second click within 4 s), a line on
   F1 questions about learning open the learning controls together when space permits. Ctrl+K › Ranking, **Reset learned ordering** (click again within 4 s, keeps manual pins), **Erase ranking history** and a count of what was learned. Help in All: "Suggest Help for questions" (`search.featureSuggestions`,
   off). Web search's address (`search.webSearchUrl`; saved on leaving
   the field or Enter, an unusable address refused with the reason; Default puts Bing back).
@@ -1703,7 +1725,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `UsageStore.cs` | The learned order's memory: `Pick` and `PickContext` (what was picked, where), item, group and `ws:N\|key` scores with the kind's half-life, the query → choice pairs (`ForQuery` → `QueryView`: weights, latched, pinned; through `PairIndex`, the pairs by their first letter, and by their first two letters plus the one-letter pairs, in the pairs' own order so the sums equal a scan of every pair; built when needed, dropped on any add, remove or pin change; learning off only looks up the pin), `Boost` (one clock read per search), `Typical` (Kp), `Explain`, pin / unpin / forget / reset, at most `Ranking.MaxPairs` (5,000) pairs (the weakest unpinned go at load and save), the pick log rows, the background flush (1.5 s after a change), `Save` (flush and checkpoint) and the one-time import of `usage.json` (left as it was). Everything is in memory; only `Load` reads the database |
 | `RankingMath.cs` | `Ranking`: the constants (half-lives by kind, cap 30, latch 3, credit 1 / 1.5, the 3-point lead, log 90 days / 50,000 rows), `Decayed`, `Saturate`, `QueryWeightFor`, `QueryKey` (12 characters), which kinds are private (clipboard, calculator, env), `KindOf` a key, group keys, `ProfileTabKeys` (profile, page and site) and the salted FNV-1a `Hash` |
 | `RankingDb.cs` | `ranking.db` (SQLite, WAL, private ACL): `meta` (salt, `migratedFrom`), `scores`, `queries` (text, hashed item, score, picks, pinned), `picks` (the log); batched upserts in one transaction, `PruneLog`, `Checkpoint` (`wal_checkpoint(TRUNCATE)` after `PruneLog`, on `UsageStore.Save` and on `Dispose`) |
-| `RankingActions.cs` | Ctrl+K › Ranking ›: the why line, Pin first for / Unpin for the text, Forget for the text, Forget usage (KeepOpen, NoUsage, the same text searched again) |
+| `RankingActions.cs` | Ctrl+K › Ranking ›: the why line, Rank lower / Rank higher / Always last / Reset rank (`Adjust`, every search), Pin first for / Unpin for the text, Forget for the text, Forget usage (KeepOpen, NoUsage, the same text searched again) |
+| `RankAdjustments.cs` | Ranking adjustments: `RankAdjustment` (a `search.rankAdjustments` entry), `KeyFor` (a window → its app, a tab → `AdjustKey`, else the item key), `ForTab` (a site in a browser profile), `Describe`/`Note`, `Clean`, `Set`; `RankAdjustmentIndex` (the steps by key, rebuilt when the settings object changes). The engine sets `ResultItem.RankSteps` and `Ranked.CompareGroup` compares always first/last, then the match level plus the steps, then the steps |
 | `RankingSession.cs`, `RankingSummary.cs`, `RankingReport.cs`, `SettingsWindow.Statistics.cs` | In-memory prefix trace and comparison ranks, aggregate counts for Settings and `debug:ranking-report`, and the read-only page. The text report also groups picks by time, learning state and kind. |
 | `MainWindow.xaml(.cs)`, `MainWindow.*.cs` | UI, in partial files: showing, hiding and placement (`MainWindow.xaml.cs`), `.Search` (results, footer, icons), `.Browse`, `.Actions` (and `ActionRow`), `.Input` (keys, moving the selection, `NavigationKeys`), `.Motion` (the selection motion), `.Scopes`, `.Preview`, `.Debug` (the pipe's helpers). The window is chamfered: clipped by a polygon window region instead of DWM's rounded corners, re-applied on `WM_SIZE`; the "Refined Steel" palette is in `App.xaml` (`#0a111b` surfaces, `#69bbe9` accent). `ActionRow` is one row of the action list (levels, filter, confirm, shortcut lookup) |
 | `ResultRows.cs` | `ResultRows`: the result list's rows, bound once to `Results` and updated in place by `MainWindow.ShowRows` (search, folder browsing, Help): a slot with a new row object is a Replace, which keeps that slot's container and template tree; more or fewer rows are added or removed at the end; past 300 rows (a big folder) or when a row object moves to another slot, one Reset. Rows are matched by position, not id: the search builds new `ResultItem`s each keystroke (they carry the query's highlights). The update itself is `InPlaceRows<T>`, which the Ctrl+K action list (`MainWindow._actionRows`) uses too. `WhenPresentTemplateSelector`: a row part built only when the row has it (the profile badge) |
@@ -2042,6 +2065,10 @@ own words (P4); a meaning-based matcher is X1. The Check by hand list in the bac
 
 ## Known issues
 
+Ranking adjustments (2026-12-21) are checked on the work PC through the pipe only; the backlog's Check by hand has the
+hands-on steps. Ranking one app lower can bring up another that also starts with the text ("Outlook (classic)"): rank
+that one lower too. A window adjustment covers every window of its app, so lowering an Edge window lowers all Edge windows.
+
 The category marks and the Present mode Ctrl hint are deployed at home. The live smoke check passed.
 Still check 125% and 150% scaling, live browser profiles and the Ctrl hint on the presentation screen.
 
@@ -2294,6 +2321,18 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-21
+- **Rank a result lower or higher** (ranking adjustments). New `RankAdjustments.cs`; `Search.cs` (the steps per result in
+  `Add`, `Ranked.CompareGroup`, no latch for a result ranked lower, no combining of rows with different steps, Top matches
+  skips a result ranked lower), `ResultItem.cs` (`RankSteps`, `AdjustKey`, `AdjustLabel`, the tooltip note),
+  `BrowserTabSearchProvider.cs` and `PluginSearchProvider.cs` (a tab's site key), `RankingActions.cs` (Rank lower / higher /
+  Always last / Reset rank), `SearchSettings.cs` and `SettingsStore.cs` (`search.rankAdjustments`), the Search & ranking
+  page (`SettingsWindow.xaml`, `SettingsWindow.Search.cs`) and `SettingsIndex.cs`, `FeatureCatalog.cs` (Help: "Rank a
+  result lower or higher"), `Hints.cs` and `MainWindow.Search.cs` (the hint after moving below the top result). Tests:
+  `RankAdjustmentTests.cs` (9; the Outlook case, levels, first/last, pin and latch, home screen, window and tab keys,
+  actions, a hand edit, the hint); all 2,037 launcher tests passed. Deployed on the work PC and checked through the pipe
+  (see the backlog's Check by hand for what's left).
 
 ### 2026-12-19
 - **Deployed category marks and the Present mode Ctrl hint at home.** Updated GlazeLauncher.exe,

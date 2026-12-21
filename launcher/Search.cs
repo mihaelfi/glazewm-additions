@@ -55,6 +55,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
 
     private LauncherSettings Options => settings?.Current ?? Defaults;
 
+    private readonly RankAdjustmentIndex _adjustments = new();
+
     // An alias added to a result tells its provider (a clipboard entry pins itself).
     private readonly bool _subscribed = Subscribe(aliases, providers, dynamicProviders);
 
@@ -94,7 +96,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         var own = Chords.WithShared(WithWorkspaceTarget(item, item.Actions(context), context));
         // A row combined into this one (search.combineDuplicates): its actions after this row's own.
         if (item.CombinedWith is { } other) own = [.. own, .. Destinations.Joined(other, own, context)];
-        var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks);
+        var ranking = RankingActions.Menu(usage, item, context.Query, Options.Search.LearnFromPicks, settings);
         if (PinToHome(item, context) is { } pin) own = [.. own, pin];
         if (RemoveFromRecent(item) is { } remove) own = [.. own, remove];
         IReadOnlyList<ResultAction> all = item.AliasKey is not { Length: > 0 } key || !aliases.Allows(key)
@@ -341,6 +343,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         foreach (var pin in pins) recents[pin.Key] = PinScore;
         var view = home ? QueryView.Empty : usage.ForQuery(query.Text, learn);
         var usageNow = home ? default : usage.Now();
+        var adjusted = home ? null : _adjustments.For(options.Search.RankAdjustments) is { Count: > 0 } steps ? steps : null;
         var context = new SearchContext(query, wm, recents, home ? AliasBook.NoHits : aliases.Match(query.Text), scope)
         {
             Terms = terms,
@@ -397,6 +400,7 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         {
             result.Item.Kind = provider.Kind;
             result.Item.ExplicitSort = result.SortedAt is not null;
+            result.Item.RankSteps = 0;
             if (result.Pinned) pinned.Add(result.Item);
             else if (home || result.Match.Found)
             {
@@ -408,6 +412,12 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
                     long hash = view.IsEmpty ? 0 : usage.HashOf(item.ItemKey);
                     boost = usage.Boost(item.ItemKey, item.GroupKey, provider.Kind, currentWs, view, hash, learn, usageNow, out oldBoost);
                     if (!view.IsEmpty) lead = view.Lead(hash);
+                    // The user's ranking adjustment; a learned latch doesn't lift a result they ranked lower.
+                    if (adjusted is not null && RankAdjustments.KeyFor(item) is { } adjustKey && adjusted.TryGetValue(adjustKey, out int steps))
+                    {
+                        item.RankSteps = steps;
+                        if (steps < 0 && lead == 1) lead = 0;
+                    }
                 }
                 double score = home
                     ? (result.HomeSection is null ? recents.GetValueOrDefault(result.Item.UsageKey) : result.HomeRank)
@@ -775,6 +785,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         {
             int other = FamilyOf(entry.Kind);
             if (other == 0 || other == family || caps.GetValueOrDefault(entry.Kind) == 0 || !TitleMatch(entry, floor)) continue;
+            // A result the user ranked lower isn't brought back up beside the winner.
+            if (entry.Result.Item.RankSteps < 0) continue;
             if (MatchedWord(entry.Result.Item.Title, text) is not { } word
                 || !string.Equals(word.Word, lead.Word, StringComparison.OrdinalIgnoreCase)) continue;
             // A tab and its browser's windows are one place, not two.
@@ -816,7 +828,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         {
             var (a, b) = (results[open], results[other]);
             if (a.Result.Pinned || b.Result.Pinned || a.Result.Item.NoHistory || b.Result.Item.NoHistory ||
-                a.Result.SortedAt is not null || b.Result.SortedAt is not null) continue;
+                a.Result.SortedAt is not null || b.Result.SortedAt is not null ||
+                a.Result.Item.RankSteps != b.Result.Item.RankSteps) continue;
             var item = a.Result.Item;
             var extra = b.Result.Item;
             if (decorate)
@@ -877,13 +890,28 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         }
 
         /// <summary>The keys that come before the score: 0 when only the score (and below) tells them apart. A file in a
-        /// dependency or build folder (<see cref="ResultItem.RankedLowerIn"/>) comes after everything else of its lead.</summary>
+        /// dependency or build folder (<see cref="ResultItem.RankedLowerIn"/>) comes after everything else of its lead. The
+        /// user's ranking adjustment (<see cref="ResultItem.RankSteps"/>, <see cref="RankAdjustments"/>) moves the match level
+        /// by its steps and, on an equal level, the one moved higher comes first; always first / last go before the level.</summary>
         public static int CompareGroup(Ranked a, Ranked b)
         {
             int c = b.Lead.CompareTo(a.Lead);
             if (c != 0) return c;
+            int sa = a.Result.Item.RankSteps, sb = b.Result.Item.RankSteps;
+            if (sa != 0 || sb != 0)
+            {
+                c = Edge(sb).CompareTo(Edge(sa));
+                if (c != 0) return c;
+            }
             c = (a.Result.Item.RankedLowerIn is not null).CompareTo(b.Result.Item.RankedLowerIn is not null);
             if (c != 0) return c;
+            if (sa != 0 || sb != 0)
+            {
+                c = Level(b.Result.Match.Quality, sb).CompareTo(Level(a.Result.Match.Quality, sa));
+                if (c != 0) return c;
+                c = Inner(sb).CompareTo(Inner(sa));
+                if (c != 0) return c;
+            }
             c = b.Result.Match.Quality.CompareTo(a.Result.Match.Quality);
             if (c != 0) return c;
             c = (a.Result.Item.SubtitleMatchStart is not null).CompareTo(b.Result.Item.SubtitleMatchStart is not null);
@@ -892,6 +920,10 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             if (c != 0) return c;
             return b.Open.CompareTo(a.Open);
         }
+
+        private static int Edge(int steps) => RankAdjustments.IsFirst(steps) ? 1 : RankAdjustments.IsLast(steps) ? -1 : 0;
+        private static int Inner(int steps) => Edge(steps) != 0 ? 0 : steps;
+        private static int Level(MatchQuality quality, int steps) => (int)quality + Inner(steps);
 
         /// <summary>Keeps the <paramref name="limit"/> best in <paramref name="top"/>, best first.</summary>
         public static void KeepBest(List<Ranked> top, Ranked entry, int limit)

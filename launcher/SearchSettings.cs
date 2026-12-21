@@ -39,6 +39,10 @@ internal sealed class SearchSettings
     /// <summary>The folder names <see cref="DemoteBuildFolders"/> looks for in a file's path (any level, any case).</summary>
     public List<string> BuildFolders { get; set; } = [.. BuildFolderRule.Defaults];
 
+    /// <summary>Results the user ranked lower or higher by whole match levels (Ctrl+K › Ranking, Settings › Search &amp;
+    /// ranking › Ranking adjustments; <see cref="RankAdjustments"/>). Empty: the order is as without them.</summary>
+    public List<RankAdjustment> RankAdjustments { get; set; } = [];
+
     public ProviderSwitches Providers { get; set; } = new();
 
     public SectionSizes SectionSizes { get; set; } = new();

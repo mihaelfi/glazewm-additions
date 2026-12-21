@@ -334,7 +334,8 @@ public partial class MainWindow
         // One hint where there's room (the footer leaves out its last parts first), never over a confirmation or an error.
         if (!PrivateView && !InHelp && !InActionMode && _settings?.Current is { } current && _confirm.Armed is null && _rowError is null
             && Hints.For(current.Home, QueryBox.Text, Results.SelectedItem as ResultItem, _footerActions,
-                current.Search.Providers.WebSearch, ResultNumbersOn && _rows.Count > 1, _scope is SearchScope.Windows or SearchScope.Tabs) is { } hint)
+                current.Search.Providers.WebSearch, ResultNumbersOn && _rows.Count > 1, _scope is SearchScope.Windows or SearchScope.Tabs,
+                belowTop: _selection.Moved && Results.SelectedIndex > ResultItem.FirstSelectable(_rows)) is { } hint)
         {
             // Put new shortcuts immediately after Enter, before the footer starts dropping optional parts.
             int split = Footer.Text.IndexOf("   ", StringComparison.Ordinal);

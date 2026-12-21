@@ -250,6 +250,13 @@ internal static class FeatureCatalog
         {
             Intent = I("change", "order ranking result", "first why", "come first|why first"),
         },
+        F("search.adjust", "Rank a result lower or higher", "Push a result down (or up) in every search instead of hiding it; Always last puts it after every other match",
+            FeatureCategory.Search, "rank lower higher last demote penalty penalize boost exclude hide offset push down", "Ctrl+K › Ranking › Rank lower",
+            "actions", new FeatureRoute.ResultActions("ranking.menu"), "ranking.menu", availability: Selected) with
+        {
+            Intent = I("exclude hide demote penalize penalise lower boost push rank", "result app ranking", "down last bottom lower higher",
+                "rank lower|rank higher|push down|always last|show last|less often|stop showing first|exclude from search|hide result"),
+        },
         F("search.commands", "Run a launcher or GlazeWM command", "Reload GlazeWM, pause it, re-index apps…", FeatureCategory.Search,
             "command palette run reload pause redraw quit", "> reload", "scope.>", new FeatureRoute.Scope(SearchScope.Commands),
             availability: Scope(SearchScope.Commands, "Commands")) with

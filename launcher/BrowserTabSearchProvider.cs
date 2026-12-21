@@ -162,6 +162,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
             var transient = tab.IsPrivate || string.IsNullOrWhiteSpace(profileId);
             var (rankKey, groupKey) = transient ? (null, null) :
                 Ranking.ProfileTabKeys(host.ProcessName, profileId!, guess is null ? page : null, tab.Title);
+            var (adjustKey, adjustLabel) = transient ? (null, null)
+                : RankAdjustments.ForTab(host.ProcessName, profileId!, page, tab.Title, browser, rankKey);
             yield return new ProviderResult(new ResultItem
             {
                 Target = ResultTarget.Tab,
@@ -175,6 +177,8 @@ internal sealed class BrowserTabSearchProvider(GlazeClient glaze, WindowIdentity
                 NoHistory = transient,
                 RankKey = rankKey,
                 GroupKey = groupKey,
+                AdjustKey = adjustKey,
+                AdjustLabel = adjustLabel,
                 MatchedAlias = alias,
                 AliasKey = tab.IsPrivate ? null : aliasKey,
                 // The tab glyph says "tab" at a glance (the row's own icon); the browser is the badge on its corner.

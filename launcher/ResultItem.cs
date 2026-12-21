@@ -71,8 +71,21 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// everything else that matches (<see cref="BuildFolderRule"/>); null for every other result.</summary>
     public string? RankedLowerIn { get; init; }
     /// <summary><paramref name="why"/> (the learned part of <see cref="Why"/>) with the build-folder note added.</summary>
-    public string? WithRankNote(string? why) => ExplicitSort ? "Sorted by your search. Usage and pins do not change this order." : RankedLowerIn is not { } folder ? why
-        : (why is null ? "" : why + " · ") + $"In a {folder} folder: ranked lower";
+    public string? WithRankNote(string? why)
+    {
+        if (ExplicitSort) return "Sorted by your search. Usage and pins do not change this order.";
+        if (RankedLowerIn is { } folder) why = (why is null ? "" : why + " · ") + $"In a {folder} folder: ranked lower";
+        if (RankAdjustments.Note(RankSteps) is { } note) why = why is null or "" ? note : note + " · " + why;
+        return why;
+    }
+    /// <summary>The user's ranking adjustment that applied to it in this search (<see cref="RankAdjustments"/>; set by the
+    /// engine): −8…+8, 0 for none.</summary>
+    public int RankSteps { get; set; }
+    /// <summary>What a ranking adjustment of this row is saved under, when not the default (<see cref="RankAdjustments.KeyFor"/>):
+    /// a tab's site in its browser profile.</summary>
+    public string? AdjustKey { get; init; }
+    /// <summary>The name that adjustment shows in Settings ("example.com tabs · Edge"); null: the row's title.</summary>
+    public string? AdjustLabel { get; init; }
     /// <summary>The key the result's aliases are saved under (<see cref="AliasKinds"/>); null when it can't have aliases.
     /// <see cref="SearchEngine.ActionsFor"/> adds "Add alias…" and "Aliases ›" for it.</summary>
     public string? AliasKey { get; init; }

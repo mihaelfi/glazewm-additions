@@ -326,6 +326,10 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
         var (rankKey, groupKey) = browserTab && !transient
             ? Ranking.ProfileTabKeys(window?.ProcessName ?? row.Instance.Declaration.Instance ?? PluginId, profileId!, item.Url, item.Title)
             : ((string?)null, (string?)null);
+        var (adjustKey, adjustLabel) = browserTab && !transient
+            ? RankAdjustments.ForTab(window?.ProcessName ?? row.Instance.Declaration.Instance ?? PluginId, profileId!, item.Url, item.Title,
+                window?.ProcessName ?? row.Instance.Declaration.Name, rankKey)
+            : ((string?)null, (string?)null);
         return new ResultItem
         {
             Target = browserTab ? ResultTarget.Tab : ResultTarget.Other,
@@ -343,6 +347,8 @@ internal sealed class PluginSearchProvider : IScopedProvider, IRefreshableSearch
             NoHistory = transient,
             RankKey = rankKey,
             GroupKey = groupKey,
+            AdjustKey = adjustKey,
+            AdjustLabel = adjustLabel,
             MatchedAlias = alias,
             AliasKey = isPrivate ? null : aliasKey ?? key,
             FixedTitleMatches = fixedMatches,

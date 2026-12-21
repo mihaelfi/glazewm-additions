@@ -35,6 +35,15 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Rank a result lower or higher (2026-12-21)** · `verify`. Checked on the work PC through the pipe (the "outlook"
+  case). By hand: type `outlook`, select the Outlook app, Ctrl+K › Ranking › Rank lower (and the same on "Outlook
+  (classic)"): the web mail favourite or tab is the top hit and the apps stay listed in Apps. Hover the app: its tooltip
+  says "1 level lower (your ranking setting)". Settings › Search & ranking › Ranking adjustments lists both; Rank higher,
+  Always first, Remove and Remove all (two clicks) work with the mouse and Narrator reads the rows. Arrow down to a lower
+  result in a typed search: the footer hint "Ctrl+K › Ranking ranks a result lower or higher" shows once. F1, type
+  "exclude" or "push down": Help offers "Rank a result lower or higher". A tab adjustment applies to all tabs of that site
+  in that profile, built-in and extension rows alike.
+
 - **Category marks (2026-12-19)** · `verify`. Deployed at home and passed the live smoke check.
   Previewed all 23 shapes, mixed results, matching Jellyfin titles and Chrome results.
   Check the tooltips and clicks with a live browser profile at 125% and 150% scaling. Hold Ctrl and
@@ -599,6 +608,11 @@ and launcher.md). The next stages wait for a few weeks of the pick log (`debug:r
 - **Files in dependency and build folders rank lower** · `done 2026-12-12` · S. `cot` made `node_modules\…\Cottage.js`
   the top hit above the Copilot window; such files now come after everything else (Search & ranking, on by default, with
   an editable folder list). Watch whether `bin`/`dist`/`build` hide a file you wanted (type the folder's name or turn it off).
+- **Rank a result lower or higher** · `done 2026-12-21`, see Check by hand · M. The user wanted the Outlook web mail to
+  beat the Outlook desktop app without excluding the app. Ctrl+K › Ranking › Rank lower / Rank higher / Always last /
+  Reset rank moves a result by whole match levels in every typed search; Settings › Search & ranking › Ranking
+  adjustments lists them. Follow-up ideas: a direct key for Rank lower (none free that's obvious); per-text adjustments
+  (today Pin first for 'text' covers "first for this text"); showing the adjusted level as a small mark on the row.
 
 ### Actions on results
 

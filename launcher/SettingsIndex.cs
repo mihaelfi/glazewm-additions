@@ -122,6 +122,9 @@ internal static class SettingsIndex
             IsOn: s => s.Search.CombineDuplicates, Description: "Group results that open the same page or file"),
         new("BuildFoldersBox", ["search.buildFolders"], "Build folder names",
             "dependency build folder names node_modules bin obj dist target packages .git noise list", "Dependency and build folder names"),
+        new("RankAdjustList", ["search.rankAdjustments"], "Ranking adjustments|rank lower|rank higher|always last",
+            "rank lower higher last first demote penalty penalize penalise boost exclude hide offset push down result app ranking adjustments",
+            "Results you ranked lower or higher"),
         new("OldPins", [], "Review older pins", "older truncated ambiguous ranking pins", "Review older pins"),
         new("EraseRanking", [], "Erase ranking history|clear ranking history", "erase history recent pins unpin diagnostics privacy", "Erase ranking history"),
         new("ResetRanking", [], "Reset learned ordering|reset ranking", "reset forget clear learned ordering ranking picks", "Reset learned ordering"),
@@ -282,6 +285,7 @@ internal static class SettingsIndex
         "HotkeyChange", "PreviewRight", "PreviewLeft", "PreviewBelow", "FavoriteFolderName", "ClipboardSizeUnit",
         "ClipboardAppName", "ClipboardClearDay", "ClipboardClearAll", "RemoveRule", "RuleUp", "RuleDown",
         "AliasFilter", "AliasName", "RemoveMissingAliases", "RemoveAlias", "ShellTerminal", "ShellPowerShell", "ShellCmd",
+        "AdjustRemoveAll",
     };
 
     /// <summary><c>settings.json</c> keys with no control in the window (hand edits only).</summary>

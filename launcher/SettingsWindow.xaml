@@ -519,6 +519,20 @@
                      AutomationProperties.Name="Dependency and build folder names, separated by commas"/>
           </DockPanel>
           <TextBlock x:Name="BuildFoldersStatus" Style="{StaticResource Muted}" Margin="24,4,0,6"/>
+          <ContentControl Style="{StaticResource Section}" Content="RANKING ADJUSTMENTS"/>
+          <TextBlock x:Name="RankAdjustIntro" Style="{StaticResource Muted}" Margin="0,0,0,6" TextWrapping="Wrap"
+                     Text="Results you ranked lower or higher, in every search (Ctrl+K › Ranking › Rank lower, Rank higher or Always last on a result). One level lower puts it below everything that matches one level worse (an exact name below whole-word matches); Always last puts it after every other match. A window counts for all windows of its app, a tab for all tabs of its site in that browser profile. Pin first for a typed text still wins. Resetting or erasing the learned order keeps these."/>
+          <ListBox x:Name="RankAdjustList" ItemTemplate="{StaticResource RowTemplate}" MaxHeight="260"
+                   AutomationProperties.Name="Ranking adjustments"/>
+          <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <Button Content="Rank lower" Click="AdjustLower_Click"/>
+            <Button Content="Rank higher" Click="AdjustHigher_Click"/>
+            <Button Content="Always last" Click="AdjustLast_Click"/>
+            <Button Content="Always first" Click="AdjustFirst_Click"/>
+            <Button Content="Remove" Click="AdjustRemove_Click"/>
+            <Button x:Name="AdjustRemoveAll" Content="Remove all" Click="AdjustRemoveAll_Click"/>
+          </WrapPanel>
+          <TextBlock x:Name="RankAdjustStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
           <ContentControl Style="{StaticResource Section}" Content="HELP IN ALL"/>
           <CheckBox x:Name="FeatureSuggestions" Click="FeatureSuggestions_Click">
             <TextBlock TextWrapping="Wrap"
