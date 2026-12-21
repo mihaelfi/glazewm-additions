@@ -444,7 +444,7 @@ and the calculator's pinned row on ordinary names.
     GlazeWM's UIAccess path. Both diagnostics passed after reboot and reinstall. Restored the checkpoint.
   - `verify` · Repeat on licensed 1809 and Windows 11 including per-package UAC, browser/editor
     integration, component upgrades, reconfiguration, rollback and explicit user data removal.
-- **Office installer transfer** · `verify` · 2026-12-20. GitHub Releases replaces Docker for installer delivery.
+- **Office installer transfer** · `verify` · 2026-12-20. GitHub Releases replace the old container transfer for installer delivery.
   The [1.0.9 Setup Test 5 prerelease](https://github.com/mihaelfi/glazewm-additions/releases/tag/v1.0.9-setup-test-5) includes the full installer ZIP,
   SHA-256 and source notices. Follow the [office download instructions](../installer/README.md#transfer-the-installer-through-github-releases).
   Verified the three downloaded assets against the local originals. Office download and licensed offline acceptance remain pending.

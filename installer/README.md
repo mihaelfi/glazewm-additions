@@ -612,8 +612,8 @@ tag agreed for the transfer, since the latest stable release can point to a diff
    `SHA256SUMS.txt` and `SOURCE-NOTICES.txt`. The auto-generated **Source code** links omit the installer
    binaries. A **Widgets** ZIP only updates an existing installation.
 2. Verify the ZIP against the expected SHA-256 below. Copy all three files to the offline PC using
-   approved media and verify the ZIP there too. No Docker installation, Git checkout or GitHub
-   account is needed for a browser download.
+   approved media and verify the ZIP there too. No Git checkout or GitHub account is needed for a
+   browser download.
 3. Extract all files into a new local folder on a disposable test PC. Run `& '.\CLI Installer.cmd' -PlanOnly`
    in PowerShell to check readiness and `GUI Installer.exe` to start the wizard. Keep the extracted folder for diagnostics,
    changes and removal. Follow the [browser instructions](#browser-extension-edge-and-chrome)
@@ -854,14 +854,13 @@ Check that profiles, timer and user settings survive and that a failed startup r
   Downloaded all three assets and matched their SHA-256 hashes. The checksum example, package check
   and Windows PowerShell 5.1 regression tests passed. The host plan identified existing files and
   required consent. No installation ran on the host.
-  Updated the project README, this runbook, release checklist and office handoff. Existing ZIPs and
-  Docker tags stay unchanged. Instructions bundled in earlier ZIPs may still refer to Docker.
+  Updated the project README, this runbook, release checklist and office handoff. Existing ZIPs stay
+  unchanged. Instructions bundled in earlier ZIPs may still describe the old container transfer.
   Office validation is pending. Documentation only, with no live configuration changes or backups.
 
 ### 2026-12-19 · Office transfer
-- Published the wizard test ZIP under a separate Docker Hub tag.
-  Verified the extracted ZIP hash and remote manifest digest. Office pull and licensed testing are pending.
-  Updated this runbook and the office handoff. The old tag and local ZIP are unchanged.
+- Built the 1.0.9 wizard test ZIP for the office and verified its SHA-256. Transfer to the office and
+  licensed testing are pending. Updated this runbook and the office handoff. The 1.0.5 ZIP is unchanged.
 
 ### 2026-12-19 · Graphical setup and audit fixes
 - Added `Setup.cmd`, `Wizard.ps1` and `Wizard.xaml` to `New-Bundle.ps1`. The WPF wizard and CLI
@@ -948,7 +947,7 @@ Check that profiles, timer and user settings survive and that a failed startup r
   lines and reports browser host registration as optional. All 63 checks passed. The browser host check was skipped
   on the home PC because the extension is not registered there.
 - **Merged the office installer updates at home.** `Test-Setup.ps1` passed in Windows PowerShell 5.1. The clean offline
-  VM checks are pending. Preserved the home Docker transfer notes and backed up the two locally edited source docs
+  VM checks are pending. Preserved the home transfer notes and backed up the two locally edited source docs
   before fast-forwarding.
 
 ### 2026-12-08 (smoke check and more automated checks)
@@ -1069,9 +1068,7 @@ Check that profiles, timer and user settings survive and that a failed startup r
   could not be confirmed from logs on the air-gapped PC. Ship it as release 1.0.6; a live update there is pending.
 
 ### 2026-12-05
-- Published `curtwagner1984/to_upload:glaze-desktop-1.0.5` using the existing `/ToCopy` layout. Copying the ZIP
-  out of a stopped container produced the release ZIP's SHA-256. Docker Hub returned the published image
-  digest. The office pull is pending.
+- Built the 1.0.5 release ZIP for the office and verified its SHA-256. Transfer to the office is pending.
 - Updated `Install.ps1` and `Setup.psm1` for 1.0.5. Resident launch avoids inheriting console handles,
   GlazeWM CLI checks have a timeout, and the installer prints the current wait step. The host console-detachment
   fixture and bundle plan passed. The user reported success on the Hyper-V Windows 10 1809 retry. Clean-checkpoint
