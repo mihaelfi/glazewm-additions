@@ -542,7 +542,9 @@ public partial class MainWindow
         if (Results.SelectedItem is ResultItem { ScopeLink: { } link }) { SetScope(link); return; }
         if (Results.SelectedItem is ResultItem { LooseSuggestion: true }) { ApplyLoose(); return; }
         if (Results.SelectedItem is ResultItem { FeatureOffer: { } feature }) { ShowOfferInHelp(feature); return; }
-        if (Results.SelectedItem is ResultItem { OpensActions: true } && modifiers == ModifierKeys.None) { OpenActions(); return; }
+        // A row whose Enter opens its actions still runs what a shortcut armed on it (Ctrl+Delete on a process).
+        if (Results.SelectedItem is ResultItem { OpensActions: true } opener && modifiers == ModifierKeys.None
+            && !ReferenceEquals(opener, _confirm.Armed)) { OpenActions(); return; }
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
         // An expiring reservation can change the next free slot between the preview and Enter.
