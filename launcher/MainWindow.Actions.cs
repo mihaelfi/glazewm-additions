@@ -555,6 +555,8 @@ public partial class MainWindow
         var chord = KeyChord.From(Key.Enter, modifiers);
         var chosen = chord.Modifiers == ModifierKeys.None ? null : ResultAction.Find(actions, chord, allowConfirm: false);
         chosen ??= chord.Modifiers.HasFlag(ModifierKeys.Shift) && actions[0].Shifted is { } stay ? stay : actions[0];
+        // A shortcut (Ctrl+Delete) armed another action on this row: the second Enter runs that one.
+        chosen = _confirm.For(item, actions, chosen);
         // An action that needs confirming: the first Enter arms the row, the second runs it.
         if (chosen.IsInert) return;
         if (!_confirm.Press(item, chosen)) { Explain("Press again to confirm"); UpdateFooter(); return; }
@@ -571,7 +573,16 @@ public partial class MainWindow
         IReadOnlyList<ResultAction> actions;
         if (InActionMode) { item = _actionItem; actions = _levels[^1].Actions; }
         else actions = SelectedActions(out item);
-        if (item is null || ResultAction.Find(actions, chord, allowConfirm: false) is not { } action) return false;
+        if (item is null) return false;
+        if (ResultAction.Find(actions, chord, allowConfirm: false) is not { } action)
+        {
+            // On the result list a shortcut of an action that needs confirming (End process, Ctrl+Delete) only arms it.
+            if (InActionMode || ResultAction.Find(actions, chord, allowConfirm: true) is not { IsInert: false } risky
+                || !risky.Flags.HasFlag(ActionFlags.Confirm)) return false;
+            if (!_confirm.Press(item, risky)) Explain("Press again to confirm");
+            UpdateFooter();
+            return true;
+        }
         if (chord == Chords.Copy) HintUsed(Hints.Copy);
         _ = Execute(item, action, null);
         return true;

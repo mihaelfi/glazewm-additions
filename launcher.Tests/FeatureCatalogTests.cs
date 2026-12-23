@@ -70,10 +70,10 @@ public sealed class FeatureCatalogTests : IDisposable
                     new RecentSearch(1, "ed", "All", DateTime.UtcNow, 1, "app:e", "Editor"), new ActionContext(wm, null)),
             }
             .SelectMany(Flatten).Select(a => a.Id).OfType<string>()
-            // Added by the engine, the front window's monitor and state rows (with GlazeWM), Open with (with its rules), and a
-            // saved project's rows (ProjectTests).
+            // Added by the engine, the front window's monitor and state rows (with GlazeWM), Open with (with its rules), a
+            // saved project's rows (ProjectTests) and a process's End process (ProcessTests).
             .Concat(["alias.add", "ranking.menu", "home.pin", "recent.remove", "open.onTarget", "window.monitor", "window.onTop",
-                "window.float", "window.fullscreen", "file.openWith", "project.openMissing"])
+                "window.float", "window.fullscreen", "file.openWith", "project.openMissing", "process.end"])
             .ToHashSet();
 
         foreach (var feature in FeatureCatalog.BuiltIn)

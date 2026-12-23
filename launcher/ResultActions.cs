@@ -213,6 +213,14 @@ internal sealed class ResultConfirmation
 {
     public ResultItem? Armed { get; private set; }
 
+    /// <summary>The armed action's <see cref="ResultAction.Id"/>, when a shortcut (Ctrl+Delete) armed one that isn't the
+    /// result's default: the second Enter runs that action, not the default.</summary>
+    public string? ArmedActionId { get; private set; }
+
+    /// <summary>What Enter on <paramref name="item"/> runs: the action a shortcut armed on it, else <paramref name="chosen"/>.</summary>
+    public ResultAction For(ResultItem item, IReadOnlyList<ResultAction> actions, ResultAction chosen) =>
+        ReferenceEquals(Armed, item) && ArmedActionId is { } id && actions.FirstOrDefault(a => a.Id == id) is { } armed ? armed : chosen;
+
     /// <summary>Enter on <paramref name="item"/> with <paramref name="action"/>: true when it should run now.</summary>
     public bool Press(ResultItem item, ResultAction action)
     {
@@ -223,6 +231,7 @@ internal sealed class ResultConfirmation
         }
         Cancel();
         Armed = item;
+        ArmedActionId = action.Id;
         item.ArmedTitle = ConfirmText.For(action);
         return false;
     }
@@ -232,6 +241,7 @@ internal sealed class ResultConfirmation
         if (Armed is null) return;
         Armed.ArmedTitle = null;
         Armed = null;
+        ArmedActionId = null;
     }
 
     /// <summary>The rows were rebuilt with the selection kept (a provider's late results): the same result, if it's still
@@ -240,9 +250,11 @@ internal sealed class ResultConfirmation
     {
         if (Armed is not { } armed || ReferenceEquals(armed, selected)) return;
         var title = armed.ArmedTitle;
+        var actionId = ArmedActionId;
         Cancel();
         if (selected is null || selected.Id != armed.Id) return;
         Armed = selected;
+        ArmedActionId = actionId;
         selected.ArmedTitle = title;
     }
 }

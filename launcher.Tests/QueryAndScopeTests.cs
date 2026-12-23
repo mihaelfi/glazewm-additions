@@ -94,13 +94,13 @@ public class QueryAndScopeTests
     public void Chips_are_in_order_with_All_first()
     {
         Assert.Equal(
-            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Env, SearchScope.Commands, SearchScope.Settings, SearchScope.Calculator, SearchScope.Keys, SearchScope.Clipboard, SearchScope.RecentSearches],
+            [SearchScope.All, SearchScope.Apps, SearchScope.Windows, SearchScope.Tabs, SearchScope.Files, SearchScope.Env, SearchScope.Commands, SearchScope.Settings, SearchScope.Calculator, SearchScope.Keys, SearchScope.Clipboard, SearchScope.RecentSearches, SearchScope.Processes],
             Scopes.List.Select(s => s.Scope));
         Assert.Null(Scopes.List[0].Prefix);
     }
 
     [Theory]
-    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Key, ResultKind.Clipboard, ResultKind.Setting, ResultKind.Calculation, ResultKind.Path, ResultKind.Env, ResultKind.RecentSearch })]
+    [InlineData(SearchScope.All, new[] { ResultKind.App, ResultKind.Window, ResultKind.Tab, ResultKind.File, ResultKind.Command, ResultKind.Workspace, ResultKind.ExplorerTab, ResultKind.Favorite, ResultKind.Shortcut, ResultKind.Key, ResultKind.Clipboard, ResultKind.Setting,     ResultKind.Calculation, ResultKind.Path, ResultKind.Env, ResultKind.RecentSearch, ResultKind.Process })]
     [InlineData(SearchScope.Apps, new[] { ResultKind.App })]
     [InlineData(SearchScope.Windows, new[] { ResultKind.Window, ResultKind.Tab, ResultKind.ExplorerTab })]
     [InlineData(SearchScope.Tabs, new[] { ResultKind.Tab, ResultKind.ExplorerTab, ResultKind.Favorite })]
@@ -112,6 +112,7 @@ public class QueryAndScopeTests
     [InlineData(SearchScope.Settings, new[] { ResultKind.Setting })]
     [InlineData(SearchScope.Calculator, new[] { ResultKind.Calculation })]
     [InlineData(SearchScope.RecentSearches, new[] { ResultKind.RecentSearch })]
+    [InlineData(SearchScope.Processes, new[] { ResultKind.Process })]
     public void A_scope_shows_its_kinds_only(object scope, object kinds)
     {
         Assert.Equal((ResultKind[])kinds, Enum.GetValues<ResultKind>().Where(kind => Scopes.Includes((SearchScope)scope, kind)));

@@ -86,7 +86,7 @@ internal static class Chords
     /// <summary>Ctrl+Delete: remove it from a list (a clipboard entry, Recent).</summary>
     public static readonly KeyChord Remove = new(Key.Delete, ModifierKeys.Control);
 
-    private static readonly HashSet<string> LocationIds = ["path.location", "app.location", "window.location"];
+    private static readonly HashSet<string> LocationIds = ["path.location", "app.location", "window.location", "process.location"];
 
     /// <summary>Gives a result's actions the chords every kind shares, where nothing there uses them already: Ctrl+C on
     /// the first copy row, Ctrl+Shift+E on Open file location. Added as <see cref="ResultAction.AlsoShortcut"/>, so the

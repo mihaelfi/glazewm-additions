@@ -28,6 +28,10 @@ internal static class Glyphs
     public const string OpenWith = "\uE7AC";
     public const string Run = "\uE768";
     public const string Search = "\uE721";
+    /// <summary>A running process (Processes, <c>&amp;</c>).</summary>
+    public const string Process = "\uE9F5";
+    /// <summary>A program's windows (Show its windows ›).</summary>
+    public const string Windows = "\uE737";
 }
 
 /// <summary>The second-Enter texts: one wording everywhere ("Press ↵ again to …"; screen readers say "Enter").</summary>

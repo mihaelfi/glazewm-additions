@@ -168,6 +168,9 @@ public partial class App
             new ProjectStore(Paths.File("projects.json")), new LiveProjectWorld(_glaze, () => explorerTabRows.Tabs, plugins, actions),
             new ShellProjectOpener());
         var keyCatalog = new KeyCatalogCache();
+        // Running processes (&): one system call per sample, only while the list is shown (ProcessTable.cs).
+        var processTable = new ProcessTable(new Win32ProcessSystem());
+        _settings.Changed += s => { if (!s.Search.Providers.Processes) processTable.Clear(); };
         search = new SearchEngine(
             [
                 new AppSearchProvider(shellIndex, identity, actions, hiddenWindows),
@@ -205,6 +208,8 @@ public partial class App
                 },
                 // The calculator (=, and math typed in All): its own parser, no eval; Enter copies the result.
                 new CalculatorSearchProvider(paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
+                // Task Manager in the launcher (&): End process takes a second Enter; never the launcher's own stack.
+                new ProcessSearchProvider(processTable, actions, () => settingsStore.Current),
                 // Web search (??): one row; Enter opens the search page in the default browser, nothing is sent before.
                 new WebSearchProvider(() => settingsStore.Current),
                 // Recent searches (;): Enter searches again, Ctrl+Enter opens what it found last time.
@@ -248,6 +253,7 @@ public partial class App
         var engine = search;
         actions.Committed += (item, where) => RecentSearchProvider.Remember(searches, item, where,
             settingsStore.Current.Search.Providers.RecentSearches, _present?.PrivateView == true, engine.ScopeToken);
+        processTable.Changed += _window.RefreshResults;
         plugins.ResultsChanged += _window.RefreshResults;
         plugins.PluginsChanged += _window.RefreshScopes;
         plugins.PluginsChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPlugins());

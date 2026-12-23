@@ -72,7 +72,7 @@ internal static class SectionOrder
 {
     public const string Windows = "windows", Apps = "apps", Shortcuts = "shortcuts", Tabs = "tabs", Favorites = "favorites",
         ExplorerTabs = "explorerTabs", Commands = "commands", Settings = "settings", Files = "files", Keys = "keys", Clipboard = "clipboard",
-        Paths = "paths", Env = "env", RecentSearches = "recentSearches";
+        Paths = "paths", Env = "env", RecentSearches = "recentSearches", Processes = "processes";
     /// <summary>The calculator's size key; its row is pinned on top of All, so it has no place in the order.</summary>
     public const string Calculator = "calculator";
 
@@ -131,7 +131,7 @@ internal sealed class ProviderSwitches
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
         ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard",
         SettingsPagesKey = "settingsPages", CalculatorKey = "calculator", PathsKey = "paths", EnvKey = "env", WebSearchKey = "webSearch",
-        RecentSearchesKey = "recentSearches";
+        RecentSearchesKey = "recentSearches", ProcessesKey = "processes";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -176,6 +176,9 @@ internal sealed class ProviderSwitches
     /// <summary>Recent searches (<see cref="RecentSearchProvider"/>): what you typed before opening a result, in the Recent
     /// searches scope (<c>;</c>). Off: nothing new is recorded and the chip goes; the history stays until cleared.</summary>
     public bool RecentSearches { get; set; } = true;
+    /// <summary>Running processes (<see cref="ProcessSearchProvider"/>), in the Processes scope (<c>&amp;</c>): name, PID, CPU,
+    /// memory and window title, with End process. Sampled only while the list is shown.</summary>
+    public bool Processes { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -202,6 +205,7 @@ internal sealed class ProviderSwitches
             [EnvKey] = (s => s.Env, (s, on) => s.Env = on),
             [WebSearchKey] = (s => s.WebSearch, (s, on) => s.WebSearch = on),
             [RecentSearchesKey] = (s => s.RecentSearches, (s, on) => s.RecentSearches = on),
+            [ProcessesKey] = (s => s.Processes, (s, on) => s.Processes = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
@@ -249,6 +253,9 @@ internal sealed class SectionSizes
     public int Env { get; set; } = 0;
     /// <summary>The "Recent searches" section, after "Clipboard". 0 by default: they show only after <c>;</c>.</summary>
     public int RecentSearches { get; set; } = 0;
+    /// <summary>The "Processes" section, after "Recent searches". 0 by default: processes show only after <c>&amp;</c>, so
+    /// ordinary searches don't get process rows.</summary>
+    public int Processes { get; set; } = 0;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -272,6 +279,7 @@ internal sealed class SectionSizes
             [ResultKind.Path] = (s => s.Paths, (s, n) => s.Paths = n),
             [ResultKind.Env] = (s => s.Env, (s, n) => s.Env = n),
             [ResultKind.RecentSearch] = (s => s.RecentSearches, (s, n) => s.RecentSearches = n),
+            [ResultKind.Process] = (s => s.Processes, (s, n) => s.Processes = n),
         };
 
     /// <summary>Rows in that kind's section; unlimited for kinds without a section (the go-to-workspace row).</summary>

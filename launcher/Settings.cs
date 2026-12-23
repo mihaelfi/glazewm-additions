@@ -100,6 +100,9 @@ internal sealed class LauncherSettings
     /// <summary>Actions on window results (<see cref="WindowElevation"/>).</summary>
     public WindowActionSettings WindowActions { get; set; } = new();
 
+    /// <summary>The Processes list (<c>&amp;</c>, <see cref="ProcessSearchProvider"/>).</summary>
+    public ProcessSettings Processes { get; set; } = new();
+
     /// <summary>Actions on the window that was in front when the launcher opened (<see cref="FrontWindowSource"/>).</summary>
     public FrontWindowSettings FrontWindow { get; set; } = new();
 
@@ -360,6 +363,25 @@ internal sealed class WindowActionSettings
     /// (the browser extension and the VS Code extension, 0.2.0): a tab switch in one window is a visit too, and Enter
     /// brings back that exact tab. In memory only; off by default and only with <see cref="RecentWindows"/>.</summary>
     public bool RecentItems { get; set; }
+
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
+
+/// <summary>The Processes list (<c>&amp;</c>).</summary>
+internal sealed class ProcessSettings
+{
+    public const int MaxRefreshSeconds = 30;
+
+    /// <summary>List every process on the PC, other users' and the system's too (those can't be ended without
+    /// administrator rights). Off by default: only this user's processes in this session.</summary>
+    public bool ShowAllUsers { get; set; }
+
+    /// <summary>One row per program (msedge.exe ×23, its CPU and memory summed); typing a PID still lists that one
+    /// process. Off: one row per process.</summary>
+    public bool GroupByExe { get; set; } = true;
+
+    /// <summary>Seconds between refreshes while the list is shown (1–30); 0 reads them once each time the launcher opens.</summary>
+    public int RefreshSeconds { get; set; } = 2;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }

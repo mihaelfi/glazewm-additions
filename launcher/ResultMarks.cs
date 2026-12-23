@@ -8,7 +8,7 @@ internal enum ResultTarget
 {
     Other, App, Window, Tab, ExplorerTab, Favorite, Web, File, Folder, Path, Shortcut,
     Command, WindowsAction, Workspace, Project, WindowsSetting, LauncherSetting, Key,
-    Clipboard, Calculation, Env, Plugin, Help, Info, RecentSearch
+    Clipboard, Calculation, Env, Plugin, Help, Info, RecentSearch, Process
 }
 
 internal sealed record ResultMark(string Label, DrawingImage Icon)
@@ -31,6 +31,7 @@ internal sealed record ResultMark(string Label, DrawingImage Icon)
         ResultKind.Calculation => ResultTarget.Calculation,
         ResultKind.Env => ResultTarget.Env,
         ResultKind.RecentSearch => ResultTarget.RecentSearch,
+        ResultKind.Process => ResultTarget.Process,
         { } k when PluginKinds.IsPlugin(k) => ResultTarget.Plugin,
         _ => ResultTarget.Other
     };
@@ -88,6 +89,8 @@ internal sealed record ResultMark(string Label, DrawingImage Icon)
         [ResultTarget.Env] = Make("Environment variable", Mint,
             "M9,0 H11 L3,12 H1 Z M0,1 H4 V5 H0 Z M1,2 H3 V4 H1 Z M8,7 H12 V11 H8 Z M9,8 H11 V10 H9 Z"),
         [ResultTarget.Plugin] = Make("Plugin", Rose, "M3,0 H5 V3 H7 V0 H9 V3 H11 V5 H10 V7 L7,10 V12 H5 V10 L2,7 V5 H1 V3 H3 Z"),
+        [ResultTarget.Process] = Make("Process", Peach,
+            "M0,1 H12 V11 H0 Z M1,2 V10 H11 V2 Z M2,7 H4 L5,4 7,9 8,6 H10 V7 H8.6 L7,11 5,6 4.6,8 H2 Z"),
         [ResultTarget.Help] = Make("Help", Blue,
             "M2,4 Q2,0 6,0 Q10,0 10,3 Q10,5 8,6 L7,7 V8 H5 V6 L7,4.5 Q9,2 6,2 Q4,2 4,4 Z M5,10 H7 V12 H5 Z"),
         [ResultTarget.Info] = Make("Information", Ice, "M5,0 H7 V2 H5 Z M3,4 H7 V10 H9 V12 H3 V10 H5 V6 H3 Z"),

@@ -152,6 +152,14 @@ internal static class SettingsIndex
         new("WindowRunAsAdmin", ["windowActions.runAsAdmin"], "Administrator actions for windows|run as administrator", "administrator admin elevated uac restart",
             IsOn: s => s.WindowActions.RunAsAdmin, Description: "Offer Open and Restart as administrator in Ctrl+K"),
         new("RestartTimeoutBox", ["windowActions.restartTimeoutSeconds"], "Restart timeout", "restart timeout wait seconds administrator"),
+        new("ProcessesShowAll", ["processes.showAllUsers"], "Show all processes|other users' processes",
+            "processes task manager all users services other session &",
+            IsOn: s => s.Processes.ShowAllUsers, Description: "List other users' and system processes in Processes"),
+        new("ProcessesGroup", ["processes.groupByExe"], "Group processes by program|one row per program",
+            "processes group instances msedge chrome program exe &",
+            IsOn: s => s.Processes.GroupByExe, Description: "Show one row per program in Processes"),
+        new("ProcessesRefreshBox", ["processes.refreshSeconds"], "Processes refresh|process refresh rate",
+            "processes refresh update interval seconds live cpu &"),
         new("PreviewOn", ["preview.enabled"], "Window preview|preview|previews|window previews|live preview", "preview thumbnail live alt+tab",
             IsOn: s => s.Preview.Enabled, Description: "See the selected window beside the launcher"),
         new("PreviewClipboardOn", ["preview.clipboard"], "Clipboard preview|clipboard previews", "preview clipboard entry image text select copy part zoom",
@@ -280,6 +288,7 @@ internal static class SettingsIndex
         (ProviderSwitches.WebSearchKey, "Web search", "?? then words: Enter searches the web in your default browser, with the address below. Nothing is sent until Enter"),
         (ProviderSwitches.ClipboardKey, "Clipboard history", "Text, images and files you copy (more on the Clipboard page); Enter pastes into the window you were in. Off deletes the history. 0 rows = only after \""),
         (ProviderSwitches.RecentSearchesKey, "Recent searches", "What you typed before opening a result; Enter searches it again, Ctrl+Enter opens what it found. Off stops recording (Clear below deletes them). 0 rows = only after ;"),
+        (ProviderSwitches.ProcessesKey, "Processes", "Running programs like Task Manager: CPU, memory, window title; Enter switches to its window, End process takes a second Enter. Read only while the list is shown (more on the Windows & preview page). 0 rows = only after &"),
     ];
 
     /// <summary>Named controls on the pages that aren't a setting of their own: parts of one (the other preview

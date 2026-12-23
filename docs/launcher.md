@@ -255,8 +255,8 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Env `%` ·
-  Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` · Recent searches `;` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
-  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them; `;` for recent searches, since PowerToys' `!!` can't be one). Typing a prefix first in the All scope
+  Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` · Recent searches `;` · Processes `&` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them; `;` for recent searches, since PowerToys' `!!` can't be one; `&` for running processes, as a shell's background job). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. **When the chips don't
   fit** (plugin chips added), the row scrolls sideways (`ChipScroll.cs`, `MainWindow.Scopes.cs`): the mouse wheel over it
@@ -270,6 +270,27 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   `?` right after the Files prefix is web search (below). Reserved for later providers, with PowerToys' meanings: `_`
   Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys; recent
   searches are `;`.)
+- **Processes `&`** (`search.providers.processes`, on; rows in All 0, so it shows only after `&` or its chip;
+  `ProcessSearchProvider.cs`, `ProcessTable.cs`; design agreed with the user 2026-12-23): the launcher as Task Manager. One
+  row per program (`msedge.exe`, `23 processes`, CPU and memory summed; `processes.groupByExe`, on) or per process (off);
+  the subtitle has `PID 4321` (or the count), `administrator` / `another user` / `no access` / `protected` where they
+  apply, the window title and the exe path; the chip at the right is CPU (share of the whole PC since the sample before;
+  `–%` until there are two) and memory (private working set, Task Manager's Memory column). With nothing typed the
+  busiest come first, then the most memory; typed text matches the name and the window title (busier first among equal
+  matches), and a typed PID (`&4321`) lists that one process first. Only this user's processes in this session unless
+  `processes.showAllUsers`. **Enter** switches to its window (GlazeWM's, on the current workspace first) or, with none,
+  opens its actions. **Ctrl+Delete** arms End process (End all N instances on a program row; the row turns red: "Press ↵
+  again to end notepad.exe"), and **↵** then ends it; any other key cancels. Ending is `TerminateProcess` after checking
+  the PID still has the same start time, so a reused PID is never hit. A refusal (elevated or another user's process:
+  this PC has no administrator rights) shows on the row for 4 s; the launcher stays open and the list redraws without
+  what ended. **Protected** (listed, no End, a muted row says why): the launcher, GlazeSupervisor, GlazeWM, Zebar and its
+  collector, GlazeIndex, the browser host, and Windows' own (System, csrss, winlogon, services, lsass, svchost, dwm,
+  sihost, ctfmon…). `explorer.exe` gets **Restart Windows Explorer** instead (↵ twice; started again after 3 s if Windows
+  doesn't). **Sampling:** one `NtQuerySystemInformation(SystemProcessInformation)` call (the collector's offsets), on a
+  background thread: a baseline when the launcher opens (no process is opened), then every `processes.refreshSeconds` (2;
+  0 = once per open) only while the list is shown (each redraw asks for the next; it stops 1.5 s after the list goes);
+  exe, owner and elevation are read once per process (limited query rights) and kept. Typing never waits for it. Process
+  rows learn nothing (no frecency, pins, aliases or pick log).
 - **Web search `??`** (`search.providers.webSearch`, on: it shows only after `??`; `WebSearchProvider.cs`): as in
   PowerToys Run. The first `?` picks Files, the second makes the rest a web search: one pinned row, "Search the web for
   “words”" (`www.bing.com · opens in your browser`); Enter opens `search.webSearchUrl` (Bing by default, `{query}` replaced
@@ -1044,7 +1065,8 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
   Ctrl+↵ action (Bring to this workspace on a window, not the highlighted Switch to window), Ctrl+Shift+↵ its own action or
   Ctrl+↵'s Shift variant, Ctrl+W closes (`ResultAction.ForEnterInList`, `TryShortcut`). A chord no action has, plain ↵ and
   Shift+↵ run the highlighted row; a click runs the clicked row even with Ctrl held. Actions that need confirming never
-  run from a chord.
+  run from a chord; on the result list a chord of one (Ctrl+Delete on a process) only arms it, and the second ↵ runs that
+  action, not the row's default (`ResultConfirmation.ArmedActionId`).
 
 | Result | Actions (shortcut) |
 |---|---|
@@ -1070,6 +1092,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
 | Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · for a Rich entry: Paste as plain text (Ctrl+Shift+↵; Shift: Copy as plain text) and Copy as plain text, swapped with Paste / Copy (as "Paste with formatting" / "Copy with formatting") by `clipboard.pastePlainByDefault` · Keep (never removed by the limits) / Stop keeping · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history: last hour / last day / all (↵ twice; kept entries stay) |
 | Recent search (`;`) | Search again (↵: its scope and text back in the box) · Open *result* again (Ctrl+↵, when it opened one: searches again and runs the same result once it shows, within 3 s) · Copy search text · Remove from recent searches (Ctrl+Delete, the launcher stays open) · Clear recent searches (↵ twice). Nothing is recorded in the usage store |
+| Process (`&`) | With a window: Switch to window (↵) · Bring to this workspace (Ctrl+↵, when elsewhere) · Move to workspace › (`@`); without one ↵ opens this list · Show its windows › (2+ windows) · Open file location · Copy exe path (Ctrl+C) · Copy PID / Copy PIDs · Open another / Restart as administrator (as on a window) · a program row: Instances › (each process, busiest first: End PID N, ↵ twice) · End process / End all N instances (Ctrl+Delete arms, ↵ runs; ↵ twice in this list) · End process tree (children first; only when it has child processes) · explorer.exe: Restart Windows Explorer (Ctrl+Delete, ↵ twice) instead · protected: a muted "Can't end it here" row with the reason |
 | Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
 
 - **Chords every kind shares** (`Chords`, added by `SearchEngine.ActionsFor` where the result doesn't use the chord
@@ -1318,6 +1341,10 @@ described below.
   to close before giving up without relaunching it. Both are read when a window's actions are built.
   `windowActions.recentWindows` (default `false`): Recent windows (Using it); off forgets the list at once.
   `windowActions.recentItems` (default `false`): Recent windows also keep the exact tab or document (Using it).
+- `processes.groupByExe` (default `true`): the Processes list (`&`) has one row per program; `false`, one per process.
+  `processes.showAllUsers` (default `false`): also other users' and the system's processes (they can't be ended without
+  administrator rights). `processes.refreshSeconds` (0–30, default 2): seconds between samples while the list is shown;
+  0 samples once per launcher open. All three are read on each search.
 - `reviewLinks` (default `[]`): `{ "url": "https://github.com/owner/repo/pull/", "folder": "C:\\src\\repo" }` objects,
   at most 50; an address must be http(s) without a user name, a folder a full path (Using it › Review links).
 - `projects.enabled` (default `false`): Save project… and the saved projects (Using it › Projects); the projects
@@ -1423,7 +1450,8 @@ described below.
   and behind `?`). `env` environment variables and folders (default on; behind `%`; off hides the Env chip, and a typed
   `%` is then plain text, so `%appdata%\Code` in All is a typed path). `recentSearches` recent searches (default on;
   behind `;`, plus "Clear recent searches" under `>`; off stops recording and hides the chip, and keeps the history until
-  it's cleared).
+  it's cleared). `processes` running processes (default on; behind
+  `&`; off hides the Processes chip, stops sampling and forgets the list).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, the switch in
   its section's row of `Sections.All` (`Sections.cs`), and one row on the Search & ranking page (its title and description; the
   prefix and the rows field come from the table).
@@ -1437,11 +1465,12 @@ described below.
   (copied text shows only after `"`); `calculator` the calculator's row pinned on top of All for typed math, **1 by
   default** (it's one row; any size above 0 shows it, the Search & ranking page offers 0–1), 0 = only after `=`; `paths` the "Paths"
   section (typed paths), first, 6; `env` the "Environment variables" section, after Files, **0 by default** (only after `%`);
-  `recentSearches` the "Recent searches" section, after Clipboard, **0 by default** (only after `;`).
+  `recentSearches` the "Recent searches" section, after Clipboard, **0 by default** (only after `;`); `processes` the "Processes" section, after
+  Recent searches, **0 by default** (only after `&`).
 - `search.recentSearchesKeep` (default `200`, 1–1000): how many recent searches are kept (the newest).
 - `search.sectionOrder` (absent by default = the built-in order, plugin searches after it): the order of the sections in
   All, as keys: `paths`, `windows`, `apps`, `shortcuts`, `tabs`, `favorites`, `explorerTabs`, `commands`, `settings`, `files`,
-  `env`, `keys`, `clipboard`, `recentSearches`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
+  `env`, `keys`, `clipboard`, `recentSearches`, `processes`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
   sections move: the top hit is still the best match from any section, the calculator's row stays on top, and the scope
   chips keep their order. A built-in section missing from the list goes back after the one it follows by default; a plugin
   search not in the list goes at the end; a saved plugin search that isn't connected keeps its place. Built-in names are
@@ -1543,7 +1572,9 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   "Also remember which tab or document was in front…" (`windowActions.recentItems`, off), Projects: "Projects: Save
   project…" (`projects.enabled`, off),
   the Run as administrator switch
-  (`windowActions.runAsAdmin`) and Restart's wait in seconds (`windowActions.restartTimeoutSeconds`). Window preview: "Show
+  (`windowActions.runAsAdmin`) and Restart's wait in seconds (`windowActions.restartTimeoutSeconds`). Processes (&): "One
+  row per program…" (`processes.groupByExe`), "Also list other users' and the system's processes…"
+  (`processes.showAllUsers`, off) and the seconds between updates (`processes.refreshSeconds`). Window preview: "Show
   a live preview of the selected window…" (`preview.enabled`), "Also preview the selected clipboard entry…"
   (`preview.clipboard`), "Wrap long lines in the clipboard preview…" (`preview.wrap`), "Keep screenshots of browser tabs…" (`preview.tabCaptures`), its width (`preview.width`) and where
   it goes: four boxes that act as one choice (`preview.position`).
@@ -1706,6 +1737,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `SearchProviders.cs` | `ISearchProvider` contract and the compiled-in app, window, folder, command and go-to-workspace providers. A `Pinned` result is shown above all ranked results. `SearchContext.AliasHits` holds the query's alias matches (computed once per search); `WithAlias` picks the better of name and alias match. The window provider keys a window's aliases to its app (`app:`) or `win:<process>` |
 | `ResultActions.cs`, `ActionKits.cs` | `ResultAction` (title, glyph, callback, optional shortcut, submenu, flags, Shift variant), `KeyChord`, `ActionContext` (snapshot + resolved `@N`); `ActionKits.cs`: the shared app, window and workspace-slot action sets providers compose. `ResultConfirmation`: the result list's second Enter (arm, run, cancel, `Carry` through late results) |
 | `WindowsActionSearchProvider.cs` | The Windows actions (`WindowsAction` table: title, glyph, other words, confirm title), matching, availability (sleep, hibernate, the Recycle Bin, refreshed on open) and `ActionFor` (Confirm, RestoreFocus, Destructive flags); the firmware row only with UEFI |
+| `ProcessTable.cs` | The process list for `&`: `ProcessRecords.Parse` (x64 `SYSTEM_PROCESS_INFORMATION`, the collector's offsets; a damaged list keeps what came before), `ProcessTable` (`Prime` on open, `Want` from each search: a sample now when stale, then a timer while the list keeps asking; CPU against a baseline at least 300 ms old; details cached per PID and start time; `Forget` after an end), `Win32ProcessSystem` (`NtQuerySystemInformation`, `QueryFullProcessImageName`, token user and `TokenElevation` with limited rights, `TerminateProcess` after a start-time check) behind `IProcessSystem` |
+| `ProcessSearchProvider.cs` | The Processes provider: rows (per program or per process, mine only unless `processes.showAllUsers`, a typed PID first, CPU-then-memory order with nothing typed), their actions (window rows from `ActionKits.Window`, Show its windows ›, Instances ›, copies, End process / all instances / tree, Restart Windows Explorer), `End` (children first, protected skipped, a refusal as `ActionFailedException`), and `ProcessProtection` (the desktop's own and Windows' processes) |
 | `SettingsPages.cs` | The Windows Settings pages and classic tools table (`SettingsPage`: titles by build, category, target, keywords, min/max build, System32 file, canonical name, admin, Start menu), category names and glyphs |
 | `SettingsCatalog.cs` | Which pages show (`SettingsCatalog.Available`: build, the Settings app's page names, battery, tool files, policies), reading the `ms-settings:` names from the Settings binaries (`ScanPageNames`, `Trusted`), `SettingsPolicy` (NoControlPanel, SettingsPageVisibility, DisallowCpl, RestrictCpl), `WindowsSettingsSystem` (the real reads), `ShellSettingsOpener` (ShellExecute, `runas`, consoles through `mmc.exe`) |
 | `SettingsPageSearchProvider.cs` | The `$` provider: the shown pages (environment once, policies on each open), matching by title, other names and keywords (shown in the subtitle), All's limits, actions (Open / Open as administrator, Run as administrator, Copy link / command), alias names |
@@ -2001,6 +2034,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `SmartRankingTests.cs` | The learned order with a fake clock: half-lives by kind (and the group's), the text weights and query key, credit by rank, picks for a text lifting it for that text and its neighbours, a better tier kept until the latch, the latch (3 picks, the strongest pair, fading), the cap of 30 inside a tier, Kp per kind, the group's half weight, tab keys, learning off (older boost, no text learned), pins (exact text, one per text, beat a latch, work with learning off), forget for a text and forget usage, reset, the why lines, Ctrl+K › Ranking, `TopHold` (≤ 3 points kept, a better tier or latch wins, hard after the arrows, in a scope and as the top hit), ties by usage; `ranking.db`: import of `usage.json` once (file untouched, faded rows dropped), a restart keeps pairs and pins; the pair index gives exactly what a scan of every pair gives (random pairs and texts, learning on and off, after pins, forgets and a reset); past 5,000 pairs the weakest go and pins stay, across a restart; save and close leave an empty `-wal`; the pick log (private kinds and scopes never logged, hashed keys, query length, the previous pick, 90 days and 50,000 rows); `TypingTrace`; the report's metrics |
 | `RankingTests.cs` | `SearchEngine`: tier, then title before subtitle, then open windows (other workspace, then this one), then score (match + provider priority + usage boost), usage, title, ID; top hit and section order and sizes, "Show all" rows; loose matches flooding one section don't bury another's strong match, `*` adds 2 rows (not to a size-0 section); the "Try *…" suggestion's threshold (0–2 weak results for 2+ words, not 3, not a words-in-order match, not one word, not loose), always last; one-scope lists (400 cap, empty query lists all); home screen (Recent 6, provider sections 4, Open windows 40); pinned rows; highlights; alias vs name of the same tier; Top matches: the Copilot tab and desktop app while typing `co`…`copilot` in the spec's three cases, pasted text, a refresh, a pin, the same leading word only, the section's total (R7) |
 | `ProviderTests.cs` | The command list, the go-to-workspace row, the app provider (an app named after the typed exe wins, open-window badge; a console window goes to the plain shortcut of its exe, not Developer PowerShell or a tool shell; a Terminal window counts for Terminal and the shell its title names; terminal titles), windows by title or process, known folders, a browser tab row (tab glyph, browser as the badge) |
+| `ProcessTests.cs` | The Processes provider with a fake `IProcessSystem` (nothing real ended): the record parser (names in the same buffer, a damaged list), CPU against the baseline, only a sample with details since the open shown; mine only vs `showAllUsers` (another user's row can't end), a program row (count, summed memory, End all with Ctrl+Delete) and a typed PID, CPU-then-memory order, never on All's home or with `@N`; Enter switches to the window or opens the actions; protected and Explorer rows; End process tree (children first, an older process with a reused parent ID left alone), a refusal on the row; Ctrl+Delete arms End and the second Enter runs End, kept through a refresh; the `&` prefix and defaults. Against the real system: this process is listed as mine with its exe, and a started `cmd.exe` isn't ended for a wrong start time but is for the right one |
 | `BrowserTabTests.cs` | Browser tabs v2: status-suffix cleanup (ported from the older launcher, synthetic titles), the browser table (`For`, distinct process and data folder, tab-strip classes), `UrlMatch`; the provider on in-memory tabs: the active tab's URL subtitle, URL matching with and without the scheme and its highlight, background tabs title-only, title beats URL, loose URL matches only in a scope (also with `*`), several words in All and in `^` (`tfs base`, `tfs repos`, `*base tfs`, `* base tfs`, `*tfs bse`; reversed words need `*`), words split between title and URL with `*` and their highlights, `matchUrls` off = rows as before, IDs, scope and action unchanged; the setting's default, `null` and unknown keys; the shared `BrowserTabReader` (a snapshot read once, again only for the address bar, a registered address demand); a browser process whose extension is connected (superseded) has no built-in rows |
 | `FavoriteTests.cs` | Browser favorites, on generated `Local State`, `Bookmarks` and `History` files in temp folders (synthetic pages). Ported from the older launcher: `IsSameOrUnder`, bookmarks in named folders with subfolders, several folders at any depth, profiles from `Local State` (with names) and re-reading a changed file, History titles (pages under, not `/team2`, other hosts, empty titles; from a copy, deleted by `Clear`), no History, the open status (certain, an active tab elsewhere isn't a title match, shared titles uncertain, closed, other browser), the window for a new tab. New: the live check with a fake `IBrowserTabControl` (address bar first, background candidates in turn, original tab restored, an address bar that never follows), command-line arguments and quoting, `IsOpenable`, only web pages for the default-browser fallback; the provider (subtitle, profile names, matching by name / address / subfolder and highlights, home / `@N` / `^`, badges, History titles, `detectOpen` off, site icons gated, actions and Enter glance, aliases, `RefreshAsync` joining the tab read, nothing read without folders); the engine (section after Browser tabs, `^` only, switch off not refreshed, sizes, **no bookmark folders = results and chips as before**); settings (defaults, cleanup, `null`/`[]`, clamping, unknown keys) |
 | `BrowserWindowProfileTests.cs` | A window's profile from its title (Edge's and Chrome's forms, zero-width characters, a page title or unknown name never taken for a profile), the accessible name and the profile button (whole words, one profile only), one profile, private windows (and a page about them that isn't one), Local State's shown names (`shortcut_name`, a renamed profile, the account's given name). Favorites (`FavoriteTests.cs`): `NewTabTarget`, another profile's tab not counted, the live check skipping other profiles' windows, `home.favorites` (a used favorite in Recent, off by default); tab rows naming the profile (`BrowserTabTests.cs`) |
@@ -2112,6 +2146,14 @@ Recent searches (2026-12-23) are checked through the pipe only (backlog, Check b
 its ID: a window's or tab's ID changes when it's reopened, so then only the search shows (Enter runs it by hand). A
 search recorded in a plugin's scope comes back in All once that plugin is gone. The history isn't encrypted (like
 `clipboard.db`, only this account can read it).
+
+Processes (`&`, 2026-12-23) are checked through the pipe only (backlog, Check by hand). Without administrator rights an
+elevated process, another user's or a service can't be ended: the row says "access denied" (and `processes.showAllUsers`
+is off by default so those mostly don't show). CPU shows `–%` until two samples are 300 ms apart (half a second after the
+list first shows). The rows re-sort every refresh with nothing typed, so a row can move under the selection (the
+selection stays on it). Window titles come from GlazeWM's windows only: a process whose windows GlazeWM doesn't manage
+(tray apps, hidden windows) counts as having none and Enter opens its actions. End process tree follows parent PIDs as
+Windows records them; a child whose parent ended earlier isn't found.
 
 Subtitle highlights for files found through their folders (2026-12-23) are checked through the pipe only (backlog, Check
 by hand). A long path is cut with "…" on the right, so a word marked near its end may be out of sight. GlazeIndex doesn't
@@ -2389,6 +2431,18 @@ and in the git history of this file (`git log -p -- docs/launcher.md`).
   (Home screen rows, Search & ranking's provider row, kept count and Clear) and `SettingsIndex.cs`, `Hints.cs` (the Open
   again hint), `App*.cs` (wiring).
   Tests: `RecentSearchTests.cs` (10) and the scope, section, footer and catalog tests updated.
+- **Processes `&`: the launcher as Task Manager** (the user's idea; decisions agreed with them: prefix `&`, 0 rows in
+  All, one row per program with a typed PID listing one process, Enter switches to its window, Ctrl+Delete arms End and ↵
+  runs it, End process tree and End all instances, protected rows, only this user's processes, a 2 s refresh while shown).
+  New `ProcessTable.cs` (sampling, the system-call parser, `Win32ProcessSystem`) and `ProcessSearchProvider.cs` (rows,
+  actions, ending, `ProcessProtection`); the tables (`ResultKind.Process`, `SearchScope.Processes`, `Scopes.List`,
+  `Sections.All`, `SectionOrder`, `ProviderSwitches`, `SectionSizes`, `ResultMarks.cs`, `RankingMath.IsPrivate`),
+  `PluginParser.TakenPrefixes` (`&`), `Settings.cs` / `SettingsStore.cs` (`processes.*`), the Windows & preview page and
+  the provider row on Search & ranking (`SettingsWindow.xaml`, `SettingsWindow.General.cs`, `SettingsIndex.cs`), Help
+  (`FeatureCatalog` `process.end`), Present mode captions, `Glyphs.cs`, `LauncherKeys.cs` (Ctrl+Shift+E on Open file
+  location), `App.Composition.cs`. `ResultConfirmation` remembers the action a chord armed (`ArmedActionId`, kept through
+  `Carry`) and `MainWindow.TryShortcut` arms a confirm action's chord on the result list instead of ignoring it. Tests:
+  `ProcessTests.cs` (14) and the scope, section and footer tables; all 2,077 launcher tests passed (with Recent searches).
 - **Subtitle highlights for files found through their folders** (the user: `base acti .bat` found `Start-Activator.bat`
   because "base" is in its folder, but only the title was highlighted). Audited every provider: those that match text in
   the subtitle already marked it (`SubtitleMatchStart`); the gap was GlazeIndex results, whose title marks

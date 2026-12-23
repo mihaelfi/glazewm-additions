@@ -44,6 +44,16 @@ and the calculator's pinned row on ordinary names.
   a "Recent searches" section with `; for all`; Search & ranking: the Recent searches row (switch, rows in All, `;`), the
   kept count and Clear recent searches…; F1 › "Search again". Narrator reads a row's text and subtitle.
 
+- **Processes `&` (2026-12-23)** · `verify`. Type `&`: your programs, busiest first, `–%` for half a second then CPU and
+  memory in the chip, updating every 2 s while shown (Task Manager's figures should be close). `&edge`: one msedge.exe row
+  with its count; Ctrl+K › Instances lists each; type a PID from it: that one process first. Start a throwaway notepad,
+  `&notepad`, Enter switches to it; Ctrl+Delete turns the row red ("Press ↵ again to end notepad.exe"), Esc cancels, Ctrl+Delete
+  then ↵ ends it and the row goes (the launcher stays open). An elevated program (Terminal as administrator): its row says
+  `administrator` and End shows "access denied" on the row. `&glazewm` / `&zebar` / `&svchost` (with Show all processes on):
+  "Can't end it here". `&explorer` › Restart Windows Explorer: the taskbar comes back. Settings › Windows & preview ›
+  Processes: the three settings apply at once; Search & ranking: the Processes switch hides the chip. F1 › "task manager"
+  finds it. Narrator reads a row. Launcher CPU stays low with the list open (one call per 2 s).
+
 - **Subtitle highlights for files found through their folders (2026-12-23)** · `verify`. Type `base acti .bat`: a
   `Start-Activator.bat` under a `…\Something.Base\…` folder shows "Acti" and ".bat" marked in the title and "Base"
   marked in the subtitle's path, in the same accent bold; a word that's also in the name isn't marked in the path; a word
@@ -697,6 +707,10 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 - **Recent searches: follow-ups** · `idea` · S each. A setting to also keep searches left in the box when the launcher
   closes (abandoned searches); ↑ in an empty box recalling the last search, shell-style (the user chose to leave ↑ as it
   is for now); pinning a recent search so the limit never removes it.
+- **Processes `&`: follow-ups** · `idea` · S each. Built 2026-12-23 (see Check by hand). Ideas: a column choice or sort
+  key (memory first, `&sort:mem`); disk and network per process from the collector's I/O list; a "not responding" marker
+  (`IsHungAppWindow` on its windows); suspend / resume; set priority; the windows GlazeWM doesn't manage (tray apps) for
+  Enter and Show its windows; an elevated helper (UAC) to end an elevated process, as Restart as administrator does.
 - **Paths and environment variables: follow-ups** · `idea` · S each. Expand `shell:` names (`shell:startup`) as Win+R
   does; list a server's shares for `\\server\` (`NetShareEnum`, in the background); let the user add names to the secret
   rule if a variable slips through; Tab to complete a typed path into the box (Tab moves the selection today).

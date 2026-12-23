@@ -133,6 +133,14 @@ internal static class FeatureCatalog
         {
             Intent = I("close", "window app task", "", "end task|close window"),
         },
+        F("process.end", "End a process, like Task Manager", "Running programs with their CPU and memory; End process takes a second Enter",
+            FeatureCategory.Windows, "task manager process processes kill end terminate hung frozen responding pid",
+            "&chrome | Ctrl+Delete on a process, then Enter", "scope.&", new FeatureRoute.Scope(SearchScope.Processes), "process.end",
+            FeatureRisk.None, Scope(SearchScope.Processes, "Processes")) with
+        {
+            Intent = I("end kill terminate", "process task", "hung frozen responding",
+                "task manager|end process|kill process|force quit|not responding"),
+        },
         F("window.recent", "Return to recent windows", "The windows (and tabs or documents) you used before this one, first in Open windows",
             FeatureCategory.Windows, "recent return back previous last earlier before interrupted interruption history window tab document",
             "< with nothing typed", "scope.<", new FeatureRoute.Scope(SearchScope.Windows), "window.focus",

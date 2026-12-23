@@ -38,6 +38,9 @@ public partial class SettingsWindow
         WindowRecentItems.IsChecked = s.WindowActions.RecentItems;
         ProjectsOn.IsChecked = s.Projects.Enabled;
         RestartTimeoutBox.Text = s.WindowActions.RestartTimeoutSeconds.ToString();
+        ProcessesGroup.IsChecked = s.Processes.GroupByExe;
+        ProcessesShowAll.IsChecked = s.Processes.ShowAllUsers;
+        ProcessesRefreshBox.Text = s.Processes.RefreshSeconds.ToString();
         FrontWindowOn.IsChecked = s.FrontWindow.Enabled;
         FrontWindowHomeRow.IsChecked = s.FrontWindow.HomeRow;
         WidthBox.Text = s.WindowWidth.ToString();
@@ -223,6 +226,7 @@ public partial class SettingsWindow
         ["present.maxLines"] = (PresentModeSettings.MinLines, PresentModeSettings.MaxLinesLimit, s => s.PresentMode.MaxLines, (s, v) => s.PresentMode.MaxLines = v),
         ["windowActions.restartTimeoutSeconds"] = (WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds,
             s => s.WindowActions.RestartTimeoutSeconds, (s, v) => s.WindowActions.RestartTimeoutSeconds = v),
+        ["processes.refreshSeconds"] = (0, ProcessSettings.MaxRefreshSeconds, s => s.Processes.RefreshSeconds, (s, v) => s.Processes.RefreshSeconds = v),
     });
 
     /// <summary>Each section's rows in All (<c>size.&lt;key&gt;</c>), from <see cref="Sections"/>.</summary>
@@ -305,6 +309,12 @@ public partial class SettingsWindow
 
     private void WindowRecent_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRecent, (s, on) => s.WindowActions.RecentWindows = on);
+
+    private void ProcessesGroup_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ProcessesGroup, (s, on) => s.Processes.GroupByExe = on);
+
+    private void ProcessesShowAll_Click(object sender, RoutedEventArgs e) =>
+        SaveToggle(ProcessesShowAll, (s, on) => s.Processes.ShowAllUsers = on);
 
     private void WindowRecentItems_Click(object sender, RoutedEventArgs e) =>
         SaveToggle(WindowRecentItems, (s, on) => s.WindowActions.RecentItems = on);

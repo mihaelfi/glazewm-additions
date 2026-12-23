@@ -251,6 +251,8 @@ internal sealed class SettingsStore : IDisposable
         var windowActions = s.WindowActions ??= new();
         windowActions.RestartTimeoutSeconds = Math.Clamp(windowActions.RestartTimeoutSeconds,
             WindowActionSettings.MinTimeoutSeconds, WindowActionSettings.MaxTimeoutSeconds);
+        var processes = s.Processes ??= new();
+        processes.RefreshSeconds = Math.Clamp(processes.RefreshSeconds, 0, ProcessSettings.MaxRefreshSeconds);
         s.FrontWindow ??= new();
         (s.Preview ??= new()).Clean();
         var border = s.FocusBorder ??= new();

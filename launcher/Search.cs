@@ -11,10 +11,10 @@ internal sealed record LauncherCommand(string Title, string Subtitle, string Gly
 }
 
 /// <summary>What a provider returns; decides its section and which scopes show it.</summary>
-internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting, Calculation, Path, Env, RecentSearch }
+internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting, Calculation, Path, Env, RecentSearch, Process }
 
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
-internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator, Env, RecentSearches }
+internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator, Env, RecentSearches, Processes }
 
 /// <summary>A provider with a scope chip and a section of its own, known only at run time (a plugin search).</summary>
 internal interface IScopedProvider : ISearchProvider

@@ -20,7 +20,8 @@ internal static class Scopes
     /// <summary>The chips in order, with the prefix that selects each (PowerToys Run's keywords where they fit:
     /// <c>.</c> programs, <c>&lt;</c> Window Walker, <c>?</c> file search, <c>$</c> Windows settings, <c>=</c> calculator; <c>&gt;</c> commands as
     /// in VS Code; <c>^</c> tabs, which PowerToys doesn't have; <c>!</c> the keyboard-shortcut cheat sheet; <c>"</c> clipboard
-    /// history, "quoted" text; <c>%</c> environment variables, as Win+R writes them). The Windows scope (<c>&lt;</c>) covers
+    /// history, "quoted" text; <c>%</c> environment variables, as Win+R writes them; <c>&amp;</c> running processes, as a shell's
+    /// background job). The Windows scope (<c>&lt;</c>) covers
     /// everything already open: windows, browser tabs and Explorer tabs; Tabs (<c>^</c>) both kinds of tab and browser
     /// favorites; Files (<c>?</c>) files, folders, the shortcut folders' contents and typed paths.</summary>
     public static readonly IReadOnlyList<ScopeChip> List =
@@ -44,6 +45,8 @@ internal static class Scopes
             Empty: "Nothing copied yet: text, images and files you copy show here"),
         new(SearchScope.RecentSearches, "Recent searches", ';', "Search your recent searches…", "recent", [ResultKind.RecentSearch],
             LooseHint: true, Empty: "No recent searches yet: what you type before opening a result shows here"),
+        new(SearchScope.Processes, "Processes", '&', "Search running processes by name, window title or PID…", "processes",
+            [ResultKind.Process], Empty: "Reading the running processes…"),
     ];
 
     public static ScopeChip Chip(SearchScope scope) => List.First(s => s.Scope == scope);
@@ -146,6 +149,7 @@ internal static class Sections
         new(SectionOrder.Clipboard, ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard, [ProviderSwitches.ClipboardKey]),
         new(SectionOrder.RecentSearches, ResultKind.RecentSearch, "Recent searches", SearchScope.RecentSearches,
             [ProviderSwitches.RecentSearchesKey]),
+        new(SectionOrder.Processes, ResultKind.Process, "Processes", SearchScope.Processes, [ProviderSwitches.ProcessesKey]),
         new(SectionOrder.Calculator, ResultKind.Calculation, "Calculator", SearchScope.Calculator, [ProviderSwitches.CalculatorKey],
             MaxRows: 1, Ordered: false),
     ];
