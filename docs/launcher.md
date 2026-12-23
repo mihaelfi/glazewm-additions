@@ -730,7 +730,7 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   refreshes keep a row you moved to (with the arrows, Tab, Page keys or a click, even back onto the first row) while it's
   there. Only a real move counts (`SelectionTracker`): a row a late answer pushed down isn't one you chose. An
   automatically selected "Try *…" row gives way to the first real result whenever one arrives; one you moved to stays.
-  The matching characters are highlighted in result titles, including non-adjacent fuzzy matches. When a window only matches by process name, the highlight is in its subtitle. The `@N` workspace token is separate from the text match.
+  The matching characters are highlighted in result titles, including non-adjacent fuzzy matches. When a window only matches by process name, the highlight is in its subtitle. Every provider that matches text shown in the subtitle (a path, a URL, a process name, a command, a keyword) highlights it there; a file found partly through its folders highlights those words in the path. The `@N` workspace token is separate from the text match.
 - **Apps:** Enter opens it. If it is already open, Enter focuses its window instead; pressing it again cycles through that
   app's windows: a fixed ring by workspace number (then name, then GlazeWM's window ID), the next one after the focused
   window each time, so every window comes once per round; with none of them focused, one on the current workspace first.
@@ -884,7 +884,10 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   A fragment such as `Dragon Age Mods\Detailed Tooltips` also finds that file or folder in All and Files. Both slash
   directions work, including a single leading slash. The folder segments must be adjacent in the indexed path.
   When the words aren't in the typed order along the path, a hit ranks as a "words in any order" match instead (below
-  substring), so a weak file never becomes the top hit of a loose query; each word found in the name is highlighted.
+  substring), so a weak file never becomes the top hit of a loose query; each word found in the name is highlighted, and
+  each word found only in a folder above is highlighted in the subtitle's path, everywhere it's in it (GlazeIndex accepts
+  any folder holding it; never the drive, never filter words such as `*.zip`, `ext:` or `in:`; a path fragment marks the
+  folders it named). A typed-folder search (`~ notes`) marks them in the path shown under that folder.
   Folders come first; `node_modules`, `.git`, `AppData`, `Windows` and package caches are pushed down. Results arrive a
   few ms after the keystroke without blocking typing; meanwhile the previous answer's hits that GlazeIndex would also
   return stay (every word in the path and one in the name; none for a filter query). Every answer re-renders, an empty or
@@ -2002,7 +2005,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `KeyCatalogTests.cs` | The cheat sheet, on synthetic `config.yaml` files in a temp folder. Ported from the older launcher's `ShortcutCatalogTests`: titles, keys and groups from comments, a group ending at a blank line, "… and follow", binding modes with their own source, `Describe`, `KeyLabel`. New: launcher-driving bindings and modes left out (by name and by `glazeSignalMode`), block lists and YAML anchors, `GLAZEWM_CONFIG_PATH`, the cache (parses only on a change, never writes), missing and invalid files, launcher keys from the settings (custom hotkey, Keys hotkey, emacs keys off), every scope prefix listed; the provider in the engine: list order for an empty `!`, search by title / keys / command / group with subtitle highlights, keyword-only by default and a "Keys" section when sized, `@N`, the pinned error row, Run sends the exact strings in order (a quoted `shell-exec` untouched) and stops at a refusal, Copy actions, inert launcher rows and no Ctrl+digit, settings defaults and clamping, the switch hiding the chip |
 | `KeyboardLayoutTests.cs` | English layouts by language ID, the first installed English layout, the restore rule (nothing switched, changed by the user, per-window mode, restore), `switchToEnglish` default and saving |
 | `BackgroundWorkTests.cs` | Nothing waits on a disk or server on the UI thread: `PathExistence` (unknown until checked in the background, a hanging server holds back neither the caller nor other paths, stale answers checked again), the home screen's recent files and Windows' recent items on the network, the icon cache (network paths never loaded, least recently used evicted at 1500, a miss retried after a minute), urgent shell-worker work ahead of queued icons |
-| `IndexClientTests.cs` | The GlazeIndex client against a fake service on a pipe of its own: a service that never answers gives up after the request timeout, an unexpected reply is null (not an exception), a normal reply; the file provider sends `*base tfs` without the `*` (and asks one row more), `*.zip base` as typed, marks every query word in a file's name, and ranks a hit whose words aren't in the typed order along its path as "any order"; with a fake search, clock and timer: the file provider re-renders on empty and failed answers, interim rows follow GlazeIndex's rule, a new open or going short asks again, indexing and unreachable answers are re-asked once, sorted hits keep GlazeIndex's order in Files and All (R2, R3) |
+| `IndexClientTests.cs` | The GlazeIndex client against a fake service on a pipe of its own: a service that never answers gives up after the request timeout, an unexpected reply is null (not an exception), a normal reply; the file provider sends `*base tfs` without the `*` (and asks one row more), `*.zip base` as typed, marks every query word in a file's name, and ranks a hit whose words aren't in the typed order along its path as "any order"; with a fake search, clock and timer: the file provider re-renders on empty and failed answers, interim rows follow GlazeIndex's rule, a new open or going short asks again, indexing and unreachable answers are re-asked once, sorted hits keep GlazeIndex's order in Files and All (R2, R3); words found only in a folder are marked in the subtitle as GlazeIndex matched them (every place in the folders, not the drive, not words in the name, filters or the loose `*`; path fragments) |
 | `GlazeClientTests.cs` | GlazeWM's tree read tolerantly (missing fields get defaults, a nameless workspace or a window without an id is skipped, monitors always kept), a reply without monitors is an error, a reply GlazeWM never sent doesn't shift later replies |
 | `HiddenWindowTests.cs` | Windows their app hid (fake `IWindowStates`): remembered when a managed window leaves the tree hidden, forgotten when back in the tree, shown, closed or after a disconnect; window results (`hidden` badge, Show window, no preview, not on the home screen, listed by `<`) and the `ws N · minimized` badge; an app with only a hidden window (`● hidden`, Show window first, an open window still wins); Show window focusing the new container id after `window_managed`, and doing nothing for a closed window |
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
@@ -2064,6 +2067,10 @@ Growing the vocabulary needs new labeled dev phrasings (never the holdout lines)
 own words (P4); a meaning-based matcher is X1. The Check by hand list in the backlog has the live checks.
 
 ## Known issues
+
+Subtitle highlights for files found through their folders (2026-12-23) are checked through the pipe only (backlog, Check
+by hand). A long path is cut with "…" on the right, so a word marked near its end may be out of sight. GlazeIndex doesn't
+report which folder matched; any folder holding the word satisfies it, so every place is marked.
 
 Ranking adjustments (2026-12-21) are checked on the work PC through the pipe only; the backlog's Check by hand has the
 hands-on steps. Ranking one app lower can bring up another that also starts with the text ("Outlook (classic)"): rank
@@ -2321,6 +2328,18 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-23
+- **Subtitle highlights for files found through their folders** (the user: `base acti .bat` found `Start-Activator.bat`
+  because "base" is in its folder, but only the title was highlighted). Audited every provider: those that match text in
+  the subtitle already marked it (`SubtitleMatchStart`); the gap was GlazeIndex results, whose title marks
+  (`FixedTitleMatches`) skipped the subtitle. New `ResultItem.FolderStart` (marks only, no effect on ranking, unlike
+  `SubtitleMatchStart`) and `FileSearchProvider.FolderMatches`, which follows `indexer/src/search.rs`: a word in the
+  name isn't marked in the path; any other word is marked at every place in the folders (below the drive); filters and
+  the loose `*` are skipped; a path fragment marks the folders it named. Set for file search hits (interim rows and the
+  sort-by-date subtitle too) and typed-folder searches (`PathSearchProvider.InFolder`, the part under the typed folder);
+  not for recents or folder browsing. Tests: `IndexClientTests.cs` (the round trip through a fake GlazeIndex and 12
+  matching cases).
 
 ### 2026-12-21
 - **Rank a result lower or higher** (ranking adjustments). New `RankAdjustments.cs`; `Search.cs` (the steps per result in

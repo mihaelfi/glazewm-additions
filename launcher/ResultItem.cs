@@ -65,6 +65,10 @@ internal sealed class ResultItem : INotifyPropertyChanged
     /// <see cref="IconPath"/>'s icon) once found; until then the row shows those as before.</summary>
     public ResultIcon? PreferredIcon { get; init; }
     public int? SubtitleMatchStart { get; init; }
+    /// <summary>Where a file index result's folder path starts in <see cref="Subtitle"/>: the query's words GlazeIndex found
+    /// in a folder above it, not in its name, are marked there (<see cref="FileSearchProvider.FolderMatches"/>). Unlike
+    /// <see cref="SubtitleMatchStart"/> it doesn't change the ranking.</summary>
+    public int? FolderStart { get; init; }
     /// <summary>The user's alias that found this result; shown as a tag after the title, which isn't highlighted then.</summary>
     public string? MatchedAlias { get; init; }
     /// <summary>The dependency or build folder (<c>node_modules</c>) this file index result is in, which ranks it after
@@ -212,15 +216,19 @@ internal sealed class ResultItem : INotifyPropertyChanged
     public string AccessibleName => Spoken.Result(this);
 
     public bool IsArmed => _armedTitle is not null;
-    public HighlightedText SubtitleText => new(Subtitle.Length == 0 ? Mark?.Label ?? "" : Subtitle, _subtitleMatches, SubtitleMatchStart ?? 0);
+    public HighlightedText SubtitleText => new(Subtitle.Length == 0 ? Mark?.Label ?? "" : Subtitle, _subtitleMatches,
+        SubtitleMatchStart ?? FolderStart ?? 0);
     public HighlightedText AliasText => new(MatchedAlias ?? "", _aliasMatches);
 
     public void Highlight(string query) => Highlight(new SearchTerms(query));
 
     /// <summary>Marks the matched characters: in the alias tag, the subtitle (from <see cref="SubtitleMatchStart"/>) or the
-    /// title. A loose match spread over the title and the subtitle marks each word in both.</summary>
+    /// title. A loose match spread over the title and the subtitle marks each word in both. A file index result also marks
+    /// the words found in its folder (<see cref="FolderStart"/>).</summary>
     public void Highlight(SearchTerms terms)
     {
+        if (FolderStart is { } folder && SubtitleMatchStart is null)
+            _subtitleMatches = MatchedAlias is null ? FileSearchProvider.FolderMatches(terms.Phrase, Title, Subtitle, folder) : null;
         if (FixedTitleMatches is { } fixedMatches)
             _titleMatches = fixedMatches;
         else if (MatchedAlias is { } alias)

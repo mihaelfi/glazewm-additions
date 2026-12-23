@@ -35,6 +35,12 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Subtitle highlights for files found through their folders (2026-12-23)** · `verify`. Type `base acti .bat`: a
+  `Start-Activator.bat` under a `…\Something.Base\…` folder shows "Acti" and ".bat" marked in the title and "Base"
+  marked in the subtitle's path, in the same accent bold; a word that's also in the name isn't marked in the path; a word
+  in two folders is marked in both. Type fast and arrow through the list: no row keeps an old mark. Narrator reads the
+  subtitle as plain text. A very long path is cut with "…", so a mark at its end may be out of sight.
+
 - **Rank a result lower or higher (2026-12-21)** · `verify`. Checked on the work PC through the pipe (the "outlook"
   case). By hand: type `outlook`, select the Outlook app, Ctrl+K › Ranking › Rank lower (and the same on "Outlook
   (classic)"): the web mail favourite or tab is the top hit and the apps stay listed in Apps. Hover the app: its tooltip

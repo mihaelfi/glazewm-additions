@@ -65,6 +65,52 @@ public class IndexClientTests
     }
 
     [Fact]
+    public async Task Words_found_in_a_folder_above_are_marked_in_the_subtitle()
+    {
+        var name = PipeName();
+        using var stop = new CancellationTokenSource();
+        var server = Serve(name, """{"query":"x","ready":true,"results":[{"path":"C:\\Work\\Contoso.Base\\Activator\\Start-Activator.bat","name":"Start-Activator.bat","folder":false,"size":814,"modified":1,"highlight":[6,4]}]}""", stop.Token);
+        using var dir = new TempDir();
+        var provider = new FileSearchProvider(new IndexClient(name), TestData.Shell(), TestData.Settings(dir));
+        using var changed = new ManualResetEventSlim();
+        provider.Changed += changed.Set;
+        var context = new SearchContext(Query.Parse("base acti .bat"), TestData.Snapshot(), new Dictionary<string, double>(), AliasBook.NoHits);
+
+        Assert.Empty(provider.Search(context));
+        Assert.True(changed.Wait(TimeSpan.FromSeconds(5)));
+        var item = Assert.Single(provider.Search(context)).Item;
+        item.Highlight(context.Terms);
+
+        Assert.Equal("Acti.bat", Marked(item.TitleText));
+        Assert.Equal("Base", Marked(item.SubtitleText));
+        Assert.Equal(@"File · 814 B · C:\Work\Contoso.Base\Activator", item.SubtitleText.Text);
+        await server;
+    }
+
+    private static string Marked(HighlightedText text) =>
+        text.Positions is null ? "" : string.Concat(text.Positions.Select(p => text.Text[p + text.Offset]));
+
+    [Theory]
+    [InlineData("base acti .bat", "Start-Activator.bat", @"C:\Work\Contoso.Base\Activator", "Base")]
+    [InlineData("tools base", "base-tools.txt", @"C:\Tools\Base", "")]                          // matched in the name
+    [InlineData("base fix", "fix.txt", @"C:\wt\Contoso.Base\100-base-fix", "Basebase")]          // every folder holding it
+    [InlineData("*.bat ext:bat in:C:\\Work sort:size file: base x", "x.bat", @"C:\Work\Base", "Base")] // filters aren't words
+    [InlineData("*base x", "x.txt", @"C:\Base", "Base")]                                         // the loose * isn't part of it
+    [InlineData("c x", "x.txt", @"C:\Cab", "C")]                                                  // never the drive
+    [InlineData(@"tools\setup", "setup.exe", @"C:\Projects\tools", "tools")]                    // a path fragment
+    [InlineData(@"jects\tools\setup", "setup.exe", @"C:\Projects\tools", @"jects\tools")]
+    [InlineData(@"\projects\tools\setup", "setup.exe", @"C:\Projects\tools", @"Projects\tools")]
+    [InlineData(@"\jects\tools\setup", "setup.exe", @"C:\Projects\tools", "")]                  // anchored to a whole name
+    [InlineData(@"other\setup", "setup.exe", @"C:\Projects\tools", "")]
+    [InlineData("", "x.txt", @"C:\Base", "")]
+    public void Folder_matches_follow_how_GlazeIndex_matched(string query, string fileName, string folders, string marked)
+    {
+        var text = "File · " + folders;
+        var positions = FileSearchProvider.FolderMatches(query, fileName, text, "File · ".Length);
+        Assert.Equal(marked, Marked(new HighlightedText(text, positions, "File · ".Length)));
+    }
+
+    [Fact]
     public async Task A_service_that_never_answers_gives_up_after_the_request_timeout()
     {
         var name = PipeName();

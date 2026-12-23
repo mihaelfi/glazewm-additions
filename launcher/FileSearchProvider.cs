@@ -286,9 +286,67 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
                 + (Path.GetDirectoryName(hit.Path) ?? hit.Path);
         }
         return new ProviderResult(Item(hit.Path, hit.Name, hit.Folder, hit.Size, hit.Highlight, subtitle, matches: matches, alias: alias,
-                rankedLowerIn: alias is null ? buildFolders?.FolderOf(hit.Path) : null), match,
+                rankedLowerIn: alias is null ? buildFolders?.FolderOf(hit.Path) : null, markFolder: true), match,
             SortedAt: sort != FileQuery.ByScore ? at : null);
     }
+
+    /// <summary>The query's words in a file index result's folder path, the way GlazeIndex matched them
+    /// (indexer/src/search.rs): a word in <paramref name="name"/> matched there and isn't marked; any other word matched
+    /// because a folder above holds it, and any such folder does, so every place it's in is marked (not the drive). A path
+    /// fragment as the whole query (<c>tools\setup</c>) marks the folders it names at the end of the path. The path is
+    /// <paramref name="text"/> from <paramref name="start"/> on; positions are from there, ascending; null for none.</summary>
+    internal static int[]? FolderMatches(string phrase, string name, string text, int start)
+    {
+        if (phrase.Length == 0 || start < 0 || start >= text.Length) return null;
+        var folders = text.AsSpan(start);
+        if (PathFragmentParents(phrase) is { } fragment)
+        {
+            if (fragment.Parents.Length == 0 || !folders.EndsWith(fragment.Parents, StringComparison.OrdinalIgnoreCase)) return null;
+            int from = folders.Length - fragment.Parents.Length;
+            if (fragment.Anchored && (from == 0 || folders[from - 1] != '\\')) return null;
+            return Enumerable.Range(from, fragment.Parents.Length).ToArray();
+        }
+        int root = Path.GetPathRoot(folders).Length;
+        List<int>? marks = null;
+        foreach (var token in FileQuery.Tokens(phrase))
+        {
+            if (FileQuery.IsFilter(token)) continue;
+            var word = token.TrimStart('*');
+            // GlazeIndex looks for a word in each folder's name, so one with a separator is never found there.
+            if (word.Length == 0 || word.AsSpan().IndexOfAny('\\', '/') >= 0 || name.Contains(word, StringComparison.OrdinalIgnoreCase)) continue;
+            for (int at = root; at <= folders.Length - word.Length;)
+            {
+                int found = folders[at..].IndexOf(word, StringComparison.OrdinalIgnoreCase);
+                if (found < 0) break;
+                found += at;
+                marks ??= [];
+                for (int i = 0; i < word.Length; i++) marks.Add(found + i);
+                at = found + word.Length;
+            }
+        }
+        if (marks is null) return null;
+        marks.Sort();
+        return marks.Distinct().ToArray();
+    }
+
+    /// <summary>The query read as GlazeIndex's path fragment (<c>parse</c>/<c>path_fragment</c> in search.rs): the folders
+    /// before the last part, joined with <c>\</c>, and whether a leading separator anchors the first to its full name. Null
+    /// when the query isn't one.</summary>
+    private static (string Parents, bool Anchored)? PathFragmentParents(string phrase)
+    {
+        var text = phrase.Trim();
+        if (text.Length >= 2 && text[0] == '"' && text[^1] == '"') text = text[1..^1];
+        if (!IsFragmentText(text)) return null;
+        bool anchored = text[0] is '\\' or '/';
+        if (anchored) text = text[1..];
+        if (text.Length > 0 && text[0] is '\\' or '/') return null; // a UNC path
+        var parts = text.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || parts.Any(part => part is "." or "..")) return null;
+        return (string.Join('\\', parts[..^1]), anchored);
+    }
+
+    private static bool IsFragmentText(string text) =>
+        text.AsSpan().IndexOfAny('\\', '/') >= 0 && text.AsSpan().IndexOfAny(":\"<>|?*") < 0 && !text.Any(char.IsControl);
 
     /// <summary>The query's words appear in <paramref name="path"/> in the typed order. Filters (<c>*.zip</c>, <c>ext:</c>,
     /// <c>in:</c>, <c>file:</c> …) aren't words of the path and are skipped.</summary>
@@ -307,19 +365,23 @@ internal sealed class FileSearchProvider(IndexClient client, ShellIndex shell, S
 
     /// <summary>A file or folder result (also used by folder browsing, which passes its own subtitle and title matches).
     /// <paramref name="browsable"/> false: no → browsing (a network folder); <paramref name="completePath"/> is what → puts
-    /// in the search box instead.</summary>
+    /// in the search box instead. <paramref name="markFolder"/>: a GlazeIndex search result, whose subtitle ends with its
+    /// folder, where the query's words found there are marked (<see cref="ResultItem.FolderStart"/>);
+    /// <paramref name="folderStart"/> says where that path starts when the subtitle shows it another way.</summary>
     internal static ResultItem Item(string path, string name, bool folder, long? size, (int Start, int Length)? highlight,
         string? subtitle = null, int[]? matches = null, bool excluded = false, string? alias = null, bool browsable = true,
-        string? completePath = null, string? rankedLowerIn = null)
+        string? completePath = null, string? rankedLowerIn = null, bool markFolder = false, int? folderStart = null)
     {
         var parent = Path.GetDirectoryName(path) ?? path;
         var sizeText = size is { } bytes ? Format.Size(bytes) + " · " : "";
+        var shown = subtitle ?? $"{(folder ? "Folder" : "File")} · {sizeText}{parent}";
         return new ResultItem
         {
             Target = folder ? ResultTarget.Folder : ResultTarget.File,
             Id = KeyPrefix + path,
             Title = name.Length > 0 ? name : path,
-            Subtitle = subtitle ?? $"{(folder ? "Folder" : "File")} · {sizeText}{parent}",
+            Subtitle = shown,
+            FolderStart = folderStart ?? (markFolder && shown.EndsWith(parent, StringComparison.Ordinal) ? shown.Length - parent.Length : null),
             Glyph = folder ? "" : "",
             IconPath = path,
             UsageKey = KeyPrefix + path,

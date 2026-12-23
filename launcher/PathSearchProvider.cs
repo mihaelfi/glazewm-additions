@@ -194,7 +194,9 @@ internal sealed class PathRows
             var parent = Path.GetDirectoryName(hit.Path) ?? "";
             var inside = parent.Length > folder.TrimEnd('\\').Length ? parent[(folder.TrimEnd('\\').Length + 1)..] : "";
             var subtitle = $"{(hit.Folder ? "Folder" : "File")} · in {token}{(inside.Length > 0 ? "\\" + inside : "")}";
-            var item = FileSearchProvider.Item(hit.Path, hit.Name, hit.Folder, null, hit.Highlight, subtitle);
+            // The words GlazeIndex found in the folders under the typed one are marked there (not in the typed folder itself).
+            var item = FileSearchProvider.Item(hit.Path, hit.Name, hit.Folder, null, hit.Highlight, subtitle,
+                folderStart: inside.Length > 0 ? subtitle.Length - inside.Length : null);
             // Sorted by size or date (sort:size, or filters only): GlazeIndex's order stays.
             list.Add(new ProviderResult(item, new TextMatch(MatchQuality.Substring, 300 + Math.Clamp(hit.Score, 0, 1200) / 4.0),
                 SortedAt: sort == FileQuery.ByScore ? null : list.Count));
