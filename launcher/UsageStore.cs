@@ -9,7 +9,12 @@ internal readonly record struct Pick(string ItemKey, string? GroupKey, ResultKin
 /// <summary>Where a pick was made, from the window: the query as typed, the scope, the rank it was shown at among the
 /// selectable rows (1 = first, 0 = unknown), how many results there were, and the typing trace
 /// (<see cref="TypingTrace"/>).</summary>
-internal readonly record struct PickContext(string Query, SearchScope Scope, int Rank, int Candidates, int? TopAt = null, int TopChanges = 0, PickEvidence? Evidence = null);
+internal readonly record struct PickContext(string Query, SearchScope Scope, int Rank, int Candidates, int? TopAt = null, int TopChanges = 0, PickEvidence? Evidence = null)
+{
+    /// <summary>The search box's text as typed (with <c>*</c> and <c>@N</c>; the scope's prefix is the chip), for recent
+    /// searches; never stored in the ranking files.</summary>
+    public string? Box { get; init; }
+}
 
 /// <summary>
 /// What the user picked, kept in memory and stored in <c>%LOCALAPPDATA%\GlazeLauncher\ranking.db</c>

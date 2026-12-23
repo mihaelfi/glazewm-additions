@@ -143,6 +143,9 @@ public partial class App
         var clipboard = _clipboard = new ClipboardHistory(() => settingsStore.Current.Clipboard, Paths.DataDir);
         clipboard.Configure(_settings.Current.Search.Providers.Clipboard, _settings.Current.Clipboard.KeepAfterRestart);
         var paster = new ClipboardPaster(new WpfClipboardWriter(), new Win32PasteInput());
+        // Recent searches (;): search-history.db in the data folder, written in the background; recorded after a pick below.
+        var searches = _searches = new SearchHistory(Paths.File(SearchHistory.FileName), () => settingsStore.Current.Search.RecentSearchesKeep);
+        searches.Load();
         // Plugins (docs/plugins.md): live ones connect to their pipe, stdio ones are described in the plugins folder.
         var plugins = _plugins = new PluginHost(_settings,
             new PluginServices(actions, paster, () => _window?.PreviousForeground ?? IntPtr.Zero, identity, browserTabs.CachedProfile),
@@ -204,6 +207,9 @@ public partial class App
                 new CalculatorSearchProvider(paster, () => _window?.PreviousForeground ?? IntPtr.Zero),
                 // Web search (??): one row; Enter opens the search page in the default browser, nothing is sent before.
                 new WebSearchProvider(() => settingsStore.Current),
+                // Recent searches (;): Enter searches again, Ctrl+Enter opens what it found last time.
+                new RecentSearchProvider(searches, token => search?.ScopeFor(token), text => paster.Copy(text)),
+                new RecentSearchCommandProvider(searches),
                 // The first-run tip on top of the home screen (F1, Ctrl+K); using either key hides it for good.
                 new KeysTipSearchProvider(() => settingsStore.Current is { Home.KeysTip: true, Search.Providers.Keys: true },
                     () => _window?.KeysTipUsed()),
@@ -238,6 +244,10 @@ public partial class App
             clipboard.Configure(s.Search.Providers.Clipboard, s.Clipboard.KeepAfterRestart);
         });
         clipboard.Changed += _window.RefreshResults;
+        // A search that opened a result is remembered (RecentSearchProvider.Remember says when).
+        var engine = search;
+        actions.Committed += (item, where) => RecentSearchProvider.Remember(searches, item, where,
+            settingsStore.Current.Search.Providers.RecentSearches, _present?.PrivateView == true, engine.ScopeToken);
         plugins.ResultsChanged += _window.RefreshResults;
         plugins.PluginsChanged += _window.RefreshScopes;
         plugins.PluginsChanged += () => Dispatcher.BeginInvoke(() => _settingsWindow?.RefreshPlugins());

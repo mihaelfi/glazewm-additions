@@ -217,6 +217,7 @@ internal sealed class SettingsStore : IDisposable
         home.Recent = Math.Clamp(home.Recent, 0, HomeSettings.MaxRows);
         home.RecentlyOpened = Math.Clamp(home.RecentlyOpened, 0, HomeSettings.MaxRows);
         home.OpenWindows = Math.Clamp(home.OpenWindows, 0, HomeSettings.MaxOpenWindows);
+        home.RecentSearches = Math.Clamp(home.RecentSearches, 0, HomeSettings.MaxRows);
         home.HiddenRecent = (home.HiddenRecent ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase).TakeLast(HomeSettings.MaxHidden).ToList();
         home.Pinned = (home.Pinned ?? []).Where(p => p is not null && !string.IsNullOrWhiteSpace(p.Key))
@@ -231,6 +232,7 @@ internal sealed class SettingsStore : IDisposable
         foreach (var (get, set) in SectionSizes.ByKind.Values) set(sizes, Math.Clamp(get(sizes), 0, SectionSizes.Max));
         search.SectionOrder = SectionOrder.Clean(search.SectionOrder);
         search.FileMinLetters = Math.Clamp(search.FileMinLetters, 1, SearchSettings.MaxFileMinLetters);
+        search.RecentSearchesKeep = Math.Clamp(search.RecentSearchesKeep, 1, SearchHistory.MaxKeep);
         search.BuildFolders = BuildFolderRule.Clean(search.BuildFolders);
         search.RankAdjustments = RankAdjustments.Clean(search.RankAdjustments);
         // A template that isn't usable is kept as written (the user can fix it); the search falls back to the default.

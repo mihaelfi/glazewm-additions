@@ -42,6 +42,8 @@ internal static class Scopes
         new(SearchScope.Keys, "Keys", '!', "Search GlazeWM and launcher keys…", "keys", [ResultKind.Key], LooseHint: true),
         new(SearchScope.Clipboard, "Clipboard", '"', "Search clipboard history…", "clipboard", [ResultKind.Clipboard], LooseHint: true,
             Empty: "Nothing copied yet: text, images and files you copy show here"),
+        new(SearchScope.RecentSearches, "Recent searches", ';', "Search your recent searches…", "recent", [ResultKind.RecentSearch],
+            LooseHint: true, Empty: "No recent searches yet: what you type before opening a result shows here"),
     ];
 
     public static ScopeChip Chip(SearchScope scope) => List.First(s => s.Scope == scope);
@@ -142,6 +144,8 @@ internal static class Sections
         new(SectionOrder.Env, ResultKind.Env, "Environment variables", SearchScope.Env, [ProviderSwitches.EnvKey]),
         new(SectionOrder.Keys, ResultKind.Key, "Keys", SearchScope.Keys, [ProviderSwitches.KeysKey]),
         new(SectionOrder.Clipboard, ResultKind.Clipboard, "Clipboard", SearchScope.Clipboard, [ProviderSwitches.ClipboardKey]),
+        new(SectionOrder.RecentSearches, ResultKind.RecentSearch, "Recent searches", SearchScope.RecentSearches,
+            [ProviderSwitches.RecentSearchesKey]),
         new(SectionOrder.Calculator, ResultKind.Calculation, "Calculator", SearchScope.Calculator, [ProviderSwitches.CalculatorKey],
             MaxRows: 1, Ordered: false),
     ];

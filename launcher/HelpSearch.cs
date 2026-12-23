@@ -31,6 +31,7 @@ internal static class HelpSearch
         ResultKind.File or ResultKind.Path or ResultKind.Shortcut => ["file.location", "file.copy", "file.handler", "workspace.launch"],
         ResultKind.Tab or ResultKind.ExplorerTab or ResultKind.Favorite => ["tab.find", "workspace.launch", "search.alias"],
         ResultKind.Clipboard => ["clipboard.plain", "search.forget"],
+        ResultKind.RecentSearch => ["search.recent", "search.forget"],
         _ => ["window.move", "workspace.launch", "file.extension", "search.alias"],
     };
 

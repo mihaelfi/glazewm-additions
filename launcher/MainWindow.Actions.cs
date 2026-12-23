@@ -44,6 +44,7 @@ public partial class MainWindow
     private void OpenActions()
     {
         if (InActionMode) return;
+        _openAfterSearch = null;
         var actions = SelectedActions(out var item);
         if (item is null || actions.Count == 0) return;
         Explain("Open actions", new KeyChord(Key.K, ModifierKeys.Control));
@@ -309,6 +310,7 @@ public partial class MainWindow
     /// <paramref name="confirmed"/>: the result list's second Enter already confirmed it.</summary>
     private async Task Execute(ResultItem item, ResultAction action, ActionRow? row, bool confirmed = false)
     {
+        _openAfterSearch = null;
         if (action.IsInert) return;
         if (action.BrowseFolder is { } folder)
         {
@@ -413,6 +415,24 @@ public partial class MainWindow
     private (string Id, string Text)? _rowError;
     private DispatcherTimer? _rowErrorTimer;
 
+    /// <summary>Open again on a recent search: the result to run once the search shows it, and until when to wait for it
+    /// (a provider answering late, file search). Typing, another action or closing the launcher cancels it.</summary>
+    private (string Id, DateTime Until)? _openAfterSearch;
+    private static readonly TimeSpan OpenAfterSearchWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>Runs <see cref="_openAfterSearch"/>'s result once it's among the rows: selects it and presses Enter on it.</summary>
+    private void OpenAfterSearch()
+    {
+        if (_openAfterSearch is not { } pending || InActionMode || InHelp || Browsing) return;
+        if (DateTime.UtcNow > pending.Until) { _openAfterSearch = null; return; }
+        if (_rows.IndexOf(pending.Id) is not (>= 0 and var index)) return;
+        _openAfterSearch = null;
+        Results.SelectedIndex = index;
+        _selection.UserMoved();
+        Results.ScrollIntoView(Results.SelectedItem);
+        Dispatcher.BeginInvoke(() => { if (IsVisible) HandleEnter(ModifierKeys.None); });
+    }
+
     /// <summary>Shows a failed action's message on its result row, in the danger colour, for 4 s (from the action list,
     /// the results come back first).</summary>
     private void ShowRowError(string id, string text)
@@ -456,10 +476,19 @@ public partial class MainWindow
     /// it working), or rebuild the action list, whose rows may have changed (e.g. a removed alias).</summary>
     private void AfterKeepOpen(ResultAction action)
     {
-        if (action.ThenQuery is { } query)
+        if (action.ThenQuery is { } query && action.ThenScope is { } scope)
+        {
+            // A recent search run again: its scope (All when that's not offered now), its text, maybe its result.
+            CloseActions();
+            SetScope(_available.Contains(scope) ? scope : SearchScope.All, query);
+            _openAfterSearch = action.ThenOpen is { } id ? (id, DateTime.UtcNow + OpenAfterSearchWait) : null;
+            OpenAfterSearch();
+            return;
+        }
+        if (action.ThenQuery is { } then)
         {
             CloseActions();
-            SetQueryText(query);
+            SetQueryText(then);
             Refresh(keepSelection: false);
             return;
         }

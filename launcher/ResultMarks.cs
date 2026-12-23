@@ -8,7 +8,7 @@ internal enum ResultTarget
 {
     Other, App, Window, Tab, ExplorerTab, Favorite, Web, File, Folder, Path, Shortcut,
     Command, WindowsAction, Workspace, Project, WindowsSetting, LauncherSetting, Key,
-    Clipboard, Calculation, Env, Plugin, Help, Info
+    Clipboard, Calculation, Env, Plugin, Help, Info, RecentSearch
 }
 
 internal sealed record ResultMark(string Label, DrawingImage Icon)
@@ -30,6 +30,7 @@ internal sealed record ResultMark(string Label, DrawingImage Icon)
         ResultKind.Clipboard => ResultTarget.Clipboard,
         ResultKind.Calculation => ResultTarget.Calculation,
         ResultKind.Env => ResultTarget.Env,
+        ResultKind.RecentSearch => ResultTarget.RecentSearch,
         { } k when PluginKinds.IsPlugin(k) => ResultTarget.Plugin,
         _ => ResultTarget.Other
     };
@@ -89,7 +90,10 @@ internal sealed record ResultMark(string Label, DrawingImage Icon)
         [ResultTarget.Plugin] = Make("Plugin", Rose, "M3,0 H5 V3 H7 V0 H9 V3 H11 V5 H10 V7 L7,10 V12 H5 V10 L2,7 V5 H1 V3 H3 Z"),
         [ResultTarget.Help] = Make("Help", Blue,
             "M2,4 Q2,0 6,0 Q10,0 10,3 Q10,5 8,6 L7,7 V8 H5 V6 L7,4.5 Q9,2 6,2 Q4,2 4,4 Z M5,10 H7 V12 H5 Z"),
-        [ResultTarget.Info] = Make("Information", Ice, "M5,0 H7 V2 H5 Z M3,4 H7 V10 H9 V12 H3 V10 H5 V6 H3 Z")
+        [ResultTarget.Info] = Make("Information", Ice, "M5,0 H7 V2 H5 Z M3,4 H7 V10 H9 V12 H3 V10 H5 V6 H3 Z"),
+        // A clock face (a ring with hands): a search typed before.
+        [ResultTarget.RecentSearch] = Make("Recent search", Peach,
+            "M6,0 A6,6 0 0 1 6,12 A6,6 0 0 1 6,0 Z M6,1.5 A4.5,4.5 0 0 1 6,10.5 A4.5,4.5 0 0 1 6,1.5 Z M5.25,3 H6.75 V5.6 L8.6,7.4 7.5,8.5 5.25,6.25 Z")
     };
 
     internal static ResultMark? For(ResultTarget target) => Marks.GetValueOrDefault(target);

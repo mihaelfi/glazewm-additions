@@ -226,7 +226,7 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   an empty query lists all of the recent ones (up to 40). GlazeIndex's `recent` request isn't used for this: the files that
   change most are app data (Steam manifests, torrent state, saves, build output), not what you opened.
 - **Recognizing results.** Hover the small shape beside a subtitle to see the category name. Each of the
-  23 categories has its own shape. The mark follows the result into Top hit and stays visible when Ctrl
+  24 categories has its own shape. The mark follows the result into Top hit and stays visible when Ctrl
   replaces the main icons with numbers. Apps have a purple grid and a full-size icon. Specific windows
   have a blue frame around the app icon and a window mark. Browser tabs have a mint tab, Explorer tabs
   a gold outlined tab, and closed page aliases a globe. Browser and profile badges stay in place.
@@ -255,8 +255,8 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   Only each section's best few are kept while ranking (not a full sort of every match), which keeps a one-letter query
   with thousands of matches fast.
 - **Scopes and prefixes:** a chip strip under the search box: All · Apps `.` · Windows `<` · Tabs `^` · Files `?` · Env `%` ·
-  Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
-  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them). Typing a prefix first in the All scope
+  Commands `>` · Settings `$` · Calculator `=` · Keys `!` · Clipboard `"` · Recent searches `;` (PowerToys Run's keywords where they fit, `$` and `=` included; `>` lists commands, as in VS Code; `^` for tabs, which PowerToys
+  lacks; `!` for the keyboard-shortcut cheat sheet; `"` for clipboard history, as in "quoted" text; `%` for environment variables, as Win+R writes them; `;` for recent searches, since PowerToys' `!!` can't be one). Typing a prefix first in the All scope
   switches to it and the character leaves the box; Ctrl+Tab / Ctrl+Shift+Tab cycle the chips; a click
   on a chip works too; Backspace in an empty box returns to All; opening the launcher starts in All. **When the chips don't
   fit** (plugin chips added), the row scrolls sideways (`ChipScroll.cs`, `MainWindow.Scopes.cs`): the mouse wheel over it
@@ -268,7 +268,8 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
   apps, all commands, all windows and tabs; Files lists recent files, the known folders and every shortcut). The Files scope asks the index
   for 60 results instead of 12. In a scope a typed `.` is literal, so `?.gitignore` searches files for `.gitignore`; a
   `?` right after the Files prefix is web search (below). Reserved for later providers, with PowerToys' meanings: `_`
-  Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys.)
+  Terminal profiles, `{` VS Code workspaces. (`!!`, PowerToys' history, can't be a prefix now: `!` opens Keys; recent
+  searches are `;`.)
 - **Web search `??`** (`search.providers.webSearch`, on: it shows only after `??`; `WebSearchProvider.cs`): as in
   PowerToys Run. The first `?` picks Files, the second makes the rest a web search: one pinned row, "Search the web for
   “words”" (`www.bing.com · opens in your browser`); Enter opens `search.webSearchUrl` (Bing by default, `{query}` replaced
@@ -576,6 +577,33 @@ version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
     clipboard and copies its bytes (Office renders HTML and RTF only when asked, which can take a while for a big
     selection); hashing, compressing, PNG encoding,
     thumbnails and writes happen on the history's writer thread (see How it works, Clipboard history store).
+- **Recent searches (the `;` scope;** `search.providers.recentSearches`, on by default; `RecentSearchProvider.cs`, design
+  agreed with the user 2026-12-23): what you typed before opening a result, so you can find a search and run it again.
+  - **What's recorded:** only a typed search that led to a result action that worked and counts as a pick (the same point
+    the learned order records one, `Actions.Commit`): not the home screen, a bare `@N`, the `#` list, folder browsing, the
+    workspace picker, an action that failed or was declined, or a NoUsage action (Close, Copy path, Open file location,
+    the calculator's copy). The box's text as typed is kept (`*` and `@N` included; the prefix is the chip) with its
+    scope, the result it opened and its title, when and how often. **Never recorded:** searches in the Clipboard (`"`)
+    and Env (`%`) scopes and in `;` itself, a clipboard entry, calculation or variable an alias found in All, private
+    browser results and results without a usable profile (`NoHistory`), anything while Present mode's Private launcher
+    view is on, and anything while the switch is off.
+  - **The same search again** (case and spacing aside, in the same scope) is one entry: it moves to the top, counts once
+    more and remembers the result it opened this time. The newest `search.recentSearchesKeep` (200) are kept.
+  - **The list:** an empty `;` lists them newest first; typing matches the search's text, or the title of the result it
+    opened (`notepad` finds `np`), newer ones winning a tie. A row shows the text and `Files · report.docx · 3× · 5 min
+    ago` (its scope, the result it opened last, how often, when), with a clock mark. Not in All unless
+    `search.sectionSizes.recentSearches` is above 0, and not on the home screen unless `home.recentSearches` is.
+  - **Enter searches again:** the launcher switches to the search's scope (All when that scope isn't offered now, e.g. a
+    plugin that's gone) and puts the text back in the box, caret at the end. **Ctrl+Enter** (Open *result* again) does
+    the same, then runs the result it opened last time once that search shows it (by its ID, waiting up to 3 s for late
+    providers; typing or closing cancels; if it never shows, the search stays on screen). That pick is recorded again.
+    Ctrl+K: Copy search text, **Remove from recent searches** (Ctrl+Delete), Clear recent searches (↵ twice). Until Open
+    again is first used, the footer's hint says "Ctrl+↵ opens what this search found last time" (`Hints.OpenAgain`).
+  - **Clear:** "Clear recent searches" under `>` and in a row's Ctrl+K (↵ twice), or Settings › Search & ranking ›
+    Recent searches › Clear recent searches… Erase ranking history doesn't touch them, nor they it.
+  - **Stored** in `search-history.db` in the data folder (SQLite, readable by this Windows account only like
+    `clipboard.db`, deleted rows overwritten with `secure_delete` and the WAL checkpointed after each delete), read once at start and written in the background.
+    Turning the switch off stops recording and hides the chip; the history stays until cleared. Not encrypted.
 - **Plugins** (other programs' results; the protocol is [`plugins.md`](plugins.md)): a plugin running inside another app
   (a VS Code extension) connects to the pipe `\\.\pipe\GlazeLauncher.Plugins`; a script or CLI tool is described by a
   manifest in `%LOCALAPPDATA%\GlazeLauncher\plugins\` (`*.json` or `<folder>\plugin.json`, watched) and started on demand
@@ -1041,6 +1069,7 @@ submenu without a summary hint, such as Open shell ›, its rows' shortcuts).
 | Go to workspace | Switch to the workspace (↵) |
 | Key (the `!` cheat sheet) | GlazeWM binding: Run (↵, its commands as written) · Copy keys · Copy command. Launcher key: nothing to run · Copy keys |
 | Clipboard entry (`"`) | Paste (↵, into the window that was in front) · Copy only (Shift+↵) · for a Rich entry: Paste as plain text (Ctrl+Shift+↵; Shift: Copy as plain text) and Copy as plain text, swapped with Paste / Copy (as "Paste with formatting" / "Copy with formatting") by `clipboard.pastePlainByDefault` · Keep (never removed by the limits) / Stop keeping · Delete entry (Ctrl+Delete, the launcher stays open) · Clear clipboard history: last hour / last day / all (↵ twice; kept entries stay) |
+| Recent search (`;`) | Search again (↵: its scope and text back in the box) · Open *result* again (Ctrl+↵, when it opened one: searches again and runs the same result once it shows, within 3 s) · Copy search text · Remove from recent searches (Ctrl+Delete, the launcher stays open) · Clear recent searches (↵ twice). Nothing is recorded in the usage store |
 | Plugin item | The plugin's actions for its type (its default on ↵; shortcuts it declares: Ctrl+↵, Shift+↵, Ctrl+Shift+↵, Ctrl+Delete, Ctrl+Backspace, Ctrl+letter except K J N P), then the built-ins of the type's base it offers: `path` as an indexed file or folder (Open, Open file location, Open with ›, Run as administrator, Open shell ›, Copy path), `url` (Open, Copy URL), `window` (as a window result), `text` (Paste, Copy only) · aliases. A plugin shortcut wins over a built-in's on the same keys |
 
 - **Chords every kind shares** (`Chords`, added by `SearchEngine.ActionsFor` where the result doesn't use the chord
@@ -1267,6 +1296,8 @@ described below.
 - `actions.consistent` (default `false`): one meaning per chord on every kind of result and one Ctrl+K order (see Result
   actions, "Consistent shortcuts"). Off: each kind keeps its own Ctrl+↵ and order, as before.
 - `home.keysTip` (default `true`): the first-run tip on top of the home screen; turned off once F1 or Ctrl+K is used.
+- `home.recentSearches` (default `0`, 0–20): a "Recent searches" section on the home screen (after Recently opened, its
+  header says `; for all`), newest first. 0: they show only after `;`.
 - `home.pinned` (default `[]`): results pinned to the home screen, in order, each `{ "key": "<usage key>", "title": "…" }`
   (the title shows while the result isn't there); up to 20, a repeated key dropped.
 - `home.hints` (default on), `home.seenHints` (used hint IDs) and `home.hintDays` (last use by day number).
@@ -1390,7 +1421,9 @@ described below.
   and classic tools (default on; behind `$`; off hides the Settings chip and stops the policy check on open). `calculator`
   the calculator (default on; behind `=`; off hides the chip and the row in All). `paths` typed paths (default on; in All
   and behind `?`). `env` environment variables and folders (default on; behind `%`; off hides the Env chip, and a typed
-  `%` is then plain text, so `%appdata%\Code` in All is a typed path).
+  `%` is then plain text, so `%appdata%\Code` in All is a typed path). `recentSearches` recent searches (default on;
+  behind `;`, plus "Clear recent searches" under `>`; off stops recording and hides the chip, and keeps the history until
+  it's cleared).
   A later provider gets its switch the same way: a property, a key and one `ProviderSwitches.ByKey` row, the switch in
   its section's row of `Sections.All` (`Sections.cs`), and one row on the Search & ranking page (its title and description; the
   prefix and the rows field come from the table).
@@ -1403,10 +1436,12 @@ described below.
   **0 by default** (keyword-only: keys show only after `!`); `clipboard` the "Clipboard" section, last, **0 by default**
   (copied text shows only after `"`); `calculator` the calculator's row pinned on top of All for typed math, **1 by
   default** (it's one row; any size above 0 shows it, the Search & ranking page offers 0–1), 0 = only after `=`; `paths` the "Paths"
-  section (typed paths), first, 6; `env` the "Environment variables" section, after Files, **0 by default** (only after `%`).
+  section (typed paths), first, 6; `env` the "Environment variables" section, after Files, **0 by default** (only after `%`);
+  `recentSearches` the "Recent searches" section, after Clipboard, **0 by default** (only after `;`).
+- `search.recentSearchesKeep` (default `200`, 1–1000): how many recent searches are kept (the newest).
 - `search.sectionOrder` (absent by default = the built-in order, plugin searches after it): the order of the sections in
   All, as keys: `paths`, `windows`, `apps`, `shortcuts`, `tabs`, `favorites`, `explorerTabs`, `commands`, `settings`, `files`,
-  `env`, `keys`, `clipboard`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
+  `env`, `keys`, `clipboard`, `recentSearches`, and `plugin:<plugin id>:<search id>` for a plugin search (`SectionOrder` in `Settings.cs`). Only the
   sections move: the top hit is still the best match from any section, the calculator's row stays on top, and the scope
   chips keep their order. A built-in section missing from the list goes back after the one it follows by default; a plugin
   search not in the list goes at the end; a saved plugin search that isn't connected keeps its place. Built-in names are
@@ -1476,7 +1511,8 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   combination says why and keeps waiting), Reset to Alt+Space, and a status line (what opens the launcher, or that another
   program holds the keys and the old hotkey stays). Open through GlazeWM: the binding-mode name (`glazeSignalMode`; saved
   on leaving the field or Enter, trimmed; empty turns it off).
-- **Home screen:** Rows: the three row counts (`home.recent`, `home.recentlyOpened`, `home.openWindows`) and "Favorites in
+- **Home screen:** Rows: the four row counts (`home.recent`, `home.recentlyOpened`, `home.openWindows`,
+  `home.recentSearches`) and "Favorites in
   Recent" (`home.favorites`); Keys tip: "Show the tip on top of the home screen" (`home.keysTip`).
 - **Appearance:** Launcher window: the width (`windowWidth`). Focus border: "Draw a border around the focused window"
   (`focusBorder.enabled`), its thickness and corner radius, and its colour: a field with a swatch showing the colour in use
@@ -1489,10 +1525,11 @@ Without a page (Ctrl+, or the "Launcher settings" command) the window opens on G
   every result" (`actions.consistent`).
 - **Search & ranking:** one row per provider (Apps, Open windows, Browser tabs, Browser favorites, Explorer tabs, Known
   folders, Files and folders, Shortcut folders, Typed paths, Environment variables, Commands, Windows actions, Windows
-  Settings, Calculator, Keyboard shortcuts, Web search, Clipboard history) with its switch, its rows in All (Known folders
+  Settings, Calculator, Keyboard shortcuts, Web search, Clipboard history, Recent searches) with its switch, its rows in All (Known folders
   and Web search share the Files row, Windows actions the Commands row) and its prefix (`??` for Web search). Order in All (`search.sectionOrder`): every section in its current order (built-in ones, then each plugin search with its
   plugin's name), each with its rows in All, "0 rows: not in All", "off", "plugin off" or "not connected", and its prefix as
   a tag; Move up / Move down (or Alt+↑ / Alt+↓ in the list) save at once, Reset to default clears the setting.
+  Recent searches: how many are kept (`search.recentSearchesKeep`), how many there are, and Clear recent searches… (asks first).
   Ranking: "Combine duplicates in All" (`search.combineDuplicates`, off), "Open windows first" (`search.openWindowsFirst`), "Learn from what I pick" (`search.learnFromPicks`), "Rank
   files in dependency and build folders lower" (`search.demoteBuildFolders`) with its folder names (`search.buildFolders`;
   comma-separated, saved on leaving the field or Enter; Default puts the list back), **Ranking adjustments**
@@ -1682,6 +1719,8 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 | `ClipboardListener.cs` | `AddClipboardFormatListener` on the launcher window; `WM_CLIPBOARDUPDATE` only wakes the reader thread, which opens the clipboard (`OpenClipboard(NULL)`, retrying while another program holds it), skips the private formats and `excludedApps`, reads `CF_HDROP` (`DragQueryFile`), else `CF_UNICODETEXT` (with `HTML Format` and `Rich Text Format` up to 8 MB each when `richText` is on), else the `PNG` format or `CF_DIB` as raw bytes, and the owner's program name |
 | `ClipboardPaster.cs` | `ClipboardPaster` (set the clipboard, wait for the previous window, Ctrl+V) with the test seams `IClipboardWriter` (text; text with HTML and RTF in one data object, the bytes as read; image: bitmap + `PNG`, files: drop list + `Preferred DropEffect` copy) and `IPasteInput` (`Win32PasteInput`: `SendInput`) |
 | `ClipboardSearchProvider.cs` | Clipboard entries as results (the `"` scope): the cache matched at once, then the database's hits for the same query (checked again if they're for an earlier one); matching anywhere (no subsequence), images and files by their search text; the one-line title and snippet, the subtitle, thumbnails (decoded once, a few hundred kept), the Pinned and Rich badges; pinned first then newest for an empty `"`; actions (Paste, Copy only, Pin / Unpin, Delete entry, the clears). `ClipboardCommandProvider`: the three "Clear clipboard history" commands under `>` (Commands), on the same switch |
+| `SearchHistory.cs` | Recent searches' store: `search-history.db` (SQLite, WAL, `secure_delete`, a `wal_checkpoint(TRUNCATE)` after deletes, `PrivateAcl`), read once at start into a newest-first list replaced on each change; record (the same normalized text and scope moves to the top), trim to `search.recentSearchesKeep`, delete, clear; writes queued in order on a background task. `ScopeToken`: a built-in scope by name, a plugin search by its key |
+| `RecentSearchProvider.cs` | Recent searches as results (the `;` scope): newest first for an empty `;` (and the home section), matching the text or the opened result's title; the row's actions (Search again, Open again with `ResultAction.ThenScope` / `ThenOpen`, Copy, Remove, Clear). `Remember` decides what's recorded after `Actions.Committed`. `RecentSearchCommandProvider`: "Clear recent searches" under `>` |
 | `PluginProtocol.cs` | The plugin protocol's data ([`plugins.md`](plugins.md)), parsed and checked without I/O: declarations (searches, types, actions, allowed shortcuts and prefixes, base types and their built-in ids), items (lengths cut, invalid ones dropped one by one, paths and URL schemes checked), window references, manifests |
 | `PluginConnection.cs` | JSON-RPC 2.0, one compact message per line, over a pipe or a process's stdin/stdout: a reader task handing messages over in order, requests with timeouts and `$/cancelRequest`, replies, and closing on an over-size line (8 MiB), 10 bad lines a minute, or a write that doesn't get through in 5 s |
 | `PluginHost.cs`, `PluginHost.Stdio.cs` | The plugin host: the pipe `GlazeLauncher.Plugins` (this user only, network denied, up to 32 connections), `initialize` within 5 s (declaration checked, merged with a manifest for stdio), instances per plugin id, pushed lists applied at most every 100 ms, query and invoke requests (invoke waits 1.5 s; errors become `ActionFailedException`, -32002 hides the item), `preview` requests (3 s, cancellable), the processes whose built-in rows a connected plugin supersedes (`SupersededProcesses`, read by `BrowserTabSearchProvider`), the providers (prefixes by plugin id, settings overrides), switches (`setEnabled`), statuses for Settings and the `plugins` pipe command; in `PluginHost.Stdio.cs`, the manifest folder (scan, watcher, last good version) and `PluginRunner` (start without a shell in a job object, stderr to the log, idle stop, 3 crashes in 10 min stop it). `JobObject` ends stdio plugins with the launcher |
@@ -2013,6 +2052,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `HousekeepingTests.cs` | The log rolling over past its size limit (faded usage scores: `SmartRankingTests`) |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results; Open Recycle Bin (its contents, `trash`, before Empty for "recycle bin"), UEFI firmware settings (only with UEFI, `bios`, a second Enter, usage saved first), Lock and turn off screen (focus back, at once) |
 | `ClipboardHistoryTests.cs` | Clipboard history with a fake clipboard and keyboard (nothing real is read, written or typed; synthetic text and images; a real SQLite database in a temp folder): the same content to the top keeping its source; private / blank / too-long text and excluded apps never kept; long text kept whole, its start in memory; optional count and age limits sparing pinned entries; settings defaults, clamping and the older keys dropped; switch off deletes the database and images; kept across a restart, or deleted at quit and start; the older `clipboard.dat` imported once (broken: skipped) and deleted; the size cap removes the oldest unpinned entries and their image files; clearing a range or all keeps pinned ones; older entries and deep matches found through the index (not under 3 letters, strict word order, `*`), arriving through `Changed`; images stored as PNG with a thumbnail, the same picture as a DIB deduplicated, found by word, size, program and date; images and files off, a huge or broken image skipped; copied files listed and pasted as files; matching, titles, subtitles and age; the engine (pinned then newest, Pinned badge, not in All at size 0, a section at size 1, the chip); Paste, Copy only (long text and images read from disk; a missing image file forgets the entry), nothing typed when the window is gone; Pin, Ctrl+Delete; the three clears need a second Enter (inert when empty, no usage from an entry's list); rich text: HTML and RTF stored compressed and counted, pasted with the text, the Rich badge, a plain copy of the same text dropping them and a rich one bringing them back, wrapper-only HTML / an oversize format / an excluded app / `richText` off keeping text only, deletes and clears removing them, a version 1 database upgraded with its rows, the wrapper check, CF_HTML offsets and compression; the preview: rows' content previews (equal for the same entry, the timing), long text's first 200 lines read past the cached start with the footer, a long line's character footer, code detection, image / files / RTF / HTML-only previews and a missing image file, the shape; paste as plain text: Ctrl+Shift+Enter and its copy put only the text, plain entries get no extra actions, `pastePlainByDefault` swapping Enter and Ctrl+Shift+Enter; `preview.wrap` (default, the shape with it off); Copy / Paste selection only while that entry's preview has a selection (Ctrl+C on it, kept under `actions.consistent`); an image's View large on Ctrl+Enter (kept under `actions.consistent`, the full image loaded), none on text |
+| `RecentSearchTests.cs` | Recent searches: the same search again moves to the top (case, spacing; another scope is another), the newest kept, delete and clear, kept across a restart in its own file; what's recorded (the box text and scope) and what isn't (off, Private view, no pick, an empty or `@N`-only box, Clipboard / Env / `;` scopes, `NoHistory`, a private kind); the scope newest first, matching the text or the opened result, not in All or on the home screen until given rows, the home header; the switch hiding the chip and the clear command; the actions (Search again with its scope, Open again, a gone plugin scope falling back to All, Remove, Clear needing a second Enter); scope tokens |
 | `PreviewTextTests.cs` | The clipboard preview's text: lines with their own breaks and a selection across them copying the exact characters, word and line at a point, highlight ranges by the clipboard search's rules (phrase, else each word, the cap), runs across a line and merged overlaps; the image view's zoom: fit (shrink only, DPI-aware actual size, percent), zoom around a point, pan bounded at the edges, centring, the scale limits |
 | `ClipboardPerfTests.cs` | Startup, adding and every keystroke (the in-memory part and the index part) with 10,000 texts and 200 images, or 100,000 and 2,000 with `GLAZE_CLIPBOARD_BENCH=full`; prints p50 / p95 and the slowest index searches (see How it works, Clipboard history speed); generous bounds |
 | `PluginTests.cs` | Plugins with a fake plugin on a real pipe of its own (`FakePlugin`): declaration parsing and its warnings, refused declarations, items checked one by one (device paths, URL schemes, lengths, the limit), allowed shortcuts; the connection (CRLF, BOM, 10 bad lines, an over-size line, a request timing out and cancelling); the host (connect, push, search like any provider, its chip, prefix and section, own scope in the plugin's order, disconnect removes it all; keywords and no loose matches in All; instances merged with their names, shared searches once; actions: default first, the plugin's shortcut over a built-in's, `actions` narrowing; invoke success with its params, errors with the plugin's message, a gone item hidden, no answer = go on after 1.5 s; query mode answered late, in the plugin's order, "Show more", too short for All, a loose query sent without the `*` and with `loose`, the text sent as typed with its case; switched off and on; prefix conflicts and the user's override; misbehaving plugins disconnected; bursts of lists applied at most every 100 ms); manifests; and the sample stdio plugin in `docs/plugins/projects` run from its manifest through PowerShell 7 (skipped without `pwsh.exe`). Previews and superseding: `supersedes` needs `plugin.pid` and only names `browserTabs`; the `preview` hint; `preview` replies (JPEG and PNG, no picture, another type, bad base64, bytes that aren't the type, too large); `PreviewAsync` asks the instance with the item's id, data, width and visibility, and is cancelled with `$/cancelRequest`; superseding lasts while the plugin is connected and switched on; malformed messages: a truncated line (one bad line) and a frame cut off by the end (dropped), a whole line over the limit arriving at once, an id or method of the wrong type (Invalid Request, never a notification), error replies that are a string or have a non-number code, a reply twice or to nothing, a string `protocolVersion`, `initialize` twice, wrong-typed `results/set` params and items, and one bad item (a non-number highlight, a duplicate id, a non-string title) dropping only itself; a saved page alias finds the extension's tab after it connects, without a second "not open" row, and falls back without an address (R5); capabilities (W3): agreed only with a plugin that asks, at the lower version, unknown ones left out; `item/activated` once per listed item in sequence order, waiting once for a list that comes later, never stale, private, of another profile, malformed or of an unknown version, cut at 20 a second, none after a disconnect; `outcome` closed and refused fail the action only with `focusAck`; identity keys only with the capability and never for a private item; project folders from `initialize` and `project/set`; an editor tab's file as an open destination |
@@ -2067,6 +2107,11 @@ Growing the vocabulary needs new labeled dev phrasings (never the holdout lines)
 own words (P4); a meaning-based matcher is X1. The Check by hand list in the backlog has the live checks.
 
 ## Known issues
+
+Recent searches (2026-12-23) are checked through the pipe only (backlog, Check by hand). Open again finds the result by
+its ID: a window's or tab's ID changes when it's reopened, so then only the search shows (Enter runs it by hand). A
+search recorded in a plugin's scope comes back in All once that plugin is gone. The history isn't encrypted (like
+`clipboard.db`, only this account can read it).
 
 Subtitle highlights for files found through their folders (2026-12-23) are checked through the pipe only (backlog, Check
 by hand). A long path is cut with "…" on the right, so a word marked near its end may be out of sight. GlazeIndex doesn't
@@ -2330,6 +2375,20 @@ One entry per day, newest first. What each change touched, how it was checked an
 and in the git history of this file (`git log -p -- docs/launcher.md`).
 
 ### 2026-12-23
+- **Recent searches (`;`)** (the user's idea: look up and re-run recent searches; design questions answered 2026-12-23:
+  only searches that opened a result, Enter re-runs, `;`, keep 200, scope only by default, recording on, never in the
+  Clipboard and Env scopes, ↑ unchanged). New `SearchHistory.cs` (the store, `search-history.db`) and
+  `RecentSearchProvider.cs` (the scope, its actions, `Remember`, the clear command); `Search.cs` (`ResultKind.RecentSearch`,
+  `SearchScope.RecentSearches`, `ScopeToken` / `ScopeFor`, the home section's own size and `; for all` header),
+  `Sections.cs` (chip and section), `SearchSettings.cs` / `Settings.cs` / `SettingsStore.cs` (`search.providers.recentSearches`,
+  `search.sectionSizes.recentSearches`, `search.recentSearchesKeep`, `home.recentSearches`), `Actions.cs`
+  (`Committed`), `UsageStore.cs` (`PickContext.Box`, the box text, never stored in `ranking.db`), `ResultActions.cs`
+  (`ThenScope`, `ThenOpen`), `MainWindow.*` (re-run in a scope, Open again waiting up to 3 s for the result),
+  `RankingMath.cs` (the scope and kind are private to ranking), `ResultMarks.cs` (a clock mark), `PluginProtocol.cs`
+  (`;` taken), `FeatureCatalog.cs` / `HelpSearch.cs` / `FeatureMatcher.cs` (Help: "Search again"), the settings window
+  (Home screen rows, Search & ranking's provider row, kept count and Clear) and `SettingsIndex.cs`, `Hints.cs` (the Open
+  again hint), `App*.cs` (wiring).
+  Tests: `RecentSearchTests.cs` (10) and the scope, section, footer and catalog tests updated.
 - **Subtitle highlights for files found through their folders** (the user: `base acti .bat` found `Start-Activator.bat`
   because "base" is in its folder, but only the title was highlighted). Audited every provider: those that match text in
   the subtitle already marked it (`SubtitleMatchStart`); the gap was GlazeIndex results, whose title marks

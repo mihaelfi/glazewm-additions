@@ -34,6 +34,8 @@ public partial class SettingsWindow : Window
     private readonly PluginHost? _plugins;
     /// <summary>The learned order (Search &amp; ranking's Reset button and counts); null in tests.</summary>
     private readonly UsageStore? _usage;
+    /// <summary>Recent searches (Search &amp; ranking's count and Clear button); null in tests.</summary>
+    private readonly SearchHistory? _searches;
     /// <summary>The hotkey field waiting for new keys, if any.</summary>
     private TextBox? _capturing;
     private IndexClient _index = new(); // its own back-off: a new one on Refresh retries at once
@@ -42,9 +44,11 @@ public partial class SettingsWindow : Window
     private bool _indexLoaded;
 
     internal SettingsWindow(SettingsStore settings, AliasBook aliases, HotkeyService hotkey, HotkeyService keysHotkey,
-        PluginHost? plugins = null, ClipboardHistory? clipboard = null, PresentMode? present = null, UsageStore? usage = null)
+        PluginHost? plugins = null, ClipboardHistory? clipboard = null, PresentMode? present = null, UsageStore? usage = null,
+        SearchHistory? searches = null)
     {
         _usage = usage;
+        _searches = searches;
         _clipboard = clipboard;
         _present = present;
         _settings = settings;
@@ -67,10 +71,13 @@ public partial class SettingsWindow : Window
         if (_usage is not null) _usage.SaveStatusChanged += rankingStatus;
         Action clipboardUsage = () => Dispatcher.BeginInvoke(ShowClipboardUsage);
         if (_clipboard is not null) _clipboard.Changed += clipboardUsage;
+        Action searchesCount = () => Dispatcher.BeginInvoke(ShowRecentSearches);
+        if (_searches is not null) _searches.Changed += searchesCount;
         Closed += (_, _) =>
         {
             if (_usage is not null) _usage.SaveStatusChanged -= rankingStatus;
             if (_clipboard is not null) _clipboard.Changed -= clipboardUsage;
+            if (_searches is not null) _searches.Changed -= searchesCount;
             _settings.Changed -= OnSettingsChanged;
             _hotkey.StatusChanged -= hotkeyStatus;
             _keysHotkey.StatusChanged -= keysHotkeyStatus;

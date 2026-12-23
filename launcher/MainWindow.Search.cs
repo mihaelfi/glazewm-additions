@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         Placeholder.Visibility = QueryBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_settingText) return;
+        _openAfterSearch = null;
         // Help searches the feature catalog; "#", "??" and the prefixes are just characters there.
         if (InHelp) { RenderHelp(); return; }
         // "#" typed first in All: the actions of the window that was in front (FrontWindow.cs).
@@ -93,8 +94,9 @@ public partial class MainWindow
         int rank = 1;
         for (int i = 0; i < index; i++)
             if (NumberedResults.IsPick(rows[i])) rank++;
-        var text = Query.Parse(InActionMode ? _savedQuery : QueryBox.Text, allowFree: AllowsFreeWorkspace).Text;
-        return _rankingSession.Pick(text, _scope, item, rank, _search.LastCandidates);
+        var box = InActionMode ? _savedQuery : QueryBox.Text;
+        var text = Query.Parse(box, allowFree: AllowsFreeWorkspace).Text;
+        return _rankingSession.Pick(text, _scope, item, rank, _search.LastCandidates) with { Box = box };
     }
 
     private void Refresh(bool keepSelection)
@@ -172,6 +174,7 @@ public partial class MainWindow
         else
             ShowTarget("GlazeWM offline", TargetStyle.Plain);
         UpdateFooter();
+        if (_openAfterSearch is not null) OpenAfterSearch();
     }
 
     private enum TargetStyle { Plain, Current, Target }

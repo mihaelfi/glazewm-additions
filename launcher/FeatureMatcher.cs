@@ -497,6 +497,7 @@ internal sealed class FeatureMatcher
         ResultKind.File or ResultKind.Path or ResultKind.Shortcut => feature.Category == FeatureCategory.Files,
         ResultKind.Tab or ResultKind.ExplorerTab or ResultKind.Favorite => feature.Category == FeatureCategory.Browser,
         ResultKind.Clipboard => feature.Category == FeatureCategory.Clipboard,
+        ResultKind.RecentSearch => feature.Id == "search.recent",
         _ => false,
     };
 }

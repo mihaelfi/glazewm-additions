@@ -66,9 +66,11 @@ internal static class Ranking
 
     /// <summary>Kinds whose picks are never learned for a query nor logged: what was copied, computed or stored in a
     /// variable (and what was typed to find it) stays out of the files.</summary>
-    public static bool IsPrivate(ResultKind kind) => kind is ResultKind.Clipboard or ResultKind.Calculation or ResultKind.Env;
+    public static bool IsPrivate(ResultKind kind) =>
+        kind is ResultKind.Clipboard or ResultKind.Calculation or ResultKind.Env or ResultKind.RecentSearch;
 
-    public static bool IsPrivate(SearchScope scope) => scope is SearchScope.Clipboard or SearchScope.Calculator or SearchScope.Env;
+    public static bool IsPrivate(SearchScope scope) =>
+        scope is SearchScope.Clipboard or SearchScope.Calculator or SearchScope.Env or SearchScope.RecentSearches;
 
     /// <summary>Half-life of an item's score by its kind: steady things (apps, commands) are remembered for weeks, files
     /// for two, windows and tabs (their titles keep changing) for two days, with their group behind them.</summary>

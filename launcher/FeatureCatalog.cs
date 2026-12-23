@@ -275,6 +275,14 @@ internal static class FeatureCatalog
         {
             Intent = I("find open expand", "variable environment appdata temp", "system", "environment variable|temp folder"),
         },
+        F("search.recent", "Search again", "Find a recent search and run it again, or open what it found",
+            FeatureCategory.Search, "recent searches history previous earlier typed query again repeat last", "; then a word | ; then Ctrl+Enter",
+            "scope.;", new FeatureRoute.Scope(SearchScope.RecentSearches), "recentSearch.again", FeatureRisk.Private,
+            Scope(SearchScope.RecentSearches, "Recent searches")) with
+        {
+            Intent = I("repeat find show list run", "search query", "recent previous earlier last again before",
+                "recent searches|previous search|search again|what i searched|last search|searched before"),
+        },
 
         // ---- files ----
         F("file.find", "Find a file or folder", "Search every file on the internal drives", FeatureCategory.Files,

@@ -314,6 +314,7 @@ public partial class MainWindow : Window
     {
         if (_hiding || !IsVisible) return;
         _rankingSession.Reset();
+        _openAfterSearch = null;
         ShowResultNumbers(false);
         _hiding = true;
         Log.Info($"hidden ({reason})");

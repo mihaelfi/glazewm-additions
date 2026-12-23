@@ -71,6 +71,7 @@ internal static class SettingsIndex
         new("HomeRecentBox", ["home.recent"], "Recent rows", "rows recent frecency most used empty"),
         new("HomeOpenedBox", ["home.recentlyOpened"], "Recently opened rows", "rows recent files recently opened documents"),
         new("HomeWindowsBox", ["home.openWindows"], "Home window rows", "rows window switcher alt+tab"),
+        new("HomeSearchesBox", ["home.recentSearches"], "Home recent searches rows|recent searches on home", "rows recent searches history typed queries ;"),
         new("HomeFavorites", ["home.favorites"], "Home favorites", "bookmarks favourites recent",
             IsOn: s => s.Home.Favorites, Description: "Show favorites on the home screen"),
         new("HomeKeysTip", ["home.keysTip"], "First run tip|keys tip", "tip hint help f1 ctrl+k first run",
@@ -105,6 +106,8 @@ internal static class SettingsIndex
         // Search & ranking
         new("ProviderGrid", ["search.providers", "search.sectionSizes"], "Search providers|providers|search sources", "providers sources switch on off rows in all size prefix scope", "What the launcher searches"),
         new("SectionOrderList", ["search.sectionOrder"], "Section order|search order", "section order sort arrange move up down", "Order of the sections in All"),
+        new("RecentSearchesKeepBox", ["search.recentSearchesKeep"], "Recent searches kept|search history size", "recent searches history keep how many limit typed queries ;"),
+        new("RecentSearchesClear", [], "Clear recent searches|clear search history|forget searches", "recent searches history clear delete forget privacy typed queries ;", "Clear recent searches"),
         new("OpenWindowsFirst", ["search.openWindowsFirst"], "Open windows first", "ranking rank windows first order",
             IsOn: s => s.Search.OpenWindowsFirst, Description: "Give open windows priority in search results"),
         new("RefreshStatistics", [], "Ranking statistics|ranking stats|ranking report|search statistics|search stats|search accuracy",
@@ -276,6 +279,7 @@ internal static class SettingsIndex
         (ProviderSwitches.KeysKey, "Keyboard shortcuts", "GlazeWM's keybindings (from its config.yaml) and the launcher's keys; Enter runs a GlazeWM binding. 0 rows = only after !"),
         (ProviderSwitches.WebSearchKey, "Web search", "?? then words: Enter searches the web in your default browser, with the address below. Nothing is sent until Enter"),
         (ProviderSwitches.ClipboardKey, "Clipboard history", "Text, images and files you copy (more on the Clipboard page); Enter pastes into the window you were in. Off deletes the history. 0 rows = only after \""),
+        (ProviderSwitches.RecentSearchesKey, "Recent searches", "What you typed before opening a result; Enter searches it again, Ctrl+Enter opens what it found. Off stops recording (Clear below deletes them). 0 rows = only after ;"),
     ];
 
     /// <summary>Named controls on the pages that aren't a setting of their own: parts of one (the other preview

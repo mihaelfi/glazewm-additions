@@ -319,6 +319,7 @@
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <TextBox x:Name="HomeRecentBox" Width="80" Margin="0,0,0,6" Tag="home.recent" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
             <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,6" VerticalAlignment="Center"
@@ -329,6 +330,9 @@
             <TextBox Grid.Row="2" x:Name="HomeWindowsBox" Width="80" Tag="home.openWindows" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
             <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="Open windows: the window switcher (0–200; 40 by default)"/>
+            <TextBox Grid.Row="3" x:Name="HomeSearchesBox" Width="80" Margin="0,6,0,0" Tag="home.recentSearches" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource Muted}" Margin="12,6,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="Recent searches: what you typed before opening a result, newest first (0–20; 0 by default, so they show only after ;)"/>
           </Grid>
           <CheckBox x:Name="HomeFavorites" Click="HomeFavorites_Click" Margin="0,6,0,0">
             <TextBlock TextWrapping="Wrap"
@@ -481,6 +485,17 @@
             <Button Content="Reset to default" Click="SectionOrderReset_Click"/>
           </StackPanel>
           <TextBlock x:Name="SectionOrderStatus" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+          <ContentControl Style="{StaticResource Section}" Content="RECENT SEARCHES"/>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,0,0,6" TextWrapping="Wrap"
+                     Text="What you typed before opening a result, listed after ; (switch it off above as Recent searches). Kept on this PC only, readable by your account. Never kept: searches in the Clipboard and Env scopes, Private launcher view, private browser results."/>
+          <DockPanel Margin="0,0,0,6">
+            <TextBox x:Name="RecentSearchesKeepBox" DockPanel.Dock="Left" Width="80" Tag="search.recentSearchesKeep" LostKeyboardFocus="Number_LostFocus" KeyDown="Field_KeyDown"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" Text="searches kept, newest first (1–1000; 200 by default)"/>
+          </DockPanel>
+          <DockPanel>
+            <Button x:Name="RecentSearchesClear" DockPanel.Dock="Right" Content="Clear recent searches…" Margin="8,0,0,0" Click="RecentSearchesClear_Click"/>
+            <TextBlock x:Name="RecentSearchesText" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
           <ContentControl Style="{StaticResource Section}" Content="RANKING"/>
           <CheckBox x:Name="OpenWindowsFirst" Click="OpenWindowsFirst_Click">
             <TextBlock TextWrapping="Wrap"

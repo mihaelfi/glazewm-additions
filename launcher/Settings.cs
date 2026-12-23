@@ -484,6 +484,9 @@ internal sealed class HomeSettings
     public int RecentlyOpened { get; set; } = 4;
     /// <summary>"Open windows": the window switcher at the bottom.</summary>
     public int OpenWindows { get; set; } = 40;
+    /// <summary>"Recent searches": the newest searches that opened a result (<see cref="RecentSearchProvider"/>). 0 by
+    /// default: they show only after <c>;</c>.</summary>
+    public int RecentSearches { get; set; }
     /// <summary>Browser favorites you use compete for the "Recent" rows like apps and commands. Off by default: the home
     /// screen stays as it was.</summary>
     public bool Favorites { get; set; }

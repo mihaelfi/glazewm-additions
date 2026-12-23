@@ -9,7 +9,7 @@ internal static class Hints
 {
     public const string Free = "freeWorkspace", MoveFree = "moveFree", Picker = "workspacePicker", Numbers = "numberedResults";
     public const string Remove = "remove", OnWorkspace = "onWorkspace", Copy = "copy", WebSearch = "webSearch", Help = "help";
-    public const string RankLower = "rankLower";
+    public const string RankLower = "rankLower", OpenAgain = "openAgain";
 
     /// <summary>Every hint: its text (keys first, drawn as keycaps) and the feature it teaches.</summary>
     public static readonly IReadOnlyDictionary<string, (string Text, string Feature)> All = new Dictionary<string, (string, string)>
@@ -24,6 +24,7 @@ internal static class Hints
         [WebSearch] = ("?? first searches the web", "web.search"),
         [Help] = ("F1 Help finds a feature by what you want to do", "keys.find"),
         [RankLower] = ("Ctrl+K › Ranking ranks a result lower or higher", "search.adjust"),
+        [OpenAgain] = ("Ctrl+↵ opens what this search found last time", "search.recent"),
     };
 
     public static bool On(HomeSettings home) => home.Hints ?? true;
@@ -45,6 +46,7 @@ internal static class Hints
             candidates.Add(MoveFree);
         if (numbers && selected is not null) candidates.Add(Numbers);
         if (selected?.HomeList is "Recent") candidates.Add(Remove);
+        if (selected?.Kind == ResultKind.RecentSearch && actions?.Any(a => a.Id == "recentSearch.open") == true) candidates.Add(OpenAgain);
         if (belowTop && text.Length > 0 && selected is not null && actions?.Any(a => a.Id == "ranking.menu") == true) candidates.Add(RankLower);
         if (selected is { LaunchTarget: not null } || selected?.Kind == ResultKind.App) candidates.Add(OnWorkspace);
         if (actions?.Any(a => a.AlsoShortcut == Chords.Copy && a.Id is "path.copy" or "tab.copyUrl" or "url.copy") == true) candidates.Add(Copy);
@@ -60,6 +62,7 @@ internal static class Hints
         "window.free" or "window.free.stay" => MoveFree,
         "workspace.slot" or "workspace.slot.stay" or "workspace.free" => Picker,
         "recent.remove" => Remove,
+        "recentSearch.open" => OpenAgain,
         "ranking.lower" or "ranking.higher" or "ranking.last" => RankLower,
         "open.onTarget" or "open.onTarget.stay" or "app.openOnTarget" or "window.moveToTarget" or "tab.moveToTarget" => OnWorkspace,
         _ when viaShortcut && action.AlsoShortcut == Chords.Copy => Copy,

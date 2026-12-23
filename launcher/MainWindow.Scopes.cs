@@ -122,6 +122,7 @@ public partial class MainWindow
     /// <summary>Switches scope; <paramref name="text"/> replaces the query (what followed a typed prefix).</summary>
     private void SetScope(SearchScope scope, string? text = null)
     {
+        _openAfterSearch = null;
         if (Presenter is { Active: true })
         {
             var hint = Enum.IsDefined(scope) ? _chipInfos.FirstOrDefault(c => c.Scope == scope)?.Prefix : null;

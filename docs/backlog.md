@@ -35,6 +35,15 @@ and the calculator's pinned row on ordinary names.
 
 ### Launcher (`launcher.md`, Known issues)
 
+- **Recent searches `;` (2026-12-23)** · `verify`. Search `np`, open Notepad; search `?report`, open a file. Type `;`: the
+  chip "Recent searches" lists `report` (Files · the file's name · just now) above `np`, each with the clock mark. Enter on
+  `report` switches to the Files chip with `report` in the box; Esc, `;` again, Ctrl+Enter on `np` opens Notepad again.
+  Type `;notepad`: `np` is found by the result it opened. Ctrl+Delete removes a row and the launcher stays open; Ctrl+K ›
+  Clear recent searches needs a second Enter. Copy something and search `"` text, open it: nothing new in `;`. Present
+  mode with Private launcher view: nothing recorded. Settings › Home screen › Recent searches rows 3: the home screen shows
+  a "Recent searches" section with `; for all`; Search & ranking: the Recent searches row (switch, rows in All, `;`), the
+  kept count and Clear recent searches…; F1 › "Search again". Narrator reads a row's text and subtitle.
+
 - **Subtitle highlights for files found through their folders (2026-12-23)** · `verify`. Type `base acti .bat`: a
   `Start-Activator.bat` under a `…\Something.Base\…` folder shows "Acti" and ".bat" marked in the title and "Base"
   marked in the subtitle's path, in the same accent bold; a word that's also in the name isn't marked in the path; a word
@@ -685,6 +694,9 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
 
 ### New result sources (providers)
 
+- **Recent searches: follow-ups** · `idea` · S each. A setting to also keep searches left in the box when the launcher
+  closes (abandoned searches); ↑ in an empty box recalling the last search, shell-style (the user chose to leave ↑ as it
+  is for now); pinning a recent search so the limit never removes it.
 - **Paths and environment variables: follow-ups** · `idea` · S each. Expand `shell:` names (`shell:startup`) as Win+R
   does; list a server's shares for `\\server\` (`NetShareEnum`, in the background); let the user add names to the secret
   rule if a variable slips through; Tab to complete a typed path into the box (Tab moves the selection today).

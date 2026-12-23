@@ -38,6 +38,7 @@ public partial class App : Application
     private GlazeClient? _glaze;
     private UsageStore? _usage;
     private ClipboardHistory? _clipboard;
+    private SearchHistory? _searches;
     private PluginHost? _plugins;
     private SettingsStore? _settings;
     private ShellIndex? _shellIndex;
@@ -462,7 +463,7 @@ public partial class App : Application
         if (_window?.IsVisible == true) _window.HideLauncher(restoreFocus: false, "settings opened");
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard, _present, _usage);
+            _settingsWindow = new SettingsWindow(_settings, _aliases, _hotkey, _keysHotkey, _plugins, _clipboard, _present, _usage, _searches);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -483,6 +484,7 @@ public partial class App : Application
         _plugins?.Dispose();
         _usage?.Save();
         _clipboard?.Shutdown();
+        _searches?.Dispose();
         _hotkey?.Release();
         _keysHotkey?.Release();
         _tray?.Dispose();
@@ -497,6 +499,7 @@ public partial class App : Application
     {
         _usage?.Save();
         _clipboard?.Shutdown();
+        _searches?.Dispose();
         _settings?.Dispose();
         _tray?.Dispose();
         _present?.Dispose();

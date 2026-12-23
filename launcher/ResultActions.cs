@@ -143,6 +143,15 @@ internal sealed record ResultAction(
     ResultItem? CreditTo = null)
 {
     public WmWindow? MoveSource { get; init; }
+
+    /// <summary>With <see cref="ThenQuery"/>: the scope the launcher switches to first (a recent search run again); one that
+    /// isn't offered now means All.</summary>
+    public SearchScope? ThenScope { get; init; }
+
+    /// <summary>With <see cref="ThenQuery"/>: once that search shows the result with this ID (<see cref="ResultItem.Id"/>),
+    /// within a few seconds, its default action runs (Open again on a recent search).</summary>
+    public string? ThenOpen { get; init; }
+
     public bool IsSubmenu => Run is null && (Children is not null || Input is not null);
 
     /// <summary>Does nothing on Enter: an informational row.</summary>

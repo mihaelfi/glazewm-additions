@@ -66,6 +66,8 @@ public sealed class FeatureCatalogTests : IDisposable
                 ActionKits.Tab(actions, window, new ActionContext(wm, null), "", () => Task.CompletedTask, () => Task.CompletedTask),
                 ActionKits.FrontWindow(actions, new FrontWindow(new IntPtr(window.Handle), "Tools", "explorer", @"C:\Windows\explorer.exe", true)
                     { Explorer = new ExplorerContext(@"D:\Tools", "Tools", [], 0) }, new ActionContext(wm, null)),
+                new RecentSearchProvider(new SearchHistory(null), _ => null, _ => { }).ActionsFor(
+                    new RecentSearch(1, "ed", "All", DateTime.UtcNow, 1, "app:e", "Editor"), new ActionContext(wm, null)),
             }
             .SelectMany(Flatten).Select(a => a.Id).OfType<string>()
             // Added by the engine, the front window's monitor and state rows (with GlazeWM), Open with (with its rules), and a

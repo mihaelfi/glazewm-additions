@@ -11,10 +11,10 @@ internal sealed record LauncherCommand(string Title, string Subtitle, string Gly
 }
 
 /// <summary>What a provider returns; decides its section and which scopes show it.</summary>
-internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting, Calculation, Path, Env }
+internal enum ResultKind { App, Window, Tab, File, Command, Workspace, ExplorerTab, Favorite, Shortcut, Key, Clipboard, Setting, Calculation, Path, Env, RecentSearch }
 
 /// <summary>The chip under the search box: everything, or one kind of result.</summary>
-internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator, Env }
+internal enum SearchScope { All, Apps, Windows, Tabs, Files, Commands, Keys, Clipboard, Settings, Calculator, Env, RecentSearches }
 
 /// <summary>A provider with a scope chip and a section of its own, known only at run time (a plugin search).</summary>
 internal interface IScopedProvider : ISearchProvider
@@ -254,6 +254,20 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
     /// <summary>The plugin scopes' chips (for the home footer).</summary>
     public IReadOnlyList<ScopeInfo> PluginScopes() => Scoped.Select(p => p.ScopeInfo).ToList();
 
+    /// <summary>A scope as <see cref="SearchHistory"/> stores it (a plugin search by its key).</summary>
+    public string ScopeToken(SearchScope scope) =>
+        SearchHistory.ScopeToken(scope, PluginKinds.IsPlugin(scope) ? Scoped.FirstOrDefault(p => p.ScopeInfo.Scope == scope)?.Key : null);
+
+    /// <summary>The chip a stored scope token names: a built-in scope, or a plugin search that's connected now; null when
+    /// it's unknown or gone.</summary>
+    public ScopeInfo? ScopeFor(string token)
+    {
+        if (SectionOrder.PluginSearchKey(token) is { } key)
+            return Scoped.FirstOrDefault(p => p.Key == key)?.ScopeInfo;
+        return Enum.TryParse<SearchScope>(token, out var scope) && Enum.IsDefined(scope) && token == scope.ToString()
+            ? Scopes.List.FirstOrDefault(s => s.Scope == scope)?.Info : null;
+    }
+
     /// <summary>Rows a provider gets in All: its own size for a plugin search, the settings' for the rest.</summary>
     private static int SectionSize(ISearchProvider provider, SectionSizes sizes) =>
         provider is IScopedProvider scoped ? scoped.SectionSize : sizes.For(provider.Kind);
@@ -361,8 +375,9 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
         {
             if (!Scopes.Includes(scope, provider.Kind) || !switches.IsOn(provider.SettingKey)) continue;
             // Section size 0: that kind shows only through its own scope, never in All (not even the home screen); only
-            // the user's alias for one of its results finds it there.
-            bool hidden = scope == SearchScope.All && SectionSize(provider, sizes) == 0;
+            // the user's alias for one of its results finds it there. Recent searches have a home screen size of their own.
+            bool hidden = scope == SearchScope.All
+                && (home && provider.Kind == ResultKind.RecentSearch ? options.Home.RecentSearches : SectionSize(provider, sizes)) == 0;
             if (hidden && !(aliasHits && provider is IAliasTargets)) continue;
             if (!hidden) searched = true;
             IEnumerable<ProviderResult> found, extra;
@@ -464,7 +479,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             var homeSections = results.Where(entry => entry.Result.HomeSection is not null && !shownIds.Contains(entry.Result.Item.Id))
                 .GroupBy(entry => entry.Result.HomeSection!)
                 .Select(group => (Name: group.Key, Items: group.OrderByDescending(entry => entry.Score)
-                    .Take(options.Home.RecentlyOpened).Select(entry => entry.Result.Item).ToList()))
+                    .Take(group.Key == RecentSearchProvider.Section ? options.Home.RecentSearches : options.Home.RecentlyOpened)
+                    .Select(entry => entry.Result.Item).ToList()))
                 .ToList();
             // search.openWindowsFirst: windows on other workspaces before this one's, as when typing; off, workspace order alone.
             var openItems = results.Where(entry => entry.Result.TargetWindow is not null)
@@ -479,7 +495,8 @@ internal sealed class SearchEngine(IReadOnlyList<ISearchProvider> providers, Usa
             foreach (var (name, items) in homeSections) foreach (var item in items) item.HomeList = name;
             if (recentItems.Count > 0) rows.AddRange([ResultItem.Header(RecentList), .. recentItems]);
             foreach (var (name, items) in homeSections)
-                if (items.Count > 0) rows.AddRange([ResultItem.Header(name, "? for all"), .. items]);
+                if (items.Count > 0)
+                    rows.AddRange([ResultItem.Header(name, name == RecentSearchProvider.Section ? "; for all" : "? for all"), .. items]);
             if (openItems.Count > 0) rows.AddRange([ResultItem.Header("Open windows"), .. openItems]);
             return Finish(rows, null, results.Count + pinnedCount, "", learn);
         }

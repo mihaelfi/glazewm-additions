@@ -57,6 +57,9 @@ internal sealed class SearchSettings
     /// anything else uses <see cref="WebSearchProvider.DefaultUrl"/> (Bing).</summary>
     public string WebSearchUrl { get; set; } = WebSearchProvider.DefaultUrl;
 
+    /// <summary>How many recent searches <see cref="SearchHistory"/> keeps (1–1000); older ones go.</summary>
+    public int RecentSearchesKeep { get; set; } = SearchHistory.DefaultKeep;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
@@ -69,7 +72,7 @@ internal static class SectionOrder
 {
     public const string Windows = "windows", Apps = "apps", Shortcuts = "shortcuts", Tabs = "tabs", Favorites = "favorites",
         ExplorerTabs = "explorerTabs", Commands = "commands", Settings = "settings", Files = "files", Keys = "keys", Clipboard = "clipboard",
-        Paths = "paths", Env = "env";
+        Paths = "paths", Env = "env", RecentSearches = "recentSearches";
     /// <summary>The calculator's size key; its row is pinned on top of All, so it has no place in the order.</summary>
     public const string Calculator = "calculator";
 
@@ -127,7 +130,8 @@ internal sealed class ProviderSwitches
     public const string AppsKey = "apps", WindowsKey = "windows", TabsKey = "tabs", FoldersKey = "folders",
         FilesKey = "files", CommandsKey = "commands", ExplorerTabsKey = "explorerTabs", FavoritesKey = "favorites",
         ShortcutsKey = "shortcuts", KeysKey = "keys", WindowsActionsKey = "windowsActions", ClipboardKey = "clipboard",
-        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator", PathsKey = "paths", EnvKey = "env", WebSearchKey = "webSearch";
+        SettingsPagesKey = "settingsPages", CalculatorKey = "calculator", PathsKey = "paths", EnvKey = "env", WebSearchKey = "webSearch",
+        RecentSearchesKey = "recentSearches";
 
     public bool Apps { get; set; } = true;
     public bool Windows { get; set; } = true;
@@ -169,6 +173,9 @@ internal sealed class ProviderSwitches
     /// <summary>Web search (<see cref="WebSearchProvider"/>): <c>??</c> then words offers to search the web for them in the
     /// default browser. Only <c>??</c> shows it, and nothing leaves the PC until Enter.</summary>
     public bool WebSearch { get; set; } = true;
+    /// <summary>Recent searches (<see cref="RecentSearchProvider"/>): what you typed before opening a result, in the Recent
+    /// searches scope (<c>;</c>). Off: nothing new is recorded and the chip goes; the history stays until cleared.</summary>
+    public bool RecentSearches { get; set; } = true;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -194,6 +201,7 @@ internal sealed class ProviderSwitches
             [PathsKey] = (s => s.Paths, (s, on) => s.Paths = on),
             [EnvKey] = (s => s.Env, (s, on) => s.Env = on),
             [WebSearchKey] = (s => s.WebSearch, (s, on) => s.WebSearch = on),
+            [RecentSearchesKey] = (s => s.RecentSearches, (s, on) => s.RecentSearches = on),
         };
 
     /// <summary>A provider's switch by its <see cref="ISearchProvider.SettingKey"/>; providers without one are always on.</summary>
@@ -239,6 +247,8 @@ internal sealed class SectionSizes
     /// <summary>The "Environment variables" section, after "Files and folders". 0 by default: they show only after
     /// <c>%</c>, so ordinary searches don't get variable rows.</summary>
     public int Env { get; set; } = 0;
+    /// <summary>The "Recent searches" section, after "Clipboard". 0 by default: they show only after <c>;</c>.</summary>
+    public int RecentSearches { get; set; } = 0;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
@@ -261,6 +271,7 @@ internal sealed class SectionSizes
             [ResultKind.Calculation] = (s => s.Calculator, (s, n) => s.Calculator = n),
             [ResultKind.Path] = (s => s.Paths, (s, n) => s.Paths = n),
             [ResultKind.Env] = (s => s.Env, (s, n) => s.Env = n),
+            [ResultKind.RecentSearch] = (s => s.RecentSearches, (s, n) => s.RecentSearches = n),
         };
 
     /// <summary>Rows in that kind's section; unlimited for kinds without a section (the go-to-workspace row).</summary>

@@ -50,6 +50,9 @@ public partial class SettingsWindow
         HomeRecentBox.Text = s.Home.Recent.ToString();
         HomeOpenedBox.Text = s.Home.RecentlyOpened.ToString();
         HomeWindowsBox.Text = s.Home.OpenWindows.ToString();
+        HomeSearchesBox.Text = s.Home.RecentSearches.ToString();
+        RecentSearchesKeepBox.Text = s.Search.RecentSearchesKeep.ToString();
+        ShowRecentSearches();
         HomeFavorites.IsChecked = s.Home.Favorites;
         HomeKeysTip.IsChecked = s.Home.KeysTip;
         DiscoveryButtons.IsChecked = s.Home.DiscoveryButtons;
@@ -210,6 +213,8 @@ public partial class SettingsWindow
         ["search.fileMinLetters"] = (1, GlazeLauncher.SearchSettings.MaxFileMinLetters, s => s.Search.FileMinLetters, (s, v) => s.Search.FileMinLetters = v),
         ["home.recentlyOpened"] = (0, HomeSettings.MaxRows, s => s.Home.RecentlyOpened, (s, v) => s.Home.RecentlyOpened = v),
         ["home.openWindows"] = (0, HomeSettings.MaxOpenWindows, s => s.Home.OpenWindows, (s, v) => s.Home.OpenWindows = v),
+        ["home.recentSearches"] = (0, HomeSettings.MaxRows, s => s.Home.RecentSearches, (s, v) => s.Home.RecentSearches = v),
+        ["search.recentSearchesKeep"] = (1, SearchHistory.MaxKeep, s => s.Search.RecentSearchesKeep, (s, v) => s.Search.RecentSearchesKeep = v),
         ["clipboard.keepEntries"] = (0, ClipboardSettings.KeepEntriesLimit, s => s.Clipboard.KeepEntries, (s, v) => s.Clipboard.KeepEntries = v),
         ["focusBorder.width"] = (FocusBorderSettings.MinWidth, FocusBorderSettings.MaxWidth, s => s.FocusBorder.Width, (s, v) => s.FocusBorder.Width = v),
         ["focusBorder.cornerRadius"] = (0, FocusBorderSettings.MaxRadius, s => s.FocusBorder.CornerRadius, (s, v) => s.FocusBorder.CornerRadius = v),
@@ -336,6 +341,24 @@ public partial class SettingsWindow
             "Erase ranking history", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         _usage.ClearHistory();
         ShowRankingStatus();
+    }
+
+    /// <summary>How many recent searches there are; Clear is on only when there are some.</summary>
+    private void ShowRecentSearches()
+    {
+        int count = _searches?.Entries.Count ?? 0;
+        RecentSearchesText.Text = _searches is null ? "" : count == 0 ? "No recent searches."
+            : count == 1 ? "1 recent search." : $"{count:N0} recent searches.";
+        RecentSearchesClear.IsEnabled = count > 0;
+    }
+
+    private void RecentSearchesClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (_searches is null || _searches.Entries.Count == 0 || MessageBox.Show(this,
+            "Clear every recent search (the ; list)? The learned order and ranking history stay.",
+            "Clear recent searches", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _searches.Clear();
+        ShowRecentSearches();
     }
 
     private void FeatureSuggestions_Click(object sender, RoutedEventArgs e) =>

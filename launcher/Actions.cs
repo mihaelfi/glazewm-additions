@@ -123,8 +123,14 @@ internal sealed partial class Actions
     {
         if (item.NoHistory || action.CreditTo?.NoHistory == true) return;
         if (action.Run is null || action.Flags.HasFlag(ActionFlags.NoUsage)) return;
-        Record(action.CreditTo ?? item, action, wm, where);
+        var credited = action.CreditTo ?? item;
+        Record(credited, action, wm, where);
+        try { Committed?.Invoke(credited, where); }
+        catch (Exception e) { Log.Error("after a pick", e); }
     }
+
+    /// <summary>A pick was recorded (<see cref="Commit"/>): the result and where it was picked (recent searches).</summary>
+    public event Action<ResultItem, PickContext?>? Committed;
 
     private void Record(ResultItem item, ResultAction action, WmSnapshot wm, PickContext? where) =>
         _usage.Record(new Pick(item.ItemKey, item.GroupKey, item.Kind ?? Ranking.KindOf(item.UsageKey),
