@@ -20,8 +20,12 @@ keyboard, mouse, apps or screens. Most of it can only be checked on the home PC 
 VS Code, a laptop battery). Each area doc's **Known issues** says exactly what is unchecked. Delete a line once it's
 checked; turn a failure into a `bug` in its area.
 
-The 2026-12-17 office release is deployed at home (2026-12-19). The builds, 2,025 automated tests, the installer test script
-and the smoke check passed. Chrome's extension connected (0.1.0 until it's reloaded). The hands-on items below remain open.
+The 2026-12-24 office release is deployed at home. The launcher build, 2,077 launcher tests, 29 browser extension tests, the
+installer test script and the smoke check passed. Chrome's extension 0.3.1 is connected from both profiles. The hands-on
+items below remain open.
+
+- **A monitor connecting** (2026-12-24 fix): with only the main monitor on, connect the left one: no GlazeWM error, 11–19
+  stay on the main monitor and the left one gets 21. Then disconnect and connect it again.
 
 **Run the smoke check first:** `installer\diagnostics\Smoke-Check.cmd` (from a bundle) or
 `powershell -File installer\diagnostics\Smoke-Check.ps1` (from a checkout), about 15 s, read-only for your windows and
@@ -791,6 +795,26 @@ Built 2026-12-07 (see Check by hand). Follow-up ideas:
   needed for that often; a settings switch for the extra rows `*` shows.
 
 ### Launcher bugs and review follow-ups
+
+- **Connecting a second monitor on the left breaks the workspaces** · `done` 2026-12-24 · M. All groups pointed at
+  monitor 0 on one monitor, which ran GlazeWM through all 60 workspaces (`launcher.md`, change log 2026-12-24).
+- **GlazeWM keeps a window "being dragged" after a drop on a monitor without a workspace** · `idea` · S · 2026-12-24.
+  `handle_window_moved_or_resized_end` (3.10.1) fails with "No workspace." before it clears the drag, so the window stays
+  floating and visible on a hidden workspace, and `set-tiling` doesn't help. Dragging it again should clear it. The launcher
+  now prevents the state that causes it; it could be reported to GlazeWM together with the workspace cascade above.
+- **Retire the browser extension's old ID at home** · `idea` · S · 2026-12-24. Both Chrome profiles now run 0.3.1 under
+  the new ID, so the host no longer needs to accept the old one: re-register with `Register-Host.ps1 -Browser Chrome`
+  (`plugins.md`, change log 2026-12-19).
+- **Browser extension in the Chrome Web Store, unlisted** · `idea` · M · 2026-12-24. The user asked for automatic
+  installation. Chrome installs an off-store CRX only through policy on a managed PC. An unlisted listing would give one
+  click per profile and automatic updates. Needs a developer account, a review, a privacy policy, and possibly a new ID in
+  the host's `allowed_origins`.
+- **YamlDotNet 18.1.0 has a known vulnerability** (GHSA-r5w3-c3gf-w53h) · `bug` · S · 2026-12-24. A crafted YAML file can
+  crash the process; the launcher only reads the user's own GlazeWM config with it. Fixed in 18.1.2: update
+  `GlazeLauncher.csproj` and run the launcher tests.
+- **Re-sign the browser extension's CRX for 0.3.1** · `idea` · S · 2026-12-24. The signed 0.3.0 file no longer matches the
+  folder. Needs the user's private key. Then update the docs that still name 0.3.0 (`installer/README.md`, `plugins.md`,
+  the W3 line above, `audits/standalone-installer/`) and give the office the new SHA-256.
 
 - **Slow result rows (performance check 2026-12-14, fix 1)** · `done` 2026-12-15 · M. A keystroke took 85–165 ms and
   about 90–120 ms of launcher CPU, almost all WPF rebuilding the rows. Rows are now updated in place and keep their

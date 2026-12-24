@@ -47,12 +47,12 @@ public sealed class WorkspaceSyncTests : IDisposable
         var manager = Manager(Glaze((message, _) =>
             message == "command wm-reload-config" && ++reloads == 1 ? throw new TimeoutException() : default), config);
 
-        await Assert.ThrowsAsync<TimeoutException>(() => manager.WriteBindings([0], 0));
+        await Assert.ThrowsAsync<TimeoutException>(() => manager.WriteBindings([0]));
         Assert.Contains("&group1_monitor 0", File.ReadAllText(config)); // not put back
 
-        Assert.True(await manager.WriteBindings([0], 0)); // the file is right already; the reload goes again
+        Assert.True(await manager.WriteBindings([0])); // the file is right already; the reload goes again
         Assert.Equal(2, Reloads);
-        Assert.False(await manager.WriteBindings([0], 0)); // nothing pending any more
+        Assert.False(await manager.WriteBindings([0])); // nothing pending any more
         Assert.Equal(2, Reloads);
     }
 
@@ -65,7 +65,7 @@ public sealed class WorkspaceSyncTests : IDisposable
         var manager = Manager(Glaze((message, _) =>
             message == "command wm-reload-config" && ++reloads == 1 ? throw new GlazeException("invalid config") : default), config);
 
-        Assert.False(await manager.WriteBindings([0], 0));
+        Assert.False(await manager.WriteBindings([0]));
 
         Assert.Equal(Anchors, File.ReadAllText(config));
         Assert.Equal(2, Reloads); // the refused one, and the reload of the old file
@@ -78,7 +78,7 @@ public sealed class WorkspaceSyncTests : IDisposable
         File.WriteAllText(config, Anchors);
         using var env = new ScopedEnv("GLAZEWM_CONFIG_PATH", config);
         var manager = new WorkspaceManager(Glaze((_, _) => default), memoryPath: _dir.File("merges.json"));
-        Assert.True(await manager.WriteBindings([0], 0));
+        Assert.True(await manager.WriteBindings([0]));
         Assert.Contains("&group1_monitor 0", File.ReadAllText(config));
     }
 

@@ -167,6 +167,10 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 
 ## Backups
 
+- `.glzr\glazewm\config.yaml.before-monitor-fix-20261224-214905` (home): before the launcher's monitor fix gave groups 3–6
+  unused monitor numbers.
+- `.glzr\glazewm\config.yaml.before-office-20261224-20261224-201907` (home): before Alt+Enter's `shell-exec cmd` binding was
+  commented out (only that binding changed).
 - `.glzr\glazewm\config.yaml.before-alt-enter-20261220-175256` (work PC): before Alt+Enter's `shell-exec cmd` binding was
   commented out (only that binding changed).
 - `.glzr\glazewm\config.yaml.before-office-20261217-20261219-093834` (home): before Alt+Space's `--ensure` moved to
@@ -188,6 +192,10 @@ GlazeWM's focused monitor (wrong after clicking an empty desktop), and started P
 ## Change log
 
 Newest first.
+
+### 2026-12-24
+- **Alt+Enter is no longer bound at home** either, changed with setup's own `Update-GlazeConfig -DisableAltEnterCmd`. The
+  config reloaded. Alt+Enter in apps still needs a check by hand.
 
 ### 2026-12-20
 - **Alt+Enter is no longer bound** (the user's decision): GlazeWM's `shell-exec cmd` on Alt+Enter hid it from apps

@@ -35,11 +35,14 @@ internal static class WorkspaceBindings
         + "'bind_to_monitor: 0' line, which the launcher then keeps up to date, or install the generated config "
         + "(Install.cmd -ReplaceGlazeConfig, which keeps a backup); then press Ctrl+Alt+R.";
 
-    /// <param name="groups">Monitor index per group (element 0 is group 1).</param>
-    /// <param name="primary">The index for groups without a monitor.</param>
-    public static Result Apply(string text, IReadOnlyList<int> groups, int primary)
+    /// <param name="groups">Monitor index per group (element 0 is group 1): every index below the monitor count, once.
+    /// A group without a monitor gets an index of its own past them (group N → N-1). Never one in use: when a monitor
+    /// connects, GlazeWM 3.10.1 moves every workspace bound to its index there and opens the next one on a monitor that
+    /// leaves empty. With all groups on one index that ran through all 60 workspaces, failed with "No workspace config
+    /// available" and left a monitor without a workspace.</param>
+    public static Result Apply(string text, IReadOnlyList<int> groups)
     {
-        int IndexOf(int group) => group <= groups.Count ? groups[group - 1] : primary;
+        int IndexOf(int group) => group <= groups.Count ? groups[group - 1] : group - 1;
 
         var updated = text;
         bool anchors = true;

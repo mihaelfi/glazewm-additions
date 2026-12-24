@@ -77,6 +77,7 @@ internal static class WorkspaceGroups
 /// <item>Workspaces whose monitor is gone merge into the same slot of group 1 (22 → 12): renamed when that slot
 /// is free (keeps the layout), otherwise their windows move. Merged windows are remembered and go back when
 /// their monitor returns, unless the user has moved them since.</item>
+/// <item>A monitor GlazeWM left without a workspace gets one (nothing can move to it before that).</item>
 /// <item>Workspaces on the wrong monitor move to their own monitor as a whole.</item>
 /// </list>
 /// Runs at connect, after monitor changes (debounced, and only once Windows and GlazeWM agree on the monitor
@@ -287,11 +288,13 @@ internal sealed class WorkspaceManager
         int primary = groups[0];
         var focusedBefore = snapshot.FocusedWorkspace?.Name;
 
-        if (await WriteBindings(groups, primary)) snapshot = await _glaze.RefreshAsync();
+        if (await WriteBindings(groups)) snapshot = await _glaze.RefreshAsync();
         var (merged, emptied) = await MergeOrphans(snapshot, groups, primary);
         if (merged) snapshot = await _glaze.RefreshAsync();
         if (await RestoreReturned(snapshot, groups)) snapshot = await _glaze.RefreshAsync();
-        await MoveMisplaced(snapshot, groups);
+        var (opened, current) = await OpenOnEmptyMonitors(snapshot, groups);
+        await MoveMisplaced(current, groups);
+        if (opened.Count > 0) await LeaveOpened(opened, snapshot, focusedBefore);
         if (statesBefore is not null) await RetileMaximized(await _glaze.RefreshAsync(), statesBefore);
         if (emptied.Count > 0) await RemoveEmptied(emptied, focusedBefore);
         await TryCommand("wm-redraw");
@@ -316,8 +319,7 @@ internal sealed class WorkspaceManager
         }
     }
 
-    /// <summary>GlazeWM only removes an empty workspace when it's switched away from, so a merged workspace
-    /// left empty would stay on the bar. Visit each one, then return to where the user was.</summary>
+    /// <summary>A merged workspace left empty would stay on the bar: drop them, ending where the user was.</summary>
     private async Task RemoveEmptied(List<string> emptied, string? focusedBefore)
     {
         var snapshot = await _glaze.RefreshAsync();
@@ -325,27 +327,48 @@ internal sealed class WorkspaceManager
             snapshot.Workspaces.Any(ws => ws.Name == name) && snapshot.Windows.All(w => w.WorkspaceName != name)).ToList();
         if (still.Count == 0) return;
 
-        foreach (var name in still) await TryCommand($"focus --workspace {name}");
-        var back = focusedBefore is null || still.Contains(focusedBefore)
-            ? (focusedBefore is not null && WorkspaceGroups.TryParse(focusedBefore, out _, out int slot) ? $"1{slot}" : null)
-            : focusedBefore;
-        if (back is not null) await TryCommand($"focus --workspace {back}");
-        Log.Info($"removed emptied workspaces {string.Join(", ", still)}");
+        var back = focusedBefore ?? snapshot.FocusedWorkspace?.Name;
+        if (back is null) return;
+        if (still.Contains(back) && WorkspaceGroups.TryParse(back, out _, out int slot)) back = $"1{slot}";
+        snapshot = await DropEmpty(snapshot, back, now => !now.Workspaces.Any(ws => still.Contains(ws.Name)));
+        var left = still.Where(name => snapshot.Workspaces.Any(ws => ws.Name == name)).ToList();
+        Log.Info($"removed emptied workspaces {string.Join(", ", still.Except(left))}"
+            + (left.Count > 0 ? $"; still there: {string.Join(", ", left)}" : ""));
     }
+
+    /// <summary>
+    /// Focuses <paramref name="workspace"/> until <paramref name="done"/>, or until no empty hidden workspace is left.
+    /// GlazeWM removes one of those on each workspace focus: the first it finds, not the one that was left. So visiting
+    /// them by name opens ones it has already removed.
+    /// </summary>
+    private async Task<WmSnapshot> DropEmpty(WmSnapshot snapshot, string workspace, Func<WmSnapshot, bool> done)
+    {
+        for (int i = 0; i <= WorkspaceGroups.MaxGroups * 10; i++)
+        {
+            bool focused = snapshot.FocusedWorkspace?.Name == workspace;
+            bool droppable = snapshot.Workspaces.Any(ws => !ws.IsDisplayed && IsEmpty(snapshot, ws.Name));
+            if (focused && (done(snapshot) || !droppable)) break;
+            if (!await TryCommand($"focus --workspace {workspace}")) break;
+            snapshot = await _glaze.RefreshAsync();
+        }
+        return snapshot;
+    }
+
+    private static bool IsEmpty(WmSnapshot snapshot, string workspace) => snapshot.Windows.All(w => w.WorkspaceName != workspace);
 
     /// <summary>Sets each group's monitor index in config.yaml (<see cref="WorkspaceBindings"/>: the <c>&amp;groupN_monitor</c>
     /// anchors, or in a config without them each group workspace's own <c>bind_to_monitor</c>); groups without a
-    /// monitor point at the primary. Reloads GlazeWM's config if anything changed. Only a reload GlazeWM refuses puts
+    /// monitor get an unused index. Reloads GlazeWM's config if anything changed. Only a reload GlazeWM refuses puts
     /// the previous file back; one it doesn't answer in time (it can be busy for seconds while the displays change)
     /// keeps the new file and throws <see cref="TimeoutException"/>, so the sync is tried again and reloads then.</summary>
-    internal async Task<bool> WriteBindings(List<int> groups, int primary)
+    internal async Task<bool> WriteBindings(List<int> groups)
     {
         var configPath = _configPath();
         string text;
         try { text = await File.ReadAllTextAsync(configPath); }
         catch (Exception e) { Log.Error("read GlazeWM config", e); return false; }
 
-        var result = WorkspaceBindings.Apply(text, groups, primary);
+        var result = WorkspaceBindings.Apply(text, groups);
         if (result.Problem is not null)
         {
             // Every sync would hit it again: say it once, until the config changes.
@@ -505,6 +528,53 @@ internal sealed class WorkspaceManager
         }
         SaveMemory();
         return changed;
+    }
+
+    /// <summary>
+    /// GlazeWM can leave a monitor without any workspace (an error while a monitor connects), and then refuses to move one
+    /// there ("No displayed workspace"). Opens a free workspace of its group on each such monitor. Returns the names
+    /// opened, and the snapshot after it.
+    /// </summary>
+    private async Task<(List<string> Opened, WmSnapshot Snapshot)> OpenOnEmptyMonitors(WmSnapshot snapshot, List<int> groups)
+    {
+        var opened = new List<string>();
+        for (int group = 1; group <= groups.Count; group++)
+        {
+            int monitor = groups[group - 1];
+            if (snapshot.Workspaces.Any(ws => ws.MonitorIndex == monitor)) continue;
+
+            string? Free(WmSnapshot now) => "1234567890".Select(slot => $"{group}{slot}")
+                .FirstOrDefault(name => now.Workspaces.All(ws => ws.Name != name));
+            if (Free(snapshot) is null && snapshot.FocusedWorkspace is { } focused)
+                snapshot = await DropEmpty(snapshot, focused.Name, now => Free(now) is not null);
+            if (Free(snapshot) is not { } free)
+            {
+                Log.Info($"monitor {monitor} has no workspace, and all of group {group} is in use elsewhere");
+                continue;
+            }
+            if (!await TryCommand($"focus --workspace {free}")) continue;
+            snapshot = await _glaze.RefreshAsync();
+            opened.Add(free);
+            Log.Info($"monitor {monitor} had no workspace: opened {free}");
+        }
+        return (opened, snapshot);
+    }
+
+    /// <summary>After <see cref="OpenOnEmptyMonitors"/> and the moves: shows a workspace with windows instead of the empty
+    /// one opened (the one that was on screen before, if it moved there), then returns to where the user was.</summary>
+    private async Task LeaveOpened(List<string> opened, WmSnapshot before, string? focusedBefore)
+    {
+        var snapshot = await _glaze.RefreshAsync();
+        foreach (var name in opened)
+        {
+            if (snapshot.Workspaces.FirstOrDefault(ws => ws.Name == name) is not { IsDisplayed: true } empty || !IsEmpty(snapshot, name)) continue;
+            var arrived = snapshot.Workspaces
+                .Where(ws => ws.MonitorIndex == empty.MonitorIndex && !IsEmpty(snapshot, ws.Name))
+                .OrderByDescending(ws => before.Workspaces.Any(old => old.Name == ws.Name && old.IsDisplayed))
+                .FirstOrDefault();
+            if (arrived is not null) await TryCommand($"focus --workspace {arrived.Name}");
+        }
+        if (focusedBefore is not null) await TryCommand($"focus --workspace {focusedBefore}");
     }
 
     /// <summary>Moves workspaces that sit on another group's monitor to their own, as a whole (windows and layout).</summary>

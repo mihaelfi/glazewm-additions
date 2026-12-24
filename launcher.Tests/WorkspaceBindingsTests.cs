@@ -38,27 +38,27 @@ public sealed class WorkspaceBindingsTests : IDisposable
     [Fact]
     public void The_generated_anchors_get_their_monitors_and_the_aliases_stay()
     {
-        var result = WorkspaceBindings.Apply(Generated(), [2, 0, 1], 2);
+        var result = WorkspaceBindings.Apply(Generated(), [2, 0, 1]);
 
         Assert.Null(result.Problem);
         Assert.Equal(WorkspaceBindings.Form.Anchors, result.Form);
         var expected = Generated().Replace("&group1_monitor 0", "&group1_monitor 2").Replace("&group3_monitor 0", "&group3_monitor 1")
-            .Replace("&group4_monitor 0", "&group4_monitor 2").Replace("&group5_monitor 0", "&group5_monitor 2")
-            .Replace("&group6_monitor 0", "&group6_monitor 2");
+            .Replace("&group4_monitor 0", "&group4_monitor 3").Replace("&group5_monitor 0", "&group5_monitor 4")
+            .Replace("&group6_monitor 0", "&group6_monitor 5");
         Assert.Equal(expected, result.Text);
     }
 
     [Fact]
     public void Numbers_on_each_workspace_are_set_by_group_and_nothing_else_changes()
     {
-        var result = WorkspaceBindings.Apply(Flow, [1, 2], 1); // two monitors: group 3 goes to the primary
+        var result = WorkspaceBindings.Apply(Flow, [1, 2]); // two monitors: group 3 keeps an index of its own
 
         Assert.Null(result.Problem);
         Assert.Equal(WorkspaceBindings.Form.Entries, result.Form);
         var expected = Flow
             .Replace("'11', bind_to_monitor: 0", "'11', bind_to_monitor: 1").Replace("'12', bind_to_monitor: 0", "'12', bind_to_monitor: 1")
             .Replace("'10', bind_to_monitor: 0", "'10', bind_to_monitor: 1").Replace("'21', bind_to_monitor: 1", "'21', bind_to_monitor: 2")
-            .Replace("\"22\", bind_to_monitor: 1", "\"22\", bind_to_monitor: 2").Replace("'31', bind_to_monitor: 2", "'31', bind_to_monitor: 1");
+            .Replace("\"22\", bind_to_monitor: 1", "\"22\", bind_to_monitor: 2");
         Assert.Equal(expected, result.Text);
         Assert.Contains("# - { name: '13', bind_to_monitor: 7 }", result.Text); // a commented-out entry stays
     }
@@ -82,7 +82,7 @@ public sealed class WorkspaceBindingsTests : IDisposable
             "keybindings: []",
             "");
 
-        var result = WorkspaceBindings.Apply(config, [3, 1], 3);
+        var result = WorkspaceBindings.Apply(config, [3, 1]);
 
         Assert.Null(result.Problem);
         Assert.Equal(string.Join("\r\n",
@@ -113,7 +113,7 @@ public sealed class WorkspaceBindingsTests : IDisposable
               - { name: '22', bind_to_monitor: *group2_monitor }
             """;
 
-        var result = WorkspaceBindings.Apply(config, [1, 0], 1);
+        var result = WorkspaceBindings.Apply(config, [1, 0]);
 
         Assert.Null(result.Problem);
         Assert.Equal(config.Replace("&left 0", "&left 1"), result.Text); // 21 → monitor 0 already
@@ -129,7 +129,7 @@ public sealed class WorkspaceBindingsTests : IDisposable
               - { name: '31', bind_to_monitor: *main }
             """;
 
-        var result = WorkspaceBindings.Apply(config, [0, 1, 2], 0);
+        var result = WorkspaceBindings.Apply(config, [0, 1, 2]);
 
         Assert.Null(result.Text);
         Assert.Contains("'31'", result.Problem);
@@ -143,7 +143,7 @@ public sealed class WorkspaceBindingsTests : IDisposable
     [InlineData("workspaces: [{ name: '11', bind_to_monitor: 0 }]\n")]
     public void A_config_with_nothing_to_set_is_a_problem_that_says_what_to_do(string config)
     {
-        var result = WorkspaceBindings.Apply(config, [0], 0);
+        var result = WorkspaceBindings.Apply(config, [0]);
 
         Assert.Null(result.Text);
         Assert.StartsWith("GlazeWM config: ", result.Problem);
@@ -176,15 +176,15 @@ public sealed class WorkspaceBindingsTests : IDisposable
         var sent = new List<string>();
         var manager = Manager(config, sent);
 
-        Assert.True(await manager.WriteBindings([2, 0, 1], 2));
+        Assert.True(await manager.WriteBindings([2, 0, 1]));
         Assert.Contains("{ name: '11', bind_to_monitor: 2 }", File.ReadAllText(config));
         Assert.Contains("{ name: '31', bind_to_monitor: 1, keep_alive: true }", File.ReadAllText(config));
         var backup = Assert.Single(Directory.GetFiles(_dir.Path, "config.yaml.before-workspace-bindings-*"));
         Assert.Equal(Flow, File.ReadAllText(backup));
         Assert.Equal(["command wm-reload-config"], sent);
 
-        Assert.False(await manager.WriteBindings([2, 0, 1], 2)); // already right: no write, no reload
-        Assert.True(await manager.WriteBindings([0, 1, 2], 0));
+        Assert.False(await manager.WriteBindings([2, 0, 1])); // already right: no write, no reload
+        Assert.True(await manager.WriteBindings([0, 1, 2]));
         Assert.Single(Directory.GetFiles(_dir.Path, "config.yaml.before-workspace-bindings-*")); // still the first copy
         Assert.Contains("{ name: '11', bind_to_monitor: 0 }", File.ReadAllText(config));
         Assert.Equal(2, sent.Count);
@@ -200,7 +200,7 @@ public sealed class WorkspaceBindingsTests : IDisposable
         var sent = new List<string>();
         var manager = Manager(config, sent);
 
-        for (int i = 0; i < 3; i++) Assert.False(await manager.WriteBindings([0, 1], 0));
+        for (int i = 0; i < 3; i++) Assert.False(await manager.WriteBindings([0, 1]));
 
         Assert.Equal(text, File.ReadAllText(config));
         Assert.Empty(sent);

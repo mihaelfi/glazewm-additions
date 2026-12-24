@@ -11,9 +11,10 @@ gets pushed updates from GlazeWM instead of polling, and does shell work on one 
 
 ## Using it
 
-The home PC runs the 2026-12-19 workspace picker build under the office release’s GlazeSupervisor. Its Alt+Space
-binding signals GlazeLauncher from GlazeWM and runs `GlazeSupervisor.exe --ensure`. The VS Code extension is installed at
-version 0.2.0; Chrome runs the browser extension 0.1.0 until it's reloaded.
+The home PC runs the 2026-12-24 office release (Processes, recent searches, rank adjustments) with the monitor fix under the 2026-12-17
+GlazeSupervisor. Its Alt+Space binding signals GlazeLauncher from GlazeWM and runs `GlazeSupervisor.exe --ensure`. The VS
+Code extension is installed at version 0.2.0. Both Chrome profiles run the browser extension 0.3.1,
+loaded unpacked from the plugins checkout.
 
 - **Notification-area icon** opens Settings on click. The context menu opens the launcher, Settings, or Keyboard
   shortcuts, turns Present mode on or off, or quits GlazeLauncher.
@@ -1671,7 +1672,7 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
 - **Sync** runs when the launcher connects, after `monitor_*` events (1.2 s debounce, and only once Windows and GlazeWM report
   the same number of monitors, retried for up to 10 s), after `user_config_changed`, and on Ctrl+Alt+R or the Sync command:
   1. Writes each group's GlazeWM monitor index into the `&groupN_monitor` anchors in `config.yaml` (groups without a monitor
-     point at the primary) and reloads the config if anything changed. Atomic replace; the old file is restored if GlazeWM
+     get an unused index of their own, group N → N-1; never a shared one, see the change log, 2026-12-24) and reloads the config if anything changed. Atomic replace; the old file is restored if GlazeWM
      rejects the new one. A config without all six anchors (a hand-made one, for example
      `- { name: '11', bind_to_monitor: 0 }` per workspace) keeps its form: the manager sets each group workspace's own
      `bind_to_monitor` number instead (block or flow style; an anchor on an entry is set too, and an alias must point at
@@ -1685,15 +1686,16 @@ connected, and releases them when it isn't, so Alt+digits stay free for other ap
      windows the user moved since stay. A merged workspace that holds only those windows is renamed back.
      The memory is `%LOCALAPPDATA%\GlazeLauncher\workspace-merges.json` (window ID → origin and target), so it survives a
      launcher restart, but not a GlazeWM restart (window IDs change).
-  4. Moves active workspaces that sit on another group's monitor to their own with `move-workspace --direction` (whole
+  4. **Opens a workspace on a monitor that has none** (GlazeWM can leave one after an error, and then refuses to move
+     workspaces there), then moves active workspaces that sit on another group's monitor to their own with `move-workspace --direction` (whole
      workspace, layout kept), one neighbouring monitor per step.
   5. **Re-tiles windows the display change maximized.** Some apps maximize themselves when the screen setup changes (seen
      with Chrome), and GlazeWM takes a maximize as fullscreen, so the window covers its workspace and new windows tile behind
      it. Window states are captured at the first `monitor_*` event of a burst (the client's snapshot is still from before
      it); windows that were tiling then and are fullscreen now get `set-tiling`. If an app maximized itself before GlazeWM
      reported the monitor change, this misses it (Alt+F twice fixes it by hand).
-  6. **Removes workspaces left empty by a merge.** GlazeWM only deletes an empty workspace when it's switched away from, so
-     the manager visits each one and then returns to the workspace you were on.
+  6. **Removes workspaces left empty by a merge.** On each workspace focus GlazeWM deletes one empty hidden
+     workspace, the first it finds, so the manager focuses the workspace you were on until they're gone (`DropEmpty`).
   7. `wm-redraw`, then a **settle watch** for 30 s (checks at 1, 2, 3, 5, 8, 13, 20 and 30 s): after a display change,
      Windows and some apps (Jellyfin, a Qt app) move windows back to where they were on that monitor setup, sometimes long
      after GlazeWM has laid them out, and GlazeWM doesn't put them back. Each check compares `GetWindowRect` of tiled
@@ -2082,6 +2084,7 @@ process is gone are deleted at start), so tests never write the real `launcher.l
 | `GlazeClientTests.cs` | GlazeWM's tree read tolerantly (missing fields get defaults, a nameless workspace or a window without an id is skipped, monitors always kept), a reply without monitors is an error, a reply GlazeWM never sent doesn't shift later replies |
 | `HiddenWindowTests.cs` | Windows their app hid (fake `IWindowStates`): remembered when a managed window leaves the tree hidden, forgotten when back in the tree, shown, closed or after a disconnect; window results (`hidden` badge, Show window, no preview, not on the home screen, listed by `<`) and the `ws N · minimized` badge; an app with only a hidden window (`● hidden`, Show window first, an open window still wins); Show window focusing the new container id after `window_managed`, and doing nothing for a closed window |
 | `WorkspaceSyncTests.cs` | With a fake GlazeWM (`GlazeClient.SendOverride`): a reload that isn't answered keeps the new config and is sent again, a refused one puts the old config back, `GLAZEWM_CONFIG_PATH` is the file written, Ctrl+Alt+R syncs when Windows counts other monitors |
+| `WorkspaceMonitorChangeTests.cs` | A second or third monitor connecting on any side, against a fake that follows GlazeWM 3.10.1's monitor and workspace rules (and fails as it does with all groups on one index); repairing a monitor without a workspace; cleaning up after the error |
 | `WorkspaceBindingsTests.cs` | `WorkspaceBindings.Apply` on synthetic configs: the generated anchors (aliases untouched); a hand-made flow-style config (comments, a commented-out entry, `'…'` and `"…"` names, extra keys) and block entries (CRLF, unquoted names, trailing comments, `#` inside quotes, key order, non-group names) set by group with nothing else changed; anchors on entries with same-group aliases; an alias across groups refused; nothing to set (GlazeWM's default config, no `bind_to_monitor`, no `workspaces`, a one-line list) is a problem that says what to do; `CommentStart`. `WriteBindings`: one backup per file, then reloads only on a change; a problem logged once and nothing written |
 | `HousekeepingTests.cs` | The log rolling over past its size limit (faded usage scores: `SmartRankingTests`) |
 | `WindowsActionTests.cs` | The Windows actions with a fake `IWindowsSession` (nothing real ever runs): matching by name and other words with the subtitle highlight, `@N`, home recents, loose matches only in `>`, sleep and hibernate only when offered (refreshed on open), which actions need a second Enter, Run calls the session and saves frecency before shut down / restart / sign out, the Recycle Bin row (contents, inert when empty), the switch (on by default; off = in no scope, no chip on its own), alias names. `ResultConfirmation`: arm then run, another row or a plain action or a cancel disarms, `Carry` keeps the same result through late results; Open Recycle Bin (its contents, `trash`, before Empty for "recycle bin"), UEFI firmware settings (only with UEFI, `bios`, a second Enter, usage saved first), Lock and turn off screen (focus back, at once) |
@@ -2322,6 +2325,15 @@ is a safe target for window tests. To see a `snapshot`, have GlazeWM copy it out
 agent's shell only sees its redirected copy.
 ## Backups
 
+2026-12-24 · Before the monitor fix, the launcher's files went to `%USERPROFILE%\.glzr\launcher\before-monitor-fix-20261224-214905\`,
+and `settings.json` and `ranking.db` to `%LOCALAPPDATA%\GlazeLauncher\before-monitor-fix-20261224-214905\`. The temporary
+clipboard copy was removed after its 59 images matched the live ones and all 107 entries had loaded.
+
+2026-12-24 · Before the 2026-12-24 office release at home, the launcher's files went to
+`%USERPROFILE%\.glzr\launcher\before-office-20261224-20261224-201907\`, and `settings.json` and `ranking.db` to
+`%LOCALAPPDATA%\GlazeLauncher\before-office-20261224-20261224-201907\`. The temporary clipboard copy was removed after its 59
+images matched the live ones and all 103 entries had loaded.
+
 2026-12-19 · Before deploying category marks and the Present mode Ctrl hint, backed up the 13 launcher
 runtime files under `%USERPROFILE%\.glzr\launcher\before-category-marks-20261219-191508\`.
 Settings were unchanged. Removed the temporary clipboard copy after verifying database integrity,
@@ -2415,6 +2427,24 @@ change has run for a while; the git history of this file lists each one.
 
 One entry per day, newest first. What each change touched, how it was checked and what it left is in the commit messages
 and in the git history of this file (`git log -p -- docs/launcher.md`).
+
+### 2026-12-24
+- **Connecting a second monitor on the left no longer breaks the workspaces** (`WorkspaceBindings.cs`,
+  `WorkspaceManager.cs`). With one monitor all six groups pointed at monitor 0. A monitor joining on the left takes index
+  0, so GlazeWM moved every workspace there, opening the next one on the emptied monitor each time, until all 60 were
+  used ("No workspace config available to activate workspace") and the main monitor had none. Now a group without a monitor
+  gets an unused index, a monitor without a workspace gets one before the moves, and the clean-up no longer reopens
+  workspaces GlazeWM had already removed. New `WorkspaceMonitorChangeTests.cs`, whose tests fail without each part. All
+  2,090 launcher tests and the smoke check's 66 checks passed. At home the first sync repaired the broken state (11–15
+  back on the main monitor). Not yet checked by reconnecting the real monitor.
+- **Deployed the 2026-12-24 office release at home** (launcher only; the supervisor and browser host didn't change). All
+  2,077 launcher tests passed. `clipboard.keepAfterRestart` was checked before the quit and the clipboard history
+  survived the restart. The smoke check's 66 checks passed; Edge was skipped (host not registered). `&` listed programs with CPU
+  and memory and `;` opened empty, both through the pipe; nothing was ended and no search was recorded. The first open
+  logged `slow show: 215 ms` (188 ms of UI-thread CPU, one full GC).
+- **Browser extension 0.3.1 connected from both Chrome profiles at home**, after the user loaded it unpacked. None had
+  connected since 2026-12-19, when its ID changed. The launcher received 7 tabs with the `identity`, `activeItem` and
+  `focusAck` capabilities. Switching to a tab wasn't checked.
 
 ### 2026-12-23
 - **Recent searches (`;`)** (the user's idea: look up and re-run recent searches; design questions answered 2026-12-23:
